@@ -1,0 +1,584 @@
+import * as THREE from 'three'
+import { FOG_VALUES, installAtmosphere } from './Atmosphere'
+import type { VolumetricInput } from './PostProcessing'
+import type { WaterLighting } from './WaterRenderer'
+
+installAtmosphere()
+
+const SHADOW_RADIUS = 180
+const SHADOW_MAP = 4096
+const SKY_RADIUS = 40000
+
+/** Unity (left-handed) direction → three.js (the scene root mirrors Z). */
+export function unityToThree(v: THREE.Vector3, out = new THREE.Vector3()) {
+  return out.set(v.x, v.y, -v.z)
+}
+
+/** Biome weights at a point: arid, temperate, tundra, arctic, jungle (TerrainBiome channel order). */
+export type BiomeSampler = (x: number, z: number, out: number[]) => boolean
+
+interface FogProfile {
+  /** Colour the haze leans towards in this biome. */
+  tint: THREE.Color
+  /** How far it leans (0 = the sky's own horizon colour). */
+  tintAmount: number
+  /** Multipliers on the distance fog and on the valley (height) fog. */
+  distance: number
+  height: number
+}
+
+/** Mild per-biome haze: dusty in the desert, clean in temperate, cold and murky up north, humid in the jungle. */
+/**
+ * Sunlit ground seen from below the horizon, per biome (arid, temperate, tundra, arctic, jungle): the
+ * bounce that shaded faces and metal reflect, like Rust's reflection probes capturing the terrain.
+ * Snow bounces far more light than grass, which is why a fixed brown left arctic bases dark.
+ */
+const GROUND_BOUNCE: [number, number, number][] = [
+  [0.55, 0.46, 0.34],
+  [0.38, 0.37, 0.28],
+  [0.42, 0.38, 0.31],
+  [0.82, 0.86, 0.94],
+  [0.3, 0.34, 0.22],
+]
+
+const FOG_PROFILES: FogProfile[] = [
+  { tint: new THREE.Color(1.0, 0.82, 0.62), tintAmount: 0.38, distance: 1.15, height: 0.8 }, // arid
+  { tint: new THREE.Color(0.8, 0.88, 1.0), tintAmount: 0.0, distance: 1.0, height: 1.0 }, // temperate
+  { tint: new THREE.Color(0.78, 0.84, 0.9), tintAmount: 0.3, distance: 1.3, height: 1.4 }, // tundra
+  { tint: new THREE.Color(0.9, 0.95, 1.05), tintAmount: 0.5, distance: 1.65, height: 1.9 }, // arctic
+  { tint: new THREE.Color(0.72, 0.86, 0.76), tintAmount: 0.32, distance: 1.45, height: 2.1 }, // jungle
+]
+
+const BASE_HEIGHT_FOG = 0.00008
+const HEIGHT_FALLOFF = 1 / 85
+
+const SKY_VERTEX = /* glsl */ `
+varying vec3 vDir;
+void main() {
+  vDir = position;
+  vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_Position = p;
+}`
+
+const SKY_FRAGMENT = /* glsl */ `
+uniform vec3 sunDir;
+uniform vec3 moonDir;
+uniform vec3 zenithColor;
+uniform vec3 horizonColor;
+uniform vec3 fogTint;
+uniform vec3 sunColor;
+uniform float day;
+uniform float sunset;
+uniform float time;
+uniform float cloudCover;
+varying vec3 vDir;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+float hash13(vec3 p3) {
+  p3 = fract(p3 * 0.1031);
+  p3 += dot(p3, p3.zyx + 31.32);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float a = hash12(i);
+  float b = hash12(i + vec2(1.0, 0.0));
+  float c = hash12(i + vec2(0.0, 1.0));
+  float d = hash12(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
+  for (int i = 0; i < 6; i++) {
+    v += a * noise(p);
+    p = r * p * 2.03 + vec2(17.1, 9.2);
+    a *= 0.5;
+  }
+  return v;
+}
+
+// Cumulus-ish coverage: big soft shapes with billowy detail, eroded at the edges.
+float cloudDensity(vec2 uv) {
+  float base = fbm(uv * 0.9);
+  float detail = fbm(uv * 3.1 + vec2(time * 0.01, 0.0));
+  float shape = base * 0.86 + detail * 0.2;
+  return smoothstep(1.0 - cloudCover, 1.0 - cloudCover + 0.3, shape);
+}
+
+void main() {
+  vec3 d = normalize(vDir);
+  float h = d.y;
+  float mu = dot(d, sunDir);
+  float night = 1.0 - day;
+
+  // Gradient: pale and hazy along the horizon, deepening towards the zenith.
+  float t = pow(clamp(h, 0.0, 1.0), 0.42);
+  vec3 sky = mix(horizonColor, zenithColor, t);
+  // Horizon haze band in the biome's fog colour, so distant terrain melts into the sky.
+  float haze = exp(-max(h, 0.0) * 14.0);
+  sky = mix(sky, fogTint, haze * 0.5);
+
+  // Sun scattering: a broad warm glow (strongest at sunrise / sunset) and a tight halo.
+  float s = max(mu, 0.0);
+  float glow = pow(s, 6.0) * (0.06 + 0.45 * sunset) * (0.5 + 0.5 * haze);
+  float halo = pow(s, 90.0) * 0.35 + pow(s, 900.0) * 1.6;
+  sky += sunColor * (glow + halo) * day;
+
+  // Night: stars, faded near the horizon.
+  if (night > 0.01) {
+    vec3 p = d * 220.0;
+    vec3 cell = floor(p);
+    float star = hash13(cell);
+    if (star > 0.9965) {
+      vec3 centre = cell + 0.5 + (vec3(hash13(cell + 3.1), hash13(cell + 7.7), hash13(cell + 1.3)) - 0.5) * 0.6;
+      float dist = length(p - centre);
+      float twinkle = 0.7 + 0.3 * sin(time * (1.5 + star * 40.0) + star * 100.0);
+      sky += vec3(0.85, 0.9, 1.0) * smoothstep(0.32, 0.0, dist) * (star - 0.9965) * 300.0 * twinkle * night * smoothstep(0.0, 0.25, h);
+    }
+    float m = dot(d, moonDir);
+    sky += vec3(0.75, 0.8, 0.9) * (smoothstep(0.99990, 0.99994, m) * 1.4 + pow(max(m, 0.0), 120.0) * 0.08) * night;
+  }
+
+  // Clouds on a plane overhead, drifting with the wind.
+  float cloudAlpha = 0.0;
+  if (h > 0.0) {
+    vec2 uv = d.xz / (h + 0.12) * 2.4 + vec2(time * 0.012, time * 0.004);
+    float density = cloudDensity(uv);
+    if (density > 0.001) {
+      // Light: how much less cloud lies towards the sun (cheap self-shadowing).
+      vec2 towardsSun = normalize(sunDir.xz + 1e-4) * 0.09;
+      float occluder = cloudDensity(uv + towardsSun);
+      float lit = clamp(0.62 + (density - occluder) * 1.6, 0.2, 1.0);
+      vec3 ambient = mix(horizonColor, zenithColor, 0.35);
+      vec3 shadowed = ambient * 0.78 + vec3(0.05) * day;
+      vec3 sunlit = mix(vec3(1.0), sunColor, 0.55) * (0.55 + 0.6 * day) + ambient * 0.25;
+      vec3 cloud = mix(shadowed, sunlit, lit * day + 0.15 * night);
+      // Thin edges catch the sun.
+      cloud += sunColor * pow(s, 10.0) * (1.0 - density) * 1.4 * day;
+      cloud = mix(cloud, ambient * 0.5 + vec3(0.02, 0.025, 0.04), night * 0.85);
+      cloudAlpha = density * 0.92 * smoothstep(0.0, 0.16, h);
+      // Far-off clouds sink into the haze.
+      cloud = mix(cloud, fogTint, haze * 0.55);
+      sky = mix(sky, cloud, cloudAlpha);
+    }
+  }
+
+  // The sun's disc, hidden behind clouds.
+  float disc = smoothstep(0.99994, 0.99997, mu);
+  sky += sunColor * disc * 30.0 * day * (1.0 - cloudAlpha);
+
+  // Below the horizon: the haze colour (the terrain and ocean cover most of it anyway).
+  sky = mix(sky, fogTint * 0.92, smoothstep(0.0, -0.06, h));
+
+  // Dither against banding in the smooth gradient.
+  sky += (hash12(gl_FragCoord.xy + fract(time)) - 0.5) / 255.0;
+  gl_FragColor = vec4(max(sky, 0.0), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`
+
+/**
+ * Sky dome (gradient atmosphere, sun / moon, stars and drifting clouds), sun / moon directional
+ * lights with a camera-following shadow box, hemisphere ambient, an environment map baked from the
+ * sky colours for PBR reflections, and atmospheric fog tinted by the biome around the camera.
+ */
+export class SkyEnvironment {
+  readonly sky: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>
+  readonly sun = new THREE.DirectionalLight(0xffffff, 3)
+  readonly hemisphere = new THREE.HemisphereLight(0xbfd4ff, 0x4a4038, 0.6)
+  /** Its density is linear here (see Atmosphere.ts), not squared like three.js's own FogExp2. */
+  readonly fog = new THREE.FogExp2(0xb8c6d4, 0.00008)
+  /** Towards the sun / moon, Unity space. */
+  readonly sunDirection = new THREE.Vector3(0.3, 0.8, 0.4).normalize()
+  readonly moonDirection = new THREE.Vector3(-0.3, 0.6, -0.4).normalize()
+  private readonly pmrem: THREE.PMREMGenerator
+  private readonly envScene = new THREE.Scene()
+  /**
+   * The environment map is baked from a smooth gradient dome in the sky's colours, not from the sky
+   * itself: clouds, stars and the sun's disc turn into fireflies once prefiltered.
+   */
+  private readonly envDome = new THREE.Mesh(
+    new THREE.SphereGeometry(100, 48, 24),
+    new THREE.ShaderMaterial({
+      uniforms: {
+        zenith: { value: new THREE.Color() },
+        horizon: { value: new THREE.Color() },
+        ground: { value: new THREE.Color() },
+        sunDir: { value: new THREE.Vector3(0, 1, 0) },
+        sunGlow: { value: new THREE.Color() },
+      },
+      vertexShader: /* glsl */ `
+varying vec3 vDir;
+void main() {
+  vDir = position;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`,
+      fragmentShader: /* glsl */ `
+uniform vec3 zenith;
+uniform vec3 horizon;
+uniform vec3 ground;
+uniform vec3 sunDir;
+uniform vec3 sunGlow;
+varying vec3 vDir;
+void main() {
+  vec3 d = normalize(vDir);
+  vec3 color = d.y >= 0.0 ? mix(horizon, zenith, pow(d.y, 0.5)) : mix(horizon, ground, pow(-d.y, 0.35));
+  float s = max(dot(d, sunDir), 0.0);
+  color += sunGlow * (pow(s, 6.0) * 0.5 + pow(s, 48.0) * 1.2);
+  gl_FragColor = vec4(color, 1.0);
+}`,
+      side: THREE.BackSide,
+      depthTest: false,
+      depthWrite: false,
+    })
+  )
+  private envTarget: THREE.WebGLRenderTarget | null = null
+  /**
+   * The dome is rendered into this cube map, then filtered into the same PMREM target every time:
+   * the scene's environment texture never changes, so a re-bake never makes every material
+   * re-check its program, and nothing is allocated.
+   */
+  private readonly envCube = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType })
+  private readonly envCamera = new THREE.CubeCamera(1, 500, this.envCube)
+  private lastBake = -Infinity
+  private envDirection = new THREE.Vector3()
+  private envFogColor = new THREE.Color()
+  private envGroundColor = new THREE.Color()
+  private readonly lighting: WaterLighting = {
+    sunDirection: new THREE.Vector3(),
+    sunColor: new THREE.Color(),
+    skyColor: new THREE.Color(),
+    horizonColor: new THREE.Color(),
+  }
+  private readonly tmp = new THREE.Vector3()
+  private readonly zenith = new THREE.Color()
+  private readonly horizon = new THREE.Color()
+  /** Smoothed biome fog state around the camera. */
+  private readonly fogState = { tint: new THREE.Color(1, 1, 1), tintAmount: 0, distance: 1, height: 1, ground: new THREE.Color(...GROUND_BOUNCE[1]) }
+  private readonly fogTarget = { tint: new THREE.Color(1, 1, 1), tintAmount: 0, distance: 1, height: 1, ground: new THREE.Color(...GROUND_BOUNCE[1]) }
+  /** Ground bounce scale from the sun's height and the time of day (see apply). */
+  private groundScale = 1
+  private readonly weights = [0, 1, 0, 0, 0]
+  private biomeSampler: BiomeSampler | null = null
+  private fogPrimed = false
+  private baseDistanceFog = 0.00008
+  /** User fog strength: scales the distance and valley haze (the sky's horizon band stays). */
+  private fogAmount = 1
+  private lastBiomeSample = -Infinity
+
+  constructor(
+    private readonly renderer: THREE.WebGLRenderer,
+    private readonly scene: THREE.Scene
+  ) {
+    this.pmrem = new THREE.PMREMGenerator(renderer)
+    this.sky = new THREE.Mesh(
+      new THREE.SphereGeometry(SKY_RADIUS, 64, 32),
+      new THREE.ShaderMaterial({
+        uniforms: {
+          sunDir: { value: new THREE.Vector3(0, 1, 0) },
+          moonDir: { value: new THREE.Vector3(0, 1, 0) },
+          zenithColor: { value: new THREE.Color() },
+          horizonColor: { value: new THREE.Color() },
+          fogTint: { value: new THREE.Color() },
+          sunColor: { value: new THREE.Color() },
+          day: { value: 1 },
+          sunset: { value: 0 },
+          time: { value: 0 },
+          cloudCover: { value: 0.42 },
+        },
+        vertexShader: SKY_VERTEX,
+        fragmentShader: SKY_FRAGMENT,
+        side: THREE.BackSide,
+        depthTest: false,
+        depthWrite: false,
+        fog: false,
+      })
+    )
+    this.sky.name = 'Sky'
+    // Drawn first, behind everything, without depth testing (works with the reversed depth buffer).
+    this.sky.renderOrder = -1000
+    this.sky.frustumCulled = false
+    this.envScene.add(this.envDome)
+    scene.add(this.sky, this.sun, this.sun.target, this.hemisphere)
+    scene.fog = this.fog
+
+    this.sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP)
+    const cam = this.sun.shadow.camera
+    cam.left = cam.bottom = -SHADOW_RADIUS
+    cam.right = cam.top = SHADOW_RADIUS
+    cam.near = 1
+    cam.far = 3000
+    this.sun.shadow.bias = -0.0004
+    this.sun.shadow.normalBias = 0.6
+    this.apply()
+  }
+
+  setShadows(enabled: boolean) {
+    this.sun.castShadow = enabled
+  }
+
+  setDirections(sun: THREE.Vector3, moon?: THREE.Vector3) {
+    if (sun.lengthSq() > 0) {
+      this.sunDirection.copy(sun).normalize()
+    }
+    if (moon && moon.lengthSq() > 0) {
+      this.moonDirection.copy(moon).normalize()
+    }
+    this.apply()
+  }
+
+  setFogAmount(amount: number) {
+    this.fogAmount = Math.max(0, amount)
+    this.applyFog()
+  }
+
+  /** Fog scale for the world: its size (distance haze) and sea level (where valley fog pools). */
+  setWorld(span: number, seaLevel: number, sampler: BiomeSampler | null) {
+    this.baseDistanceFog = 0.35 / Math.max(5000, span * 2.2)
+    FOG_VALUES.height.x = seaLevel
+    this.biomeSampler = sampler
+    this.fogPrimed = false
+    this.lastBiomeSample = -Infinity
+  }
+
+  /** The light to cast from: the sun by day, the moon at night. */
+  private get dayFactor() {
+    return THREE.MathUtils.smoothstep(this.sunDirection.y, -0.08, 0.12)
+  }
+
+  private apply() {
+    const day = this.dayFactor
+    const sunY = this.sunDirection.y
+    const elevation = Math.max(sunY, 0)
+    // Golden hour: strongest with the sun just above the horizon.
+    const sunset = (1 - THREE.MathUtils.smoothstep(sunY, 0.0, 0.38)) * THREE.MathUtils.smoothstep(sunY, -0.12, 0.02)
+    const u = this.sky.material.uniforms
+    unityToThree(this.sunDirection, u.sunDir.value).normalize()
+    unityToThree(this.moonDirection, u.moonDir.value).normalize()
+
+    // Warm and dim near the horizon, white overhead; cool moonlight at night.
+    const sunColor = new THREE.Color().setRGB(1, 0.62 + 0.36 * Math.min(1, elevation * 3), 0.38 + 0.58 * Math.min(1, elevation * 2.5))
+    const moonColor = new THREE.Color(0.55, 0.65, 0.9)
+    this.sun.color.copy(day > 0.02 ? sunColor : moonColor)
+    // Brighter than a real night: this is a map, it has to stay readable after dark.
+    this.sun.intensity = day > 0.02 ? 3.2 * day : 0.7 * THREE.MathUtils.smoothstep(this.moonDirection.y, -0.05, 0.2)
+
+    // Sky palette (linear): clear blue by day, warm band at sunset, deep blue at night.
+    this.zenith
+      .setRGB(0.075, 0.22, 0.62)
+      .lerp(new THREE.Color(0.1, 0.16, 0.36), sunset)
+      .lerp(new THREE.Color(0.006, 0.01, 0.026), 1 - day)
+    this.horizon
+      .setRGB(0.42, 0.56, 0.78)
+      .lerp(new THREE.Color(0.98, 0.6, 0.38), sunset)
+      .lerp(new THREE.Color(0.026, 0.036, 0.07), 1 - day)
+    u.zenithColor.value.copy(this.zenith)
+    u.horizonColor.value.copy(this.horizon)
+    u.sunColor.value.copy(sunColor)
+    u.day.value = day
+    u.sunset.value = sunset
+
+    // Ambient, like Rust's sky ambient and reflection probes: the environment map carries most of
+    // it (diffuse irradiance and reflections), with a sun-lit ground below the horizon so shaded
+    // faces and metal pick up bounce light instead of going black. The hemisphere light (which
+    // three.js divides by pi) only adds a little sky fill on top.
+    const bounce = 0.35 + 0.65 * Math.min(1, elevation * 2.2)
+    this.hemisphere.color.copy(this.zenith).lerp(new THREE.Color(0.75, 0.82, 1), 0.4)
+    this.groundScale = (0.25 + 0.75 * day) * bounce
+    this.hemisphere.groundColor.copy(this.fogState.ground).multiplyScalar(this.groundScale)
+    this.hemisphere.intensity = 0.9 + 0.9 * day
+    this.scene.environmentIntensity = 0.45 + 0.75 * day
+
+    this.lighting.sunDirection.copy(day > 0.02 ? this.sunDirection : this.moonDirection)
+    this.lighting.sunColor.copy(this.sun.color).multiplyScalar(day > 0.02 ? 1 : 0.15)
+    this.lighting.skyColor.copy(this.zenith)
+
+    // Haze lit by the sun (or faintly by the moon).
+    const inscatter = day > 0.02 ? sunColor.clone().multiplyScalar(0.9 + 0.4 * sunset) : moonColor.clone().multiplyScalar(0.08)
+    FOG_VALUES.sun.w = day > 0.02 ? 0.45 + 0.35 * sunset : 0.25
+    FOG_VALUES.sunColor.x = inscatter.r
+    FOG_VALUES.sunColor.y = inscatter.g
+    FOG_VALUES.sunColor.z = inscatter.b
+    unityToThree(this.lighting.sunDirection, this.tmp).normalize()
+    FOG_VALUES.sun.x = this.tmp.x
+    FOG_VALUES.sun.y = this.tmp.y
+    FOG_VALUES.sun.z = this.tmp.z
+    this.applyFog()
+
+    // Re-bake the environment map when the sun has moved noticeably.
+    if (!this.envTarget || (this.envDirection.angleTo(this.sunDirection) > 0.02 && performance.now() - this.lastBake > 1000)) {
+      this.bakeEnvironment()
+    }
+  }
+
+  private bakeEnvironment() {
+    const day = this.dayFactor
+    this.envDirection.copy(this.sunDirection)
+    this.envFogColor.copy(this.fog.color)
+    this.envGroundColor.copy(this.hemisphere.groundColor)
+    const dome = this.envDome.material.uniforms
+    dome.zenith.value.copy(this.zenith)
+    dome.horizon.value.copy(this.fog.color)
+    dome.ground.value.copy(this.hemisphere.groundColor)
+    dome.sunDir.value.copy(unityToThree(this.lighting.sunDirection, new THREE.Vector3()))
+    dome.sunGlow.value.copy(this.sun.color).multiplyScalar(day > 0.02 ? day : 0.1)
+    this.lastBake = performance.now()
+    this.envCamera.update(this.renderer, this.envScene)
+    this.envTarget = this.pmrem.fromCubemap(this.envCube.texture, this.envTarget)
+    if (this.scene.environment !== this.envTarget.texture) {
+      this.scene.environment = this.envTarget.texture
+    }
+  }
+
+  /** Fog colour and densities from the sky palette and the (smoothed) biome profile. */
+  private applyFog() {
+    const f = this.fogState
+    const fogColor = this.fog.color.copy(this.horizon).lerp(this.tmpColor.copy(this.horizon).multiply(f.tint).multiplyScalar(1.05), f.tintAmount)
+    this.sky.material.uniforms.fogTint.value.copy(fogColor)
+    this.lighting.horizonColor.copy(fogColor)
+    this.fog.density = this.baseDistanceFog * f.distance * this.fogAmount
+    FOG_VALUES.height.y = HEIGHT_FALLOFF
+    FOG_VALUES.height.z = BASE_HEIGHT_FOG * f.height * this.fogAmount
+    // Never fully opaque, so far-off landmarks stay readable on the map.
+    FOG_VALUES.height.w = 0.12
+  }
+
+  private readonly tmpColor = new THREE.Color()
+
+  /** Biome weights around the focus point → target fog profile. */
+  private sampleBiome(focus: THREE.Vector3) {
+    const target = this.fogTarget
+    const w = this.weights
+    if (!this.biomeSampler || !this.biomeSampler(focus.x, -focus.z, w)) {
+      w.fill(0)
+      w[1] = 1
+    }
+    let total = 0
+    for (let i = 0; i < FOG_PROFILES.length; i++) {
+      total += w[i] ?? 0
+    }
+    if (total <= 0) {
+      w.fill(0)
+      w[1] = 1
+      total = 1
+    }
+    target.tint.setRGB(0, 0, 0)
+    target.ground.setRGB(0, 0, 0)
+    target.tintAmount = 0
+    target.distance = 0
+    target.height = 0
+    for (let i = 0; i < FOG_PROFILES.length; i++) {
+      const k = (w[i] ?? 0) / total
+      if (k <= 0) {
+        continue
+      }
+      const p = FOG_PROFILES[i]
+      target.tint.r += p.tint.r * k
+      target.tint.g += p.tint.g * k
+      target.tint.b += p.tint.b * k
+      const g = GROUND_BOUNCE[i]
+      target.ground.r += g[0] * k
+      target.ground.g += g[1] * k
+      target.ground.b += g[2] * k
+      target.tintAmount += p.tintAmount * k
+      target.distance += p.distance * k
+      target.height += p.height * k
+    }
+  }
+
+  private readonly volumetric: VolumetricInput = {
+    sunDirection: new THREE.Vector3(0, 1, 0),
+    sunColor: new THREE.Color(),
+    ambient: new THREE.Color(),
+    distanceFactor: 1,
+    heightFactor: 1,
+    shadow: null,
+  }
+
+  /** Light, colours and biome haze for the volumetric fog pass (shared object, refreshed per call). */
+  get volumetricInput(): VolumetricInput {
+    const v = this.volumetric
+    v.sunDirection.set(FOG_VALUES.sun.x, FOG_VALUES.sun.y, FOG_VALUES.sun.z)
+    v.sunColor.copy(this.sun.color).multiplyScalar(this.sun.intensity)
+    v.ambient.copy(this.fog.color)
+    v.distanceFactor = this.fogState.distance
+    v.heightFactor = this.fogState.height
+    v.shadow = this.sun.castShadow ? this.sun.shadow : null
+    return v
+  }
+
+  get waterLighting(): WaterLighting {
+    return this.lighting
+  }
+
+  /**
+   * Keeps the sky centred on the camera, the shadow box around what the camera looks at, the clouds
+   * drifting and the fog blending towards the biome under the focus point.
+   */
+  update(camera: THREE.Camera, focus: THREE.Vector3, time = 0, dt = 0) {
+    this.sky.position.copy(camera.position)
+    this.sky.updateMatrixWorld()
+    this.sky.material.uniforms.time.value = time
+
+    const now = performance.now()
+    if (now - this.lastBiomeSample > 250) {
+      this.lastBiomeSample = now
+      this.sampleBiome(focus)
+    }
+    const s = this.fogState
+    const t = this.fogTarget
+    const k = this.fogPrimed ? 1 - Math.exp(-Math.max(dt, 0) * 0.8) : 1
+    this.fogPrimed = true
+    s.tint.lerp(t.tint, k)
+    s.tintAmount += (t.tintAmount - s.tintAmount) * k
+    s.distance += (t.distance - s.distance) * k
+    s.height += (t.height - s.height) * k
+    s.ground.lerp(t.ground, k)
+    this.hemisphere.groundColor.copy(s.ground).multiplyScalar(this.groundScale)
+    this.applyFog()
+    // The reflections' horizon follows the fog colour, re-baked only once it drifted visibly.
+    const c = this.fog.color
+    const e = this.envFogColor
+    const g = this.hemisphere.groundColor
+    const eg = this.envGroundColor
+    const drift = Math.abs(c.r - e.r) + Math.abs(c.g - e.g) + Math.abs(c.b - e.b) + Math.abs(g.r - eg.r) + Math.abs(g.g - eg.g) + Math.abs(g.b - eg.b)
+    if (drift > 0.04 && performance.now() - this.lastBake > 1000) {
+      this.bakeEnvironment()
+    }
+
+    const lightDirection = this.lighting.sunDirection
+    const dirThree = unityToThree(lightDirection, this.tmp).normalize()
+    // Snap the shadow box to its texel grid so shadows don't shimmer while moving.
+    const texel = (SHADOW_RADIUS * 2) / SHADOW_MAP
+    const lightView = new THREE.Matrix4().lookAt(dirThree, new THREE.Vector3(), new THREE.Vector3(0, 1, 0))
+    const inverse = lightView.clone().invert()
+    const local = focus.clone().applyMatrix4(inverse)
+    local.x = Math.round(local.x / texel) * texel
+    local.y = Math.round(local.y / texel) * texel
+    const snapped = local.applyMatrix4(lightView)
+    this.sun.target.position.copy(snapped)
+    this.sun.position.copy(snapped).addScaledVector(dirThree, 1500)
+    this.sun.target.updateMatrixWorld()
+  }
+
+  dispose() {
+    this.envTarget?.dispose()
+    this.envCube.dispose()
+    this.pmrem.dispose()
+    this.sky.geometry.dispose()
+    this.sky.material.dispose()
+    this.envDome.geometry.dispose()
+    this.envDome.material.dispose()
+  }
+}

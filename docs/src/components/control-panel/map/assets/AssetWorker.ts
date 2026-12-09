@@ -1,0 +1,110 @@
+/// <reference lib="webworker" />
+import { AssetLibrary } from './AssetLibrary'
+import type { AssetMessage, AssetReply } from './AssetProtocol'
+import { BlobSource } from '../unity/Source'
+import { type MeshData, packColors } from '../unity/Mesh'
+import { expandToRgba, type TextureData } from '../unity/Texture'
+import { mergeStatic, mergeTransferables } from '../render/StaticMerge'
+
+declare const self: DedicatedWorkerGlobalScope
+
+let library: AssetLibrary | null = null
+
+/** Typed arrays that view a bigger buffer (e.g. a preloaded file) are copied, so transferring never detaches shared data. */
+function owned<T extends ArrayBufferView>(array: T): T {
+  if (array.byteOffset === 0 && array.byteLength === array.buffer.byteLength && array.buffer instanceof ArrayBuffer) {
+    return array
+  }
+  return (array as any).slice() as T
+}
+
+function prepareMesh(mesh: MeshData | null, transfer: Transferable[]) {
+  if (!mesh) {
+    return
+  }
+  // Done here so the render thread never loops over vertices.
+  mesh.colors8 = packColors(mesh)
+  transfer.push(mesh.colors8.buffer as ArrayBuffer)
+  for (const field of ['positions', 'normals', 'tangents', 'colors', 'uv0', 'uv1', 'indices'] as const) {
+    const value = mesh[field]
+    if (value) {
+      const own = owned(value)
+      ;(mesh as any)[field] = own
+      transfer.push(own.buffer as ArrayBuffer)
+    }
+  }
+}
+
+function prepareTexture(texture: TextureData | null, transfer: Transferable[]) {
+  if (!texture) {
+    return
+  }
+  expandToRgba(texture)
+  texture.mips = texture.mips.map((mip) => {
+    const own = owned(mip)
+    if (!transfer.includes(own.buffer as ArrayBuffer)) {
+      transfer.push(own.buffer as ArrayBuffer)
+    }
+    return own
+  })
+}
+
+function reply(message: AssetReply, transfer: Transferable[] = []) {
+  self.postMessage(message, transfer)
+}
+
+async function handle(message: AssetMessage): Promise<{ result: unknown; transfer: Transferable[] }> {
+  const transfer: Transferable[] = []
+  if (message.type === 'open') {
+    const sources = message.files.map((f) => new BlobSource(f.path, f.file))
+    library = await AssetLibrary.open(sources, (done, total) => reply({ id: message.id, kind: 'progress', done, total }))
+    return { result: library.info, transfer }
+  }
+  if (!library) {
+    throw new Error('No Bundles folder is open')
+  }
+  switch (message.type) {
+    case 'prefab':
+      return { result: await library.prefab(message.path), transfer }
+    case 'level':
+      return { result: await library.level(message.name), transfer }
+    case 'mesh': {
+      const mesh = await library.mesh(message.key)
+      prepareMesh(mesh, transfer)
+      return { result: mesh, transfer }
+    }
+    case 'material':
+      return { result: await library.material(message.key), transfer }
+    case 'texture': {
+      const texture = await library.texture(message.key, message.maxSize)
+      prepareTexture(texture, transfer)
+      return { result: texture, transfer }
+    }
+    case 'terrainTextures': {
+      const set = await library.terrainTextures(message.bundle, message.albedo, message.normal, message.maxSize)
+      prepareTexture(set.albedo, transfer)
+      prepareTexture(set.normal, transfer)
+      return { result: set, transfer }
+    }
+    case 'procedural':
+      return { result: await library.procedural(), transfer }
+    case 'merge': {
+      // Monument content is decoded and baked here, so its meshes never pass through the render thread.
+      const { meshKeys, ...rest } = message.request
+      const meshes = await Promise.all(meshKeys.map((k) => library!.mesh(k).catch(() => null)))
+      const groups = mergeStatic({ ...rest, meshes })
+      const radii = meshes.map((m) => (m ? Math.max(0.05, Math.hypot(...m.boundsExtent)) : -1))
+      return { result: { groups, radii }, transfer: mergeTransferables(groups) }
+    }
+  }
+}
+
+self.onmessage = async (event: MessageEvent<AssetMessage>) => {
+  const message = event.data
+  try {
+    const { result, transfer } = await handle(message)
+    reply({ id: message.id, kind: 'result', result }, transfer)
+  } catch (ex) {
+    reply({ id: message.id, kind: 'error', error: ex instanceof Error ? ex.message : String(ex) })
+  }
+}
