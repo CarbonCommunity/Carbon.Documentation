@@ -190,7 +190,7 @@ async function give() {
                 <span class="picture"><ItemPicture :short-name="pickedItem.shortName" /></span>
               </div>
               <div class="more">
-                <button v-if="photo" type="button" class="photo" title="Open it in Creations" @click="open('creations', photo.netId)"><ContentPicture :content="photo" :url-of="urlOf" /></button>
+                <button v-if="photo" type="button" class="photo" title="Open it in User Generated Content" @click="open('ugc', photo.netId)"><ContentPicture :content="photo" :url-of="urlOf" /></button>
                 <p v-else-if="descriptionOfItem(pickedItem.shortName)" class="description">{{ descriptionOfItem(pickedItem.shortName) }}</p>
                 <dl class="facts numbers">
                   <template v-for="[label, value] in detailsOf(pickedItem)" :key="label">

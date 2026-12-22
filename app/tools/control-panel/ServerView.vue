@@ -225,12 +225,16 @@ nav a {
   align-items: center;
   gap: 12px;
   min-height: 36px;
-  padding: 0 12px;
+  padding: 6px 12px;
   border-radius: var(--radius);
   color: var(--muted);
   font-size: 14.5px;
   font-weight: 520;
-  white-space: nowrap;
+  line-height: 1.3;
+}
+
+nav svg {
+  flex: none;
 }
 
 nav a:hover {
@@ -313,6 +317,7 @@ main {
   nav a {
     gap: 8px;
     padding: 0 10px;
+    white-space: nowrap;
   }
 
   main {
