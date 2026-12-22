@@ -27,7 +27,7 @@ const slug = computed(() => slugOf(props.entry, list))
 /** Known data stays on screen while the connection comes back. */
 const isShown = computed(() => (state.value.status === 'online' || state.value.status === 'reconnecting') && session.value !== null)
 const permissions = computed(() => session.value?.data.permissions ?? null)
-const sections = computed(() => SECTIONS.filter((x) => x.needs.length === 0 || x.needs.some((name) => permissions.value?.[name])))
+const sections = computed(() => SECTIONS.filter((x) => (!x.needsBridge || props.entry.saved.Bridge) && (x.needs.length === 0 || x.needs.some((name) => permissions.value?.[name]))))
 const current = computed(() => sections.value.find((x) => x.id === place.section))
 /** A new connection starts every section over, except the 3D map: that takes long to load and carries on by itself. */
 const keyOf = (section: Section) => (section.id === 'map' ? section.id : `${section.id} ${session.value?.data.visit}`)

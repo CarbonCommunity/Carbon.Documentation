@@ -133,6 +133,8 @@ This disconnects everyone for a moment. To remove someone, delete their entry an
 
 `content_view` and `content_edit` are for the **User Generated Content (UGC)** page, where you look through the signs, photos, recordings and shop names that players made and remove them. They came later than the others, so accounts you already had start without them. Set them to `true` in the file and load it again.
 
+`players_view` also opens the **Teams** and **Clans** pages. A clan shows what its members see in the game: message of the day, roles, notes, score and log. Its chat needs `chat_view` too.
+
 `players_ip` shows the addresses of your players. Give it only to people who need them.
 
 <For edition="vanilla minimal">

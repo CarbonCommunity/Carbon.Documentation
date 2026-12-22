@@ -334,6 +334,176 @@ export const moveItem = (server: ServerConnection, steamId: string, from: Slot, 
     w.int32(to.position)
   })
 
+// ---------- Teams and clans ----------
+
+/** Someone a message mentions, with where they are. */
+export interface Person {
+  steamId: string
+  /** Empty when the server never saw them. */
+  name: string
+  /** Away when they aren't on the map. */
+  presence: 'away' | 'sleeping' | 'online'
+}
+
+const PRESENCES = ['away', 'sleeping', 'online'] as const
+
+/** Everyone the message before it mentions, by Steam ID. */
+const readPeople = (r: Reader) => new Map(list(r, (x): [string, Person] => {
+  const steamId = id(x)
+  return [steamId, { steamId, name: x.string(), presence: PRESENCES[x.int32()] ?? 'away' }]
+}))
+
+export type People = ReturnType<typeof readPeople>
+
+export interface Team {
+  id: string
+  /** Most teams have none. */
+  name: string
+  leader: string
+  /** Seconds, but not longer than the server has been up. */
+  age: number
+  members: string[]
+  invites: string[]
+}
+
+export const teams = (server: ServerConnection) =>
+  server.call('Teams', (r) => ({
+    maxSize: r.int32(),
+    teams: list(r, (x): Team => ({ id: id(x), name: x.string(), leader: id(x), age: x.int32(), members: list(x, id), invites: list(x, id) })),
+    people: readPeople(r),
+  }))
+
+/** Rust's own times of clans are in milliseconds. */
+const seconds = (r: Reader) => Math.floor(Number(r.int64()) / 1000)
+
+export interface ClanSummary {
+  id: string
+  name: string
+  /** Like #ff8800. Empty when they never picked one. */
+  color: string
+  score: number
+  created: number
+  memberCount: number
+  /** 0 for no limit. */
+  maxMembers: number
+  online: number
+  /** Bytes, 0 for none. Another size is another logo. */
+  logoSize: number
+}
+
+const colorOf = (value: number) => (value ? `#${value.toString(16).padStart(6, '0')}` : '')
+
+const readClan = (r: Reader): ClanSummary => ({
+  id: r.int64().toString(),
+  name: r.string(),
+  color: colorOf(r.int32()),
+  score: Number(r.int64()),
+  created: seconds(r),
+  memberCount: r.int32(),
+  maxMembers: r.int32(),
+  online: r.int32(),
+  logoSize: r.int32(),
+})
+
+/** The 100 with the highest score, and all others with a player on the map. */
+export const clans = (server: ServerConnection) =>
+  server.call(
+    'Clans',
+    (r) => ({ isEnabled: r.bool(), clans: list(r, (x) => ({ ...readClan(x), leaders: list(x, id) })), people: readPeople(r) }),
+    undefined,
+    30_000
+  )
+
+export type Clan = Awaited<ReturnType<typeof clans>>['clans'][number]
+
+/** What a role may do, in the order it arrives in. */
+export const CLAN_RIGHTS = ['motd', 'logo', 'invite', 'kick', 'promote', 'demote', 'notes', 'logs', 'score'] as const
+export type ClanRight = (typeof CLAN_RIGHTS)[number]
+
+export interface ClanRole {
+  id: number
+  /** 1 for leaders, who may do everything. */
+  rank: number
+  name: string
+  rights: ClanRight[]
+}
+
+export interface ClanMember {
+  steamId: string
+  role: number
+  joined: number
+  lastSeen: number
+  /** What the clan wrote about them. */
+  notes: string
+}
+
+export interface ClanLog {
+  time: number
+  event: string
+  args: string[]
+}
+
+export interface ClanScore {
+  time: number
+  type: number
+  score: number
+  multiplier: number
+  steamId: string
+  otherSteamId: string
+}
+
+export interface ClanDetails extends ClanSummary {
+  creator: string
+  motd: string
+  motdTime: number
+  motdAuthor: string
+  roles: ClanRole[]
+  members: ClanMember[]
+  invites: { steamId: string; recruiter: string; time: number }[]
+  /** Newest first, like the scores. */
+  logs: ClanLog[]
+  scores: ClanScore[]
+  /** Empty when the account may not read the chat. */
+  chat: { steamId: string; name: string; message: string; time: number }[]
+  people: People
+}
+
+/** Null when it's gone by now. */
+export const clanDetails = (server: ServerConnection, clanId: string) =>
+  server.call(
+    'ClanDetails',
+    (r): ClanDetails | null =>
+      r.bool()
+        ? {
+            ...readClan(r),
+            creator: id(r),
+            motd: r.string(),
+            motdTime: seconds(r),
+            motdAuthor: id(r),
+            roles: list(r, (x) => ({ id: x.int32(), rank: x.int32(), name: x.string(), rights: CLAN_RIGHTS.map((right) => (x.bool() ? right : null)).filter((right) => right !== null) })),
+            members: list(r, (x) => ({ steamId: id(x), role: x.int32(), joined: seconds(x), lastSeen: seconds(x), notes: x.string() })),
+            invites: list(r, (x) => ({ steamId: id(x), recruiter: id(x), time: seconds(x) })),
+            logs: list(r, (x) => ({ time: seconds(x), event: x.string(), args: [x.string(), x.string(), x.string(), x.string()] })),
+            scores: list(r, (x) => ({ time: seconds(x), type: x.int32(), score: x.int32(), multiplier: x.int32(), steamId: id(x), otherSteamId: id(x) })),
+            chat: list(r, (x) => ({ steamId: id(x), name: x.string(), message: x.string(), time: seconds(x) })),
+            people: readPeople(r),
+          }
+        : null,
+    (w) => w.int64(BigInt(clanId))
+  )
+
+/** A PNG. Null without one. */
+export const clanLogo = (server: ServerConnection, clanId: string) =>
+  server.call(
+    'ClanLogo',
+    (r) => {
+      const size = r.int32()
+      return size > 0 ? r.bytes(size).slice() : null
+    },
+    (w) => w.int64(BigInt(clanId)),
+    30_000
+  )
+
 // ---------- What players made ----------
 
 /** The order the game numbers them in. */

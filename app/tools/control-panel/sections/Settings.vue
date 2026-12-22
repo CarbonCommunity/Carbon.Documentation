@@ -13,7 +13,7 @@ const WHAT: Record<Permission, string> = {
   console_input: 'Run commands',
   chat_view: 'Read the chat',
   chat_input: 'Send chat messages',
-  players_view: 'See players',
+  players_view: 'See players, teams and clans',
   players_ip: 'See IP addresses',
   players_inventory: 'See and move items of players',
   entities_view: 'Look up entities',

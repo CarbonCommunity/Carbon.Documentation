@@ -25,6 +25,7 @@ export interface Sample {
 }
 
 const MAX_LOGS = 3000
+/** As many as a server keeps, unless its historysize is changed. */
 const MAX_CHAT = 1000
 const MAX_SAMPLES = 180
 
@@ -94,7 +95,6 @@ export class Session {
     this.dropMap()
     Object.assign(this.data, { ...EMPTY, info: this.data.info, infoAt: this.data.infoAt, permissions: this.data.permissions, visit: this.data.visit })
     this.logs.value = []
-    this.chat.value = []
     try {
       this.data.permissions = await calls.accountPermissions(this.link)
       this.data.visit++
@@ -196,8 +196,11 @@ export class Session {
   refreshPlugins = () => calls.plugins(this.link)
 
   async refreshChat() {
-    const messages = await calls.chatTail(this.link, 200)
-    this.chat.value = messages.map((x) => ({ ...x, id: nextId++ }))
+    const messages = await calls.chatTail(this.link, MAX_CHAT)
+    // Older servers leave out what chat plugins sent themselves, so what arrived here before stays.
+    const isIn = (seen: ChatEntry) => messages.some((x) => x.userId === seen.userId && x.channel === seen.channel && Math.abs(x.time - seen.time) <= 1)
+    const missing = this.chat.value.filter((x) => !isIn(x))
+    this.chat.value = [...messages.map((x) => ({ ...x, id: nextId++ })), ...missing].sort((a, b) => a.time - b.time).slice(-MAX_CHAT)
     return messages
   }
 

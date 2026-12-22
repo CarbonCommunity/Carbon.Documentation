@@ -1,4 +1,5 @@
 import { CONTENT_KINDS, PERMISSIONS, type ChatMessage, type LogLine, type LogType } from './calls'
+import { clanAnswers, TEAMS } from './demo/clans'
 import { CHATTER, DEMO_MODULES, DEMO_PLUGINS, LOADOUTS, LOGS, NAMES, PREFABS, type DemoItem } from './demo/content'
 import { CREATIONS } from './demo/creations'
 import { PROTOCOL, recordingFile } from './demo/recording'
@@ -117,8 +118,11 @@ export class DemoConnection extends Link {
         inventory: [...slots(MAIN, loadout.main), ...slots(BELT, loadout.belt), ...slots(WEAR, loadout.wear), ...(loadout.backpack ? [{ container: WEAR, position: BACKPACK_SLOT, shortName: 'largebackpack', id: -907422733, amount: 1 }, ...slots(BACKPACK, loadout.backpack)] : [])],
       }
     })
-    const team = this.players.slice(0, 4).map((x) => x.steamId)
-    for (const player of this.players.slice(0, 4)) player.team = team
+    for (const members of TEAMS) {
+      const team = members.map((i) => this.players[i].steamId)
+      for (const i of members) this.players[i].team = team
+    }
+    Object.assign(this.answers, clanAnswers(this.players, BOOTED))
 
     for (let i = 0; i < 160; i++) {
       const [name, shortName, type, maxHealth] = PREFABS[i % PREFABS.length]
