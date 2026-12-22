@@ -50,8 +50,8 @@ async function drop() {
     <form v-if="!entry.isDemo" class="block" @submit.prevent="save">
       <h3>Connection</h3>
       <div class="segments kind" role="group" aria-label="Kind of connection">
-        <button type="button" :aria-pressed="draft.Bridge" @click="draft.Bridge = true">Carbon’s panel</button>
-        <button type="button" :aria-pressed="!draft.Bridge" @click="draft.Bridge = false">RCON</button>
+        <button type="button" :aria-pressed="draft.Bridge" @click="draft.Bridge = true">Bridge</button>
+        <button type="button" :aria-pressed="!draft.Bridge" @click="draft.Bridge = false">WebRCON</button>
       </div>
       <ServerForm v-model="draft" />
       <button type="submit" class="button save" :disabled="!isChanged">Save</button>

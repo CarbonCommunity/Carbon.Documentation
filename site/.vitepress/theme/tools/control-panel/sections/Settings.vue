@@ -70,7 +70,7 @@ const color = computed({
           </li>
         </ul>
         <p v-if="entry.saved.Bridge" class="small-text">Set under <code>WebAccounts</code> in <code>carbon/config.webpanel.json</code>. After a change, run <code>c.webpanel.loadcfg</code>. That disconnects everyone from the panel once.</p>
-        <p v-else class="small-text">This is all RCON can do.</p>
+        <p v-else class="small-text">This is all WebRCON can do.</p>
       </section>
 
       <section class="block" aria-labelledby="traffic">

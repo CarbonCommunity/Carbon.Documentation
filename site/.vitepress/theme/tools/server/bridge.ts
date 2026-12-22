@@ -5,7 +5,7 @@ import type { Writer } from './types'
 /** Carbon's own panel connection: binary messages, every feature. */
 export class BridgeConnection extends SocketLink {
   readonly kind = 'bridge'
-  protected readonly noGreeting = 'It connected, but didn’t answer like Carbon’s panel. This may be the RCON port, or the server is still starting.'
+  protected readonly noGreeting = 'It connected, but didn’t answer like Bridge. This may be the WebRCON port, or the server is still starting.'
 
   /** Any account may ask this, so an answer means the panel is there. */
   protected greet() {

@@ -60,11 +60,11 @@ onUnmounted(cancel)
       <legend class="sr-only">Kind of connection</legend>
       <label :class="{ picked: target.Bridge }">
         <input v-model="target.Bridge" type="radio" name="kind" :value="true" />
-        <span><b>Carbon’s panel</b>Everything: plugins, permissions, inventories, entities, the profiler and the map. Needs Carbon on the server.</span>
+        <span><b>Bridge</b>Everything: plugins, permissions, inventories, entities, the profiler and the map. Needs Carbon on the server.</span>
       </label>
       <label :class="{ picked: !target.Bridge }">
         <input v-model="target.Bridge" type="radio" name="kind" :value="false" />
-        <span><b>RCON</b>Console, chat and the player list. Works on any Rust server with web RCON.</span>
+        <span><b>WebRCON</b>Console, chat and the player list. Works on any Rust server that has it on.</span>
       </label>
     </fieldset>
 

@@ -16,7 +16,7 @@ const warnings = computed(() => warningsFor(model.value))
       <input v-model.trim="model.Address" class="field" required :placeholder="model.Bridge ? '1.2.3.4:28507' : '1.2.3.4:28016'" autocomplete="off" autocapitalize="off" spellcheck="false" />
     </label>
     <div class="labeled">
-      <label for="server-password">{{ model.Bridge ? 'Password of your panel account' : 'RCON password' }}</label>
+      <label for="server-password">{{ model.Bridge ? 'Password of your panel account' : 'WebRCON password' }}</label>
       <span class="secret">
         <input id="server-password" v-model="model.Password" class="field" required :type="isVisible ? 'text' : 'password'" autocomplete="off" />
         <button type="button" class="button small" :aria-pressed="isVisible" @click="isVisible = !isVisible"><EyeOff v-if="isVisible" :size="15" /><Eye v-else :size="15" /> {{ isVisible ? 'Hide' : 'Show' }}</button>

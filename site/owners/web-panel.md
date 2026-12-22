@@ -121,5 +121,5 @@ A wrong password and a closed port look the same in the browser. Check in this o
 
 1. `c.webpanel.connected` in the server console prints `True`. If not, look for `WebControlPanel couldn't start:` in the log. The reason follows it, most often `The server port isn't set in the config`.
 2. The port is open in the firewall, for TCP. With SSH it doesn't need to be.
-3. You used this port and not the one for RCON.
+3. You used this port and not the one for WebRCON.
 4. After many quick attempts, wait a few seconds. More than five in five seconds from one address are dropped.

@@ -92,7 +92,7 @@ async function send() {
           Sent as <b :style="{ color: entry.saved.ChatColor }">{{ entry.saved.ChatUsername }}</b
           >. <button type="button" class="link" @click="open('settings')">Change</button>
         </template>
-        <template v-else>RCON always sends as SERVER.</template>
+        <template v-else>WebRCON always sends as SERVER.</template>
         <span v-if="text.length > SAFE_LENGTH" role="status">{{ ' ' }}{{ text.length }} characters. Some Carbon versions cut off after {{ SAFE_LENGTH }}.</span>
       </p>
     </form>

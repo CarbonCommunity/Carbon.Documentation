@@ -71,7 +71,7 @@ const facts = computed(() => {
           <p v-if="!isBooting" class="small-text updated">Updated {{ duration(Math.max(0, Math.round((now - session.data.infoAt) / 1000))) }} ago</p>
         </section>
         <p v-if="!entry.saved.Bridge" class="block muted">
-          RCON gives you the console, chat and players. For the rest, turn on Carbon’s panel on the server and switch to it in <button type="button" class="link" @click="open('settings')">Settings</button>.
+          WebRCON gives you the console, chat and players. For the rest, turn on Carbon’s web panel on the server and switch to Bridge in <button type="button" class="link" @click="open('settings')">Settings</button>.
         </p>
       </div>
       <section v-if="hasMap" class="map" aria-label="Map">

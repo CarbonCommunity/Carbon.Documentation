@@ -25,7 +25,7 @@ const warnings = computed(() => warningsFor(props.saved))
         <span class="command"><code>c.webpanel.connected</code><CopyButton text="c.webpanel.connected" /></span>
       </li>
       <li>
-        Port {{ port ?? '28507' }} is the panel’s own port, not the RCON or the game port. If it isn’t:
+        Port {{ port ?? '28507' }} is the Bridge port, not the WebRCON or the game port. If it isn’t:
         <span class="command"><code>c.webpanel.setport {{ port ?? '28507' }}</code><CopyButton :text="`c.webpanel.setport ${port ?? '28507'}`" /></span>
       </li>
       <li>The port is open for TCP in the firewall and at your host.</li>

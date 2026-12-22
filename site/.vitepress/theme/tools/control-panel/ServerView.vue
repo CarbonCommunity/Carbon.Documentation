@@ -80,7 +80,7 @@ onUnmounted(() => removeEventListener('keydown', onKey))
         <span v-else-if="state.status === 'online' && isBooting" class="tag warn">Starting</span>
         <span v-else-if="state.status === 'online'" class="tag good">Online</span>
         <span v-else-if="state.status === 'reconnecting'" class="tag warn">Reconnecting</span>
-        <span v-if="!entry.saved.Bridge" class="tag" title="Only the console, chat and players">RCON</span>
+        <span v-if="!entry.saved.Bridge" class="tag" title="Only the console, chat and players">WebRCON</span>
       </div>
       <p v-if="isShown && info && !isBooting" class="live numbers">
         <span
