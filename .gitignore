@@ -6,3 +6,11 @@ site/.vitepress/cache
 site/.vitepress/dist
 site/.vitepress/.temp
 .vs
+generator/DepotDownloader
+generator/server/*
+!generator/server/.gitkeep
+!generator/server/carbon
+generator/server/carbon/*
+!generator/server/carbon/plugins
+generator/server/carbon/plugins/*
+!generator/server/carbon/plugins/CodeGen.cs

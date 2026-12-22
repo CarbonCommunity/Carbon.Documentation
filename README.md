@@ -21,6 +21,7 @@ npm run build    # site/.vitepress/dist
 | `site/.vitepress/theme/nav.ts` | Sidebars, menus and which pages belong together |
 | `site/.vitepress/redirects.ts` | Old addresses and where they lead |
 | `data/` | What the pages are made from. Written by the two scripts below, never by hand. |
+| `generator/` | Plugin that runs on a Rust server and writes the public metadata at api.carbonmod.gg |
 | `sync/` | Reads modules, commands, config, events and the API out of Carbon's source |
 
 ## Updating the data
