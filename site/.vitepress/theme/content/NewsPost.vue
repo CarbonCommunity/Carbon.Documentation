@@ -102,7 +102,7 @@ onBeforeUnmount(() => watcher?.disconnect())
   height: calc(100% + 96px);
   max-width: none;
   object-fit: cover;
-  filter: blur(14px);
+  filter: blur(5px);
   opacity: 0.62;
   mask-image: linear-gradient(#000 35%, transparent 90%);
 }

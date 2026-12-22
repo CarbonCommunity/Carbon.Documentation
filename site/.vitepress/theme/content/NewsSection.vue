@@ -36,7 +36,7 @@ defineProps<{ scene?: string }>()
   border-radius: 0;
   object-fit: cover;
   object-position: center 30%;
-  filter: blur(16px) saturate(0.55);
+  filter: blur(4px) saturate(0.55);
   opacity: 0.42;
   mask-image: linear-gradient(transparent, transparent 48px, #000 208px, #000 calc(100% - 208px), transparent calc(100% - 48px));
 }
