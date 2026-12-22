@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitepress'
+import { writeFeed } from './feed'
 import { devRedirects, writeRedirects } from './redirects'
 import { headScript } from './theme/lib/prefs'
 
@@ -37,7 +38,8 @@ export default defineConfig({
   markdown: {
     theme: { light: 'vesper', dark: 'vesper' },
     image: { lazyLoading: true },
-    languageAlias: { console: 'ansi' },
+    // Server commands and output. Has no grammar, only a name.
+    languages: [{ name: 'console', scopeName: 'source.console', patterns: [], repository: {} }],
   },
   themeConfig: {
     // Only for the index it builds. The search window is our own.
@@ -56,5 +58,6 @@ export default defineConfig({
   },
   async buildEnd(site) {
     await writeRedirects(site.outDir)
+    await writeFeed(site, hostname)
   },
 })
