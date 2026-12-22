@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { Pause, PersonStanding, Play } from '@lucide/vue'
+import { FolderCog, Pause, PersonStanding, Play } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import FolderPicker from '../../rust-files/FolderPicker.vue'
 import { useRustFiles } from '../../rust-files/use-rust-files'
 import { number, plural } from '../format'
 import { nameOfItem } from '../items'
+import { usePanel } from '../panel'
 import { messageOf } from '../toasts'
 import { FigureView } from './figure-view'
 
 /** A player in 3D with their clothes on, out of the Rust files on this computer. */
 const props = defineProps<{ steamId: string; name: string; /** Short names of what they wear, null while that isn't known. */ clothing: string[] | null; /** Shows what is on their back. */ isTurned?: boolean }>()
 
+const { open } = usePanel()
 /** The next player is often one click away. */
 const files = useRustFiles(30_000)
 const { client, library, step, folder, found, indexed, error } = files
@@ -112,6 +114,7 @@ function drag(event: PointerEvent) {
       @keydown.left.prevent="view?.turn(-24)"
       @keydown.right.prevent="view?.turn(24)"
     />
+    <button v-if="library" type="button" class="folder" aria-label="Change Rust’s folder" title="Change Rust’s folder" @click="open('settings', 'files')"><FolderCog :size="15" /></button>
     <button v-if="isShown" type="button" class="pause" :aria-label="isPaused ? 'Play the animation' : 'Pause the animation'" :title="isPaused ? 'Play' : 'Pause'" @click="isPaused = !isPaused"><component :is="isPaused ? Play : Pause" :size="15" /></button>
     <div v-if="problem" class="state" role="alert">
       <p>The figure couldn’t be drawn. {{ problem }}</p>
@@ -163,7 +166,8 @@ canvas:active {
   cursor: grabbing;
 }
 
-.pause {
+.pause,
+.folder {
   position: absolute;
   right: 0;
   bottom: 4px;
@@ -175,7 +179,12 @@ canvas:active {
   color: var(--faint);
 }
 
-.pause:hover {
+.folder {
+  right: 32px;
+}
+
+.pause:hover,
+.folder:hover {
   color: var(--text);
 }
 

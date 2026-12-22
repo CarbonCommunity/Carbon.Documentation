@@ -1,14 +1,17 @@
 <script setup lang="ts">
+import { FolderCog } from '@lucide/vue'
 import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch, computed } from 'vue'
 import FolderPicker from '../../rust-files/FolderPicker.vue'
 import { useRustFiles } from '../../rust-files/use-rust-files'
 import { number } from '../format'
+import { usePanel } from '../panel'
 import { messageOf } from '../toasts'
 import { PrefabView, type PrefabPart, type Size } from './prefab-view'
 
 /** An entity in 3D, out of the Rust files on this computer. Shows a picture of it until then, or when there is no model. */
 const props = defineProps<{ parts: PrefabPart[]; name: string; prefabId: number }>()
 
+const { open } = usePanel()
 /** The next entity is often one click away. */
 const files = useRustFiles(30_000)
 const { client, library, step, folder, found, indexed, error } = files
@@ -98,6 +101,7 @@ const metres = (value: number) => (value < 10 ? value.toFixed(1) : Math.round(va
       @keydown.left.prevent="view?.turn(-0.3)"
       @keydown.right.prevent="view?.turn(0.3)"
     />
+    <button v-if="library" type="button" class="folder" aria-label="Change Rust’s folder" title="Change Rust’s folder" @click="open('settings', 'files')"><FolderCog :size="15" /></button>
     <div v-if="isLoading || step" class="loading" role="status">
       <div class="bar"><i :style="{ transform: `scaleX(${progress.part})` }" /></div>
       <p v-if="!isShown" class="numbers">{{ progress.text }}</p>
@@ -188,6 +192,22 @@ img.waiting {
   background: var(--ember);
   transform-origin: left;
   transition: transform 0.2s;
+}
+
+.folder {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: rgb(255 255 255 / 0.6);
+}
+
+.folder:hover {
+  color: #fff;
 }
 
 .note {

@@ -1,4 +1,4 @@
-import { onScopeDispose, ref, shallowRef } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef } from 'vue'
 import { AssetClient } from './client'
 import { folderFromFileList, forgetFolder, pickWithDirectoryPicker, rememberedFolder, validate, type PickedFolder, type RememberedFolder } from './folder'
 import type { LibraryInfo } from './library'
@@ -21,7 +21,9 @@ const remembered = shallowRef<RememberedFolder | null>(null)
 const client = shallowRef<AssetClient | null>(null)
 
 /** Files picked in a browser that can't remember folders: they last until the page is reloaded. */
-let held: PickedFolder | null = null
+const held = shallowRef<PickedFolder | null>(null)
+/** The name of the folder that is open, or would be once a page needs it. */
+const known = computed(() => folder.value || remembered.value?.name || held.value?.name || '')
 /** Goes up whenever a folder is opened or closed, so a slower one before it can't win. */
 let opening = 0
 let openName = ''
@@ -79,7 +81,7 @@ async function open(picked: PickedFolder) {
     if (current !== opening) return
     openName = picked.name
     remembered.value = null
-    held = picked
+    held.value = picked
     step.value = null
     library.value = info
   } catch (ex) {
@@ -110,37 +112,38 @@ async function reopen() {
 async function forget() {
   close()
   remembered.value = null
-  held = null
+  held.value = null
   await forgetFolder()
 }
 
-/** Opens the folder of last time, when that needs no click. */
-async function wake() {
+/** Finds the folder of last time, and opens it when that needs no click. */
+async function wake(isOpening: boolean) {
   const current = opening
   const value = await rememberedFolder()
   if (current !== opening || users === 0 || client.value || step.value) return
   if (value) {
     remembered.value = value
-    if (value.granted) await reopen()
-  } else if (held) {
-    await open(held)
+    if (isOpening && value.granted) await reopen()
+  } else if (isOpening && held.value) {
+    await open(held.value)
   }
 }
 
 /**
  * Uses the folder for as long as the calling component lives. The workers hold on to a lot of memory, so
- * they stop when nothing uses them anymore, `linger` milliseconds later.
+ * they stop when nothing uses them anymore, `linger` milliseconds later. Without `isOpening` a folder that
+ * isn't open yet stays closed.
  */
-export function useRustFiles(linger = 0) {
+export function useRustFiles(linger = 0, isOpening = true) {
   users++
   clearTimeout(resting)
-  if (!client.value && !step.value) void wake()
+  if (!client.value && !step.value) void wake(isOpening)
   onScopeDispose(() => {
     if (--users > 0) return
     if (linger) resting = setTimeout(close, linger)
     else close()
   })
-  return { folder, step, found, indexed, library, error, remembered, client, pick, pickFromInput, reopen, forget }
+  return { folder, step, found, indexed, library, known, error, remembered, client, pick, pickFromInput, reopen, forget }
 }
 
 export type RustFiles = ReturnType<typeof useRustFiles>

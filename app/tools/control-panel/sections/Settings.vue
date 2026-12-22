@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { PERMISSIONS, type Permission } from '../../server/calls'
+import GameFolder from '../GameFolder.vue'
 import ServerSettings from '../ServerSettings.vue'
 import { bytes, number } from '../format'
 import { usePanel } from '../panel'
 
-const { entry, session, can } = usePanel()
+const { entry, session, detail, can } = usePanel()
 const traffic = computed(() => session.link.traffic)
 
 const WHAT: Record<Permission, string> = {
@@ -63,6 +64,8 @@ const color = computed({
           >: Restarting in five minutes
         </p>
       </section>
+
+      <GameFolder :is-wanted="detail === 'files'" />
 
       <section class="block" aria-labelledby="account">
         <h3 id="account">What your account may do</h3>
