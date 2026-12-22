@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { httpVersion, isBlocked, usesRelay, warningsFor, type Target } from './address'
+import { usesPassword, usesRelay, warningsFor, type Target } from './address'
 import CopyButton from '../../content/CopyButton.vue'
 
 /** What to look at when a server can't be reached. The browser doesn't say why, so this lists what it can be. */
@@ -16,7 +16,6 @@ const warnings = computed(() => warningsFor(props.saved))
     <p role="alert">{{ reason }}</p>
 
     <p v-for="warning in warnings" :key="warning" class="warning">{{ warning }}</p>
-    <p v-if="isBlocked(saved)"><a class="link" :href="httpVersion()">Open this page on http</a></p>
 
     <h3>Check these on the server</h3>
     <ol v-if="usesRelay(saved)">
@@ -25,7 +24,8 @@ const warnings = computed(() => warningsFor(props.saved))
         <span class="command"><code>c.webpanel.setrelay</code><CopyButton text="c.webpanel.setrelay" /></span>
       </li>
       <li>The ID is the same as the one you typed.</li>
-      <li>The password is the one in <code>carbon/config.webpanel.json</code>. Upper and lower case count.</li>
+      <li v-if="usesPassword(saved)">The password is the one in <code>carbon/config.webpanel.json</code>. Upper and lower case count.</li>
+      <li v-else>Carbon is up to date. Older ones still have a password, which you can enter below the address.</li>
       <li>The server can open connections to <code>panel.carbon-relay.workers.dev</code> on port 443.</li>
       <li>Carbon is new enough to have the relay. If it doesn’t know the command above, update it.</li>
     </ol>
@@ -39,7 +39,8 @@ const warnings = computed(() => warningsFor(props.saved))
         <span class="command"><code>c.webpanel.setport {{ port ?? '28507' }}</code><CopyButton :text="`c.webpanel.setport ${port ?? '28507'}`" /></span>
       </li>
       <li>The port is open for TCP in the firewall and at your host.</li>
-      <li>The password is the one in <code>carbon/config.webpanel.json</code>. Upper and lower case count.</li>
+      <li v-if="usesPassword(saved)">The password is the one in <code>carbon/config.webpanel.json</code>. Upper and lower case count.</li>
+      <li v-else>Carbon is up to date. Older ones still have a password, which you can enter below the address.</li>
     </ol>
     <ol v-else>
       <li>The server starts with <code>+rcon.web 1</code> and a <code>+rcon.password</code>.</li>

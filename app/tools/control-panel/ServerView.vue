@@ -4,6 +4,7 @@ import { computed, nextTick, onMounted, onUnmounted, useTemplateRef, watch } fro
 import { nameOf, stateOf, useServers, type ServerEntry } from '../server/servers'
 import ConnectionHelp from './ConnectionHelp.vue'
 import ServerSettings from './ServerSettings.vue'
+import SignIn from './SignIn.vue'
 import SessionView from './SessionView.vue'
 import { number } from './format'
 import { useNow, usePoll } from './panel'
@@ -27,7 +28,7 @@ const slug = computed(() => slugOf(props.entry, list))
 /** Known data stays on screen while the connection comes back. */
 const isShown = computed(() => (state.value.status === 'online' || state.value.status === 'reconnecting') && session.value !== null)
 const permissions = computed(() => session.value?.data.permissions ?? null)
-const sections = computed(() => SECTIONS.filter((x) => (!x.needsBridge || props.entry.saved.Bridge) && (x.needs.length === 0 || x.needs.some((name) => permissions.value?.[name]))))
+const sections = computed(() => SECTIONS.filter((x) => (!x.needsBridge || props.entry.saved.Bridge) && (!x.needsOwner || session.value?.link.account?.value?.isOwner) && (x.needs.length === 0 || x.needs.some((name) => permissions.value?.[name]))))
 const current = computed(() => sections.value.find((x) => x.id === place.section))
 /** A new connection starts every section over, except the 3D map: that takes long to load and carries on by itself. */
 const keyOf = (section: Section) => (section.id === 'map' ? section.id : `${section.id} ${session.value?.data.visit}`)
@@ -79,6 +80,7 @@ onUnmounted(() => removeEventListener('keydown', onKey))
         <span v-if="entry.isDemo" class="tag ember">Demo</span>
         <span v-else-if="state.status === 'online' && isBooting" class="tag warn">Starting</span>
         <span v-else-if="state.status === 'online'" class="tag good">Online</span>
+        <span v-else-if="state.status === 'signin'" class="tag warn">Not signed in</span>
         <span v-else-if="state.status === 'reconnecting'" class="tag warn">Reconnecting</span>
         <span v-if="!entry.saved.Bridge" class="tag" title="Only the console, chat and players">WebRCON</span>
       </div>
@@ -98,7 +100,7 @@ onUnmounted(() => removeEventListener('keydown', onKey))
         <template v-if="secondsLeft">The connection was lost. Next try in {{ secondsLeft }}s.</template>
         <template v-else>The connection was lost. Trying again.</template>
         What you see is from before.
-        <template v-if="state.attempt > 3">If it’s running, its address or password may have changed.</template>
+        <template v-if="state.attempt > 3">If it’s running, its address may have changed.</template>
       </span>
       <button type="button" class="button small" @click="connect(entry)">Try now</button>
       <button type="button" class="button small quiet" @click="disconnect(entry)">Stop</button>
@@ -125,9 +127,12 @@ onUnmounted(() => removeEventListener('keydown', onKey))
       <Notice v-if="state.status === 'connecting'" title="Connecting" :text="entry.saved.Address" is-loading>
         <button type="button" class="button" @click="disconnect(entry)">Cancel</button>
       </Notice>
+      <SignIn v-else-if="state.status === 'signin'" :state="state" @answer="(answer) => entry.connection?.signIn?.(answer)">
+        <button type="button" class="button quiet" @click="disconnect(entry)">Cancel</button>
+      </SignIn>
       <ConnectionHelp v-else-if="state.status === 'failed'" :saved="entry.saved" :reason="state.reason">
         <button type="button" class="button primary" @click="connect(entry)">Try again</button>
-        <a class="button" :href="hashOf(slug, 'settings')" target="_self">Change the address or password</a>
+        <a class="button" :href="hashOf(slug, 'settings')" target="_self">Change the connection</a>
       </ConnectionHelp>
       <Notice v-else title="Not connected" :text="entry.saved.Address">
         <button type="button" class="button primary" @click="connect(entry)">Connect</button>

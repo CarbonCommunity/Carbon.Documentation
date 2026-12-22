@@ -12,7 +12,10 @@ const LAST_KEY = 'rcon-lastserver'
 export interface SavedServer {
   /** Its ID when it goes through the relay. */
   Address: string
+  /** For WebRCON, and for Bridge on a Carbon from before signing in with Steam. Empty otherwise. */
   Password: string
+  /** Made from the server's key. Another server at the same address has another one. */
+  ServerId: string
   LogsFilter: string | null
   /** Newest first. */
   CommandHistory: string[]
@@ -68,6 +71,7 @@ function complete(saved: Partial<SavedServer>): SavedServer {
     ...saved,
     Address: saved.Address ?? '',
     Password: saved.Password ?? '',
+    ServerId: saved.ServerId ?? '',
     LogsFilter: saved.LogsFilter ?? null,
     CommandHistory: saved.CommandHistory ?? [],
     AutoConnect: saved.AutoConnect ?? false,
@@ -159,11 +163,22 @@ function attach(entry: ServerEntry, connection: ServerLink) {
     const { hostname } = readServerInfo(reader)
     if (hostname) entry.saved.CachedHostname = hostname
   })
+  if (!(connection instanceof BridgeConnection)) return
+  scope.run(() =>
+    watch(
+      connection.state,
+      ({ status }) => {
+        if (connection.isPasswordObsolete) entry.saved.Password = ''
+        if (status === 'online' && connection.serverId) entry.saved.ServerId = connection.serverId
+      },
+      { immediate: true }
+    )
+  )
 }
 
 /** Opens a connection without putting the server in the list. */
-export function openConnection(saved: Pick<SavedServer, 'Address' | 'Password' | 'Secure' | 'Bridge' | 'Relay'>): ServerLink {
-  const target = { address: saved.Address, password: saved.Password, secure: saved.Secure }
+export function openConnection(saved: Pick<SavedServer, 'Address' | 'Password' | 'Secure' | 'Bridge' | 'Relay'> & { ServerId?: string }): ServerLink {
+  const target = { address: saved.Address, password: saved.Password, secure: saved.Secure, serverId: saved.ServerId }
   const connection = !saved.Bridge ? new RconConnection(target) : saved.Relay ? new RelayConnection(target) : new BridgeConnection(target)
   connection.open()
   return connection

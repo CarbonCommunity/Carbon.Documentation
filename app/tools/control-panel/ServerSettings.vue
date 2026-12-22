@@ -35,7 +35,7 @@ function save() {
 async function drop() {
   const answer = await ask({
     title: `Remove ${nameOf(props.entry)}?`,
-    text: 'This takes the address and password out of this browser. Nothing on the server changes.',
+    text: 'This takes it out of this browser. Nothing on the server changes.',
     confirm: 'Remove',
     isDangerous: true,
   })

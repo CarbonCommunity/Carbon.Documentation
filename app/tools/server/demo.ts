@@ -1,3 +1,4 @@
+import { shallowRef } from 'vue'
 import { CONTENT_KINDS, PERMISSIONS, type ChatMessage, type LogLine, type LogType } from './calls'
 import { clanAnswers, TEAMS } from './demo/clans'
 import { CHATTER, DEMO_MODULES, DEMO_PLUGINS, LOADOUTS, LOGS, NAMES, type DemoItem } from './demo/content'
@@ -7,7 +8,7 @@ import { PROTOCOL, recordingFile } from './demo/recording'
 import { FLOOR, HEIGHT, IMAGE_SIZE, MONUMENTS, RESOLUTION, WORLD_SIZE, heightAt, mapImage, terrainBytes } from './demo/world'
 import { CallError, Link } from './link'
 import { BinaryReader, BinaryWriter, prefabId, rpcId } from './protocol'
-import type { Reader, Writer } from './types'
+import type { Reader, SignedIn, Writer } from './types'
 
 interface DemoPlayer {
   steamId: bigint
@@ -60,6 +61,7 @@ function spot() {
  */
 export class DemoConnection extends Link {
   readonly kind = 'demo'
+  readonly account = shallowRef<SignedIn | null>({ steamId: '76561198000000001', name: 'You', isOwner: true })
 
   private readonly timers: ReturnType<typeof setTimeout>[] = []
   private nextAnswer = 0
@@ -79,6 +81,11 @@ export class DemoConnection extends Link {
   private recordings = [
     { name: 'profile-2026_12_21_204114', size: 84_113, time: now() - 61_200, duration: 30 },
     { name: 'profile-2026_12_19_181502', size: 212_874, time: now() - 240_500, duration: 120 },
+  ]
+  private accounts = [
+    { steamId: '76561198000000001', name: 'You', isOwner: true, devices: [{ name: 'This browser', lastUsed: now() }], allowed: PERMISSIONS.map(() => true) },
+    { steamId: '76561198000000002', name: 'Mia', isOwner: false, devices: [{ name: 'Firefox on Linux', lastUsed: now() - 7_400 }, { name: 'Safari on iOS', lastUsed: now() - 190_000 }], allowed: PERMISSIONS.map((x) => /^(console_view|chat_|players_|map_)/.test(x)) },
+    { steamId: '76561198000000003', name: 'Jonas', isOwner: false, devices: [], allowed: PERMISSIONS.map((x) => /^(chat_|content_)/.test(x)) },
   ]
   private recordingSince: number | null = null
   private framerate = 58
@@ -387,6 +394,37 @@ export class DemoConnection extends Link {
 
   private readonly answers: Record<string, Answer> = {
     AccountPermissions: (w) => PERMISSIONS.forEach(() => w.bool(true)),
+    Accounts: (w) =>
+      writeList(w, this.accounts, (_, x) => {
+        w.string(x.steamId)
+        w.string(x.name)
+        w.bool(x.isOwner)
+        w.bool(x.isOwner)
+        writeList(w, x.devices, (_writer, device) => {
+          w.string(device.name)
+          w.int32(device.lastUsed)
+        })
+        writeList(w, x.allowed, (_writer, isAllowed) => w.bool(isAllowed))
+      }),
+    SaveAccount: (w, r) => {
+      const [steamId, name] = [r.string(), r.string()]
+      const allowed = Array.from({ length: r.int32() }, () => r.bool())
+      const known = this.accounts.find((x) => x.steamId === steamId)
+      if (known?.isOwner) return w.string("That's the owner, who can do everything already.")
+      if (known) Object.assign(known, { name: name || steamId, allowed })
+      else this.accounts.push({ steamId, name: name || steamId, isOwner: false, devices: [], allowed })
+      w.string('')
+    },
+    RemoveAccount: (w, r) => {
+      const steamId = r.string()
+      this.accounts = this.accounts.filter((x) => x.steamId !== steamId)
+      w.string('')
+    },
+    SignOutAccount: (w, r) => {
+      const steamId = r.string()
+      for (const x of this.accounts) if (x.steamId === steamId) x.devices = []
+      w.string('')
+    },
     ServerInfo: (w) => {
       const online = this.online.length
       const minutes = Math.floor((now() * 0.6) % 1440)

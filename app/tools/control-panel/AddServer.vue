@@ -4,8 +4,10 @@ import { computed, nextTick, onUnmounted, reactive, ref, shallowRef, useTemplate
 import CopyButton from '../../content/CopyButton.vue'
 import { openConnection, useServers } from '../server/servers'
 import type { ServerLink } from '../server/types'
+import { BridgeConnection } from '../server/bridge'
 import ConnectionHelp from './ConnectionHelp.vue'
 import ServerForm from './ServerForm.vue'
+import SignIn from './SignIn.vue'
 import { cleanAddress, usesRelay } from './address'
 import { go, hashOf, slugOf } from './route'
 
@@ -16,6 +18,11 @@ const target = reactive({ Address: '', Password: '', Secure: false, Bridge: true
 const commands = computed(() => [target.Relay ? 'c.webpanel.setrelay true' : `c.webpanel.setport ${PORT}`, 'c.webpanel.setenabled true'])
 const connection = shallowRef<ServerLink | null>(null)
 const failure = ref('')
+/** Steam's part, while the server doesn't know this browser. */
+const signIn = computed(() => {
+  const state = connection.value?.state.value
+  return state?.status === 'signin' ? state : null
+})
 const help = useTemplateRef('help')
 
 function connect() {
@@ -27,6 +34,8 @@ function connect() {
 
 function keep(link?: ServerLink) {
   connection.value = null
+  if (link instanceof BridgeConnection && link.isPasswordObsolete) target.Password = ''
+  // RCON's password stays behind when someone changes their mind.
   const entry = add({ ...target }, link)
   go([slugOf(entry, list), 'overview'])
 }
@@ -40,6 +49,7 @@ watch(
   () => connection.value?.state.value,
   (state) => {
     if (state?.status === 'online') keep(connection.value!)
+    if (state?.status === 'signin') void nextTick(() => help.value?.scrollIntoView({ block: 'center' }))
     if (state?.status === 'failed') {
       failure.value = state.reason
       connection.value = null
@@ -82,21 +92,29 @@ onUnmounted(cancel)
       </div>
       <p v-if="target.Relay">The console then prints <code>Connected to the relay</code> and the ID of your server.</p>
       <p v-else>The console then prints <code>Started Carbon.Bridge on port {{ PORT }} (WebControlPanel)</code>.</p>
-      <p>Your password is in <code>carbon/config.webpanel.json</code>, under <code>WebAccounts</code>, next to <code>Password</code>. Carbon makes a random one the first time it starts.</p>
+      <p>If the server is yours, also say who you are, with the 17 digits of your Steam ID. If you don’t know it, connect and sign in first, and this page tells you the whole command. Everyone else gets an account from you in the panel.</p>
+      <div class="command">
+        <code>c.webpanel.setowner 7656119…</code><CopyButton text="c.webpanel.setowner " />
+      </div>
     </section>
 
     <form @submit.prevent="connect">
       <h2>Connect to it</h2>
       <ServerForm v-model="target" is-reach-picked />
-      <p class="small-text">Both are saved in this browser only. <template v-if="!usesRelay(target)">Your browser talks to the server directly, nothing goes through carbonmod.gg.</template></p>
+      <p class="small-text">This is saved in this browser only. <template v-if="!usesRelay(target)">Your browser talks to the server directly, nothing goes through carbonmod.gg.</template></p>
       <div class="actions">
         <button v-if="connection" type="button" class="button" @click="cancel">Cancel</button>
         <button v-else type="submit" class="button primary">Connect</button>
-        <span v-if="connection" role="status" class="muted">Connecting to {{ target.Address }}</span>
+        <span v-if="connection && !signIn" role="status" class="muted">Connecting to {{ target.Address }}</span>
       </div>
     </form>
 
-    <div v-if="failure" ref="help" class="help">
+    <div v-if="signIn" ref="help" class="help">
+      <SignIn :state="signIn" @answer="(answer) => connection?.signIn?.(answer)">
+        <button type="button" class="button quiet" @click="keep(connection!)">Save it for later</button>
+      </SignIn>
+    </div>
+    <div v-else-if="failure" ref="help" class="help">
       <ConnectionHelp :saved="target" :reason="failure">
         <button type="button" class="button" @click="keep()">Save it anyway</button>
       </ConnectionHelp>
@@ -194,6 +212,10 @@ section code {
   padding: 4px 6px 4px 14px;
   border-radius: var(--radius);
   background: var(--bg-sunken);
+}
+
+.help {
+  margin-top: 28px;
 }
 
 .help :deep(section) {

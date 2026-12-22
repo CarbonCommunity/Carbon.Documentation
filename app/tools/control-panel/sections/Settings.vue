@@ -1,39 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { PERMISSIONS, type Permission } from '../../server/calls'
+import { PERMISSIONS, signOut } from '../../server/calls'
 import GameFolder from '../GameFolder.vue'
 import ServerSettings from '../ServerSettings.vue'
 import { bytes, number } from '../format'
 import { usePanel } from '../panel'
+import { WHAT } from '../rights'
 
 const { entry, session, detail, can } = usePanel()
+const account = computed(() => session.link.account?.value)
 const traffic = computed(() => session.link.traffic)
-
-const WHAT: Record<Permission, string> = {
-  console_view: 'Read the console',
-  console_input: 'Run commands',
-  chat_view: 'Read the chat',
-  chat_input: 'Send chat messages',
-  players_view: 'See players, teams and clans',
-  players_ip: 'See IP addresses',
-  players_inventory: 'See and move items of players',
-  entities_view: 'Look up entities',
-  entities_edit: 'Change and kill entities',
-  permissions_view: 'See permissions',
-  permissions_edit: 'Change permissions',
-  profiler_view: 'See recordings',
-  profiler_load: 'Open recordings',
-  profiler_edit: 'Record and delete recordings',
-  plugins_view: 'See plugins',
-  plugins_edit: 'Load and unload plugins',
-  map_view: 'See the map',
-  map_entities: 'See players on the map',
-  map_terrain: 'See the 3D terrain',
-  map_data: 'See what stands on the 3D map',
-  draw_ui: 'Show interfaces from the Layout Designer',
-  content_view: 'See signs, photos and more that players made',
-  content_edit: 'Remove what players made',
-}
 
 /** The game takes any color its text tags know. The picker only does six digits. */
 const color = computed({
@@ -69,12 +45,18 @@ const color = computed({
 
       <section class="block" aria-labelledby="account">
         <h3 id="account">What your account may do</h3>
+        <p v-if="account" class="who">
+          <span>Signed in as <b>{{ account.name }}</b> <span class="muted numbers">{{ account.steamId }}</span></span>
+          <button v-if="!entry.isDemo" type="button" class="button small" @click="signOut(session.link)">Sign out</button>
+        </p>
         <ul>
           <li v-for="name in PERMISSIONS" :key="name" :class="{ no: !can(name) }">
             {{ WHAT[name] }}<span class="tag" :class="can(name) ? 'good' : ''">{{ can(name) ? 'Yes' : 'No' }}</span>
           </li>
         </ul>
-        <p v-if="entry.saved.Bridge" class="small-text">Set under <code>WebAccounts</code> in <code>carbon/config.webpanel.json</code>. After a change, run <code>c.webpanel.loadcfg</code>. That disconnects everyone from the panel once.</p>
+        <p v-if="account?.isOwner" class="small-text">You’re the owner. What others may do is under <b>Accounts</b>.</p>
+        <p v-else-if="account" class="small-text">The owner of the server decides this.</p>
+        <p v-else-if="entry.saved.Bridge" class="small-text">Set under <code>WebAccounts</code> in <code>carbon/config.webpanel.json</code>. This Carbon is older: update it to sign in with Steam and manage accounts here.</p>
         <p v-else class="small-text">This is all WebRCON can do.</p>
       </section>
 
@@ -113,6 +95,14 @@ const color = computed({
 
 .color {
   padding: 3px;
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
 }
 
 .preview {

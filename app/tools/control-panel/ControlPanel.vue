@@ -42,7 +42,7 @@ usePoll(() => {
     <ServerView v-if="entry" :key="entry.key" :entry="entry" />
     <Notice v-else-if="place.server === 'demo'" title="Starting the demo server" is-loading />
     <AddServer v-else-if="place.server === 'add'" />
-    <Notice v-else-if="place.server" title="This server isn’t in your list" :text="`${place.server} isn’t saved in this browser. The address in a link doesn’t bring the password with it.`">
+    <Notice v-else-if="place.server" title="This server isn’t in your list" :text="`${place.server} isn’t saved in this browser. Add it there first, then the link works.`">
       <button type="button" class="button primary" @click="go([])">All servers</button>
     </Notice>
     <ServerList v-else />

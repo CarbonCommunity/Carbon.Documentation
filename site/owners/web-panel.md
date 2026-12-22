@@ -12,9 +12,12 @@ Console, chat, players, plugins and a map of your server, from any browser. The 
 In the server console:
 
 ```console
+c.webpanel.setowner 76561198000000000
 c.webpanel.setrelay true
 c.webpanel.setenabled true
 ```
+
+The first one takes your own Steam ID. Whoever has it is the owner: they can do everything in the panel and give others access.
 
 You should see the ID of your server:
 
@@ -24,22 +27,39 @@ Connected to the relay. ID for the Control Panel: jzw253uuo3lcnehkxh5jg32d4domst
 
 `c.webpanel.setrelay` without anything after it prints the ID again.
 
-Now open `carbon/config.webpanel.json` and copy the `Password` of the account called `owner`. Carbon made it up for you.
+::: tip You don't know your Steam ID?
+Skip the first command, connect and sign in. The panel then shows the whole command with your Steam ID in it.
+:::
 
 ## Connect
 
-Open the [Control Panel](/tools/control-panel/), add a server, and enter the ID and that password. There is no user name.
+Open the [Control Panel](/tools/control-panel/), add a server and enter the ID. Then sign in with Steam in the window that opens.
+
+The server remembers your browser, so you only do that once. After 30 days without using it, or on another browser, you sign in again.
 
 You don't need an open port, a domain or a certificate. Your server and your browser both connect out to `panel.carbon-relay.workers.dev`, and it passes on what they send each other.
 
 ### What the relay can see
 
-- It can't read your password, the console or anything else you do. Your server and your browser encrypt all of it with keys the relay never gets.
-- It can't pretend to be your server. The ID is made from your server's own key, and the panel checks it before it sends the password.
+- It can't read the console or anything else you do. Your server and your browser encrypt all of it with keys the relay never gets.
+- It can't pretend to be your server. The ID is made from your server's own key, and the panel checks it before it sends anything.
 - It does see the IP address of your server and of everyone who opens the panel, when they are connected and how much they send. It stores none of that. Cloudflare runs the machines it is on.
-- The panel itself is a page from carbonmod.gg, so you trust this site with your password, with or without the relay.
+- The panel itself is a page from carbonmod.gg, so you trust this site with what you do in it, with or without the relay.
 
 The code of all three parts is public: [the relay](https://github.com/CarbonCommunity/Carbon.Documentation/tree/main/relay), the panel next to it, and [Carbon](https://github.com/CarbonCommunity/Carbon). Turn the relay off with `c.webpanel.setrelay false`.
+
+### How signing in works
+
+There are no passwords, neither in your files nor in your browser.
+
+1. Your browser makes a key for this server. It never gives the private half away, not even to the page.
+2. Steam sends your browser back with a signed answer that says who you are. It's made for this one server and this one key.
+3. Your browser hands that answer to your server, and the server asks Steam directly if it's real. Nothing your browser, this site or the relay says counts before that.
+4. From then on your browser proves with its key that it's the same one. The server only keeps the public half.
+
+An answer that someone copied doesn't work a second time, on another server or in another browser. Steam only gives out your Steam ID. carbonmod.gg has no account of you and isn't asked: the page only passes the answer on inside your browser.
+
+Your server has to reach `steamcommunity.com` on port 443 when someone signs in. Browsers that are signed in already don't need it.
 
 ## Connect without the relay
 
@@ -59,7 +79,7 @@ Started Carbon.Bridge on port 28507 (WebControlPanel)
 In the Control Panel, choose **Directly**. What the address is depends on where your server runs. The port and the relay can both be on.
 
 ::: warning This connection is not encrypted
-Carbon's side of it is plain `ws://`. Whoever can listen in between can read your password and everything you do. That is also why a browser refuses to connect a page on `https://` to a server elsewhere. The ways below avoid both.
+Carbon's side of it is plain `ws://`. Whoever can listen in between can read everything you do, and someone who can change it can act as you while you're connected. They can't take your sign-in with them, there is no password to steal. That is also why a browser refuses to connect a page on `https://` to a server elsewhere. The ways below avoid both.
 :::
 
 ### The server is on this computer
@@ -94,16 +114,24 @@ Then connect to `panel.example.com` with the secure option on. Raise `MaxConnect
 
 Use the relay if you can. Without it, ask your host for an extra TCP port and use it in `c.webpanel.setport`. The connection to it is plain, so your browser blocks it from this site.
 
-It does work from a page on `http://`. This site is [open source](https://github.com/CarbonCommunity/Carbon.Documentation): with [Node.js](https://nodejs.org) installed, download it, run `npm install` and `npm run dev`, and open the Control Panel at the address it prints. Your password then crosses the internet unencrypted, so use one you use nowhere else and give that account only the rights it needs.
+It does work from a copy of this site on your own computer. It is [open source](https://github.com/CarbonCommunity/Carbon.Documentation): with [Node.js](https://nodejs.org) installed, download it, run `npm install` and `npm run dev`, and open the Control Panel at the address it prints. What you do then crosses the internet unencrypted, so use an account with only the rights it needs.
 
 ## Give each person their own account
 
-The password decides who someone is, so two people with one password can't be told apart or removed one by one. Add an entry to `WebAccounts` for everybody. A right you leave out is off:
+Open **Accounts** in the panel. Only the owner sees that page. Add someone with their Steam ID or the link to their profile, tick what they may do and save. They add the server in their own panel and sign in with Steam.
+
+- **Change** what someone may do at any time. It counts right away, also while they're connected.
+- **Sign out** makes every browser of an account go through Steam again. Use it when someone lost a laptop.
+- **Remove** disconnects them and keeps them out.
+
+The owner can only be changed in the server console, with `c.webpanel.setowner`.
+
+You can also write accounts into `carbon/config.webpanel.json`, under `Accounts`. A right you leave out is off:
 
 ```json
 {
+	"SteamId": "76561198000000000",
 	"Name": "mia",
-	"Password": "long-and-random-V8kq2xPz",
 	"Permissions": {
 		"chat_view": true,
 		"chat_input": true,
@@ -113,25 +141,29 @@ The password decides who someone is, so two people with one password can't be to
 }
 ```
 
-Use letters, digits, `-` and `_` in passwords. Others may never match. Then load the file:
+Then load the file. This disconnects everyone for a moment:
 
 ```console
 c.webpanel.loadcfg
 ```
 
-This disconnects everyone for a moment. To remove someone, delete their entry and load the file again.
+### Coming from passwords
+
+Older versions had a password for each account. When Carbon updates, it removes them from the config file, and nobody gets in with one anymore. Run `c.webpanel.setowner` once. Your other accounts keep their names and rights and show up under **Accounts**, where you add the Steam ID of each.
+
+The panel still connects to servers with an older Carbon. Turn on **This server still has a password** for those.
 
 ### Rights that amount to full control
 
 | Right | Because |
 | --- | --- |
-| `console_input` | The console can do anything, including making someone an owner |
+| `console_input` | The console can do anything, including making someone else the owner of the panel |
 | `plugins_edit` | Loads and unloads plugins |
 | `permissions_edit` | Hands out every permission |
 | `entities_edit` | Deletes buildings and vehicles |
 | `players_inventory` | Shows inventories and also moves and removes items |
 
-`content_view` and `content_edit` are for the **User Generated Content (UGC)** page, where you look through the signs, photos, recordings and shop names that players made and remove them. They came later than the others, so accounts you already had start without them. Set them to `true` in the file and load it again.
+`content_view` and `content_edit` are for the **User Generated Content (UGC)** page, where you look through the signs, photos, recordings and shop names that players made and remove them. They came later than the others, so accounts you already had start without them.
 
 `players_view` also opens the **Teams** and **Clans** pages. A clan shows what its members see in the game: message of the day, roles, notes, score and log. Its chat needs `chat_view` too.
 
@@ -155,11 +187,17 @@ The file is `carbon/config.webpanel.json`. After a change, run `c.webpanel.loadc
 
 Through the relay, the panel says what is wrong. If it says the server isn't connected, run `c.webpanel.setrelay` in the server console. It prints `Connected` when everything is fine. The server has to be able to reach `panel.carbon-relay.workers.dev` on port 443.
 
-After 10 wrong passwords, your address has to wait 10 minutes.
+If Steam says who you are but the server doesn't let you in, your Steam ID has no account there. The panel shows the ID, so you can send it to the owner.
 
-If you copied a server together with its config file, both have the same ID and only one can be connected. Empty `Key` under `Relay` in one of them and run `c.webpanel.loadcfg`. That server then gets a new ID.
+After 10 failed sign-ins, your address has to wait 10 minutes.
 
-Without the relay, a wrong password and a closed port look the same in the browser. Check in this order:
+If the server says its clock is wrong, set the time of the machine. Steam's answers are only good for 10 minutes.
+
+If you run a copy of this site on a domain of your own, add its address to `Pages` in the config file. Otherwise the server refuses sign-ins from it.
+
+If you copied a server together with its config file, both have the same ID and only one can be connected. Empty `Key` under `Relay` in one of them and run `c.webpanel.loadcfg`. That server then gets a new ID, and everyone signs in with Steam again.
+
+Without the relay, the browser doesn't say why. Check in this order:
 
 1. `c.webpanel.connected` in the server console prints `True`. If not, look for `WebControlPanel couldn't start:` in the log. The reason follows it, most often `The server port isn't set in the config and the relay is off`.
 2. The port is open in the firewall, for TCP. With SSH it doesn't need to be.

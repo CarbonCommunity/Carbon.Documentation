@@ -3,11 +3,18 @@ import { Eye, EyeOff } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { usesRelay, warningsFor, type Target } from './address'
 
-/** Address and password of a server. */
+/** Address of a server, and its password where there still is one. */
 const model = defineModel<Target & { AutoConnect: boolean }>({ required: true })
 /** Set where the page already asks if it goes through the relay. */
 defineProps<{ isReachPicked?: boolean }>()
 const isVisible = ref(false)
+/** Bridge only has one on older servers, so it's out of the way there. */
+const isOlder = ref(model.value.Bridge && model.value.Password !== '')
+
+function toggleOlder() {
+  isOlder.value = !isOlder.value
+  if (!isOlder.value) model.value.Password = ''
+}
 const warnings = computed(() => warningsFor(model.value))
 </script>
 
@@ -25,7 +32,11 @@ const warnings = computed(() => warningsFor(model.value))
       IP and port
       <input v-model.trim="model.Address" class="field" required :placeholder="model.Bridge ? '1.2.3.4:28507' : '1.2.3.4:28016'" autocomplete="off" autocapitalize="off" spellcheck="false" />
     </label>
-    <div class="labeled">
+    <label v-if="model.Bridge" class="check"
+      ><input type="checkbox" :checked="isOlder" @change="toggleOlder" />
+      <span>This server still has a password<small>Only on an older Carbon. Newer ones let you sign in with Steam.</small></span></label
+    >
+    <div v-if="!model.Bridge || isOlder" class="labeled">
       <label for="server-password">{{ model.Bridge ? 'Password' : 'WebRCON password' }}</label>
       <span class="secret">
         <input id="server-password" v-model="model.Password" class="field" required :type="isVisible ? 'text' : 'password'" autocomplete="off" />

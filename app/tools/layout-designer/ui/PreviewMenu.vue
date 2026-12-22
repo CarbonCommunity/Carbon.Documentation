@@ -12,7 +12,7 @@ const isOpen = ref(false)
 const servers = computed(() => savedServers.value.map((entry) => ({ entry, status: stateOf(entry).status })))
 const canStart = computed(() => !!target.value && !!playerId.value && permissions.value?.draw_ui !== false)
 
-const STATUS = { idle: 'not connected', connecting: 'connecting', online: '', reconnecting: 'connecting again', failed: 'couldn’t connect' }
+const STATUS = { idle: 'not connected', connecting: 'connecting', online: '', reconnecting: 'connecting again', failed: 'couldn’t connect', signin: 'not signed in' }
 
 function pickServer(e: Event) {
   const key = (e.target as HTMLSelectElement).value
@@ -55,7 +55,8 @@ watch(targets, ([first, ...others]) => first && !others.length && !target.value 
         <ul v-if="servers.some((x) => x.status !== 'online')">
           <li v-for="{ entry, status } in servers.filter((x) => x.status !== 'online')" :key="entry.key">
             <span>{{ nameOf(entry) }}<small>{{ STATUS[status] }}</small></span>
-            <button v-if="status === 'idle' || status === 'failed'" type="button" class="button small" @click="connect(entry)">Connect</button>
+            <a v-if="status === 'signin'" class="button small" href="/tools/control-panel/">Sign in</a>
+            <button v-else-if="status === 'idle' || status === 'failed'" type="button" class="button small" @click="connect(entry)">Connect</button>
           </li>
         </ul>
 

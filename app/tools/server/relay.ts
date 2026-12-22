@@ -1,4 +1,5 @@
-import { BridgeConnection } from './bridge'
+import { BridgeConnection, NEEDS_STEAM } from './bridge'
+import { idOf } from './keys'
 import type { SocketLike, Target } from './link'
 
 /**
@@ -8,17 +9,17 @@ import type { SocketLike, Target } from './link'
  * 2. The server sends its public key, its own key for this connection and a signature over both.
  *    The server's ID is made from its public key, so a relay that pretends to be the server gets caught here.
  * 3. Both make the same two encryption keys, and everything after is AES-GCM with a counter as nonce.
- * 4. This sends the password. From then on it is a normal Bridge connection.
+ * 4. From then on it is a normal Bridge connection. Version 1 is for older servers and sends the password first.
  */
 const RELAY: string = import.meta.env.VITE_RELAY || 'wss://panel.carbon-relay.workers.dev'
 
-const VERSION = 1
+const PASSWORD_VERSION = 1
+const VERSION = 2
 const KEY = 65
 const SIGNATURE = 64
 const MAX_PART = 256 * 1024
 /** Bigger than anything a server sends. The map picture is the largest. */
 const MAX_MESSAGE = 64 * 1024 * 1024
-const ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567'
 
 const WRONG_SERVER = 4900
 const NO_CRYPTO = 4901
@@ -31,8 +32,10 @@ const REASONS: Record<number, string> = {
   4008: 'The relay ended the connection because it got too many messages.',
   4029: 'Too many panels are open for this server. Close one first.',
   4030: 'Too many wrong passwords from your address. Wait 10 minutes.',
+  [NEEDS_STEAM]: 'This server has no passwords anymore. Sign in with Steam.',
+  4011: 'You were signed out.',
   4031: 'The server had more to send than its connection could carry, so it ended this one.',
-  [WRONG_SERVER]: 'Something answered that isn’t your server, so the password wasn’t sent.',
+  [WRONG_SERVER]: 'Something answered that isn’t your server, so nothing was sent to it.',
   [NO_CRYPTO]: 'The relay needs this page to be on https.',
   [BROKEN]: 'A message arrived damaged, so the connection was closed.',
 }
@@ -51,19 +54,6 @@ function join(...parts: Uint8Array[]) {
     at += part.length
   }
   return result
-}
-
-async function idOf(publicKey: Uint8Array<ArrayBuffer>) {
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', publicKey)).subarray(0, 20)
-  let id = ''
-  let bits = 0
-  let value = 0
-  for (const byte of hash) {
-    value = (value << 8) | byte
-    for (bits += 8; bits >= 5; bits -= 5) id += ALPHABET[(value >>> (bits - 5)) & 31]
-    value &= (1 << bits) - 1
-  }
-  return id
 }
 
 class Refusal extends Error {
@@ -93,7 +83,7 @@ class Channel {
   }
 }
 
-/** Looks like the WebSocket of a direct connection, and is open once the password is on its way. */
+/** Looks like the WebSocket of a direct connection, and is open once both sides can encrypt. */
 class RelaySocket implements SocketLike {
   onopen: (() => void) | null = null
   onmessage: ((event: { data: ArrayBuffer | string }) => void) | null = null
@@ -112,6 +102,7 @@ class RelaySocket implements SocketLike {
 
   constructor(
     private readonly id: string,
+    /** Empty for servers without one. */
     private readonly password: string
   ) {
     // Browsers only have it on https and on this computer.
@@ -123,7 +114,7 @@ class RelaySocket implements SocketLike {
     socket.binaryType = 'arraybuffer'
     this.mine = this.createKey()
     socket.onopen = () => {
-      void this.mine!.then(({ publicKey }) => this.pass(join(new Uint8Array([VERSION]), publicKey)))
+      void this.mine!.then(({ publicKey }) => this.pass(join(new Uint8Array([this.password ? PASSWORD_VERSION : VERSION]), publicKey)))
     }
     socket.onmessage = (event: MessageEvent<ArrayBuffer | string>) => {
       this.receiving = this.receiving.then(() => this.receive(event.data)).catch((error: unknown) => this.end(error instanceof Refusal ? error.code : BROKEN))
@@ -204,7 +195,7 @@ class RelaySocket implements SocketLike {
     this.incoming = new Channel(await crypto.subtle.importKey('raw', keys.slice(32), 'AES-GCM', false, ['decrypt']))
     if (this.readyState !== WebSocket.CONNECTING) return
 
-    this.encrypt(encode(this.password))
+    if (this.password) this.encrypt(encode(this.password))
     this.readyState = WebSocket.OPEN
     this.onopen?.()
   }
@@ -219,14 +210,16 @@ class RelaySocket implements SocketLike {
 /** Bridge through the relay: the same messages, without an open port on the server. */
 export class RelayConnection extends BridgeConnection {
   constructor(private readonly server: Omit<Target, 'secure'>) {
-    super({ ...server, secure: true })
+    // The ID is the address, so it's known before anything connects.
+    super({ ...server, secure: true, serverId: server.address })
   }
 
   protected override createSocket(): SocketLike {
-    return new RelaySocket(this.server.address, this.server.password)
+    return new RelaySocket(this.server.address, this.path)
   }
 
   protected override explain(code: number) {
+    if (code === 4000 && !this.usesPassword) return { reason: 'The server ended the connection. If its Carbon is older, it still needs a password.', isFinal: false }
     return { reason: REASONS[code] ?? 'The relay didn’t answer.', isFinal: FINAL.has(code) }
   }
 }
