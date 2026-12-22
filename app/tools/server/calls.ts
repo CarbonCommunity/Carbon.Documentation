@@ -42,8 +42,56 @@ export const PERMISSIONS = [
 export type Permission = (typeof PERMISSIONS)[number]
 export type AccountPermissions = Record<Permission, boolean>
 
-export const accountPermissions = (server: ServerConnection) =>
-  server.call('AccountPermissions', (r) => Object.fromEntries(PERMISSIONS.map((name) => [name, r.remaining > 0 && r.bool()])) as AccountPermissions)
+export const readPermissions = (r: Reader) => Object.fromEntries(PERMISSIONS.map((name) => [name, r.remaining > 0 && r.bool()])) as AccountPermissions
+export const accountPermissions = (server: ServerConnection) => server.call('AccountPermissions', readPermissions)
+
+/** Someone who can sign in. Only the owner sees these. */
+export interface Account {
+  /** Empty for accounts from when they had passwords, until someone fills it in. */
+  steamId: string
+  name: string
+  isOwner: boolean
+  isConnected: boolean
+  /** Browsers that are signed in, with the time they were used last in Unix seconds. */
+  devices: { name: string; lastUsed: number }[]
+  permissions: AccountPermissions
+}
+
+export const accounts = (server: ServerConnection) =>
+  server.call('Accounts', (reader) =>
+    list(reader, (r): Account => {
+      const [steamId, name, isOwner, isConnected] = [r.string(), r.string(), r.bool(), r.bool()]
+      const devices = list(r, () => ({ name: r.string(), lastUsed: r.int32() }))
+      const allowed = list(r, () => r.bool())
+      return { steamId, name, isOwner, isConnected, devices, permissions: Object.fromEntries(PERMISSIONS.map((x, i) => [x, allowed[i] ?? false])) as AccountPermissions }
+    })
+  )
+
+/** Says what is wrong when the server didn't do it. */
+async function changeAccount(answer: Promise<string>) {
+  const problem = await answer
+  if (problem) throw new Error(problem)
+}
+export const saveAccount = (server: ServerConnection, account: Pick<Account, 'steamId' | 'name' | 'permissions'>) =>
+  changeAccount(
+    server.call('SaveAccount', (r) => r.string(), (w) => {
+      w.string(account.steamId)
+      w.string(account.name)
+      w.int32(PERMISSIONS.length)
+      for (const name of PERMISSIONS) w.bool(account.permissions[name])
+    })
+  )
+export const removeAccount = (server: ServerConnection, { steamId, name }: Account) =>
+  changeAccount(
+    server.call('RemoveAccount', (r) => r.string(), (w) => {
+      w.string(steamId)
+      w.string(name)
+    })
+  )
+/** Every browser of the account has to sign in with Steam again. */
+export const signOutAccount = (server: ServerConnection, steamId: string) => changeAccount(server.call('SignOutAccount', (r) => r.string(), (w) => w.string(steamId)))
+/** The server forgets this browser and ends the connection. */
+export const signOut = (server: ServerConnection) => server.send('SignOut')
 
 // ---------- Server ----------
 

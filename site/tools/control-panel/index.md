@@ -21,7 +21,7 @@ onMounted(() => load().then(() => (isLoaded.value = true)))
 
 # Control Panel
 
-Run your Rust server from here: read its console, manage players, plugins and permissions, look up entities, record with the profiler and watch the map. Your browser connects straight to the server, so there’s nothing to install and no account to make.
+Run your Rust server from here: read its console, manage players, plugins and permissions, look up entities, record with the profiler and watch the map. Your browser connects straight to the server, so there’s nothing to install. You sign in with Steam.
 
 The server needs Carbon with its panel turned on. [How to set it up](/owners/web-panel). Without Carbon you can still use the console, chat and player list over WebRCON.
 

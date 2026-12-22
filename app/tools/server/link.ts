@@ -146,6 +146,8 @@ export interface Target {
   address: string
   password: string
   secure: boolean
+  /** The ID it had before. Another one is another server. */
+  serverId?: string
 }
 
 /** The part of a WebSocket a connection uses, so something else can take its place. */
@@ -171,7 +173,7 @@ export abstract class SocketLink extends Link {
   private attempt = 0
   private wasOnline = false
 
-  constructor(private readonly target: Target) {
+  constructor(protected readonly target: Target) {
     super()
   }
 
@@ -180,8 +182,18 @@ export abstract class SocketLink extends Link {
   protected abstract handle(data: ArrayBuffer | string): boolean
   protected abstract readonly noGreeting: string
 
+  /** What comes after the address. RCON and older Bridge servers want the password there. */
+  protected get path() {
+    return this.target.password
+  }
+
+  /** True when it should connect again right away, in another way than before. */
+  protected startsOver(_code: number) {
+    return false
+  }
+
   protected createSocket(): SocketLike {
-    const socket = new WebSocket(`${this.target.secure ? 'wss' : 'ws'}://${this.target.address}/${this.target.password}`)
+    const socket = new WebSocket(`${this.target.secure ? 'wss' : 'ws'}://${this.target.address}/${this.path}`)
     socket.binaryType = 'arraybuffer'
     return socket as SocketLike
   }
@@ -200,13 +212,20 @@ export abstract class SocketLink extends Link {
 
   retry() {
     if (this.state.value.status === 'reconnecting') this.connect()
-    else if (this.state.value.status === 'failed') this.open()
+    else if (this.state.value.status === 'failed' || this.state.value.status === 'signin') this.open()
   }
 
   close() {
     this.drop()
     this.rejectAll()
     this.state.value = { status: 'idle' }
+  }
+
+  /** Gives up until someone does something. */
+  protected stop(state: ConnectionState) {
+    this.drop()
+    this.rejectAll()
+    this.state.value = state
   }
 
   protected write(data: Uint8Array | string) {
@@ -224,7 +243,7 @@ export abstract class SocketLink extends Link {
     socket?.close()
   }
 
-  private connect() {
+  protected connect() {
     this.drop()
     let socket: SocketLike
     try {
@@ -254,6 +273,7 @@ export abstract class SocketLink extends Link {
       this.state.value = { status: 'online' }
     }
     socket.onclose = ({ code }) => {
+      if (socket === this.socket && this.startsOver(code)) return this.connect()
       const { reason, isFinal } = this.explain(code)
       this.lost(socket, reason, isFinal)
     }

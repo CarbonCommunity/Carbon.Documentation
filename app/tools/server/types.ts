@@ -30,6 +30,15 @@ export type ConnectionState =
   | { status: 'online' }
   | { status: 'reconnecting'; attempt: number; at: number }
   | { status: 'failed'; reason: string }
+  /** The server doesn't know this browser yet. The address is Steam's, the reason why it didn't work before, the command one for the server console. */
+  | { status: 'signin'; address: string; reason: string; command?: string }
+
+/** Who is signed in on a server. */
+export interface SignedIn {
+  steamId: string
+  name: string
+  isOwner: boolean
+}
 
 /**
  * One open server. Names are the ones Carbon uses without "RPC_", like "ServerInfo".
@@ -61,4 +70,8 @@ export interface ServerLink extends ServerConnection {
   readonly traffic: Readonly<Traffic>
   /** Skips the wait before the next attempt, or starts over after a failure. */
   retry(): void
+  /** Only for connections with accounts. Null until someone is signed in. */
+  readonly account?: Readonly<Ref<SignedIn | null>>
+  /** Connects again with what Steam gave. */
+  signIn?(steamAnswer: string): void
 }

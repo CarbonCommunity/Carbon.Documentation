@@ -22,6 +22,7 @@ const STATUS = {
   online: ['Online', 'good'],
   reconnecting: ['Reconnecting', 'warn'],
   failed: ['Couldn’t connect', 'bad'],
+  signin: ['Not signed in', 'warn'],
   booting: ['Starting', 'warn'],
 } as const
 const statusOf = (entry: ServerEntry) => STATUS[isBooting(entry) ? 'booting' : stateOf(entry).status]
@@ -35,7 +36,7 @@ const statusOf = (entry: ServerEntry) => STATUS[isBooting(entry) ? 'booting' : s
     </header>
 
     <div v-if="list.length === 0" class="first">
-      <p>Run your Rust server from here: read its console, manage players, plugins and permissions, and watch the map. Your browser connects straight to the server, so there’s nothing to install and no account to make.</p>
+      <p>Run your Rust server from here: read its console, manage players, plugins and permissions, and watch the map. Your browser connects straight to the server, so there’s nothing to install. You sign in with Steam.</p>
       <p>No server at hand? The demo has one made up in your browser, and every button works on it.</p>
       <div class="actions">
         <a class="button" :href="hashOf('demo', 'overview')" target="_self">Look around with a demo server</a>
@@ -59,7 +60,8 @@ const statusOf = (entry: ServerEntry) => STATUS[isBooting(entry) ? 'booting' : s
           >
           <span class="tag" :class="statusOf(entry)[1]">{{ statusOf(entry)[0] }}</span>
           <span class="tools">
-            <button v-if="entry.connection && stateOf(entry).status !== 'failed'" type="button" class="button small" @click="entry.isDemo ? remove(entry) : disconnect(entry)">{{ entry.isDemo ? 'Leave demo' : 'Disconnect' }}</button>
+            <a v-if="stateOf(entry).status === 'signin'" class="button small" :href="hashOf(slugOf(entry, list))" target="_self">Sign in</a>
+            <button v-else-if="entry.connection && stateOf(entry).status !== 'failed'" type="button" class="button small" @click="entry.isDemo ? remove(entry) : disconnect(entry)">{{ entry.isDemo ? 'Leave demo' : 'Disconnect' }}</button>
             <button v-else-if="!entry.isDemo" type="button" class="button small" @click="connect(entry)">Connect</button>
             <template v-if="!entry.isDemo && saved.length > 1">
               <button type="button" class="move" :disabled="i === 0" :aria-label="`Move ${nameOf(entry)} up`" title="Move up" @click="move(entry, -1)"><ChevronUp :size="16" /></button>

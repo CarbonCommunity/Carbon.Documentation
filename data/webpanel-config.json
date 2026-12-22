@@ -6,6 +6,12 @@
 		"default": false
 	},
 	{
+		"key": "Owner",
+		"type": "string",
+		"summary": "Steam ID of the owner, who can do everything and manages the accounts in the panel. Nobody can sign in while it's empty.",
+		"default": ""
+	},
+	{
 		"key": "Panel",
 		"type": "PanelConfig",
 		"summary": "What the panel shows.",
@@ -78,7 +84,7 @@
 			{
 				"key": "Key",
 				"type": "string",
-				"summary": "Secret key the server's ID is made from. Carbon fills it in. Empty it to get a new ID.",
+				"summary": "Secret key the server's ID is made from, also without the relay. Carbon fills it in. Empty it to get a new ID, then everyone has to sign in with Steam again.",
 				"default": ""
 			}
 		],
@@ -89,15 +95,17 @@
 		}
 	},
 	{
-		"key": "WebAccounts",
+		"key": "Accounts",
 		"type": "Account[]",
-		"summary": "Who can connect. The password alone decides which account you get, so give each one its own.",
+		"summary": "Who can sign in besides the owner. Easier to change in the panel, under Accounts.",
+		"default": []
+	},
+	{
+		"key": "Pages",
+		"type": "string[]",
+		"summary": "Sites the panel can be on when someone signs in with Steam. One on your own computer always works.",
 		"default": [
-			{
-				"Name": "owner",
-				"Password": null,
-				"Permissions": null
-			}
+			"https://carbonmod.gg"
 		]
 	}
 ]

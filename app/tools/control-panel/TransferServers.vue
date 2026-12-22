@@ -49,10 +49,10 @@ async function submit() {
         <label class="labeled">Or open a file<input type="file" accept=".json,.txt" @change="readFile" /></label>
       </template>
       <template v-else>
-        <p class="muted">Copies {{ plural(count, 'server') }} as text, to import in another browser.</p>
+        <p class="muted">Copies {{ plural(count, 'server') }} as text, to import in another browser. You sign in with Steam again there.</p>
         <label class="check"
           ><input v-model="hasPasswords" type="checkbox" />
-          <span>Include the passwords<small class="small-text">They’re copied as plain text. Anyone who gets it controls your servers.</small></span></label
+          <span>Include WebRCON passwords<small class="small-text">They’re copied as plain text. Anyone who gets it controls your servers.</small></span></label
         >
       </template>
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>

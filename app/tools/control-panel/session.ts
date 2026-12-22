@@ -67,6 +67,8 @@ export class Session {
       triggerRef(this.chat)
     })
     link.on('Plugins', (r, isNews) => this.takePlugins(calls.readPlugins(r), isNews))
+    // The owner changed what this account may do.
+    link.on('AccountPermissions', (r, isNews) => isNews && (this.data.permissions = calls.readPermissions(r)))
     link.on('ServerInfo', (r) => this.takeInfo(calls.readServerInfo(r)))
 
     this.scope.run(() =>

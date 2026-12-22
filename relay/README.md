@@ -5,12 +5,12 @@ Connects the [Control Panel](https://carbonmod.gg/tools/control-panel/) to a ser
 ## Who holds what
 
 - **The server** has a key in `carbon/config.webpanel.json`. Its ID is the first 20 bytes of the SHA-256 of the public half, in base32. To connect it signs random bytes from the relay, so nobody can take somebody else’s ID.
-- **The panel** knows the ID and a password. It checks the server’s key against the ID before it sends the password, so the relay can’t pretend to be the server.
+- **The panel** knows the ID. It checks the server’s key against it before it sends anything, so the relay can’t pretend to be the server. Then someone signs in over the encrypted connection, with Steam or with the key of a browser that did before.
 - **The relay** passes on messages encrypted with AES-256-GCM. The keys come from an ECDH exchange that is new for each connection. It sees IP addresses, IDs, times and sizes. It stores and logs nothing.
 
-The relay reports the address of each panel, and the server only blocks guessing by address. So a relay run by someone hostile could guess passwords without a limit, and only a long password helps. Carbon makes 16 random characters and warns about ones under 12.
+There is nothing to guess: `WebControlPanel.Login.cs` in the Carbon repository describes how signing in works. Servers with an older Carbon still take a password as the first encrypted message. Those send version 1 in the first message, the others version 2.
 
-It doesn’t protect against a changed panel page. Whoever controls carbonmod.gg controls the code that asks for the password.
+It doesn’t protect against a changed panel page. Whoever controls carbonmod.gg controls the code people sign in with.
 
 ## Where the code is
 
