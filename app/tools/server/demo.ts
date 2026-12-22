@@ -188,8 +188,8 @@ export class DemoConnection extends Link {
 
     const answer = this.answers[name]
     if (!answer) throw new CallError('timeout', 'The demo server doesn’t have this.')
-    // In the order they were sent, like a real server.
-    this.nextAnswer = Math.max(this.nextAnswer, performance.now() + between(30, 110))
+    // In the order they were sent, like a real server. Timers drop parts of a millisecond, so there is a whole one between two.
+    this.nextAnswer = Math.max(this.nextAnswer + 1, performance.now() + between(30, 110))
     this.after(this.nextAnswer - performance.now(), async () => {
       const reply = new BinaryWriter()
       if ((await answer(reply, new BinaryReader(bytes))) !== false) this.push(name, reply)

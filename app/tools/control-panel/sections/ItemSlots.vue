@@ -15,6 +15,29 @@ const slots = computed(() =>
     return { slot, item: itemAt(slot) }
   })
 )
+/** Only the icon goes along with the pointer, and the slot shows that it's being taken out. */
+function lift(event: DragEvent, slot: Slot) {
+  drag(slot)
+  const { dataTransfer, currentTarget } = event
+  const icon = (currentTarget as HTMLElement).querySelector('img')
+  if (!dataTransfer) return
+  dataTransfer.effectAllowed = 'move'
+  if (!icon) return
+  const { left, top, width, height } = icon.getBoundingClientRect()
+  // Browsers disagree about the size of a bare image, so it's one inside a box. They take their picture of it right after this.
+  const box = document.createElement('div')
+  box.style.cssText = `position: fixed; top: -1000px; left: 0; width: ${width}px; height: ${height}px`
+  const copy = new Image()
+  copy.decoding = 'sync'
+  copy.src = icon.src
+  copy.style.cssText = 'width: 100%; height: 100%; object-fit: contain'
+  box.append(copy)
+  document.body.append(box)
+  dataTransfer.setDragImage(box, event.clientX - left, event.clientY - top)
+  setTimeout(() => box.remove())
+}
+
+const isLifted = (slot: Slot) => dragged.value?.container === slot.container && dragged.value.position === slot.position
 const labelOf = (position: number) => (props.count > 1 ? `${props.label} ${position + 1}` : props.label)
 </script>
 
@@ -25,14 +48,14 @@ const labelOf = (position: number) => (props.count > 1 ? `${props.label} ${posit
       :key="slot.position"
       type="button"
       class="slot"
-      :class="{ waiting: !data, target: isPlacing && !isPicked(slot), active: container === 'belt' && slot.position === data?.activeSlot }"
+      :class="{ waiting: !data, target: isPlacing && !isPicked(slot), lifted: isLifted(slot), active: container === 'belt' && slot.position === data?.activeSlot }"
       :aria-pressed="isPicked(slot)"
       :aria-label="item ? describeItem(item) : `Empty, ${labelOf(slot.position)}`"
       :title="item ? describeItem(item) : undefined"
       :disabled="!item && !picked && !dragged"
       :draggable="!!item"
       @click="press(slot)"
-      @dragstart="drag(slot)"
+      @dragstart="lift($event, slot)"
       @dragend="drag(null)"
       @dragover.prevent
       @drop.prevent="drop(slot)"
@@ -63,6 +86,12 @@ const labelOf = (position: number) => (props.count > 1 ? `${props.label} ${posit
   overflow: hidden;
   background: rgb(236 232 226 / 0.075);
   transition: background 0.1s;
+}
+
+.slot.lifted :deep(img),
+.slot.lifted .amount,
+.slot.lifted .condition {
+  opacity: 0.3;
 }
 
 .slot:disabled {
