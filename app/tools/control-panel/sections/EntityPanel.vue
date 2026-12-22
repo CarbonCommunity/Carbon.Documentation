@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { ArrowLeft, Crosshair, LayoutGrid, Radar, UserRound } from '@lucide/vue'
-import { computed, onMounted, ref, shallowRef, toRaw, useTemplateRef } from 'vue'
+import { ArrowLeft, Crosshair, Drumstick, Droplet, ExternalLink, Heart, HeartCrack, LayoutGrid, MapPin, Radar, Radiation, UserRound, X } from '@lucide/vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, useTemplateRef, watch, type Component } from 'vue'
 import CopyButton from '../../../content/CopyButton.vue'
 import { entityContainers, entityDetails, inventory, killEntity, saveEntity, type Entity, type ItemContainer, type PlayerVitals } from '../../server/calls'
 import { lazy } from '../../../lib/lazy'
 import { ask } from '../ask'
+import AxisField from '../entities/AxisField.vue'
+import HeadingDial from '../entities/HeadingDial.vue'
 import { categoryOf, modelPaths, outfitOf, titleOf, worldPosition } from '../entities/kinds'
+import OwnerField from '../entities/OwnerField.vue'
+import VitalBar from '../entities/VitalBar.vue'
 import { gridSquare } from '../map3d/world/places'
 import { usePanel, usePoll } from '../panel'
 import { change, messageOf } from '../toasts'
@@ -19,7 +23,7 @@ const PrefabModel = lazy(() => import('../prefab3d/PrefabModel.vue'))
 const PlayerFigure = lazy(() => import('../player3d/PlayerFigure.vue'))
 
 /** Everything about one entity, over the list it was picked in. */
-const props = defineProps<{ netId: string; ownerName?: string; canFilter: boolean }>()
+const props = defineProps<{ netId: string; ownerName?: string; canFilter: boolean; hasMap: boolean; /** The next press on the map says where this goes. */ isMoving: boolean }>()
 const emit = defineEmits<{
   close: []
   killed: []
@@ -29,16 +33,20 @@ const emit = defineEmits<{
   similar: [prefabId: number]
   around: [position: [number, number, number]]
   owned: [steamId: string]
+  /** Asks for a press on the map, or not anymore. */
+  'update:isMoving': [isMoving: boolean]
+  /** Where it would go when it's saved. Null when it stays. */
+  target: [position: [number, number, number] | null]
 }>()
 const { session, can, pick, open } = usePanel()
 
 const AXES = ['X', 'Y', 'Z'] as const
 type Vital = Exclude<keyof PlayerVitals, 'displayName' | 'userId'>
-const VITALS: [label: string, value: Vital, max: Vital][] = [
-  ['Water', 'thirst', 'maxThirst'],
-  ['Food', 'hunger', 'maxHunger'],
-  ['Radiation', 'rads', 'maxRads'],
-  ['Bleeding', 'bleed', 'maxBleed'],
+const VITALS: { label: string; value: Vital; max: Vital; best: 'full' | 'empty'; icon: Component; color: string }[] = [
+  { label: 'Water', value: 'thirst', max: 'maxThirst', best: 'full', icon: Droplet, color: '#4f9bd3' },
+  { label: 'Food', value: 'hunger', max: 'maxHunger', best: 'full', icon: Drumstick, color: '#d98f45' },
+  { label: 'Radiation', value: 'rads', max: 'maxRads', best: 'empty', icon: Radiation, color: '#cfc046' },
+  { label: 'Bleeding', value: 'bleed', max: 'maxBleed', best: 'empty', icon: HeartCrack, color: '#d9574c' },
 ]
 
 const entity = shallowRef<Entity | null>(null)
@@ -123,13 +131,71 @@ async function lookInside() {
 
 const undo = () => (draft.value = structuredClone(entity.value))
 
+/** What the fields are about to change, in words, each with a way back. */
+const edits = computed(() => {
+  const list: { label: string; text: string; undo: () => void }[] = []
+  const [now, next] = [entity.value, draft.value]
+  if (!now || !next) return list
+  const say = (x: number | string) => (x === '' ? 'nothing' : typeof x === 'number' ? number(x) : x)
+  const compare = <T extends object>(label: string, from: T | null, to: T | null, key: keyof T & string) => {
+    if (from && to && from[key] !== to[key]) list.push({ label, text: `${say(from[key] as number)} → ${say(to[key] as number)}`, undo: () => (to[key] = from[key]) })
+  }
+  compare('Health', now.combat, next.combat, 'health')
+  compare('Most health', now.combat, next.combat, 'maxHealth')
+  for (const { label, value, max } of VITALS) {
+    compare(label, now.player, next.player, value)
+    compare(`Most ${label.toLowerCase()}`, now.player, next.player, max)
+  }
+  if (now.position.some((x, i) => x !== next.position[i])) {
+    const metres = Math.hypot(...now.position.map((x, i) => x - Number(next.position[i])))
+    const to = target.value && session.data.map ? `, to ${gridSquare(target.value, session.data.map.info.worldSize)}` : ''
+    list.push({ label: 'Moves', text: `${metres < 10 ? Math.round(metres * 100) / 100 : number(Math.round(metres))} m${to}`, undo: () => (next.position = [...now.position]) })
+  }
+  if (now.rotation.some((x, i) => x !== next.rotation[i])) list.push({ label: 'Turns', text: now.rotation[1] !== next.rotation[1] ? `${say(now.rotation[1])}° → ${say(next.rotation[1])}°` : 'tilted', undo: () => (next.rotation = [...now.rotation]) })
+  if (now.owner !== next.owner) list.push({ label: 'Owner', text: next.owner === '0' ? 'no one' : (nameOf(next.owner) ?? next.owner), undo: () => (next.owner = now.owner) })
+  if (now.skin !== next.skin) list.push({ label: 'Skin', text: next.skin || 'nothing', undo: () => (next.skin = now.skin) })
+  return list
+})
+const nameOf = (steamId: string) => [...(session.data.players?.online ?? []), ...(session.data.players?.sleeping ?? [])].find((x) => x.steamId === steamId)?.name
+
+/** Where it goes in the world, while the fields say something else than the server. */
+const target = computed(() => {
+  const [now, next] = [entity.value, draft.value]
+  if (!now || !next || !next.position.every((x) => typeof x === 'number') || now.position.every((x, i) => x === next.position[i])) return null
+  return worldPosition(next)
+})
+watch(target, (now, before) => now?.join() !== before?.join() && emit('target', now))
+onBeforeUnmount(() => {
+  emit('target', null)
+  emit('update:isMoving', false)
+})
+
+/** Moved across the map with the height it had. */
+const isHeightOld = computed(() => {
+  const [now, next] = [entity.value, draft.value]
+  return !!target.value && now!.position[1] === next!.position[1] && Math.hypot(now!.position[0] - next!.position[0], now!.position[2] - next!.position[2]) > 5
+})
+
+function moveTo({ x, z }: { x: number; z: number }) {
+  if (!draft.value || draft.value.parent) return
+  const round = (value: number) => Math.round(value * 100) / 100
+  draft.value.position = [round(x), draft.value.position[1], round(z)]
+}
+defineExpose({ moveTo })
+
+/** One step back at a time. What isn’t saved is never thrown away this easily. */
+function escape() {
+  if (props.isMoving) emit('update:isMoving', false)
+  else if (!edits.value.length) emit('close')
+}
+
 type Numbers = number[] | Record<string, number>
 const entriesOf = (x: Numbers) => Object.entries(x) as [string, number][]
 const valueOf = (x: Numbers, key: string) => (x as Record<string, number>)[key]
 
 /** The groups of numbers that can be edited. */
 const PARTS: ((x: Entity) => Numbers | null | undefined)[] = [(x) => x.position, (x) => x.rotation, (x) => x.combat as Numbers | null, (x) => vitalsOf(x)]
-const vitalsOf = (x: Entity) => x.player && Object.fromEntries(VITALS.flatMap(([, value, max]) => [value, max]).map((key) => [key, x.player![key]]))
+const vitalsOf = (x: Entity) => x.player && Object.fromEntries(VITALS.flatMap(({ value, max }) => [value, max]).map((key) => [key, x.player![key]]))
 
 /** What the server has right now, with only the edited fields replaced. Things move and get hurt while the panel is open. */
 function merge(now: Entity, shown: Entity, wanted: Entity) {
@@ -149,7 +215,7 @@ function merge(now: Entity, shown: Entity, wanted: Entity) {
 function clamp(x: Entity) {
   const next = structuredClone(x)
   if (next.combat) next.combat.health = Math.min(next.combat.health, next.combat.maxHealth)
-  if (next.player) for (const [, value, max] of VITALS) next.player[value] = Math.min(next.player[value], next.player[max])
+  if (next.player) for (const { value, max } of VITALS) next.player[value] = Math.min(next.player[value], next.player[max])
   return next
 }
 
@@ -238,7 +304,7 @@ async function kill() {
 </script>
 
 <template>
-  <section ref="root" class="details" tabindex="-1" :aria-label="title" @keydown.esc.stop="emit('close')">
+  <section ref="root" class="details" tabindex="-1" :aria-label="title" @keydown.esc.stop="escape">
     <header>
       <button type="button" class="back" @click="emit('close')"><ArrowLeft :size="16" /> List</button>
       <h2 class="ellipsis" :title="title">{{ title }}</h2>
@@ -261,11 +327,12 @@ async function kill() {
         <button v-if="entity.owner !== '0'" type="button" :disabled="!canFilter" :title="canFilter ? undefined : 'Needs a newer Carbon on the server'" @click="emit('owned', entity.owner)"><UserRound :size="16" />Owner’s things</button>
       </div>
 
-      <div v-if="entity.combat" class="health">
-        <span>Health</span>
-        <div class="meter"><i :style="{ transform: `scaleX(${Math.min(1, entity.combat.health / (entity.combat.maxHealth || 1))})` }" /></div>
-        <span class="numbers">{{ number(entity.combat.health) }} / {{ number(entity.combat.maxHealth) }}</span>
-      </div>
+      <fieldset v-if="draft.combat || draft.player" class="vitals" :disabled="isBusy">
+        <VitalBar v-if="draft.combat" v-model="draft.combat.health" v-model:max="draft.combat.maxHealth" label="Health" :icon="Heart" color="#8ab84a" best="full" :now="entity.combat!.health" :can-edit="canEdit" />
+        <template v-if="draft.player">
+          <VitalBar v-for="{ label, value, max, best, icon, color } in VITALS" :key="value" v-model="draft.player[value]" v-model:max="draft.player[max]" :label="label" :icon="icon" :color="color" :best="best" :now="entity.player![value]" :can-edit="canEdit" />
+        </template>
+      </fieldset>
       <dl class="facts numbers">
         <dt>Kind</dt>
         <dd>{{ categoryOf(entity).label }}, {{ entity.type }}</dd>
@@ -291,36 +358,32 @@ async function kill() {
       </div>
 
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
-      <details v-if="canEdit" class="edit">
-      <summary>Edit health, position and owner</summary>
-      <p v-if="entity.parent" class="small-text">Its position is counted from the {{ titleOf(entity.parent.shortName).toLowerCase() }} it’s attached to.</p>
-      <fieldset :disabled="!canEdit || isBusy">
-        <div v-if="draft.combat" class="two">
-          <label class="labeled">Health<input v-model.number="draft.combat.health" class="field" type="number" step="any" min="0" required /></label>
-          <label class="labeled">Most health<input v-model.number="draft.combat.maxHealth" class="field" type="number" step="any" min="0" required /></label>
+      <fieldset v-if="canEdit" class="edit" :disabled="isBusy">
+        <div class="heading">
+          <h3>Position</h3>
+          <button v-if="hasMap && !entity.parent" type="button" class="button small" :aria-pressed="isMoving" @click="emit('update:isMoving', !isMoving)"><MapPin :size="15" />{{ isMoving ? 'Press a place on the map' : 'Pick on the map' }}</button>
         </div>
-        <template v-if="draft.player">
-          <div v-for="[label, value, max] in VITALS" :key="value" class="two">
-            <label class="labeled">{{ label }}<input v-model.number="draft.player[value]" class="field" type="number" step="any" min="0" required /></label>
-            <label class="labeled">Most {{ label.toLowerCase() }}<input v-model.number="draft.player[max]" class="field" type="number" step="any" min="0" required /></label>
-          </div>
-        </template>
+        <p v-if="entity.parent" class="small-text">Counted from the {{ titleOf(entity.parent.shortName).toLowerCase() }} it’s attached to.</p>
         <div class="three" role="group" aria-label="Position">
-          <label v-for="(axis, i) in AXES" :key="axis" class="labeled">Position {{ axis }}<input v-model.number="draft.position[i]" class="field" type="number" step="any" required /></label>
+          <AxisField v-for="(axis, i) in AXES" :key="axis" v-model="draft.position[i]" :axis="axis" :label="`Position ${axis}`" :step="entity.parent ? 0.01 : 0.1" />
         </div>
+        <p v-if="isHeightOld" class="small-text warning">The height, Y, is still from the old place. Check it, or this can end up under the ground.</p>
+
+        <h3>Direction</h3>
+        <HeadingDial v-model="draft.rotation[1]" :now="entity.rotation[1]" />
         <div class="three" role="group" aria-label="Rotation">
-          <label v-for="(axis, i) in AXES" :key="axis" class="labeled">Rotation {{ axis }}<input v-model.number="draft.rotation[i]" class="field" type="number" step="any" required /></label>
+          <AxisField v-for="(axis, i) in AXES" :key="axis" v-model="draft.rotation[i]" :axis="axis" :label="`Rotation ${axis}`" :step="0.5" />
         </div>
-        <div class="two">
-          <label class="labeled">Owner, Steam ID<input v-model.trim="draft.owner" class="field" inputmode="numeric" pattern="\d+" required /></label>
-          <label class="labeled">Skin<input v-model.trim="draft.skin" class="field" inputmode="numeric" pattern="\d+" required /></label>
+
+        <h3>Owner</h3>
+        <OwnerField v-model="draft.owner" />
+
+        <div class="heading">
+          <h3><label for="entity-skin">Skin</label></h3>
+          <a v-if="/^[1-9]\d{6,}$/.test(draft.skin)" class="link small-text" :href="`https://steamcommunity.com/sharedfiles/filedetails/?id=${draft.skin}`" target="_blank" rel="noopener">On the Workshop <ExternalLink :size="13" /></a>
         </div>
+        <input id="entity-skin" v-model.trim="draft.skin" class="field numbers" inputmode="numeric" pattern="\d+" title="A whole number, 0 for none" required />
       </fieldset>
-      <div v-if="canEdit" class="save">
-        <button type="submit" class="button small primary" :disabled="!isChanged || isBusy">Save</button>
-        <button v-if="isChanged" type="button" class="button small quiet" @click="undo">Undo</button>
-      </div>
-      </details>
 
       <section v-for="(container, i) in containers" :key="i">
         <h3>
@@ -346,6 +409,16 @@ async function kill() {
           </li>
         </ul>
       </section>
+
+      <div v-if="edits.length" class="save" role="group" aria-label="Changes that aren’t saved">
+        <ul>
+          <li v-for="edit in edits" :key="edit.label" class="numbers">
+            <span><b>{{ edit.label }}</b> {{ edit.text }}</span><button type="button" :aria-label="`Undo ${edit.label.toLowerCase()}`" title="Undo" :disabled="isBusy" @click="edit.undo"><X :size="13" /></button>
+          </li>
+        </ul>
+        <button type="submit" class="button small primary" :disabled="isBusy">{{ isBusy ? 'Saving' : 'Save' }}</button>
+        <button type="button" class="button small quiet" :disabled="isBusy" @click="undo">Undo all</button>
+      </div>
     </form>
   </section>
 </template>
@@ -441,44 +514,40 @@ form {
   color: var(--muted);
 }
 
-.health {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 14px;
-  font-size: 13.5px;
-}
-
-.health span {
-  color: var(--muted);
-}
-
-.meter {
-  flex: 1;
-  height: 6px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: var(--raised);
-}
-
-.meter i {
-  display: block;
-  height: 100%;
-  background: #8ab84a;
-  transform-origin: left;
-  transition: transform 0.3s;
+.vitals {
+  gap: 7px;
+  margin-bottom: 16px;
 }
 
 .edit {
+  gap: 8px;
   margin-top: 18px;
+  padding-top: 14px;
   border-top: 1px solid var(--line);
 }
 
-summary {
-  padding: 12px 0;
-  font-size: 14.5px;
-  font-weight: 560;
-  cursor: pointer;
+.edit h3:not(:first-child) {
+  margin-top: 12px;
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 32px;
+}
+
+.heading:not(:first-child) {
+  margin-top: 8px;
+}
+
+.heading h3:not(:first-child) {
+  margin: 0;
+}
+
+.warning {
+  color: var(--warn);
 }
 
 .state {
@@ -496,8 +565,7 @@ summary {
 }
 
 .flags,
-.actions,
-.save {
+.actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -506,21 +574,71 @@ summary {
 
 fieldset {
   display: grid;
-  gap: 12px;
-  margin: 4px 0 0;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
   padding: 0;
   border: 0;
 }
 
-.two,
-.three {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+fieldset:disabled {
+  opacity: 0.6;
 }
 
 .three {
-  grid-template-columns: 1fr 1fr 1fr;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+/* Stays in sight for as long as something isn't saved. */
+.save {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 20px -16px -28px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line-strong);
+  background: var(--raised);
+}
+
+.save ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  width: 100%;
+  max-height: 96px;
+  margin: 0 0 4px;
+  overflow-y: auto;
+}
+
+.save li {
+  display: flex;
+  align-items: center;
+  padding-left: 9px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.save li b {
+  color: var(--text);
+  font-weight: 560;
+}
+
+.save li button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  color: var(--muted);
+}
+
+.save li button:hover {
+  color: var(--text);
 }
 
 .problem {

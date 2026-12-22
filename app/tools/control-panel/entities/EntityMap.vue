@@ -18,6 +18,8 @@ const props = defineProps<{
   /** Shown in the list. The other way round it is emitted. */
   hovered: string
   area?: EntityFilter['area']
+  /** Where the selected one would go. */
+  target: EntityPlace['position'] | null
   /** The next press says where the area is. */
   isPlacing: boolean
 }>()
@@ -243,6 +245,29 @@ function draw() {
     context.lineWidth = isSelected ? 2.5 : 1.5
     context.stroke()
   }
+
+  if (props.selected && props.target) {
+    const from = [toX(props.selected.position[0]), toY(props.selected.position[2])] as const
+    const to = [toX(props.target[0]), toY(props.target[2])] as const
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1])
+    context.setLineDash([6, 5])
+    context.beginPath()
+    if (length > 24) {
+      // From one ring to the other.
+      const [x, y] = [((to[0] - from[0]) / length) * 12, ((to[1] - from[1]) / length) * 12]
+      context.moveTo(from[0] + x, from[1] + y)
+      context.lineTo(to[0] - x, to[1] - y)
+    }
+    context.moveTo(to[0] + 12, to[1])
+    context.arc(to[0], to[1], 12, 0, Math.PI * 2)
+    context.strokeStyle = '#fff'
+    context.lineWidth = 2
+    context.stroke()
+    context.setLineDash([])
+    context.globalAlpha = 0.75
+    context.drawImage(sprite(props.colorOf(props.selected), 6, ratio), to[0] - 7.5, to[1] - 7.5, 15, 15)
+    context.globalAlpha = 1
+  }
 }
 
 let frame = 0
@@ -250,7 +275,7 @@ function redraw() {
   cancelAnimationFrame(frame)
   frame = requestAnimationFrame(draw)
 }
-watch([() => ({ ...view }), size, image, world, labeled, () => [props.places, props.selected, props.area && { ...props.area }, props.colorOf]], redraw)
+watch([() => ({ ...view }), size, image, world, labeled, () => [props.places, props.selected, props.target, props.area && { ...props.area }, props.colorOf]], redraw)
 
 let resizes: ResizeObserver | undefined
 /** Told once the map stands still. */

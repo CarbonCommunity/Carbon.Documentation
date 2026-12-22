@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, Radar, RotateCw, UserRound, X } from '@lucide/vue'
+import { ArrowLeft, MapPin, Radar, RotateCw, UserRound, X } from '@lucide/vue'
 import { computed, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
 import type { Entity, EntityKind, EntityPlace } from '../../server/calls'
 import EntityMap, { type Bounds } from '../entities/EntityMap.vue'
@@ -20,6 +20,7 @@ const NEAR = 170
 const { session, detail, can, pick } = usePanel()
 const { search, category, opened, openedKind, filter, isOlder, kinds, kindById, counts, shown, places, total, isLoading, problem, refresh, forget, update } = useEntities()
 const map = useTemplateRef('map')
+const panel = useTemplateRef('panel')
 const hasMap = can('map_view')
 
 const worldSize = computed(() => session.data.map?.info.worldSize ?? 0)
@@ -57,6 +58,9 @@ function showOwner(steamId: string) {
 // ---------- A part of the map ----------
 
 const isPlacing = ref(false)
+/** The open entity is getting another place. */
+const isMoving = ref(false)
+const target = shallowRef<EntityPlace['position'] | null>(null)
 const distance = ref(50)
 
 function lookAround(x: number, z: number) {
@@ -67,6 +71,12 @@ function lookAround(x: number, z: number) {
   filter.area = { x, z, radius: distance.value }
   if (detail.value) pick('')
   map.value?.show([x, 0, z], distance.value * 5)
+}
+
+function press(at: { x: number; z: number }) {
+  if (!isMoving.value) return lookAround(at.x, at.z)
+  isMoving.value = false
+  panel.value?.moveTo(at)
 }
 
 function setDistance(value: number) {
@@ -234,7 +244,10 @@ function showSimilar(prefabId: number) {
 
       <EntityPanel
         v-if="detail"
+        ref="panel"
         :key="detail"
+        v-model:is-moving="isMoving"
+        :has-map="hasMap"
         class="over"
         :net-id="detail"
         :owner-name="selected && selected.owner !== '0' ? nameOf(selected.owner) : ''"
@@ -246,11 +259,13 @@ function showSimilar(prefabId: number) {
         @similar="showSimilar"
         @around="([x, , z]) => ((filter.owner = undefined), lookAround(x, z))"
         @owned="showOwner"
+        @target="target = $event"
       />
     </div>
 
-    <EntityMap v-if="hasMap" ref="map" :places="places" :color-of="colorOf" :describe="describe" :selected="selected" :hovered="hovered" :area="filter.area" :is-placing="isPlacing" @pick="pick" @hover="hovered = $event" @place="lookAround($event.x, $event.z)" @view="bounds = $event">
-      <button v-if="!isOlder" type="button" class="button small" :aria-pressed="isPlacing" @click="isPlacing = !isPlacing"><Radar :size="15" />{{ isPlacing ? 'Press a place on the map' : 'Look around a place' }}</button>
+    <EntityMap v-if="hasMap" ref="map" :places="places" :color-of="colorOf" :describe="describe" :selected="selected" :hovered="hovered" :area="filter.area" :target="target" :is-placing="isPlacing || isMoving" @pick="pick" @hover="hovered = $event" @place="press" @view="bounds = $event">
+      <button v-if="isMoving" type="button" class="button small" @click="isMoving = false"><MapPin :size="15" />Press where it should go<X :size="15" /></button>
+      <button v-else-if="!isOlder" type="button" class="button small" :aria-pressed="isPlacing" @click="isPlacing = !isPlacing"><Radar :size="15" />{{ isPlacing ? 'Press a place on the map' : 'Look around a place' }}</button>
       <span v-if="isTooMany" class="hint" role="status">{{ number(total) }} are too many for the map. Pick a category or a kind.</span>
       <span v-else-if="places.length" class="hint numbers" role="status">{{ places.length < total ? `${number(places.length)} of ${number(total)} on the map` : `${plural(places.length, 'entity', 'entities')} on the map` }}</span>
     </EntityMap>
