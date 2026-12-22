@@ -46,11 +46,15 @@ jobs:
 
       - name: Get hooks and releases
         run: node scripts/sync-live.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         # The site ships with the last known data, so a failing API shouldn't stop a deploy.
         continue-on-error: true
 
       - name: Get commits
         run: node scripts/generate-commits.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         continue-on-error: true
 
       - run: npm run check

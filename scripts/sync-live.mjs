@@ -1,11 +1,15 @@
 // Saves what Carbon publishes (hooks, releases, release notes) into data/, so the site builds
 // without the network and search can index it. The browser refreshes releases on its own.
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 
 const api = 'https://api.carbonmod.gg'
 
+// GitHub answers only 60 requests an hour without a token. Its own workflows have one.
+const token = process.env.GITHUB_TOKEN
+
 async function get(url) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(60_000), headers: { 'User-Agent': 'carbonmod.gg-sync' } })
+  const headers = { 'User-Agent': 'carbonmod.gg-sync', ...(token && url.startsWith('https://api.github.com/') && { Authorization: `Bearer ${token}` }) }
+  const response = await fetch(url, { signal: AbortSignal.timeout(60_000), headers })
   if (!response.ok) throw new Error(`${url} answered ${response.status}`)
   return response.json()
 }
@@ -19,6 +23,9 @@ const [hooks, releases, changelogs, assets] = await Promise.all([
   get('https://api.github.com/repos/CarbonCommunity/Carbon/releases?per_page=30'),
 ])
 
+// The published descriptions are machine-written. These replace the ones that don't match the game's code.
+const corrections = JSON.parse(await readFile(new URL('hook-summaries.json', import.meta.url), 'utf8'))
+
 const all = Object.values(hooks).flat()
 if (all.length < 500) throw new Error(`Only ${all.length} hooks, that can't be right`)
 
@@ -29,7 +36,7 @@ await save(
       name: x.Name,
       ...(x.FullName !== x.Name && { fullName: x.FullName }),
       category: x.Category,
-      summary: x.Descriptions?.join(' ') || undefined,
+      summary: corrections[x.Name] ?? (x.Descriptions?.join(' ') || undefined),
       parameters: x.Parameters.map((p) => ({ name: p.name, type: p.typeName, ...(p.byRef && { byRef: true }), ...(p.optional && { optional: true }) })),
       returns: x.ReturnTypeName,
       behavior: x.ReturnBehavior,

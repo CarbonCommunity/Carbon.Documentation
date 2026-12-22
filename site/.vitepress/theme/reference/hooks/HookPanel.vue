@@ -105,7 +105,7 @@ async function loadCode() {
     </section>
 
     <p class="honest">
-      Descriptions were written by a machine and some are wrong. Parameters and return values are read from Carbon.
+      Something here doesn’t match what the game does?
       <a href="https://github.com/CarbonCommunity/Carbon/issues" target="_blank" rel="noopener">Report a mistake</a>
     </p>
   </article>
