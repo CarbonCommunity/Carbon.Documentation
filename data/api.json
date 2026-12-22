@@ -16709,105 +16709,105 @@
 				"name": "RegisterPackage",
 				"signature": "public static void RegisterPackage(Package package)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 51
+				"line": 59
 			},
 			{
 				"kind": "method",
 				"name": "GetPackage",
 				"signature": "public static Package GetPackage(string name)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 59
+				"line": 67
 			},
 			{
 				"kind": "method",
 				"name": "FindPlugin",
 				"signature": "public static Plugin FindPlugin(string name)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 70
+				"line": 78
 			},
 			{
 				"kind": "method",
 				"name": "GetRequirees",
 				"signature": "public static List<string> GetRequirees(Plugin initial)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 87
+				"line": 95
 			},
 			{
 				"kind": "method",
 				"name": "AddPendingRequiree",
 				"signature": "public static void AddPendingRequiree(string initial, string requiree)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 102
+				"line": 110
 			},
 			{
 				"kind": "method",
 				"name": "AddPendingRequiree",
 				"signature": "public static void AddPendingRequiree(Plugin initial, Plugin requiree)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 114
+				"line": 122
 			},
 			{
 				"kind": "method",
 				"name": "AddPostBatchFailedRequiree",
 				"signature": "public static void AddPostBatchFailedRequiree(string requiree)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 123
+				"line": 131
 			},
 			{
 				"kind": "method",
 				"name": "ClearPendingRequirees",
 				"signature": "public static void ClearPendingRequirees(Plugin initial)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 133
+				"line": 141
 			},
 			{
 				"kind": "method",
 				"name": "ClearAllRequirees",
 				"signature": "public static void ClearAllRequirees()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 142
+				"line": 150
 			},
 			{
 				"kind": "method",
 				"name": "ClearAllErrored",
 				"signature": "public static void ClearAllErrored()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 151
+				"line": 159
 			},
 			{
 				"kind": "method",
 				"name": "GetRegisteredType",
 				"signature": "public static Type GetRegisteredType(string key)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 159
+				"line": 167
 			},
 			{
 				"kind": "method",
 				"name": "RegisterType",
 				"signature": "public static void RegisterType(string key, Type assembly)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 168
+				"line": 176
 			},
 			{
 				"kind": "method",
 				"name": "UnloadCarbonMods",
 				"signature": "public static void UnloadCarbonMods(bool includeCore = false)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 173
+				"line": 181
 			},
 			{
 				"kind": "method",
 				"name": "UnloadCarbonMod",
 				"signature": "public static bool UnloadCarbonMod(string name)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 189
+				"line": 197
 			},
 			{
 				"kind": "method",
 				"name": "UninitializePlugins",
 				"signature": "public static void UninitializePlugins(Package mod)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 202
+				"line": 210
 			},
 			{
 				"kind": "method",
@@ -16815,7 +16815,7 @@
 				"signature": "public static Plugin InitializePlugin(Assembly assembly, Package package = default, Action<Plugin> preInit = null, bool precompiled = false)",
 				"summary": "Initializes the first plugin type found in `assembly`.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 220
+				"line": 228
 			},
 			{
 				"kind": "method",
@@ -16829,7 +16829,7 @@
 					}
 				],
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 247
+				"line": 255
 			},
 			{
 				"kind": "method",
@@ -16843,7 +16843,7 @@
 					}
 				],
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 355
+				"line": 363
 			},
 			{
 				"kind": "method",
@@ -16851,7 +16851,7 @@
 				"signature": "public static void ProcessPrecompiledType(Plugin plugin)",
 				"summary": "Indexes hooks, [HookMethod]s and [PluginReference]s of a plugin that didn't go through the compiler.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 410
+				"line": 418
 			},
 			{
 				"kind": "method",
@@ -16859,7 +16859,7 @@
 				"signature": "public static bool IsValidPlugin(Type type, bool recursive)",
 				"summary": "Whether `type` is one of the `PluginBaseTypes` (or derives from one when recursive).",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 458
+				"line": 466
 			},
 			{
 				"kind": "method",
@@ -16867,14 +16867,14 @@
 				"signature": "public static void ProcessCommands(Type type, BaseHookable hookable = null, BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance, string prefix = null, bool hidden = false)",
 				"summary": "Registers every command declared through attributes on `type`: [Command], [ChatCommand], [ConsoleCommand], [ProtectedCommand], [RConCommand] methods and [CommandVar] fields/properties.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 531
+				"line": 539
 			},
 			{
 				"kind": "method",
 				"name": "RemoveCommands",
 				"signature": "public static void RemoveCommands(BaseHookable hookable)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 712
+				"line": 720
 			},
 			{
 				"kind": "method",
@@ -16882,7 +16882,7 @@
 				"signature": "public static void OnPluginProcessFinished()",
 				"summary": "Runs once a compile batch settles: retries plugins whose requirements showed up, re-applies plugin references and fires OnServerInitialized on plugins that missed it.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs",
-				"line": 723
+				"line": 731
 			}
 		]
 	},
@@ -17884,7 +17884,7 @@
 				"name": "Dispose",
 				"signature": "public void Dispose()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Scripting/ScriptLoader.cs",
-				"line": 529
+				"line": 543
 			}
 		]
 	},
@@ -17899,91 +17899,91 @@
 			"IDisposable"
 		],
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Scripting/ScriptLoader.cs",
-		"line": 556,
+		"line": 570,
 		"members": [
 			{
 				"kind": "property",
 				"name": "Assembly",
 				"signature": "public Assembly Assembly { get; set; }",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Scripting/ScriptLoader.cs",
-				"line": 558
+				"line": 572
 			},
 			{
 				"kind": "property",
 				"name": "Type",
 				"signature": "public Type Type { get; set; }",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Scripting/ScriptLoader.cs",
-				"line": 559
+				"line": 573
 			},
 			{
 				"kind": "property",
 				"name": "Name",
 				"signature": "public string Name { get; set; }",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Scripting/ScriptLoader.cs",
-				"line": 561
+				"line": 575
 			},
 			{
 				"kind": "property",
 				"name": "Author",
 				"signature": "public string Author { get; set; }",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Scripting/ScriptLoader.cs",
-				"line": 562
+				"line": 576
 			},
 			{
 				"kind": "property",
 				"name": "Version",
 				"signature": "public VersionNumber Version { get; set; }",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Scripting/ScriptLoader.cs",
-				"line": 563
+				"line": 577
 			},
 			{
 				"kind": "property",
 				"name": "Description",
 				"signature": "public string Description { get; set; }",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Scripting/ScriptLoader.cs",
-				"line": 564
+				"line": 578
 			},
 			{
 				"kind": "property",
 				"name": "Loader",
 				"signature": "public ScriptLoader Loader { get; set; }",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Scripting/ScriptLoader.cs",
-				"line": 565
+				"line": 579
 			},
 			{
 				"kind": "property",
 				"name": "Instance",
 				"signature": "public Plugin Instance { get; set; }",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Scripting/ScriptLoader.cs",
-				"line": 566
+				"line": 580
 			},
 			{
 				"kind": "property",
 				"name": "IsCore",
 				"signature": "public bool IsCore { get; set; }",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Scripting/ScriptLoader.cs",
-				"line": 567
+				"line": 581
 			},
 			{
 				"kind": "method",
 				"name": "Create",
 				"signature": "public static Script Create(Assembly assembly, Type type)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Scripting/ScriptLoader.cs",
-				"line": 569
+				"line": 583
 			},
 			{
 				"kind": "method",
 				"name": "Dispose",
 				"signature": "public void Dispose()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Scripting/ScriptLoader.cs",
-				"line": 583
+				"line": 597
 			},
 			{
 				"kind": "method",
 				"name": "ToString",
 				"signature": "public override string ToString()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Scripting/ScriptLoader.cs",
-				"line": 597
+				"line": 611
 			}
 		]
 	},
@@ -18394,6 +18394,13 @@
 				"signature": "LibrariesInstalled = 35",
 				"summary": null,
 				"line": 37
+			},
+			{
+				"kind": "value",
+				"name": "PluginLoadFailed",
+				"signature": "PluginLoadFailed = 36",
+				"summary": "A plugin didn't compile or didn't start. Last in the list, so the other values stay the same.",
+				"line": 41
 			}
 		]
 	},
@@ -34563,7 +34570,7 @@
 				"name": "CONSOLE_LOG",
 				"signature": "public static readonly uint CONSOLE_LOG",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Rpc.Console.cs",
-				"line": 8
+				"line": 9
 			},
 			{
 				"kind": "field",
@@ -34725,21 +34732,21 @@
 				"name": "ServerInit",
 				"signature": "public static void ServerInit()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.cs",
-				"line": 56
+				"line": 57
 			},
 			{
 				"kind": "method",
 				"name": "Shutdown",
 				"signature": "public static void Shutdown()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.cs",
-				"line": 68
+				"line": 69
 			},
 			{
 				"kind": "method",
 				"name": "Frame",
 				"signature": "public static void Frame()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.cs",
-				"line": 79
+				"line": 80
 			}
 		]
 	},
@@ -35805,14 +35812,14 @@
 			"FacepunchBehaviour"
 		],
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.cs",
-		"line": 161,
+		"line": 162,
 		"members": [
 			{
 				"kind": "method",
 				"name": "Update",
 				"signature": "public void Update()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.cs",
-				"line": 163
+				"line": 164
 			}
 		]
 	},
@@ -35827,35 +35834,35 @@
 			"Attribute"
 		],
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.cs",
-		"line": 128,
+		"line": 129,
 		"members": [
 			{
 				"kind": "field",
 				"name": "Method",
 				"signature": "public MethodInfo Method",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.cs",
-				"line": 130
+				"line": 131
 			},
 			{
 				"kind": "field",
 				"name": "MethodId",
 				"signature": "public uint MethodId",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.cs",
-				"line": 131
+				"line": 132
 			},
 			{
 				"kind": "field",
 				"name": "Conditions",
 				"signature": "public Condition[] Conditions",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.cs",
-				"line": 132
+				"line": 133
 			},
 			{
 				"kind": "method",
 				"name": "Setup",
 				"signature": "public void Setup(MethodInfo method)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.cs",
-				"line": 134
+				"line": 135
 			}
 		]
 	},
@@ -35870,14 +35877,14 @@
 			"Attribute"
 		],
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.cs",
-		"line": 141,
+		"line": 142,
 		"members": [
 			{
 				"kind": "method",
 				"name": "Test",
 				"signature": "public virtual bool Test(BridgeConnection connection)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.cs",
-				"line": 143
+				"line": 144
 			}
 		]
 	},
@@ -35892,21 +35899,21 @@
 			"Condition"
 		],
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.cs",
-		"line": 149,
+		"line": 150,
 		"members": [
 			{
 				"kind": "field",
 				"name": "PermissionType",
 				"signature": "public PermissionTypes PermissionType",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.cs",
-				"line": 151
+				"line": 152
 			},
 			{
 				"kind": "method",
 				"name": "Test",
 				"signature": "public override bool Test(BridgeConnection connection)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.cs",
-				"line": 153
+				"line": 154
 			}
 		]
 	},

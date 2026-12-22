@@ -48,11 +48,12 @@ const phases: { title: string; events: Record<string, About> }[] = [
   {
     title: 'Plugins',
     events: {
-      PluginLoaded: { when: 'A plugin has loaded: Init and Loaded have run.', payload: 'The Plugin', source: carbon + 'Modding/ModLoader.cs#L337' },
-      PluginPreload: { when: 'Straight after PluginLoaded, despite its name.', payload: 'The Plugin', source: carbon + 'Scripting/ScriptLoader.cs#L471' },
-      PluginUnloaded: { when: 'A plugin’s Unload has run and it is being taken out.', payload: 'The Plugin', source: carbon + 'Modding/ModLoader.cs#L379' },
-      AllPluginsLoaded: { when: 'Nothing is left to compile. Fires again after every later batch or saved file.', source: carbon + 'Modding/ModLoader.cs#L743' },
-      AllPluginsInitialized: { when: 'Every plugin has had OnServerInitialized. Also fires again after later batches.', source: carbon + 'Modding/ModLoader.cs#L790' },
+      PluginLoaded: { when: 'A plugin has loaded: Init and Loaded have run.', payload: 'The Plugin', source: carbon + 'Modding/ModLoader.cs#L345' },
+      PluginPreload: { when: 'Straight after PluginLoaded, despite its name.', payload: 'The Plugin', source: carbon + 'Scripting/ScriptLoader.cs#L474' },
+      PluginLoadFailed: { when: 'A plugin didn’t compile or didn’t start. Fires every time, also when the errors are the same as before.', payload: 'The CompilationResult, with the file and its errors', source: carbon + 'Modding/ModLoader.cs#L56' },
+      PluginUnloaded: { when: 'A plugin’s Unload has run and it is being taken out.', payload: 'The Plugin', source: carbon + 'Modding/ModLoader.cs#L387' },
+      AllPluginsLoaded: { when: 'Nothing is left to compile. Fires again after every later batch or saved file.', source: carbon + 'Modding/ModLoader.cs#L751' },
+      AllPluginsInitialized: { when: 'Every plugin has had OnServerInitialized. Also fires again after later batches.', source: carbon + 'Modding/ModLoader.cs#L798' },
     },
   },
   {

@@ -108,6 +108,7 @@ An extension has no hooks like a plugin does. It listens to Carbon's events, as 
 | `CarbonEvent.OnServerInitialized` | Players can join |
 | `CarbonEvent.AllPluginsLoaded` | A round of plugins has compiled |
 | `CarbonEvent.PluginLoaded` | One plugin loaded. It is in `((CarbonEventArgs)args).Payload` |
+| `CarbonEvent.PluginLoadFailed` | A plugin didn't compile or didn't start. The payload is its `CompilationResult` |
 | `CarbonEvent.OnServerSave` | The world is saved. Not on Carbon Vanilla |
 
 The [full list](/devs/internals/events) says when each one fires. To change how Rust itself behaves, patch it with [Harmony](/devs/harmony).

@@ -178,5 +178,10 @@
 		"name": "LibrariesInstalled",
 		"group": "Library related (Permission, DataFileSystem are ready)",
 		"summary": null
+	},
+	{
+		"name": "PluginLoadFailed",
+		"group": "Plugin related",
+		"summary": "A plugin didn't compile or didn't start. Last in the list, so the other values stay the same."
 	}
 ]

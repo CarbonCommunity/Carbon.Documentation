@@ -15,7 +15,7 @@ You save `Armchair.cs`. A moment later the console prints `Loaded plugin Armchai
 | 2. Collect | Five times a second the main thread empties the queue and unloads the old version of each plugin in it. Saving twice quickly gives one compile | [PluginSource.cs](https://github.com/CarbonCommunity/Carbon/blob/main/src/Carbon.Components/Carbon.Common/src/Carbon/Scripting/PluginSource.cs#L147) |
 | 3. Read | The file is read, along with its `// Reference:` and `// Requires:` lines. If another program still has it open, Carbon tries again | [ScriptLoader.cs](https://github.com/CarbonCommunity/Carbon/blob/main/src/Carbon.Components/Carbon.Common/src/Carbon/Scripting/ScriptLoader.cs#L159) |
 | 4. Compile | Roslyn turns the source into an assembly in memory. No DLL is written to disk | [ScriptCompilationThread.cs](https://github.com/CarbonCommunity/Carbon/blob/main/src/Carbon.Components/Carbon.Common/src/Carbon/Scripting/ScriptCompilationThread.cs#L517) |
-| 5. Start | The new version is created and set up | [ModLoader.cs](https://github.com/CarbonCommunity/Carbon/blob/main/src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs#L247) |
+| 5. Start | The new version is created and set up | [ModLoader.cs](https://github.com/CarbonCommunity/Carbon/blob/main/src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs#L255) |
 
 The old version unloads in step 2, before the new one is compiled. If your change doesn't compile, the plugin is off until you fix it.
 
@@ -113,7 +113,7 @@ The language version is C# preview, `unsafe` code is allowed, and the build is o
 
 ## How the plugin starts
 
-[`InitializePlugin`](https://github.com/CarbonCommunity/Carbon/blob/main/src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs#L247) goes through these in order. If one fails, the plugin is taken down again.
+[`InitializePlugin`](https://github.com/CarbonCommunity/Carbon/blob/main/src/Carbon.Components/Carbon.Common/src/Carbon/Modding/ModLoader.cs#L255) goes through these in order. If one fails, the plugin is taken down again.
 
 1. Unload the plugin with the same name, if one is still there.
 2. Set name, author and version. Run the constructor.
