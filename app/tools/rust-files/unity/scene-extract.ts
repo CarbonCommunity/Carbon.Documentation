@@ -31,6 +31,8 @@ export interface RenderItem {
    */
   hlodMax?: number
   hlodCenter?: [number, number, number]
+  /** Only for meshes that follow a skeleton: a column-major 4x4 per bone, where the prefab has it, relative to the template root. */
+  bones?: number[][]
 }
 
 /** A nested prefab referenced by GUID (TreeEntity.prefab and friends keep their visuals in another prefab). */
@@ -74,6 +76,7 @@ const CLASS_CAPSULECOLLIDER = 136
 const SOLID_LAYERS = new Set([0, 8, 12, 15, 16, 21, 27, 28, 30])
 const NO_ROTATION = { x: 0, y: 0, z: 0, w: 1 }
 const CLASS_LODGROUP = 205
+const CLASS_SKINNEDMESHRENDERER = 137
 const CLASS_RECTTRANSFORM = 224
 
 const SHADOWS_ONLY = 3
@@ -149,7 +152,7 @@ interface NodeInfo {
   biome: number
   biomeCenter: [number, number, number]
   meshFilter: PPtr | null
-  renderer: { pathID: bigint; data: any } | null
+  renderer: { pathID: bigint; data: any; isSkinned: boolean } | null
   meshLOD: { distance: number; mesh: PPtr }[] | null
   cullDistance: number
   isDecal: boolean
@@ -182,6 +185,8 @@ export interface ExtractOptions {
   skipRootNames?: Set<string>
   /** Levels keep each root's own transform; prefab templates treat the root as the origin. */
   keepRootTransform: boolean
+  /** Also what follows a skeleton, like animals and people. The map has no use for those. */
+  withSkinned?: boolean
 }
 
 /**
@@ -196,6 +201,8 @@ export async function extractHierarchy(db: AssetDatabase, file: SerializedFile, 
   const refs: PrefabRef[] = []
   const colliders: ColliderData[] = []
   const masters: MasterMesh[] = []
+  /** Transform → where it is, for the bones of skinned meshes. */
+  const transforms = new Map<bigint, Mat4>()
   /** LOD component → the node it sits on, and the renderers it switches (RendererLOD and kin). */
   const componentNodes = new Map<bigint, NodeInfo>()
   const componentRenderers = new Map<bigint, bigint[]>()
@@ -234,6 +241,7 @@ export async function extractHierarchy(db: AssetDatabase, file: SerializedFile, 
 
     const local = mat4FromTRS(transform.m_LocalPosition, transform.m_LocalRotation, transform.m_LocalScale)
     const matrix = isRoot && !options.keepRootTransform ? mat4Identity() : mat4Multiply(parent, local)
+    transforms.set(transformInfo.pathID, matrix)
     if (variant) {
       biome = biome === 0 ? variant.biome : biome & variant.biome
       if (biome === 0) {
@@ -259,7 +267,13 @@ export async function extractHierarchy(db: AssetDatabase, file: SerializedFile, 
           node.meshFilter = (await file.read(info)).m_Mesh
           break
         case CLASS_MESHRENDERER:
-          node.renderer = { pathID: info.pathID, data: await file.read(info) }
+          node.renderer = { pathID: info.pathID, data: await file.read(info), isSkinned: false }
+          break
+        case CLASS_SKINNEDMESHRENDERER:
+          if (options.withSkinned) {
+            node.renderer = { pathID: info.pathID, data: await file.read(info), isSkinned: true }
+            node.meshFilter = node.renderer.data.m_Mesh
+          }
           break
         case CLASS_BOXCOLLIDER:
         case CLASS_SPHERECOLLIDER:
@@ -499,6 +513,7 @@ export async function extractHierarchy(db: AssetDatabase, file: SerializedFile, 
       biomeCenter: node.biomeCenter,
       castShadows,
       ...(hlod ? { hlodMax: hlod.max, hlodCenter: hlod.center } : {}),
+      ...(renderer.isSkinned ? { bones: (renderer.data.m_Bones ?? []).map((x: PPtr) => Array.from(transforms.get(x.m_PathID) ?? node.matrix)) } : {}),
     }
     const itemsBefore = items.length
 

@@ -50,17 +50,6 @@ export const LOGS: [type: LogType, text: string][] = [
   ['Error', 'Failed to call hook \'OnEntityTakeDamage\' on plugin \'Raid Alarm v0.9.3\' (NullReferenceException: Object reference not set to an instance of an object)'],
 ]
 
-export const PREFABS = [
-  ['assets/prefabs/deployable/large wood storage/box.wooden.large.prefab', 'box.wooden.large', 'BoxStorage', 300],
-  ['assets/prefabs/deployable/tool cupboard/cupboard.tool.deployed.prefab', 'cupboard.tool.deployed', 'BuildingPrivlidge', 100],
-  ['assets/prefabs/building/door.hinged/door.hinged.metal.prefab', 'door.hinged.metal', 'Door', 250],
-  ['assets/prefabs/npc/autoturret/autoturret_deployed.prefab', 'autoturret_deployed', 'AutoTurret', 1000],
-  ['assets/prefabs/deployable/furnace/furnace.prefab', 'furnace', 'BaseOven', 500],
-  ['assets/content/vehicles/minicopter/minicopter.entity.prefab', 'minicopter.entity', 'Minicopter', 750],
-  ['assets/rust.ai/agents/bear/bear.prefab', 'bear', 'Bear', 400],
-  ['assets/bundled/prefabs/radtown/crate_normal.prefab', 'crate_normal', 'LootContainer', 100],
-] as const
-
 /** Item, ID, amount, how worn it is. */
 export type DemoItem = [shortName: string, id: number, amount: number, condition?: number]
 

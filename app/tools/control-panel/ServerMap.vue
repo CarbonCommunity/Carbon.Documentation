@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { Maximize, Minimize, Minus, Moon, Plus } from '@lucide/vue'
-import { computed, onMounted, onUnmounted, reactive, ref, shallowRef, useTemplateRef } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef } from 'vue'
 import { MAP_ENTITY, mapEntities, type MapEntity } from '../server/calls'
 import { hour, number } from './format'
 import { usePanel, usePoll } from './panel'
 import { messageOf } from './toasts'
 import Notice from './ui/Notice.vue'
+import { useMapView } from './use-map-view'
 
 /** The flat map with players on it. Fills the box it is in. */
 const { entry, session, can, open } = usePanel()
@@ -20,9 +21,7 @@ const entities = shallowRef<MapEntity[]>([])
 const gameHour = ref<number | null>(null)
 const isFull = ref(false)
 
-/** The size of the picture on screen at zoom 1, and where its corner is. */
-const size = ref(0)
-const view = reactive({ zoom: 1, x: 0, y: 0 })
+const { size, view, zoom, reset, handlers } = useMapView(box, { maxZoom: MAX_ZOOM })
 
 const map = computed(() => session.data.map)
 const light = computed(() => {
@@ -57,69 +56,6 @@ function toggleType(type: number) {
   entities.value = entities.value.filter((x) => settings.value.trackedTypes.includes(x.type))
 }
 
-// ---------- Moving around ----------
-
-function keepInside() {
-  const { width, height } = box.value!.getBoundingClientRect()
-  const side = size.value * view.zoom
-  const limit = (at: number, room: number) => (side <= room ? (room - side) / 2 : Math.min(0, Math.max(room - side, at)))
-  view.x = limit(view.x, width)
-  view.y = limit(view.y, height)
-}
-
-function zoom(by: number, clientX?: number, clientY?: number) {
-  const { left, top, width, height } = box.value!.getBoundingClientRect()
-  const x = clientX === undefined ? width / 2 : clientX - left
-  const y = clientY === undefined ? height / 2 : clientY - top
-  const next = Math.min(MAX_ZOOM, Math.max(1, view.zoom * by))
-  view.x = x - ((x - view.x) / view.zoom) * next
-  view.y = y - ((y - view.y) / view.zoom) * next
-  view.zoom = next
-  keepInside()
-}
-
-function reset() {
-  Object.assign(view, { zoom: 1, x: 0, y: 0 })
-  keepInside()
-}
-
-const pointers = new Map<number, PointerEvent>()
-
-function onDown(event: PointerEvent) {
-  if ((event.target as Element).closest('button')) return
-  box.value!.setPointerCapture(event.pointerId)
-  pointers.set(event.pointerId, event)
-}
-
-function onMove(event: PointerEvent) {
-  const before = pointers.get(event.pointerId)
-  if (!before) return
-  const other = [...pointers.values()].find((x) => x.pointerId !== event.pointerId)
-  if (other) {
-    const distance = (a: PointerEvent, b: PointerEvent) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
-    zoom(distance(event, other) / Math.max(1, distance(before, other)), (event.clientX + other.clientX) / 2, (event.clientY + other.clientY) / 2)
-  } else {
-    view.x += event.clientX - before.clientX
-    view.y += event.clientY - before.clientY
-    keepInside()
-  }
-  pointers.set(event.pointerId, event)
-}
-
-const onUp = (event: PointerEvent) => void pointers.delete(event.pointerId)
-
-function onKey(event: KeyboardEvent) {
-  const step = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[event.key]
-  if (step) {
-    view.x += step[0]
-    view.y += step[1]
-    keepInside()
-  } else if (event.key === '+' || event.key === '=') zoom(1.4)
-  else if (event.key === '-') zoom(1 / 1.4)
-  else return
-  event.preventDefault()
-}
-
 const placed = (x: number, y: number) => ({ left: `${x * 100}%`, top: `${(1 - y) * 100}%` })
 
 /** The player behind a dot. The map only knows the entity, and the list at hand can be older than the dot. */
@@ -132,26 +68,11 @@ async function openPlayer(entity: MapEntity) {
 const toggleFull = () => void (document.fullscreenElement ? document.exitFullscreen() : root.value?.requestFullscreen())
 const onFull = () => (isFull.value = document.fullscreenElement === root.value)
 
-const resizes = new ResizeObserver(([entryBox]) => {
-  const { width, height } = entryBox.contentRect
-  const previous = size.value
-  size.value = Math.min(width, height)
-  if (previous) {
-    view.x *= size.value / previous
-    view.y *= size.value / previous
-  }
-  keepInside()
-})
-
 onMounted(() => {
   void load()
-  resizes.observe(box.value!)
   document.addEventListener('fullscreenchange', onFull)
 })
-onUnmounted(() => {
-  resizes.disconnect()
-  document.removeEventListener('fullscreenchange', onFull)
-})
+onUnmounted(() => document.removeEventListener('fullscreenchange', onFull))
 </script>
 
 <template>
@@ -172,13 +93,8 @@ onUnmounted(() => {
       tabindex="0"
       role="group"
       aria-label="Map. Arrow keys move it, plus and minus zoom."
-      @pointerdown="onDown"
-      @pointermove="onMove"
-      @pointerup="onUp"
-      @pointercancel="onUp"
-      @wheel.prevent="zoom($event.deltaY < 0 ? 1.18 : 1 / 1.18, $event.clientX, $event.clientY)"
+      v-on="handlers"
       @dblclick="zoom(2, $event.clientX, $event.clientY)"
-      @keydown="onKey"
     >
       <Notice v-if="problem" title="The map didn’t arrive" text="Carbon draws it once the server has started. Try again in a minute."><button type="button" class="button" @click="load">Try again</button></Notice>
       <Notice v-else-if="!map" title="Loading the map" is-loading />

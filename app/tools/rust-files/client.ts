@@ -93,8 +93,9 @@ export class AssetClient {
     return info
   }
 
-  prefab(path: string) {
-    return this.request(this.geometry, { type: 'prefab', path })
+  /** `withSkinned` adds what follows a skeleton, like animals. */
+  prefab(path: string, withSkinned = false) {
+    return this.request(this.geometry, { type: 'prefab', path, withSkinned })
   }
 
   level(name: string) {

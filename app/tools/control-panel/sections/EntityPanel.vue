@@ -1,18 +1,35 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, toRaw } from 'vue'
+import { ArrowLeft, Crosshair, LayoutGrid, Radar, UserRound } from '@lucide/vue'
+import { computed, onMounted, ref, shallowRef, toRaw, useTemplateRef } from 'vue'
 import CopyButton from '../../../content/CopyButton.vue'
-import { entityContainers, entityDetails, killEntity, saveEntity, type Entity, type ItemContainer, type PlayerVitals } from '../../server/calls'
+import { entityContainers, entityDetails, inventory, killEntity, saveEntity, type Entity, type ItemContainer, type PlayerVitals } from '../../server/calls'
+import { lazy } from '../../../lib/lazy'
 import { ask } from '../ask'
-import { usePanel } from '../panel'
+import { categoryOf, modelPaths, outfitOf, titleOf, worldPosition } from '../entities/kinds'
+import { gridSquare } from '../map3d/world/places'
+import { usePanel, usePoll } from '../panel'
 import { change, messageOf } from '../toasts'
 import ItemPicture from '../ui/ItemPicture.vue'
-import SidePanel from '../ui/SidePanel.vue'
 import { describeItem } from '../use-inventory'
 import { number } from '../format'
 import { loadItems } from '../items'
 
-const props = defineProps<{ netId: string }>()
-const emit = defineEmits<{ close: []; killed: [] }>()
+/** Three.js and all that comes with it only load when something is opened. */
+const PrefabModel = lazy(() => import('../prefab3d/PrefabModel.vue'))
+const PlayerFigure = lazy(() => import('../player3d/PlayerFigure.vue'))
+
+/** Everything about one entity, over the list it was picked in. */
+const props = defineProps<{ netId: string; ownerName?: string; canFilter: boolean }>()
+const emit = defineEmits<{
+  close: []
+  killed: []
+  /** Every time the server said where it is. */
+  seen: [entity: Entity, position: [number, number, number]]
+  show: [position: [number, number, number]]
+  similar: [prefabId: number]
+  around: [position: [number, number, number]]
+  owned: [steamId: string]
+}>()
 const { session, can, pick, open } = usePanel()
 
 const AXES = ['X', 'Y', 'Z'] as const
@@ -30,7 +47,7 @@ const draft = ref<Entity | null>(null)
 const problem = ref('')
 const isBusy = ref(false)
 const canEdit = computed(() => can('entities_edit'))
-const title = computed(() => entity.value?.player?.displayName || entity.value?.shortName || `Entity ${props.netId}`)
+const title = computed(() => entity.value?.player?.displayName || (entity.value && titleOf(entity.value.shortName)) || `Entity ${props.netId}`)
 
 /** Only the fields that are saved. */
 const essence = (x: Entity) => JSON.stringify([x.owner, x.skin, x.position, x.rotation, x.combat, x.player])
@@ -39,20 +56,61 @@ const isChanged = computed(() => !!entity.value && !!draft.value && essence(enti
 /** Two decimals are plenty to read and edit. The server sends 51.209999084472656. */
 const tidy = (x: Entity) => JSON.parse(JSON.stringify(x, (_, value) => (typeof value === 'number' ? Math.round(value * 100) / 100 : value))) as Entity
 
+const root = useTemplateRef('root')
+const place = computed(() => entity.value && worldPosition(entity.value))
+const square = computed(() => (place.value && session.data.map ? gridSquare(place.value, session.data.map.info.worldSize) : ''))
+/** For the console in the game. */
+const teleport = computed(() => (place.value ? `teleportpos (${place.value.join(',')})` : ''))
+
+/** The entity with what is attached to it, like the modules of a car. */
+const parts = computed(() => {
+  if (!entity.value) return []
+  const children = entity.value.children.filter((x) => !x.player).slice(0, 60)
+  return [{ paths: modelPaths(entity.value), position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0] as [number, number, number] }, ...children.map((x) => ({ paths: modelPaths(x), position: x.position, rotation: x.rotation }))]
+})
+
+/** Scientists and the like are players too, without a Steam account. */
+const isPerson = computed(() => /^7656\d{13}$/.test(entity.value?.player?.userId ?? ''))
+/** Scientists are drawn as a player in the suit the game gives them. */
+const outfit = computed(() => entity.value && !isPerson.value && outfitOf(entity.value))
+/** Short names of what they wear, null while that's on its way. */
+const clothing = shallowRef<string[] | null>(null)
+async function lookAtClothes() {
+  if (clothing.value || !isPerson.value) return
+  clothing.value = can('players_inventory') ? await inventory(session.link, entity.value!.player!.userId).then((x) => x.wear.map((item) => item.shortName), () => []) : []
+}
+
 async function refresh() {
   problem.value = ''
   try {
     const next = tidy(await entityDetails(session.link, props.netId))
     // The answer to an earlier question can come in late.
     if (next.netId !== props.netId) return
-    entity.value = next
-    draft.value = structuredClone(next)
+    take(next)
     void lookInside()
+    void lookAtClothes()
   } catch (error) {
     problem.value = messageOf(error)
   }
 }
-onMounted(refresh)
+
+function take(next: Entity) {
+  entity.value = next
+  draft.value = structuredClone(next)
+  emit('seen', next, worldPosition(next))
+}
+
+onMounted(() => {
+  root.value?.focus({ preventScroll: true })
+  void refresh()
+})
+
+/** Things drive and walk around. What is being edited is left alone. */
+usePoll(async () => {
+  if (!entity.value || isBusy.value || isChanged.value || problem.value) return
+  const next = tidy(await entityDetails(session.link, props.netId))
+  if (next.netId === props.netId && !isBusy.value && !isChanged.value && JSON.stringify(next) !== JSON.stringify(entity.value)) take(next)
+}, 3000)
 
 /** What is in a box, a corpse or a dropped bag. */
 const containers = shallowRef<ItemContainer[]>([])
@@ -180,28 +238,51 @@ async function kill() {
 </script>
 
 <template>
-  <SidePanel :title="title" @close="emit('close')">
+  <section ref="root" class="details" tabindex="-1" :aria-label="title" @keydown.esc.stop="emit('close')">
+    <header>
+      <button type="button" class="back" @click="emit('close')"><ArrowLeft :size="16" /> List</button>
+      <h2 class="ellipsis" :title="title">{{ title }}</h2>
+      <span v-if="square" class="tag">{{ square }}</span>
+    </header>
     <div v-if="problem && !entity" class="state">
       <p class="muted">It may be gone. The server only answers for things that exist.</p>
       <button type="button" class="button small" @click="refresh">Try again</button>
     </div>
     <p v-else-if="!entity || !draft" class="state muted" role="status">Loading</p>
     <form v-else @submit.prevent="saveDraft">
-      <div class="top">
-        <img :src="`https://cdn.carbonmod.gg/prefabs/${entity.prefabId}.png`" alt="" @error="($event.target as HTMLImageElement).hidden = true" />
-        <dl class="facts numbers">
-          <dt>Type</dt>
-          <dd>{{ entity.type }}</dd>
-          <dt>Net ID</dt>
-          <dd class="with-copy">{{ entity.netId }}<CopyButton :text="entity.netId" label="Copy the net ID" /></dd>
-          <dt>Prefab</dt>
-          <dd class="mono">{{ entity.name }}</dd>
-        </dl>
+      <PlayerFigure v-if="isPerson" class="figure" :steam-id="entity.player!.userId" :name="title" :clothing="clothing" />
+      <PlayerFigure v-else-if="outfit" class="figure" :steam-id="entity.player?.userId || entity.netId" :name="title" :clothing="outfit" />
+      <PrefabModel v-else class="look" :parts="parts" :name="title" :prefab-id="entity.prefabId" />
+
+      <div class="finders">
+        <button type="button" @click="emit('show', place!)"><Crosshair :size="16" />Show on map</button>
+        <button type="button" @click="emit('similar', entity.prefabId)"><LayoutGrid :size="16" />All like this</button>
+        <button type="button" :disabled="!canFilter" :title="canFilter ? undefined : 'Needs a newer Carbon on the server'" @click="emit('around', place!)"><Radar :size="16" />What’s around it</button>
+        <button v-if="entity.owner !== '0'" type="button" :disabled="!canFilter" :title="canFilter ? undefined : 'Needs a newer Carbon on the server'" @click="emit('owned', entity.owner)"><UserRound :size="16" />Owner’s things</button>
       </div>
+
+      <div v-if="entity.combat" class="health">
+        <span>Health</span>
+        <div class="meter"><i :style="{ transform: `scaleX(${Math.min(1, entity.combat.health / (entity.combat.maxHealth || 1))})` }" /></div>
+        <span class="numbers">{{ number(entity.combat.health) }} / {{ number(entity.combat.maxHealth) }}</span>
+      </div>
+      <dl class="facts numbers">
+        <dt>Kind</dt>
+        <dd>{{ categoryOf(entity).label }}, {{ entity.type }}</dd>
+        <template v-if="entity.owner !== '0'">
+          <dt>Owner</dt>
+          <dd><button v-if="can('players_view')" type="button" class="link" @click="open('players', entity.owner)">{{ ownerName || entity.owner }}</button><template v-else>{{ ownerName || entity.owner }}</template></dd>
+        </template>
+        <dt>Place</dt>
+        <dd class="with-copy">{{ place!.map((x) => Math.round(x * 10) / 10).join(', ') }}<CopyButton :text="teleport" label="Copy the command that teleports you there" /></dd>
+        <dt>Net ID</dt>
+        <dd class="with-copy">{{ entity.netId }}<CopyButton :text="entity.netId" label="Copy the net ID" /></dd>
+        <dt>Prefab</dt>
+        <dd class="mono">{{ entity.name }}</dd>
+      </dl>
       <p v-if="entity.flags.length" class="flags"><span v-for="flag in entity.flags" :key="flag" class="tag">{{ flag }}</span></p>
 
       <div class="actions">
-        <button type="button" class="button small" :disabled="isBusy" @click="refresh">Refresh</button>
         <button v-if="entity.player && can('players_view')" type="button" class="button small" @click="open('players', entity.player.userId)">Player</button>
         <template v-if="canEdit">
           <button v-if="entity.combat" type="button" class="button small" :disabled="isBusy" @click="heal">{{ entity.player ? 'Heal and feed' : 'Repair' }}</button>
@@ -209,6 +290,10 @@ async function kill() {
         </template>
       </div>
 
+      <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
+      <details v-if="canEdit" class="edit">
+      <summary>Edit health, position and owner</summary>
+      <p v-if="entity.parent" class="small-text">Its position is counted from the {{ titleOf(entity.parent.shortName).toLowerCase() }} it’s attached to.</p>
       <fieldset :disabled="!canEdit || isBusy">
         <div v-if="draft.combat" class="two">
           <label class="labeled">Health<input v-model.number="draft.combat.health" class="field" type="number" step="any" min="0" required /></label>
@@ -231,12 +316,11 @@ async function kill() {
           <label class="labeled">Skin<input v-model.trim="draft.skin" class="field" inputmode="numeric" pattern="\d+" required /></label>
         </div>
       </fieldset>
-      <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
       <div v-if="canEdit" class="save">
         <button type="submit" class="button small primary" :disabled="!isChanged || isBusy">Save</button>
         <button v-if="isChanged" type="button" class="button small quiet" @click="undo">Undo</button>
-        <button v-if="entity.owner !== '0' && can('players_view')" type="button" class="button small quiet" @click="open('players', entity.owner)">Go to owner</button>
       </div>
+      </details>
 
       <section v-for="(container, i) in containers" :key="i">
         <h3>
@@ -255,36 +339,153 @@ async function kill() {
         <h3>Attached</h3>
         <ul>
           <li v-if="entity.parent">
-            <button type="button" class="link" @click="pick(entity.parent.netId)">{{ entity.parent.shortName }}</button> <span class="small-text">it sits on this</span>
+            <button type="button" class="link" @click="pick(entity.parent.netId)">{{ titleOf(entity.parent.shortName) }}</button> <span class="small-text">it sits on this</span>
           </li>
           <li v-for="child in entity.children" :key="child.netId">
-            <button type="button" class="link" @click="pick(child.netId)">{{ child.shortName }}</button> <span class="small-text numbers">{{ child.netId }}</span>
+            <button type="button" class="link" @click="pick(child.netId)">{{ titleOf(child.shortName) }}</button> <span class="small-text numbers">{{ child.netId }}</span>
           </li>
         </ul>
       </section>
     </form>
-  </SidePanel>
+  </section>
 </template>
 
 <style scoped>
+.details {
+  overflow-y: auto;
+  background: var(--surface);
+}
+
+.details:focus-visible {
+  outline: none;
+}
+
+header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 16px 6px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.back {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.back:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+h2 {
+  flex: 1;
+  font-size: 17px;
+}
+
+form {
+  padding: 0 16px 28px;
+}
+
+.look,
+.figure {
+  margin: 0 -16px;
+}
+
+.figure {
+  height: 340px;
+}
+
+.finders {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 14px 0;
+}
+
+.finders button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 11px;
+  border-radius: var(--radius);
+  background: var(--raised);
+  font-size: 13.5px;
+  font-weight: 540;
+  text-align: left;
+}
+
+.finders button:hover:not(:disabled) {
+  color: var(--ember-hover);
+}
+
+.finders button:disabled {
+  opacity: 0.5;
+}
+
+.finders svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.health {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  font-size: 13.5px;
+}
+
+.health span {
+  color: var(--muted);
+}
+
+.meter {
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--raised);
+}
+
+.meter i {
+  display: block;
+  height: 100%;
+  background: #8ab84a;
+  transform-origin: left;
+  transition: transform 0.3s;
+}
+
+.edit {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+summary {
+  padding: 12px 0;
+  font-size: 14.5px;
+  font-weight: 560;
+  cursor: pointer;
+}
+
 .state {
   display: grid;
   justify-items: start;
   gap: 12px;
-  margin-top: 20px;
-}
-
-.top {
-  display: flex;
-  gap: 16px;
-  margin-top: 16px;
-}
-
-.top img {
-  flex: none;
-  width: 84px;
-  height: 84px;
-  object-fit: contain;
+  margin: 20px 16px;
 }
 
 .with-copy {
@@ -306,7 +507,7 @@ async function kill() {
 fieldset {
   display: grid;
   gap: 12px;
-  margin: 20px 0 0;
+  margin: 4px 0 0;
   padding: 0;
   border: 0;
 }
@@ -327,7 +528,7 @@ fieldset {
   color: var(--bad);
 }
 
-section {
+form > section {
   margin-top: 24px;
 }
 

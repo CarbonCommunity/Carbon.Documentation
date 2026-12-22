@@ -1,12 +1,10 @@
 import * as THREE from 'three'
 import type { AssetClient } from '../../rust-files/client'
 import type { FigureBone, FigureData } from '../../rust-files/figure'
-import { createTexture, detectCaps, type GpuCaps } from '../../rust-files/render/gpu-textures'
-import { createTerrainSharedUniforms, MaterialFactory } from '../../rust-files/render/material-factory'
+import { HIDDEN, ModelAssets } from '../../rust-files/render/model-assets'
+import { studio } from '../../rust-files/render/studio'
 import type { ClipData } from '../../rust-files/unity/clip'
-import type { MeshData } from '../../rust-files/unity/mesh'
 
-const TEXTURE_SIZE = 1024
 /** Metres. What has to fit: a player with something tall on their head. */
 const HEIGHT = 2.02
 const WIDTH = 1.15
@@ -31,14 +29,11 @@ interface Figure {
 /** Draws one player, standing around like in the game's inventory, on a see-through canvas. */
 export class FigureView {
   private readonly renderer: THREE.WebGLRenderer
-  private readonly caps: GpuCaps
   private readonly scene = new THREE.Scene()
   private readonly camera = new THREE.PerspectiveCamera(FIELD_OF_VIEW, 1, 0.1, 30)
   /** Unity is left-handed: everything hangs under a root with Z mirrored. */
   private readonly stage = new THREE.Group()
-  private readonly materials: MaterialFactory
-  private readonly textures = new Map<string, { uses: number; loaded: Promise<THREE.Texture | null> }>()
-  private readonly geometries = new Map<string, Promise<{ geometry: THREE.BufferGeometry; skin: MeshData['skin'] } | null>>()
+  private readonly assets: ModelAssets
   private readonly environment: THREE.WebGLRenderTarget
   isPaused = false
   /** Where the figure is turning to by itself. */
@@ -52,14 +47,13 @@ export class FigureView {
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    private readonly client: AssetClient
+    client: AssetClient
   ) {
     this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' })
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
     this.renderer.shadowMap.enabled = true
-    this.caps = detectCaps(this.renderer)
-    this.materials = new MaterialFactory((key, linear) => this.texture(key, linear), createTerrainSharedUniforms(), true, this.caps.maxTextures)
+    this.assets = new ModelAssets(this.renderer, client)
 
     this.environment = studio(this.renderer)
     this.scene.environment = this.environment.texture
@@ -84,10 +78,10 @@ export class FigureView {
         onProgress((done = Math.min(done + 1, most)), total)
       }
     }
-    data.parts.forEach((x) => void this.geometry(x.mesh).then(() => count(data.parts.length)))
+    data.parts.forEach((x) => void this.assets.mesh(x.mesh).then(() => count(data.parts.length)))
     const next = await this.build(data)
     if (!isStale()) {
-      await Promise.all([...this.textures.values()].map((x) => x.loaded.then(() => count(total))))
+      await Promise.all(this.assets.loadingTextures.map((x) => x.then(() => count(total))))
       // Compiles in the background where the browser can.
       if (!isStale()) {
         await this.renderer.compileAsync(next.root, this.camera, this.scene).catch(() => {})
@@ -104,7 +98,7 @@ export class FigureView {
     }
     faceFront(next)
     this.stage.add(next.root)
-    this.dropUnused(next)
+    this.assets.keepOnly(next)
     return true
   }
 
@@ -140,13 +134,7 @@ export class FigureView {
     this.isDisposed = true
     this.renderer.setAnimationLoop(null)
     this.clear()
-    this.materials.dispose()
-    for (const { loaded } of this.textures.values()) {
-      void loaded.then((x) => x?.dispose())
-    }
-    for (const pending of this.geometries.values()) {
-      void pending.then((x) => x?.geometry.dispose())
-    }
+    this.assets.dispose()
     this.environment.dispose()
     this.renderer.dispose()
     // Browsers only allow a few at a time, and wait long before they clean up.
@@ -182,7 +170,7 @@ export class FigureView {
   // ---------- Putting it together ----------
 
   private async build(data: FigureData): Promise<Figure> {
-    const meshes = await Promise.all(data.parts.map((x) => this.geometry(x.mesh)))
+    const meshes = await Promise.all(data.parts.map((x) => this.assets.mesh(x.mesh)))
     const root = new THREE.Group()
     const bones = data.bones.map(toBone)
     data.bones.forEach(({ parent }, i) => (parent < 0 ? root : bones[parent]).add(bones[i]))
@@ -193,13 +181,13 @@ export class FigureView {
       if (!loaded || this.isDisposed) {
         return
       }
-      const { geometry, skin } = loaded
-      const drawn = part.materials.map((x) => {
-        const entry = x && this.materials.get(x.id, x.data)
-        if (entry) {
+      const { geometry, data: { skin } } = loaded
+      const drawn: THREE.Material[] = part.materials.map((x) => {
+        const material = x && this.assets.material(x.id, x.data)
+        if (material) {
           figure.materials.add(x.id)
         }
-        return entry?.material ?? HIDDEN
+        return material ?? HIDDEN
       })
       if (drawn.every((x) => x === HIDDEN)) {
         return
@@ -233,59 +221,7 @@ export class FigureView {
     })
     return figure
   }
-
-  private geometry(key: string) {
-    let pending = this.geometries.get(key)
-    if (!pending) {
-      pending = this.client.mesh(key).then(
-        (mesh) => mesh && { geometry: toGeometry(mesh), skin: mesh.skin },
-        () => null
-      )
-      this.geometries.set(key, pending)
-    }
-    return pending
-  }
-
-  private texture(key: string, linear: boolean) {
-    const id = `${key}|${linear}`
-    let entry = this.textures.get(id)
-    if (!entry) {
-      const loaded = this.client.texture(key, TEXTURE_SIZE).then(
-        (data) => data && createTexture(data, this.caps, { linear }),
-        () => null
-      )
-      entry = { uses: 0, loaded }
-      this.textures.set(id, entry)
-    }
-    entry.uses++
-    return entry.loaded
-  }
-
-  /** Lets go of what only the figures before this one used. */
-  private dropUnused(figure: Figure) {
-    for (const key of this.materials.keys()) {
-      if (figure.materials.has(key)) {
-        continue
-      }
-      for (const [texture, linear] of this.materials.release(key)) {
-        const id = `${texture}|${linear}`
-        const entry = this.textures.get(id)
-        if (entry && --entry.uses === 0) {
-          this.textures.delete(id)
-          void entry.loaded.then((x) => x?.dispose())
-        }
-      }
-    }
-    for (const [key, pending] of this.geometries) {
-      if (!figure.meshes.has(key)) {
-        this.geometries.delete(key)
-        void pending.then((x) => x?.geometry.dispose())
-      }
-    }
-  }
 }
-
-const HIDDEN = new THREE.MeshBasicMaterial({ visible: false })
 
 function toBone({ name, position, rotation, scale }: FigureBone) {
   const bone = new THREE.Bone()
@@ -294,35 +230,6 @@ function toBone({ name, position, rotation, scale }: FigureBone) {
   bone.quaternion.fromArray(rotation)
   bone.scale.fromArray(scale)
   return bone
-}
-
-function toGeometry(mesh: MeshData) {
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3))
-  if (mesh.normals) {
-    geometry.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3))
-  } else {
-    geometry.computeVertexNormals()
-  }
-  if (mesh.uv0) {
-    geometry.setAttribute('uv', new THREE.BufferAttribute(mesh.uv0, 2))
-  }
-  if (mesh.uv1) {
-    geometry.setAttribute('uv1', new THREE.BufferAttribute(mesh.uv1, 2))
-  }
-  if (mesh.colors8) {
-    geometry.setAttribute('color', new THREE.BufferAttribute(mesh.colors8, 4, true))
-  }
-  if (mesh.skin) {
-    geometry.setAttribute('skinIndex', new THREE.BufferAttribute(mesh.skin.indices, 4))
-    geometry.setAttribute('skinWeight', new THREE.BufferAttribute(mesh.skin.weights, 4))
-    if (mesh.skin.uv2) {
-      geometry.setAttribute('uv2', new THREE.BufferAttribute(mesh.skin.uv2, 2))
-    }
-  }
-  geometry.setIndex(new THREE.BufferAttribute(mesh.indices, 1))
-  mesh.submeshes.forEach((x, i) => geometry.addGroup(x.start, x.count, i))
-  return geometry
 }
 
 /** Clips can turn the player any way and stand them anywhere. This has them in the middle, facing Unity's -Z, where the camera is. */
@@ -381,27 +288,4 @@ function lights() {
   rim.position.set(2.4, 2.2, -2.6)
   rim.target.position.set(0, 1, 0)
   return [key, key.target, rim, rim.target]
-}
-
-/** What metal reflects: a dim room with a big soft light above and one on each side. */
-function studio(renderer: THREE.WebGLRenderer) {
-  const room = new THREE.Scene()
-  const box = new THREE.BoxGeometry()
-  const add = (color: THREE.ColorRepresentation, strength: number, position: [number, number, number], size: [number, number, number], side: THREE.Side = THREE.FrontSide) => {
-    const mesh = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength), side }))
-    mesh.position.set(...position)
-    mesh.scale.set(...size)
-    room.add(mesh)
-  }
-  add(0x8f8b86, 0.8, [0, 0, 0], [12, 12, 12], THREE.BackSide)
-  add(0x3a342e, 0.6, [0, -5.5, 0], [11, 0.5, 11])
-  add(0xffffff, 7, [0, 5.6, 1], [6, 0.2, 4])
-  add(0xffe9d0, 5, [-5.6, 1.5, 2], [0.2, 4, 2.5])
-  add(0xcfe0ff, 5, [5.6, 1.5, -1], [0.2, 4, 2.5])
-  const generator = new THREE.PMREMGenerator(renderer)
-  const target = generator.fromScene(room, 0.03)
-  generator.dispose()
-  room.traverse((x) => x instanceof THREE.Mesh && x.material.dispose())
-  box.dispose()
-  return target
 }

@@ -152,20 +152,21 @@ export class AssetLibrary {
 
   /**
    * A prefab's render items, relative to its root, with GUID-referenced visual prefabs merged in.
-   * Null when the prefab isn't in any asset scene.
+   * Null when the prefab isn't in any asset scene. `withSkinned` adds animals, people and the like.
    */
-  prefab(path: string, depth = 0): Promise<TemplateData | null> {
+  prefab(path: string, withSkinned = false, depth = 0): Promise<TemplateData | null> {
     const lower = path.toLowerCase()
-    let pending = this.templates.get(lower)
+    const key = withSkinned ? `${lower}|skinned` : lower
+    let pending = this.templates.get(key)
     if (!pending) {
-      pending = this.loadPrefab(lower, depth)
-      this.templates.set(lower, pending)
+      pending = this.loadPrefab(lower, withSkinned, depth)
+      this.templates.set(key, pending)
     }
     return pending
   }
 
-  private async loadPrefab(lower: string, depth: number): Promise<TemplateData | null> {
-    const template = await this.extractPrefab(lower)
+  private async loadPrefab(lower: string, withSkinned: boolean, depth: number): Promise<TemplateData | null> {
+    const template = await this.extractPrefab(lower, withSkinned)
     if (!template || template.refs.length === 0 || depth >= 2) {
       return template
     }
@@ -176,7 +177,7 @@ export class AssetLibrary {
     let chainBase = items.reduce((m, i) => Math.max(m, i.lodChain ?? -1), -1) + 1
     for (const ref of template.refs) {
       const path = guids.get(ref.guid) ?? this.sourcePrefabFor(lower)
-      const nested = path && path !== lower ? await this.prefab(path, depth + 1) : null
+      const nested = path && path !== lower ? await this.prefab(path, withSkinned, depth + 1) : null
       if (!nested) {
         continue
       }
@@ -187,6 +188,7 @@ export class AssetLibrary {
           ...item,
           lodChain: item.lodChain >= 0 ? item.lodChain + base : -1,
           matrix: multiply(ref.matrix, item.matrix),
+          ...(item.bones ? { bones: item.bones.map((x) => multiply(ref.matrix, x)) } : {}),
           lodCenter: transformPoint(ref.matrix, item.lodCenter),
           biomeCenter: transformPoint(ref.matrix, item.biomeCenter),
         })
@@ -207,9 +209,9 @@ export class AssetLibrary {
     return this.sourceByName.get(name)?.[0] ?? this.sourceByName.get(name.replace(/_entity\.prefab$/, '.prefab'))?.[0]
   }
 
-  private async extractPrefab(lower: string): Promise<TemplateData | null> {
+  private async extractPrefab(lower: string, withSkinned: boolean): Promise<TemplateData | null> {
     const found = await this.prefabRoot(lower)
-    return found ? extractHierarchy(this.db, found.file, [found.root], lower, { keepRootTransform: false }) : null
+    return found ? extractHierarchy(this.db, found.file, [found.root], lower, { keepRootTransform: false, withSkinned }) : null
   }
 
   /** The root Transform of a prefab and the scene file it is stored in. */

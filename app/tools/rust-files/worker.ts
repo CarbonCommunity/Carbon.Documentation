@@ -77,7 +77,7 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
   }
   switch (message.type) {
     case 'prefab':
-      return { result: await library.prefab(message.path), transfer }
+      return { result: await library.prefab(message.path, message.withSkinned), transfer }
     case 'level':
       return { result: await library.level(message.name), transfer }
     case 'mesh': {

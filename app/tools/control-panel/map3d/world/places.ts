@@ -3,11 +3,16 @@ import type { Vec3 } from './map-data'
 /** Metres in a map square before Rust stretches them to fill the map (MapHelper.GridCellsAcross). */
 const SQUARE = 146.28572
 
+/** How many squares go across the map, and how large they are in metres. */
+export function gridOf(worldSize: number) {
+  const across = Math.floor(worldSize / SQUARE + 0.001)
+  return { across, square: across < 1 ? 0 : Math.floor(worldSize / across) }
+}
+
 /** The square a position is in, like "D11", worked out the way Rust's own map does it. */
 export function gridSquare(position: Vec3, worldSize: number) {
-  const across = Math.floor(worldSize / SQUARE + 0.001)
+  const { across, square } = gridOf(worldSize)
   if (across < 1) return ''
-  const square = Math.floor(worldSize / across)
   const column = Math.max(0, Math.floor((position[0] + worldSize / 2) / square))
   const row = Math.floor((worldSize / 2 - position[2]) / square)
   let letters = ''

@@ -1,4 +1,4 @@
-import type { Reader, ServerConnection } from './types'
+import type { Reader, ServerConnection, Writer } from './types'
 
 /** Every call Carbon's panel answers, with the shape of what comes back. */
 
@@ -605,6 +605,58 @@ export const searchEntities = (server: ServerConnection, count: number, filter: 
     (w) => {
       w.int32(count)
       w.string(filter)
+    }
+  )
+
+/** Which entities to look at. Everything in the world when it's empty. */
+export interface EntityFilter {
+  /** A Steam ID. */
+  owner?: string
+  /** A circle on the map, in metres. */
+  area?: { x: number; z: number; radius: number }
+}
+
+const writeFilter = (w: Writer, { owner, area }: EntityFilter) => {
+  w.uint64(BigInt(owner || 0))
+  for (const value of [area?.x ?? 0, area?.z ?? 0, area?.radius ?? 0]) w.float(value)
+}
+
+/** A prefab that is in the world. */
+export interface EntityKind {
+  prefabId: number
+  name: string
+  shortName: string
+  /** Its class in the game's code. Empty when the server doesn't say. */
+  type: string
+  count: number
+}
+
+/** Every prefab in the world. Older servers don't answer this. */
+export const entityKinds = (server: ServerConnection, filter: EntityFilter) =>
+  server.call(
+    'EntityKinds',
+    (r) => list(r, (x): EntityKind => ({ prefabId: x.uint32(), name: x.string(), shortName: x.string(), type: x.string(), count: x.int32() })),
+    (w) => writeFilter(w, filter),
+    6000
+  )
+
+export interface EntityPlace {
+  netId: string
+  prefabId: number
+  position: [number, number, number]
+  owner: string
+}
+
+/** Where the entities of some prefabs are, at most `count` of them. */
+export const entityPlaces = (server: ServerConnection, filter: EntityFilter, prefabIds: number[], count: number) =>
+  server.call(
+    'EntityPlaces',
+    (r) => ({ total: r.int32(), places: list(r, (x): EntityPlace => ({ netId: id(x), prefabId: x.uint32(), position: triple(x), owner: id(x) })) }),
+    (w) => {
+      writeFilter(w, filter)
+      w.int32(count)
+      w.int32(prefabIds.length)
+      for (const prefab of prefabIds) w.uint32(prefab)
     }
   )
 

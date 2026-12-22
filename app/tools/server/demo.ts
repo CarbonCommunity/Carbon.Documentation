@@ -1,7 +1,8 @@
 import { CONTENT_KINDS, PERMISSIONS, type ChatMessage, type LogLine, type LogType } from './calls'
 import { clanAnswers, TEAMS } from './demo/clans'
-import { CHATTER, DEMO_MODULES, DEMO_PLUGINS, LOADOUTS, LOGS, NAMES, PREFABS, type DemoItem } from './demo/content'
+import { CHATTER, DEMO_MODULES, DEMO_PLUGINS, LOADOUTS, LOGS, NAMES, type DemoItem } from './demo/content'
 import { CREATIONS } from './demo/creations'
+import { worldEntities, worldPosition, type DemoEntity } from './demo/entities'
 import { PROTOCOL, recordingFile } from './demo/recording'
 import { FLOOR, HEIGHT, IMAGE_SIZE, MONUMENTS, RESOLUTION, WORLD_SIZE, heightAt, mapImage, terrainBytes } from './demo/world'
 import { CallError, Link } from './link'
@@ -23,20 +24,6 @@ interface DemoPlayer {
   heading: number
   team: bigint[]
   inventory: { container: number; position: number; shortName: string; id: number; amount: number; condition?: number }[]
-}
-
-interface DemoEntity {
-  netId: bigint
-  name: string
-  shortName: string
-  type: string
-  position: number[]
-  rotation: number[]
-  owner: bigint
-  skin: bigint
-  health: number
-  maxHealth: number
-  vitals: number[]
 }
 
 /** What an entity is saved as. */
@@ -124,23 +111,8 @@ export class DemoConnection extends Link {
     }
     Object.assign(this.answers, clanAnswers(this.players, BOOTED))
 
-    for (let i = 0; i < 160; i++) {
-      const [name, shortName, type, maxHealth] = PREFABS[i % PREFABS.length]
-      const { x, y } = spot()
-      this.entities.push({
-        netId: BigInt(91_000 + i * 53),
-        name,
-        shortName,
-        type,
-        position: [(x - 0.5) * WORLD_SIZE, heightAt(x, y), (y - 0.5) * WORLD_SIZE],
-        rotation: [0, Math.round(between(0, 360)), 0],
-        owner: i % 8 < 5 ? this.players[i % this.players.length].steamId : 0n,
-        skin: 0n,
-        health: Math.round(maxHealth * between(0.4, 1)),
-        maxHealth,
-        vitals: [],
-      })
-    }
+    // Not everyone has a base.
+    this.entities.push(...worldEntities(this.players.slice(0, 20).map((x) => x.steamId), spot))
     for (const player of this.players) {
       this.entities.push({
         netId: player.netId,
@@ -370,6 +342,16 @@ export class DemoConnection extends Link {
     return entity
   }
 
+  /** Those a filter of EntityKinds or EntityPlaces leaves. */
+  private filtered(r: Reader) {
+    const [owner, x, z, radius] = [r.uint64(), r.float(), r.float(), r.float()]
+    return this.entities.filter((entity) => {
+      if (owner && entity.owner !== owner) return false
+      const [left, , bottom] = worldPosition(this.position(entity))
+      return radius <= 0 || Math.hypot(left - x, bottom - z) <= radius
+    })
+  }
+
   /** Says how many there were. */
   private clearCreations(isGone: (creation: (typeof this.creations)[number]) => boolean) {
     const before = this.creations.length
@@ -377,7 +359,7 @@ export class DemoConnection extends Link {
     return before - this.creations.length
   }
 
-  private writeEntity(writer: BinaryWriter, entity: DemoEntity) {
+  private writeEntity(writer: BinaryWriter, entity: DemoEntity, isChild = false) {
     this.position(entity)
     writer.uint64(entity.netId)
     writer.string(entity.name)
@@ -388,8 +370,9 @@ export class DemoConnection extends Link {
     for (const value of [...entity.position, ...entity.rotation]) writer.float(value)
     writer.uint64(entity.owner)
     writer.uint64(entity.skin)
-    writer.bool(false)
-    writer.int32(0)
+    writer.bool(!!entity.parent && !isChild)
+    if (entity.parent && !isChild) this.writeEntity(writer, entity.parent)
+    writeList(writer, this.entities.filter((x) => x.parent === entity), (_, x) => this.writeEntity(writer, x, true))
     writer.bool(true)
     writer.float(entity.health)
     writer.float(entity.maxHealth)
@@ -572,6 +555,29 @@ export class DemoConnection extends Link {
         for (const value of [...x.position, ...x.rotation]) w.float(value)
       })
     },
+    EntityKinds: (w, r) => {
+      const kinds = Map.groupBy(this.filtered(r), (x) => x.name)
+      writeList(w, [...kinds.values()], (_, [first, ...others]) => {
+        w.uint32(prefabId(first.name))
+        w.string(first.name)
+        w.string(first.shortName)
+        w.string(first.type)
+        w.int32(others.length + 1)
+      })
+    },
+    EntityPlaces: (w, r) => {
+      const filtered = this.filtered(r)
+      const count = r.int32()
+      const prefabs = new Set(Array.from({ length: r.int32() }, () => r.uint32()))
+      const found = filtered.filter((x) => prefabs.has(prefabId(x.name)))
+      w.int32(found.length)
+      writeList(w, found.slice(0, count), (_, x) => {
+        w.uint64(x.netId)
+        w.uint32(prefabId(x.name))
+        for (const value of worldPosition(x)) w.float(value)
+        w.uint64(x.owner)
+      })
+    },
     EntityDetails: (w, r) => {
       const id = r.uint64()
       const entity = this.entities.find((x) => x.netId === id)
@@ -603,7 +609,10 @@ export class DemoConnection extends Link {
       if (player) Object.assign(player, { health: 100, ...spot() })
       else {
         const index = this.entities.findIndex((x) => x.netId === id)
-        if (index >= 0) this.entities.splice(index, 1)
+        if (index >= 0) {
+          const [gone] = this.entities.splice(index, 1)
+          for (const child of this.entities.filter((x) => x.parent === gone)) this.entities.splice(this.entities.indexOf(child), 1)
+        }
       }
       return false
     },

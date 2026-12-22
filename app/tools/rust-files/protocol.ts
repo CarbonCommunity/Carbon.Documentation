@@ -14,7 +14,7 @@ export interface BundleFile {
 
 export type AssetRequest =
   | { type: 'open'; files: BundleFile[] }
-  | { type: 'prefab'; path: string }
+  | { type: 'prefab'; path: string; withSkinned?: boolean }
   | { type: 'level'; name: string }
   | { type: 'mesh'; key: string }
   | { type: 'material'; key: string }
