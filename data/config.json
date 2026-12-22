@@ -2,50 +2,60 @@
 	{
 		"key": "DeveloperMode",
 		"type": "bool",
+		"summary": "Writes the Rust assemblies Carbon patched to carbon/developer, for people who build plugins and extensions. Assemblies are written on the next start.",
 		"default": false
 	},
 	{
 		"key": "IsModded",
 		"type": "bool",
+		"summary": "Lists the server as modded. Off, it can still be listed as modded because of a module or Carbon Auto setting.",
 		"default": true
 	},
 	{
 		"key": "Prefixes",
 		"type": "List<Command.Prefix>",
+		"summary": "What a chat message starts with to count as a command.",
 		"default": []
 	},
 	{
 		"key": "Aliases",
 		"type": "Dictionary<string, string>",
+		"summary": "Short names for console commands. The key is what you type, the value is the command that runs.",
 		"default": null
 	},
 	{
 		"key": "Rcon",
 		"type": "bool",
+		"summary": "Lets Rust's RCON start. Off keeps it from starting, whatever the server's RCON settings are.",
 		"default": true
 	},
 	{
 		"key": "WebRequestIp",
 		"type": "string",
+		"summary": "IP address of this machine that web requests of plugins and image downloads go out from. Empty lets the system choose.",
 		"default": null
 	},
 	{
 		"key": "Watchers",
 		"type": "WatchersConfig",
+		"summary": "Loading and reloading plugins when their files change.",
 		"fields": [
 			{
 				"key": "ScriptWatchers",
 				"type": "bool",
+				"summary": "Loads, reloads and unloads .cs plugins when their files change. Off, you do it with c.load, c.reload and c.unload.",
 				"default": true
 			},
 			{
 				"key": "ZipScriptWatchers",
 				"type": "bool",
+				"summary": "Loads, reloads and unloads .cszip plugins when their files change.",
 				"default": true
 			},
 			{
 				"key": "ScriptWatcherOption",
 				"type": "SearchOption",
+				"summary": "Where plugins are looked for: 0 in carbon/plugins only, 1 in its subfolders too.",
 				"default": 0
 			}
 		],
@@ -58,10 +68,12 @@
 	{
 		"key": "Analytics",
 		"type": "AnalyticsConfig",
+		"summary": "Anonymous usage statistics.",
 		"fields": [
 			{
 				"key": "Enabled",
 				"type": "bool",
+				"summary": "Sends anonymous numbers like the Carbon version, operating system and plugin count to the Carbon team.",
 				"default": true
 			}
 		],
@@ -72,20 +84,24 @@
 	{
 		"key": "SelfUpdating",
 		"type": "SelfUpdatingConfig",
+		"summary": "Updating Carbon when the server starts.",
 		"fields": [
 			{
 				"key": "Enabled",
 				"type": "bool",
+				"summary": "Installs the newest version of your Carbon build when the server starts.",
 				"default": true
 			},
 			{
 				"key": "HookUpdates",
 				"type": "bool",
+				"summary": "Downloads the newest hooks when the server starts. Off uses the ones already on disk.",
 				"default": true
 			},
 			{
 				"key": "RedirectUri",
 				"type": "string",
+				"summary": "URL of an archive to install on every start in place of the published build. Needs Enabled.",
 				"default": null
 			}
 		],
@@ -98,25 +114,30 @@
 	{
 		"key": "Debugging",
 		"type": "DebuggingConfig",
+		"summary": "Measuring hooks and debugging plugins.",
 		"fields": [
 			{
 				"key": "ScriptDebuggingOrigin",
 				"type": "string",
+				"summary": "Folder a debugger should look for the plugin files in. Debug builds only, with a debugger attached.",
 				"default": ""
 			},
 			{
 				"key": "HookLagSpikeThreshold",
 				"type": "int",
+				"summary": "Milliseconds a hook of a plugin has to take to count as a lag spike.",
 				"default": 1000
 			},
 			{
 				"key": "TrackHookMemory",
 				"type": "bool",
+				"summary": "Estimates how much memory each hook call uses.",
 				"default": true
 			},
 			{
 				"key": "PreciseHookMemory",
 				"type": "bool",
+				"summary": "Measures the memory of hook calls exactly with the profiler. Slower, and needs TrackHookMemory.",
 				"default": false
 			}
 		],
@@ -130,15 +151,18 @@
 	{
 		"key": "Processors",
 		"type": "ProcessorsConfig",
+		"summary": "How often plugin files are checked for changes.",
 		"fields": [
 			{
 				"key": "ScriptProcessingRate",
 				"type": "float",
+				"summary": "Seconds between checks for changed .cs plugins.",
 				"default": 0.2
 			},
 			{
 				"key": "ZipScriptProcessingRate",
 				"type": "float",
+				"summary": "Seconds between checks for changed .cszip plugins.",
 				"default": 0.5
 			}
 		],
@@ -150,15 +174,18 @@
 	{
 		"key": "Publicizer",
 		"type": "PublicizerConfig",
+		"summary": "Which private parts of Rust plugins can use.",
 		"fields": [
 			{
 				"key": "PublicizedAssemblies",
 				"type": "List<string>",
+				"summary": "Rust assemblies whose private members plugins can use. The ones Carbon needs are added back when the config loads.",
 				"default": null
 			},
 			{
 				"key": "PublicizerMemberIgnores",
 				"type": "List<string>",
+				"summary": "Names that stay private, as regular expressions.",
 				"default": null
 			}
 		],
@@ -170,15 +197,18 @@
 	{
 		"key": "Logging",
 		"type": "LoggingConfig",
+		"summary": "What Carbon writes to the console and its log files.",
 		"fields": [
 			{
 				"key": "LogSplitSize",
 				"type": "double",
+				"summary": "Size in megabytes at which a new log file is started.",
 				"default": 2.5
 			},
 			{
 				"key": "LogSeverity",
 				"type": "Severity",
+				"summary": "What gets logged: 0 errors only, 1 also warnings, 2 or higher also normal messages. Debug messages follow LogVerbosity.",
 				"options": [
 					{
 						"name": "Error",
@@ -202,21 +232,25 @@
 			{
 				"key": "LogFileMode",
 				"type": "int",
+				"summary": "When log files are written: 0 never, 1 every 5 seconds, 2 at once.",
 				"default": 2
 			},
 			{
 				"key": "LogVerbosity",
 				"type": "int",
+				"summary": "How much debug output to log. Higher is more, -1 is none.",
 				"default": 0
 			},
 			{
 				"key": "CommandSuggestions",
 				"type": "bool",
+				"summary": "Meant to suggest a command when you mistype one in the console. It has no effect in 3.0. Chat suggestions are set by the prefix.",
 				"default": true
 			},
 			{
 				"key": "ReducedLogging",
 				"type": "bool",
+				"summary": "Leaves out routine messages, mostly while the server starts.",
 				"default": true
 			}
 		],
@@ -232,10 +266,12 @@
 	{
 		"key": "Profiler",
 		"type": "ProfilerConfig",
+		"summary": "Warnings of the profiler.",
 		"fields": [
 			{
 				"key": "RecordingWarnings",
 				"type": "bool",
+				"summary": "Reminds you every 5 minutes that a profile without a set duration is still recording.",
 				"default": true
 			}
 		],
@@ -246,30 +282,36 @@
 	{
 		"key": "Compiler",
 		"type": "CompilerConfig",
+		"summary": "How plugins are compiled.",
 		"fields": [
 			{
 				"key": "EnableProxy",
 				"type": "bool",
+				"summary": "Keeps plugins compiling that still call methods Rust has replaced.",
 				"default": true
 			},
 			{
 				"key": "CompileTestMode",
 				"type": "bool",
+				"summary": "Compiles plugins but doesn't load them. Errors are still printed.",
 				"default": false
 			},
 			{
 				"key": "UnloadOnFailure",
 				"type": "bool",
+				"summary": "Unloads the running version of a plugin when its changed file doesn't compile. Off keeps the old version running.",
 				"default": false
 			},
 			{
 				"key": "GenerateInternalCallHookSourceOnFailure",
 				"type": "bool",
+				"summary": "Saves the code Carbon generated for a plugin that doesn't compile to carbon/plugins/debug. Debug builds only.",
 				"default": true
 			},
 			{
 				"key": "ConditionalCompilationSymbols",
 				"type": "List<string>",
+				"summary": "Symbols plugins can test with #if. CARBON and RUST are always added.",
 				"default": null
 			}
 		],
@@ -284,15 +326,18 @@
 	{
 		"key": "Misc",
 		"type": "MiscConfig",
+		"summary": "Everything else.",
 		"fields": [
 			{
 				"key": "ShowConsoleInfo",
 				"type": "bool",
+				"summary": "Shows Carbon's status line at the bottom of the server console. Windows only.",
 				"default": true
 			},
 			{
 				"key": "BypassAdminCooldowns",
 				"type": "bool",
+				"summary": "Players with auth level 2 or higher skip the cooldowns of commands.",
 				"default": false
 			}
 		],
@@ -300,6 +345,13 @@
 			"ShowConsoleInfo": true,
 			"BypassAdminCooldowns": false
 		}
+	},
+	{
+		"key": "Language",
+		"type": "string",
+		"summary": "Default language of the server, stored in carbon/config.json.",
+		"oxideOnly": true,
+		"default": "en"
 	},
 	{
 		"key": "Permissions",
@@ -310,36 +362,43 @@
 			{
 				"key": "PlayerDefaultGroup",
 				"type": "string",
+				"summary": "Group for every player. Created if it doesn't exist.",
 				"default": "default"
 			},
 			{
 				"key": "AdminDefaultGroup",
 				"type": "string",
+				"summary": "Group for players with auth level 2 or 3. Created if it doesn't exist.",
 				"default": "admin"
 			},
 			{
 				"key": "ModeratorDefaultGroup",
 				"type": "string",
+				"summary": "Group for players with auth level 1. Created if it doesn't exist.",
 				"default": "moderator"
 			},
 			{
 				"key": "AutoGrantPlayerGroup",
 				"type": "bool",
+				"summary": "Adds every player to the player group when they join.",
 				"default": true
 			},
 			{
 				"key": "AutoGrantAdminGroup",
 				"type": "bool",
+				"summary": "Adds players with auth level 2 to the admin group when they join, and removes others from it.",
 				"default": true
 			},
 			{
 				"key": "AutoGrantModeratorGroup",
 				"type": "bool",
+				"summary": "Adds players with auth level 1 to the moderator group when they join, and removes others from it.",
 				"default": true
 			},
 			{
 				"key": "PermissionSerialization",
 				"type": "Permission.SerializationMode",
+				"summary": "Where permissions are stored: 0 in data files, 1 in an SQL database, -1 nowhere. Switch with c.migrate_perms_sql and c.migrate_perms_proto to keep your permissions.",
 				"options": [
 					{
 						"name": "Storeless",
@@ -359,6 +418,7 @@
 			{
 				"key": "SqlPermissionUserPreload",
 				"type": "bool",
+				"summary": "Loads all users from the SQL database when the server starts. Off loads each one when needed.",
 				"default": true
 			}
 		]

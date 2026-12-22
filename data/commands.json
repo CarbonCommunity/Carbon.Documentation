@@ -550,17 +550,6 @@
 		"group": "Permissions"
 	},
 	{
-		"name": "c.harmony.mods",
-		"kind": "console",
-		"help": "Prints a full list of all active HarmonyMods processed by Rust.",
-		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/CorePlugin/Core.Plugin.cs",
-		"line": 109,
-		"auth": 2,
-		"inVanilla": true,
-		"inMinimal": true,
-		"group": "Plugin"
-	},
-	{
 		"name": "c.help",
 		"kind": "console",
 		"help": "Returns a brief introduction to Carbon.",
@@ -570,17 +559,6 @@
 		"inVanilla": true,
 		"inMinimal": true,
 		"group": "Engine"
-	},
-	{
-		"name": "c.help",
-		"kind": "console",
-		"help": "HELP!",
-		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/CorePlugin/Core.Plugin.cs",
-		"line": 108,
-		"auth": 2,
-		"inVanilla": true,
-		"inMinimal": true,
-		"group": "Plugin"
 	},
 	{
 		"name": "c.hookindex",
@@ -632,7 +610,7 @@
 		"kind": "console",
 		"help": "Looks up the backups directory and moves the plugin back in the plugins folder installing it with the name.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/CorePlugin/Core.Commands.Plugin.cs",
-		"line": 760,
+		"line": 787,
 		"auth": 2,
 		"inVanilla": true,
 		"inMinimal": true,
@@ -679,7 +657,7 @@
 		"kind": "console",
 		"help": "Loads all mods and/or plugins. E.g 'c.load * <except[]>' to load everything, 'c.load PluginA [PluginB..]' to load multiple.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/CorePlugin/Core.Commands.Plugin.cs",
-		"line": 289,
+		"line": 313,
 		"auth": 2,
 		"inVanilla": true,
 		"inMinimal": true,
@@ -1017,7 +995,7 @@
 		"kind": "console",
 		"help": "Prints a full list of chat and console commands for a specific plugin.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/CorePlugin/Core.Commands.Plugin.cs",
-		"line": 548,
+		"line": 575,
 		"auth": 2,
 		"inVanilla": true,
 		"inMinimal": true,
@@ -1028,7 +1006,7 @@
 		"kind": "console",
 		"help": "Prints advanced information about a currently loaded plugin. From hooks, hook times, hook memory usage and other things.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/CorePlugin/Core.Commands.Plugin.cs",
-		"line": 437,
+		"line": 464,
 		"auth": 2,
 		"inVanilla": true,
 		"inMinimal": true,
@@ -1039,7 +1017,7 @@
 		"kind": "console",
 		"help": "Generates the internal hook call override in 'carbon/plugins/debug'.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/CorePlugin/Core.Commands.Plugin.cs",
-		"line": 674,
+		"line": 701,
 		"auth": 2,
 		"inVanilla": true,
 		"inMinimal": false,
@@ -1082,7 +1060,7 @@
 	{
 		"name": "c.profile",
 		"kind": "console",
-		"help": "Toggles recording status of the Carbon native Mono-profiling. Syntax: c.profile [duration] [-cm] [-am] [-t] [-c] [-gc]",
+		"help": "Toggles recording status of the Carbon native Mono-profiling. Syntax: c.profile [duration] [-cm] [-am] [-t] [-c] [-gc] [-sw]",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/CorePlugin/Core.Commands.Profiler.cs",
 		"line": 26,
 		"auth": 2,
@@ -1211,7 +1189,7 @@
 		"kind": "console",
 		"help": "Reloads all or specific plugins. E.g 'c.reload * <except[]>' to reload everything, 'c.reload PluginA [PluginB..]' to reload multiple..",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/CorePlugin/Core.Commands.Plugin.cs",
-		"line": 133,
+		"line": 152,
 		"auth": 2,
 		"inVanilla": true,
 		"inMinimal": true,
@@ -1222,7 +1200,7 @@
 		"kind": "console",
 		"help": "Reloads a plugin's config file. This might have unexpected results, use cautiously.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/CorePlugin/Core.Commands.Plugin.cs",
-		"line": 609,
+		"line": 636,
 		"auth": 2,
 		"inVanilla": true,
 		"inMinimal": true,
@@ -1323,17 +1301,6 @@
 		"inVanilla": true,
 		"inMinimal": true,
 		"group": "Modules"
-	},
-	{
-		"name": "c.sayas",
-		"kind": "console",
-		"help": "Sends a message in chat. It's basically `global.say` but customizable.",
-		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/CorePlugin/Core.Plugin.cs",
-		"line": 110,
-		"auth": 2,
-		"inVanilla": true,
-		"inMinimal": true,
-		"group": "Plugin"
 	},
 	{
 		"name": "c.scriptdebugorigin",
@@ -1510,7 +1477,7 @@
 		"kind": "console",
 		"help": "Unloads and uninstalls (moves the file to the backup folder) the plugin with the name.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/CorePlugin/Core.Commands.Plugin.cs",
-		"line": 698,
+		"line": 725,
 		"auth": 2,
 		"inVanilla": true,
 		"inMinimal": true,
@@ -1521,7 +1488,7 @@
 		"kind": "console",
 		"help": "Unloads all mods and/or plugins. E.g 'c.unload * <except[]>' to unload everything, 'c.unload PluginA [PluginB..]' to unload multiple. They'll be marked as 'ignored'.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/CorePlugin/Core.Commands.Plugin.cs",
-		"line": 356,
+		"line": 378,
 		"auth": 2,
 		"inVanilla": true,
 		"inMinimal": true,
@@ -1719,5 +1686,38 @@
 		"inVanilla": true,
 		"inMinimal": true,
 		"group": "Config"
+	},
+	{
+		"name": "harmony.mods",
+		"kind": "console",
+		"help": "Prints a full list of all active HarmonyMods processed by Rust.",
+		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/CorePlugin/Core.Plugin.cs",
+		"line": 109,
+		"auth": 2,
+		"inVanilla": true,
+		"inMinimal": true,
+		"group": "Plugin"
+	},
+	{
+		"name": "help",
+		"kind": "console",
+		"help": "HELP!",
+		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/CorePlugin/Core.Plugin.cs",
+		"line": 108,
+		"auth": 2,
+		"inVanilla": true,
+		"inMinimal": true,
+		"group": "Plugin"
+	},
+	{
+		"name": "sayas",
+		"kind": "console",
+		"help": "Sends a message in chat. It's basically `global.say` but customizable.",
+		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/CorePlugin/Core.Plugin.cs",
+		"line": 110,
+		"auth": 2,
+		"inVanilla": true,
+		"inMinimal": true,
+		"group": "Plugin"
 	}
 ]

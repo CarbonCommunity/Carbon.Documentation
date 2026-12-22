@@ -8,7 +8,7 @@ namespace Carbon.Sync;
 /// <summary>Reads commands and variables declared with attributes.</summary>
 public static class Commands
 {
-	/// <param name="prefix">Added to names, like Carbon does for its core plugins.</param>
+	/// <param name="prefix">Added to the names in attributes, like Carbon does for its core plugins.</param>
 	public static IEnumerable<JsonObject> Of(TypeInfo type, string prefix = "")
 	{
 		foreach (var member in type.Members)
@@ -87,7 +87,7 @@ public static class Commands
 
 			yield return new JsonObject
 			{
-				["name"] = isChat ? name : prefix + name,
+				["name"] = name,
 				["kind"] = isChat ? "chat" : access.Name.Identifier.Text == "AddCommand" ? "both" : "console",
 				["help"] = Source.Text(Named("help")),
 				["file"] = Source.FileOf(call),

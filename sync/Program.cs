@@ -19,11 +19,15 @@ var source = new Source(root, "WIN", "DEBUG");
 var minimal = new Source(root, "WIN", "MINIMAL");
 var settings = new Settings(source);
 
+// The site links to this commit on GitHub, so commits that aren't pushed yet don't count.
+var unpushed = Git("rev-list --reverse HEAD --not --remotes")?.Split('\n')[0].Trim();
+var commit = (unpushed != null ? Git($"rev-parse --quiet --verify {unpushed}^") : null) ?? Git("rev-parse HEAD");
+
 Write("meta", new JsonObject
 {
-	["commit"] = Git("rev-parse HEAD"),
+	["commit"] = commit,
 	["branch"] = Git("rev-parse --abbrev-ref HEAD"),
-	["date"] = Git("log -1 --format=%cI")
+	["date"] = Git($"log -1 --format=%cI {commit}")
 });
 
 var modules = Modules.Read(source, minimal);
@@ -48,13 +52,15 @@ foreach (var type in source.Types.Where(x => core.Contains(x.FullName)))
 Write("commands", new JsonArray(commands.OrderBy(x => x["name"]!.ToString(), StringComparer.Ordinal).ToArray<JsonNode>()));
 
 // Command line switches.
-var switches = Required("Carbon.Switches").Members.OfType<MethodDeclarationSyntax>()
-	.Select(x => (Method: x, Attribute: Source.Attribute(x, "Switch")))
+var switches = source.Types.Where(x => x.FullName == "Carbon.Switches" || x.Assembly == "Carbon.Oxide")
+	.SelectMany(type => type.Members.OfType<MethodDeclarationSyntax>(), (type, member) => (Type: type, Method: member))
+	.Select(x => (x.Type, x.Method, Attribute: Source.Attribute(x.Method, "Switch")))
 	.Where(x => x.Attribute != null)
 	.Select(x => (JsonNode)new JsonObject
 	{
 		["name"] = Source.Text(Source.Argument(x.Attribute!, -1, "Name")),
 		["help"] = Source.Text(Source.Argument(x.Attribute!, -1, "Help")),
+		["inVanilla"] = x.Type.Assembly != "Carbon.Oxide",
 		["file"] = Source.FileOf(x.Method),
 		["line"] = Source.LineOf(x.Method)
 	});
@@ -62,6 +68,15 @@ Write("switches", new JsonArray(switches.ToArray()));
 
 // carbon/config.json, and the sections the Oxide package adds to it.
 var config = settings.Fields(Required("Carbon.Core.Config"));
+
+config.Add(new JsonObject
+{
+	["key"] = "Language",
+	["type"] = "string",
+	["summary"] = Source.DocOf(Required("Oxide.Compatibility.OxideLanguages").Members.OfType<PropertyDeclarationSyntax>().First(x => x.Identifier.Text == "Server"))?.Summary,
+	["oxideOnly"] = true,
+	["default"] = "en"
+});
 
 config.Add(new JsonObject
 {
@@ -101,7 +116,14 @@ void Write(string name, JsonNode value)
 {
 	Directory.CreateDirectory(output);
 	var options = new JsonSerializerOptions { WriteIndented = true, IndentCharacter = '\t', IndentSize = 1, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, NewLine = "\n" };
-	File.WriteAllText(Path.Combine(output, name + ".json"), value.ToJsonString(options) + "\n");
+	var path = Path.Combine(output, name + ".json");
+	var text = value.ToJsonString(options) + "\n";
+
+	// A running dev server keeps these files open, and reloads the page for each one that is written.
+	if (!File.Exists(path) || File.ReadAllText(path) != text)
+	{
+		File.WriteAllText(path, text);
+	}
 }
 
 string? Git(string arguments)

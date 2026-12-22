@@ -2,15 +2,18 @@
 	{
 		"key": "Enabled",
 		"type": "bool",
+		"summary": "Turns the web control panel on. It also needs a port.",
 		"default": false
 	},
 	{
 		"key": "Panel",
 		"type": "PanelConfig",
+		"summary": "What the panel shows.",
 		"fields": [
 			{
 				"key": "MapImageScale",
 				"type": "float",
+				"summary": "Resolution of the map image, 0.1 to 1. Lower is smaller and loads faster.",
 				"default": 1
 			}
 		],
@@ -21,25 +24,30 @@
 	{
 		"key": "BridgeServer",
 		"type": "ServerConfig",
+		"summary": "Where the panel listens and how many can connect.",
 		"fields": [
 			{
 				"key": "Ip",
 				"type": "string",
+				"summary": "IP address to listen on. localhost listens on all of them, use 127.0.0.1 for this machine only. Can't be empty.",
 				"default": "localhost"
 			},
 			{
 				"key": "Port",
 				"type": "int",
+				"summary": "Port to listen on. The panel doesn't start while this is 0.",
 				"default": 0
 			},
 			{
 				"key": "MaxConnections",
 				"type": "int",
+				"summary": "Most connections at once.",
 				"default": 500
 			},
 			{
 				"key": "MaxConnectionsPerIp",
 				"type": "int",
+				"summary": "Most connections at once from one IP address.",
 				"default": 5
 			}
 		],
@@ -53,6 +61,7 @@
 	{
 		"key": "WebAccounts",
 		"type": "Account[]",
+		"summary": "Who can connect. The password alone decides which account you get, so give each one its own.",
 		"default": [
 			{
 				"Name": "owner",

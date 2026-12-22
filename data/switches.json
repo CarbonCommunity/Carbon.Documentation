@@ -2,79 +2,106 @@
 	{
 		"name": "+carbon.onboot",
 		"help": "Executes a set of commands separated by \"|\" that get executed when Carbon boots. Can be defined in \"cfg/server.cfg\" as well.",
+		"inVanilla": true,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Switches.cs",
 		"line": 6
 	},
 	{
 		"name": "+carbon.onserverinit",
 		"help": "Executes a set of commands separated by \"|\" that get executed when the server becomes fully initialized. Can be defined in \"cfg/server.cfg\" as well.",
+		"inVanilla": true,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Switches.cs",
 		"line": 9
 	},
 	{
 		"name": "-carbon.rootdir",
 		"help": "Overrides the root directory of Carbon, aka the \"carbon\" folder. Upon changing this, you must also apply another command line variable which links to the custom Carbon root, Carbon.Preloader.dll;\n--doorstop-target-assembly \"customrootdir/managed/Carbon.Preloader.dll\"",
+		"inVanilla": true,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Switches.cs",
 		"line": 12
 	},
 	{
 		"name": "-carbon.carbonconfigdir",
 		"help": "Overrides the settings root directory where Carbon stores its configuration files",
+		"inVanilla": true,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Switches.cs",
 		"line": 15
 	},
 	{
 		"name": "-carbon.scriptdir",
 		"help": "Overrides the scripts directory of Carbon, aka the \"carbon/plugins\" folder.",
+		"inVanilla": true,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Switches.cs",
 		"line": 18
 	},
 	{
 		"name": "-carbon.configdir",
 		"help": "Overrides the config directory of Carbon, aka the \"carbon/configs\" folder.",
+		"inVanilla": true,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Switches.cs",
 		"line": 21
 	},
 	{
 		"name": "-carbon.datadir",
 		"help": "Overrides the data directory of Carbon, aka the \"carbon/data\" folder.",
+		"inVanilla": true,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Switches.cs",
 		"line": 24
 	},
 	{
 		"name": "-carbon.modifierdir",
 		"help": "Overrides the modifier directory of Carbon, aka the \"carbon/modifiers\" folder.",
+		"inVanilla": true,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Switches.cs",
 		"line": 27
 	},
 	{
 		"name": "-carbon.extdir",
 		"help": "Overrides the extensions directory of Carbon, aka the \"carbon/extensions\" folder.",
+		"inVanilla": true,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Switches.cs",
 		"line": 30
 	},
 	{
 		"name": "-carbon.moduledir",
 		"help": "Overrides the modules directory of Carbon, aka the \"carbon/modules\" folder.",
+		"inVanilla": true,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Switches.cs",
 		"line": 33
 	},
 	{
 		"name": "-carbon.logdir",
 		"help": "Overrides the log directory of Carbon, aka the \"carbon/logs\" folder.",
+		"inVanilla": true,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Switches.cs",
 		"line": 36
 	},
 	{
 		"name": "-carbon.profiledir",
 		"help": "Overrides the mono profiler results directory of Carbon, aka the \"carbon/profiles\" folder.",
+		"inVanilla": true,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Switches.cs",
 		"line": 39
 	},
 	{
 		"name": "-harmonydir",
 		"help": "Overrides the directory of Rust's HarmonyMods folder.",
+		"inVanilla": true,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Switches.cs",
 		"line": 42
+	},
+	{
+		"name": "-carbon.sqlpermsdb",
+		"help": "Overrides the SQLite Permissions database path, aka the \"server/identity/carbon.perms.db\" file.",
+		"inVanilla": false,
+		"file": "src/Carbon.Components/Carbon.Oxide/src/Oxide/Permissions/PermissionSql.cs",
+		"line": 11
+	},
+	{
+		"name": "-carbon.langdir",
+		"help": "Overrides the lang directory of Carbon, aka the \"carbon/lang\" folder.",
+		"inVanilla": false,
+		"file": "src/Carbon.Components/Carbon.Oxide/src/Package/OxideLanguages.cs",
+		"line": 27
 	}
 ]

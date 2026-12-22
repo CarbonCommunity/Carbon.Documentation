@@ -5,8 +5,8 @@
 		"slug": "admin-extensions",
 		"assembly": "Carbon.Modules",
 		"version": "1.0.0",
-		"summary": null,
-		"remarks": null,
+		"summary": "Chat commands for admins to blind, mute, kick, ban and message players, and more.",
+		"remarks": "Each command has its own permission. Not available in Carbon Minimal.",
 		"enabledByDefault": false,
 		"forceEnabled": false,
 		"marksModded": false,
@@ -17,11 +17,13 @@
 			{
 				"key": "NameFilter",
 				"type": "NameFilterSettings",
+				"summary": "Rules for player names.",
 				"fields": [
 					{
 						"key": "Mode (0=None 1=Kick 2=Rename)",
 						"type": "FilterModes",
 						"name": "Mode",
+						"summary": "What happens to a player whose name has other characters: 0 nothing, 1 kick, 2 rename.",
 						"options": [
 							{
 								"name": "None",
@@ -41,16 +43,19 @@
 					{
 						"key": "BypassPermission",
 						"type": "string",
+						"summary": "Players with this permission can use any name.",
 						"default": "adminextensions.namefilter.bypass"
 					},
 					{
 						"key": "CharacterWhitelist",
 						"type": "string",
+						"summary": "Characters allowed besides letters and digits. Letters of every alphabet count as letters.",
 						"default": "._- "
 					},
 					{
 						"key": "KickMessage",
 						"type": "string",
+						"summary": "Message shown to a player who gets kicked for their name.",
 						"default": "Your name must only contain English alphanumeric characters."
 					}
 				],
@@ -64,15 +69,18 @@
 			{
 				"key": "Blind",
 				"type": "CommandSettings",
+				"summary": "/blind blacks out a player's screen. Use it again to undo.",
 				"fields": [
 					{
 						"key": "Command",
 						"type": "string",
+						"summary": "Chat command, without the slash.",
 						"default": "blind"
 					},
 					{
 						"key": "Permission",
 						"type": "string",
+						"summary": "Permission needed to use it.",
 						"default": "adminextensions.blind"
 					}
 				],
@@ -84,15 +92,18 @@
 			{
 				"key": "Empower",
 				"type": "CommandSettings",
+				"summary": "/empower fills a player's health, food and water.",
 				"fields": [
 					{
 						"key": "Command",
 						"type": "string",
+						"summary": "Chat command, without the slash.",
 						"default": "empower"
 					},
 					{
 						"key": "Permission",
 						"type": "string",
+						"summary": "Permission needed to use it.",
 						"default": "adminextensions.empower"
 					}
 				],
@@ -104,15 +115,18 @@
 			{
 				"key": "PrivateMessage",
 				"type": "CommandSettings",
+				"summary": "/cpm sends a player a private message.",
 				"fields": [
 					{
 						"key": "Command",
 						"type": "string",
+						"summary": "Chat command, without the slash.",
 						"default": "cpm"
 					},
 					{
 						"key": "Permission",
 						"type": "string",
+						"summary": "Permission needed to use it.",
 						"default": "adminextensions.pm"
 					}
 				],
@@ -124,15 +138,18 @@
 			{
 				"key": "Lock",
 				"type": "CommandSettings",
+				"summary": "/lock locks or unlocks a player's main inventory, clothing or belt.",
 				"fields": [
 					{
 						"key": "Command",
 						"type": "string",
+						"summary": "Chat command, without the slash.",
 						"default": "lock"
 					},
 					{
 						"key": "Permission",
 						"type": "string",
+						"summary": "Permission needed to use it.",
 						"default": "adminextensions.lock"
 					}
 				],
@@ -144,15 +161,18 @@
 			{
 				"key": "TeleportMarker",
 				"type": "CommandSettings",
+				"summary": "/tpm turns teleporting to the map markers you place on or off.",
 				"fields": [
 					{
 						"key": "Command",
 						"type": "string",
+						"summary": "Chat command, without the slash.",
 						"default": "tpm"
 					},
 					{
 						"key": "Permission",
 						"type": "string",
+						"summary": "Permission needed to use it.",
 						"default": "adminextensions.tpm"
 					}
 				],
@@ -164,15 +184,18 @@
 			{
 				"key": "Mute",
 				"type": "CommandSettings",
+				"summary": "/mute mutes a player's chat. Use it again to undo.",
 				"fields": [
 					{
 						"key": "Command",
 						"type": "string",
+						"summary": "Chat command, without the slash.",
 						"default": "mute"
 					},
 					{
 						"key": "Permission",
 						"type": "string",
+						"summary": "Permission needed to use it.",
 						"default": "adminextensions.mute"
 					}
 				],
@@ -184,15 +207,18 @@
 			{
 				"key": "MuteList",
 				"type": "CommandSettings",
+				"summary": "/mutelist lists the muted players who are online.",
 				"fields": [
 					{
 						"key": "Command",
 						"type": "string",
+						"summary": "Chat command, without the slash.",
 						"default": "mutelist"
 					},
 					{
 						"key": "Permission",
 						"type": "string",
+						"summary": "Permission needed to use it.",
 						"default": "adminextensions.mutelist"
 					}
 				],
@@ -204,15 +230,18 @@
 			{
 				"key": "Ban",
 				"type": "CommandSettings",
+				"summary": "/ban bans a player.",
 				"fields": [
 					{
 						"key": "Command",
 						"type": "string",
+						"summary": "Chat command, without the slash.",
 						"default": "ban"
 					},
 					{
 						"key": "Permission",
 						"type": "string",
+						"summary": "Permission needed to use it.",
 						"default": "adminextensions.ban"
 					}
 				],
@@ -224,15 +253,18 @@
 			{
 				"key": "Unban",
 				"type": "CommandSettings",
+				"summary": "/unban unbans a player who is on the server, awake or asleep.",
 				"fields": [
 					{
 						"key": "Command",
 						"type": "string",
+						"summary": "Chat command, without the slash.",
 						"default": "unban"
 					},
 					{
 						"key": "Permission",
 						"type": "string",
+						"summary": "Permission needed to use it.",
 						"default": "adminextensions.unban"
 					}
 				],
@@ -244,15 +276,18 @@
 			{
 				"key": "Kick",
 				"type": "CommandSettings",
+				"summary": "/kick kicks a player.",
 				"fields": [
 					{
 						"key": "Command",
 						"type": "string",
+						"summary": "Chat command, without the slash.",
 						"default": "kick"
 					},
 					{
 						"key": "Permission",
 						"type": "string",
+						"summary": "Permission needed to use it.",
 						"default": "adminextensions.kick"
 					}
 				],
@@ -264,15 +299,18 @@
 			{
 				"key": "ToggleCadmin",
 				"type": "CommandSettings",
+				"summary": "/cadmin turns the developer flag on or off for yourself.",
 				"fields": [
 					{
 						"key": "Command",
 						"type": "string",
+						"summary": "Chat command, without the slash.",
 						"default": "cadmin"
 					},
 					{
 						"key": "Permission",
 						"type": "string",
+						"summary": "Permission needed to use it.",
 						"default": "adminextensions.cadmin"
 					}
 				],
@@ -339,7 +377,7 @@
 				"setting": "Blind.Command",
 				"help": null,
 				"file": "src/Carbon.Components/Carbon.Modules/src/AdminExtensionsModule/AdminExtensionsModule.cs",
-				"line": 54
+				"line": 56
 			},
 			{
 				"name": "empower",
@@ -347,7 +385,7 @@
 				"setting": "Empower.Command",
 				"help": null,
 				"file": "src/Carbon.Components/Carbon.Modules/src/AdminExtensionsModule/AdminExtensionsModule.cs",
-				"line": 55
+				"line": 57
 			},
 			{
 				"name": "cpm",
@@ -355,7 +393,7 @@
 				"setting": "PrivateMessage.Command",
 				"help": null,
 				"file": "src/Carbon.Components/Carbon.Modules/src/AdminExtensionsModule/AdminExtensionsModule.cs",
-				"line": 56
+				"line": 58
 			},
 			{
 				"name": "lock",
@@ -363,7 +401,7 @@
 				"setting": "Lock.Command",
 				"help": null,
 				"file": "src/Carbon.Components/Carbon.Modules/src/AdminExtensionsModule/AdminExtensionsModule.cs",
-				"line": 57
+				"line": 59
 			},
 			{
 				"name": "tpm",
@@ -371,7 +409,7 @@
 				"setting": "TeleportMarker.Command",
 				"help": null,
 				"file": "src/Carbon.Components/Carbon.Modules/src/AdminExtensionsModule/AdminExtensionsModule.cs",
-				"line": 58
+				"line": 60
 			},
 			{
 				"name": "mute",
@@ -379,7 +417,7 @@
 				"setting": "Mute.Command",
 				"help": null,
 				"file": "src/Carbon.Components/Carbon.Modules/src/AdminExtensionsModule/AdminExtensionsModule.cs",
-				"line": 59
+				"line": 61
 			},
 			{
 				"name": "mutelist",
@@ -387,7 +425,7 @@
 				"setting": "MuteList.Command",
 				"help": null,
 				"file": "src/Carbon.Components/Carbon.Modules/src/AdminExtensionsModule/AdminExtensionsModule.cs",
-				"line": 60
+				"line": 62
 			},
 			{
 				"name": "ban",
@@ -395,7 +433,7 @@
 				"setting": "Ban.Command",
 				"help": null,
 				"file": "src/Carbon.Components/Carbon.Modules/src/AdminExtensionsModule/AdminExtensionsModule.cs",
-				"line": 61
+				"line": 63
 			},
 			{
 				"name": "unban",
@@ -403,7 +441,7 @@
 				"setting": "Unban.Command",
 				"help": null,
 				"file": "src/Carbon.Components/Carbon.Modules/src/AdminExtensionsModule/AdminExtensionsModule.cs",
-				"line": 62
+				"line": 64
 			},
 			{
 				"name": "kick",
@@ -411,7 +449,7 @@
 				"setting": "Kick.Command",
 				"help": null,
 				"file": "src/Carbon.Components/Carbon.Modules/src/AdminExtensionsModule/AdminExtensionsModule.cs",
-				"line": 63
+				"line": 65
 			},
 			{
 				"name": "cadmin",
@@ -419,7 +457,7 @@
 				"setting": "ToggleCadmin.Command",
 				"help": null,
 				"file": "src/Carbon.Components/Carbon.Modules/src/AdminExtensionsModule/AdminExtensionsModule.cs",
-				"line": 64
+				"line": 66
 			}
 		],
 		"hooks": [
@@ -430,7 +468,7 @@
 		"api": [],
 		"phrases": null,
 		"file": "src/Carbon.Components/Carbon.Modules/src/AdminExtensionsModule/AdminExtensionsModule.cs",
-		"line": 15
+		"line": 17
 	},
 	{
 		"name": "Admin",
@@ -438,8 +476,8 @@
 		"slug": "admin",
 		"assembly": "Carbon.Common",
 		"version": "1.8.0",
-		"summary": null,
-		"remarks": null,
+		"summary": "In-game admin panel for players, plugins, modules, permissions and server settings.",
+		"remarks": "Open it with /cp in chat or cp in the F1 console. Only players inside the auth level range of the config can open it; inside the range they get every part of it. Not available in Carbon Minimal.",
 		"enabledByDefault": true,
 		"forceEnabled": false,
 		"marksModded": false,
@@ -450,6 +488,7 @@
 			{
 				"key": "OpenCommands",
 				"type": "string[]",
+				"summary": "Chat and console commands that open the panel.",
 				"default": [
 					"cp",
 					"cpanel"
@@ -458,41 +497,49 @@
 			{
 				"key": "MinimumAuthLevel",
 				"type": "int",
+				"summary": "Lowest auth level that can open the panel, 0 to 3. Everyone in the range gets every panel permission.",
 				"default": 2
 			},
 			{
 				"key": "MaximumAuthLevel",
 				"type": "int",
+				"summary": "Highest auth level that can open the panel, 0 to 3. Anyone above it is refused.",
 				"default": 2
 			},
 			{
 				"key": "SpectatingInfoOverlay",
 				"type": "bool",
+				"summary": "Meant to show an info overlay while you spectate. It has no effect in 3.0.",
 				"default": true
 			},
 			{
 				"key": "SpectatingEndTeleportBack",
 				"type": "bool",
+				"summary": "Meant to teleport you back when you stop spectating. It has no effect in 3.0.",
 				"default": false
 			},
 			{
 				"key": "QuickActions",
 				"type": "List<ActionButton>",
+				"summary": "Your own buttons on the Carbon tab, each running a console command.",
 				"default": []
 			},
 			{
 				"key": "HideConsole",
 				"type": "bool",
+				"summary": "Hides the server console on the Carbon tab.",
 				"default": false
 			},
 			{
 				"key": "PlayPMSound",
 				"type": "bool",
+				"summary": "Plays a sound at a player who gets a private message from an admin.",
 				"default": true
 			},
 			{
 				"key": "PMSound",
 				"type": "string",
+				"summary": "Effect prefab used as the private message sound.",
 				"default": "assets/prefabs/locks/keypad/effects/lock.code.unlock.prefab"
 			}
 		],
@@ -673,294 +720,294 @@
 				"name": "HandleEnableNeedsKeyboard",
 				"signature": "public bool HandleEnableNeedsKeyboard(PlayerSession ap)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 103
+				"line": 105
 			},
 			{
 				"kind": "method",
 				"name": "HandleEnableNeedsKeyboard",
 				"signature": "public bool HandleEnableNeedsKeyboard(BasePlayer player)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 107
+				"line": 109
 			},
 			{
 				"kind": "method",
 				"name": "HasAccess",
 				"signature": "public bool HasAccess(BasePlayer player, string access)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 334
+				"line": 336
 			},
 			{
 				"kind": "method",
 				"name": "GenerateTabs",
 				"signature": "public void GenerateTabs()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 351
+				"line": 353
 			},
 			{
 				"kind": "method",
 				"name": "TabColumnPagination",
 				"signature": "public void TabColumnPagination(CUI cui, CuiElementContainer container, string parent, int column, PlayerSession.Page page, float height, float offset)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 429
+				"line": 431
 			},
 			{
 				"kind": "method",
 				"name": "TabPanelName",
 				"signature": "public void TabPanelName(CUI cui, CuiElementContainer container, string parent, string text, float height, float offset, TextAnchor align)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 493
+				"line": 495
 			},
 			{
 				"kind": "method",
 				"name": "TabPanelText",
 				"signature": "public void TabPanelText(CUI cui, CuiElementContainer container, string parent, string text, int size, string color, float height, float offset, TextAnchor align, Handler.FontTypes font, bool isInput)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 509
+				"line": 511
 			},
 			{
 				"kind": "method",
 				"name": "TabPanelButton",
 				"signature": "public void TabPanelButton(CUI cui, CuiElementContainer container, string parent, string text, string command, float height, float offset, Tab.OptionButton.Types type = Tab.OptionButton.Types.None, TextAnchor align = TextAnchor.MiddleCenter)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 530
+				"line": 532
 			},
 			{
 				"kind": "method",
 				"name": "TabPanelToggle",
 				"signature": "public void TabPanelToggle(CUI cui, CuiElementContainer container, string parent, string text, string command, float height, float offset, bool isOn, Tab tab)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 551
+				"line": 553
 			},
 			{
 				"kind": "method",
 				"name": "TabPanelInput",
 				"signature": "public void TabPanelInput(CUI cui, CuiElementContainer container, string parent, string text, string placeholder, string command, int characterLimit, bool readOnly, float height, float offset, PlayerSession session, Tab.OptionButton.Types type = Tab.OptionButton.Types.None, Tab.Option option = null)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 591
+				"line": 593
 			},
 			{
 				"kind": "method",
 				"name": "TabPanelEnum",
 				"signature": "public void TabPanelEnum(CUI cui, CuiElementContainer container, string parent, string text, string value, string command, float height, float offset, Tab.OptionButton.Types type = Tab.OptionButton.Types.Selected)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 650
+				"line": 652
 			},
 			{
 				"kind": "method",
 				"name": "TabPanelDropdown",
 				"signature": "public void TabPanelDropdown(CUI cui, PlayerSession.Page page, CuiElementContainer container, string parent, string text, string command, float height, float offset, int index, string[] options, string[] optionsIcons, bool display, Tab.OptionButton.Types type = Tab.OptionButton.Types.Selected)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 713
+				"line": 715
 			},
 			{
 				"kind": "method",
 				"name": "TabPanelRange",
 				"signature": "public void TabPanelRange(CUI cui, CuiElementContainer container, string parent, string text, string command, string valueText, float min, float max, float value, float height, float offset, Tab.OptionButton.Types type = Tab.OptionButton.Types.None)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 877
+				"line": 879
 			},
 			{
 				"kind": "method",
 				"name": "TabPanelButtonArray",
 				"signature": "public void TabPanelButtonArray(CUI cui, CuiElementContainer container, string parent, string command, float height, float offset, PlayerSession session, params Tab.OptionButton[] buttons)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 953
+				"line": 955
 			},
 			{
 				"kind": "method",
 				"name": "TabPanelInputButton",
 				"signature": "public void TabPanelInputButton(CUI cui, CuiElementContainer container, string parent, string text, string command, float buttonPriority, Tab.OptionInput input, Tab.OptionButton button, PlayerSession session, float height, float offset, Tab.Option option = null)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 981
+				"line": 983
 			},
 			{
 				"kind": "method",
 				"name": "TabPanelColor",
 				"signature": "public void TabPanelColor(CUI cui, CuiElementContainer container, string parent, string text, string color, string command, float height, float offset)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 1052
+				"line": 1054
 			},
 			{
 				"kind": "method",
 				"name": "TabPanelWidget",
 				"signature": "public void TabPanelWidget(CUI cui, CuiElementContainer container, string parent, PlayerSession session, Tab.OptionWidget widget, float height, float offset)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 1083
+				"line": 1085
 			},
 			{
 				"kind": "method",
 				"name": "TabPanelChart",
 				"signature": "public void TabPanelChart(CUI cui, CuiElementContainer container, string parent, PlayerSession session, Tab.OptionChart chart, float height, float offset, float panelSpacing, string layerCommand, string layerShadowCommand, Tab tab, int columnIndex)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 1092
+				"line": 1094
 			},
 			{
 				"kind": "method",
 				"name": "TabTooltip",
 				"signature": "public void TabTooltip(CUI cui, CuiElementContainer container, string parent, Tab.Option tooltip, string command, PlayerSession admin, float height, float offset)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 1234
+				"line": 1236
 			},
 			{
 				"kind": "method",
 				"name": "Draw",
 				"signature": "public void Draw(BasePlayer player)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 1263
+				"line": 1265
 			},
 			{
 				"kind": "method",
 				"name": "DrawCursorLocker",
 				"signature": "public void DrawCursorLocker(BasePlayer player)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 1666
+				"line": 1668
 			},
 			{
 				"kind": "method",
 				"name": "Close",
 				"signature": "public void Close(BasePlayer player)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 1678
+				"line": 1680
 			},
 			{
 				"kind": "method",
 				"name": "RegisterTab",
 				"signature": "public void RegisterTab(Tab tab, int? insert = null)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 1704
+				"line": 1706
 			},
 			{
 				"kind": "method",
 				"name": "UnregisterTab",
 				"signature": "public void UnregisterTab(string id)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 1721
+				"line": 1723
 			},
 			{
 				"kind": "method",
 				"name": "UnregisterAllTabs",
 				"signature": "public void UnregisterAllTabs()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 1734
+				"line": 1736
 			},
 			{
 				"kind": "method",
 				"name": "SetTab",
 				"signature": "public void SetTab(BasePlayer player, string id, bool onChange = true)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 1739
+				"line": 1741
 			},
 			{
 				"kind": "method",
 				"name": "SetTab",
 				"signature": "public void SetTab(BasePlayer player, Tab tab, bool onChange = true)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 1759
+				"line": 1761
 			},
 			{
 				"kind": "method",
 				"name": "GetTab",
 				"signature": "public Tab GetTab(BasePlayer player)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 1783
+				"line": 1785
 			},
 			{
 				"kind": "method",
 				"name": "FindTab",
 				"signature": "public Tab FindTab(string id)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 1796
+				"line": 1798
 			},
 			{
 				"kind": "method",
 				"name": "HasTab",
 				"signature": "public bool HasTab(string id)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 1808
+				"line": 1810
 			},
 			{
 				"kind": "method",
 				"name": "CallColumnRow",
 				"signature": "public bool CallColumnRow(BasePlayer player, int column, int row, object[] args)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 1812
+				"line": 1814
 			},
 			{
 				"kind": "method",
 				"name": "BlindPlayer",
 				"signature": "public static void BlindPlayer(BasePlayer player, BasePlayer target)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 2206
+				"line": 2208
 			},
 			{
 				"kind": "method",
 				"name": "UnblindPlayer",
 				"signature": "public static void UnblindPlayer(BasePlayer player, BasePlayer target)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 2220
+				"line": 2222
 			},
 			{
 				"kind": "method",
 				"name": "EmpowerPlayerStats",
 				"signature": "public static void EmpowerPlayerStats(BasePlayer player, BasePlayer target)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 2229
+				"line": 2231
 			},
 			{
 				"kind": "method",
 				"name": "LockPlayerContainer",
 				"signature": "public static void LockPlayerContainer(BasePlayer player, BasePlayer target, ItemContainer container, bool wants)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 2237
+				"line": 2239
 			},
 			{
 				"kind": "method",
 				"name": "PrivateMessagePlayer",
 				"signature": "public static void PrivateMessagePlayer(BasePlayer player, BasePlayer target, string message)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 2245
+				"line": 2247
 			},
 			{
 				"kind": "method",
 				"name": "MutePlayer",
 				"signature": "public static void MutePlayer(BasePlayer player, BasePlayer target, bool wants, string reason = \"No reason given\")",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 2260
+				"line": 2262
 			},
 			{
 				"kind": "method",
 				"name": "BanPlayer",
 				"signature": "public static void BanPlayer(BasePlayer player, BasePlayer target, string reason = \"No reason given\", string duration = \"\")",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 2271
+				"line": 2273
 			},
 			{
 				"kind": "method",
 				"name": "UnbanPlayer",
 				"signature": "public static void UnbanPlayer(BasePlayer player, BasePlayer target)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 2293
+				"line": 2295
 			},
 			{
 				"kind": "method",
 				"name": "KickPlayer",
 				"signature": "public static void KickPlayer(BasePlayer player, BasePlayer target, string reason = \"No reason given\")",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 2302
+				"line": 2304
 			},
 			{
 				"kind": "method",
 				"name": "OpenPlayerContainer",
 				"signature": "public static void OpenPlayerContainer(PlayerSession ap, BasePlayer player, Tab tab)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 2340
+				"line": 2342
 			},
 			{
 				"kind": "method",
 				"name": "OpenContainer",
 				"signature": "public static void OpenContainer(PlayerSession ap, ItemContainer container, Tab tab)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-				"line": 2369
+				"line": 2371
 			}
 		],
 		"phrases": {
@@ -1017,7 +1064,7 @@
 			"maxplayers": "Maximum Players"
 		},
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule/AdminModule.cs",
-		"line": 20
+		"line": 22
 	},
 	{
 		"name": "AutoWipe",
@@ -1025,8 +1072,8 @@
 		"slug": "auto-wipe",
 		"assembly": "Carbon.Modules",
 		"version": "2.0.0",
-		"summary": null,
-		"remarks": null,
+		"summary": "Wipes the server on a schedule and sets the map, size and seed of the next wipe.",
+		"remarks": "It doesn't restart the server. Put a restart command in the Commands of each wipe: the new map and the file deletes are applied on the next start.",
 		"enabledByDefault": false,
 		"forceEnabled": false,
 		"marksModded": false,
@@ -1037,26 +1084,31 @@
 			{
 				"key": "WipeChatCommand",
 				"type": "string",
+				"summary": "Chat command that tells players when the next wipe is, without the slash. Empty for none.",
 				"default": null
 			},
 			{
 				"key": "FullWipe",
 				"type": "AutoWipeModule.WipeConfig",
+				"summary": "What to run and delete after a full wipe.",
 				"default": null
 			},
 			{
 				"key": "MapWipe",
 				"type": "AutoWipeModule.WipeConfig",
+				"summary": "What to run and delete after a map wipe.",
 				"default": null
 			},
 			{
 				"key": "Maps",
 				"type": "List<AutoWipeModule.WipeMap>",
+				"summary": "Custom maps to pick from when a wipe has POOL as its map URL.",
 				"default": []
 			},
 			{
 				"key": "AvailableWipes",
 				"type": "List<AutoWipeModule.Wipe>",
+				"summary": "The wipe schedule.",
 				"default": []
 			}
 		],
@@ -1067,7 +1119,7 @@
 				"kind": "console",
 				"help": "Prints all available wipes present in the Wipes config property.",
 				"file": "src/Carbon.Components/Carbon.Modules/src/AutoWipeModule/AutoWipeModule.cs",
-				"line": 357,
+				"line": 359,
 				"auth": 2
 			},
 			{
@@ -1075,7 +1127,7 @@
 				"kind": "console",
 				"help": "Deletes an existent wipe present in the Wipes config property.",
 				"file": "src/Carbon.Components/Carbon.Modules/src/AutoWipeModule/AutoWipeModule.cs",
-				"line": 373,
+				"line": 375,
 				"auth": 2
 			},
 			{
@@ -1083,7 +1135,7 @@
 				"kind": "console",
 				"help": "Adds a new wipe to the list.",
 				"file": "src/Carbon.Components/Carbon.Modules/src/AutoWipeModule/AutoWipeModule.cs",
-				"line": 395,
+				"line": 397,
 				"auth": 2
 			},
 			{
@@ -1091,7 +1143,7 @@
 				"kind": "console",
 				"help": "Prints all available map urls present in the MapPool config property.",
 				"file": "src/Carbon.Components/Carbon.Modules/src/AutoWipeModule/AutoWipeModule.cs",
-				"line": 422,
+				"line": 424,
 				"auth": 2
 			},
 			{
@@ -1099,7 +1151,7 @@
 				"kind": "console",
 				"help": "Deletes an existent map url present in the MapPool config property.",
 				"file": "src/Carbon.Components/Carbon.Modules/src/AutoWipeModule/AutoWipeModule.cs",
-				"line": 436,
+				"line": 438,
 				"auth": 2
 			},
 			{
@@ -1107,7 +1159,7 @@
 				"kind": "console",
 				"help": "Adds a new map URLs to the list.",
 				"file": "src/Carbon.Components/Carbon.Modules/src/AutoWipeModule/AutoWipeModule.cs",
-				"line": 458,
+				"line": 460,
 				"auth": 2
 			},
 			{
@@ -1115,7 +1167,7 @@
 				"kind": "console",
 				"help": "Updates the wipe chat command.",
 				"file": "src/Carbon.Components/Carbon.Modules/src/AutoWipeModule/AutoWipeModule.cs",
-				"line": 487,
+				"line": 489,
 				"auth": 2
 			}
 		],
@@ -1129,19 +1181,19 @@
 				"name": "InCooldown",
 				"signature": "public bool InCooldown()",
 				"file": "src/Carbon.Components/Carbon.Modules/src/AutoWipeModule/AutoWipeModule.cs",
-				"line": 33
+				"line": 35
 			},
 			{
 				"kind": "method",
 				"name": "UpdateWipeChatCommand",
 				"signature": "public bool UpdateWipeChatCommand(string old, string current)",
 				"file": "src/Carbon.Components/Carbon.Modules/src/AutoWipeModule/AutoWipeModule.cs",
-				"line": 162
+				"line": 164
 			}
 		],
 		"phrases": null,
 		"file": "src/Carbon.Components/Carbon.Modules/src/AutoWipeModule/AutoWipeModule.cs",
-		"line": 19
+		"line": 21
 	},
 	{
 		"name": "ColorPicker",
@@ -1149,8 +1201,8 @@
 		"slug": "color-picker",
 		"assembly": "Carbon.Common",
 		"version": "1.0.0",
-		"summary": null,
-		"remarks": null,
+		"summary": "Color picker that plugins and the admin panel can open for a player.",
+		"remarks": "Always on.",
 		"enabledByDefault": true,
 		"forceEnabled": true,
 		"marksModded": false,
@@ -1167,19 +1219,19 @@
 				"name": "Open",
 				"signature": "public void Open(BasePlayer player, Action<string, string, float> onColorPicked)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ColorPickerModule/ColorPickerModule.cs",
-				"line": 36
+				"line": 38
 			},
 			{
 				"kind": "method",
 				"name": "Close",
 				"signature": "public void Close(BasePlayer player)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ColorPickerModule/ColorPickerModule.cs",
-				"line": 52
+				"line": 54
 			}
 		],
 		"phrases": null,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ColorPickerModule/ColorPickerModule.cs",
-		"line": 7
+		"line": 9
 	},
 	{
 		"name": "DatePicker",
@@ -1187,8 +1239,8 @@
 		"slug": "date-picker",
 		"assembly": "Carbon.Common",
 		"version": "1.0.0",
-		"summary": null,
-		"remarks": null,
+		"summary": "Date picker that plugins and the admin panel can open for a player.",
+		"remarks": "Always on. All players share the date being picked, so two people using it at once change each other's date.",
 		"enabledByDefault": true,
 		"forceEnabled": true,
 		"marksModded": false,
@@ -1205,19 +1257,19 @@
 				"name": "Open",
 				"signature": "public void Open(BasePlayer player, Action<DateTime> onDatePicked)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/DatePickerModule/DatePickerModule.cs",
-				"line": 38
+				"line": 40
 			},
 			{
 				"kind": "method",
 				"name": "Close",
 				"signature": "public void Close(BasePlayer player)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/DatePickerModule/DatePickerModule.cs",
-				"line": 52
+				"line": 54
 			}
 		],
 		"phrases": null,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/DatePickerModule/DatePickerModule.cs",
-		"line": 5
+		"line": 7
 	},
 	{
 		"name": "File",
@@ -1225,8 +1277,8 @@
 		"slug": "file",
 		"assembly": "Carbon.Common",
 		"version": "1.0.0",
-		"summary": null,
-		"remarks": null,
+		"summary": "File browser that plugins and the admin panel can open for a player.",
+		"remarks": "Always on. Whoever gets it can also delete the files it shows, so plugins should open it for trusted players only.",
 		"enabledByDefault": true,
 		"forceEnabled": true,
 		"marksModded": false,
@@ -1243,19 +1295,19 @@
 				"name": "Open",
 				"signature": "public FileBrowser Open(BasePlayer player, string title, string directory, string directoryLimit, string extension, Action<BasePlayer, FileBrowser> onConfirm = null, Action<BasePlayer, FileBrowser> onCancel = null, Func<FileBrowser.Item, string> onExtraInfo = null)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/FileModule/FileModule.cs",
-				"line": 29
+				"line": 31
 			},
 			{
 				"kind": "method",
 				"name": "Close",
 				"signature": "public void Close(BasePlayer player)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/FileModule/FileModule.cs",
-				"line": 57
+				"line": 59
 			}
 		],
 		"phrases": null,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/FileModule/FileModule.cs",
-		"line": 10
+		"line": 12
 	},
 	{
 		"name": "GatherManager",
@@ -1263,8 +1315,8 @@
 		"slug": "gather-manager",
 		"assembly": "Carbon.Modules",
 		"version": "1.0.0",
-		"summary": null,
-		"remarks": null,
+		"summary": "Multiplies what players, quarries and excavators gather, for each item if you like.",
+		"remarks": "The server is listed as modded while this is on. It has no effect in Carbon Vanilla, which doesn't have the hooks it needs.",
 		"enabledByDefault": false,
 		"forceEnabled": false,
 		"marksModded": true,
@@ -1275,6 +1327,7 @@
 			{
 				"key": "Quarry",
 				"type": "Dictionary<string, float>",
+				"summary": "Multiplies what quarries produce. By item short name, * is every item not listed. 2 is twice as much, rounded up.",
 				"default": {
 					"*": 1
 				}
@@ -1282,6 +1335,7 @@
 			{
 				"key": "Excavator",
 				"type": "Dictionary<string, float>",
+				"summary": "Multiplies what the excavator produces. By item short name, * is every item not listed. 2 is twice as much, rounded up.",
 				"default": {
 					"*": 1
 				}
@@ -1289,6 +1343,7 @@
 			{
 				"key": "Pickup",
 				"type": "Dictionary<string, float>",
+				"summary": "Multiplies what players pick up from the ground, like hemp, stones and mushrooms. Seeds are listed so that * leaves them alone. By item short name, * is every item not listed. 2 is twice as much, rounded up.",
 				"default": {
 					"*": 1,
 					"seed.black.berry": 1,
@@ -1306,6 +1361,7 @@
 			{
 				"key": "Gather",
 				"type": "Dictionary<string, float>",
+				"summary": "Multiplies trees, ore, animals, planted crops and fish. By item short name, * is every item not listed. 2 is twice as much, rounded up.",
 				"default": {
 					"*": 1,
 					"skull.wolf": 1,
@@ -1327,7 +1383,7 @@
 		"api": [],
 		"phrases": null,
 		"file": "src/Carbon.Components/Carbon.Modules/src/GatherManagerModule/GatherManagerModule.cs",
-		"line": 18
+		"line": 20
 	},
 	{
 		"name": "Hammer",
@@ -1335,8 +1391,8 @@
 		"slug": "hammer",
 		"assembly": "Carbon.Common",
 		"version": "1.0.0",
-		"summary": null,
-		"remarks": null,
+		"summary": "Lets admins inspect, move, repair and destroy what they look at with a hammer.",
+		"remarks": "You need creative mode and a Hammer or Garry's Mod Tool Gun in hand. The panel shows to anyone in creative mode, whatever their auth level.",
 		"enabledByDefault": false,
 		"forceEnabled": false,
 		"marksModded": false,
@@ -1347,61 +1403,73 @@
 			{
 				"key": "MinimumAuthLevel",
 				"type": "int",
+				"summary": "Lowest auth level that can move and repair things and use the hammer command, 0 to 4.",
 				"default": 1
 			},
 			{
 				"key": "UIRefreshRate",
 				"type": "float",
+				"summary": "Seconds between checks of what you are looking at. Lower reacts faster but costs more.",
 				"default": 0.1
 			},
 			{
 				"key": "UIDefaultDistance",
 				"type": "float",
+				"summary": "Meters within which looking at something shows its panel. Players keep the value from when they first used Hammer.",
 				"default": 10
 			},
 			{
 				"key": "UIDistanceFlyMultiplier",
 				"type": "float",
+				"summary": "Multiplies that distance while you fly.",
 				"default": 2.5
 			},
 			{
 				"key": "UIDefaultX",
 				"type": "float",
+				"summary": "Horizontal start position of the panel, 0 to 1.",
 				"default": 0.75
 			},
 			{
 				"key": "UIDefaultY",
 				"type": "float",
+				"summary": "Vertical start position of the panel, 0 to 1.",
 				"default": 0.25
 			},
 			{
 				"key": "DefaultMoveDistance",
 				"type": "float",
+				"summary": "Meters in front of you a moved object floats when it touches nothing. Players keep the value from when they first used Hammer.",
 				"default": 5
 			},
 			{
 				"key": "MoveLerp",
 				"type": "float",
+				"summary": "How fast a moved object follows your aim. Higher is faster, lower is smoother.",
 				"default": 10
 			},
 			{
 				"key": "MoveEverything",
 				"type": "bool",
+				"summary": "Allows moving more than the kinds of objects Hammer considers safe. Building blocks and wired or piped objects still can't be moved.",
 				"default": false
 			},
 			{
 				"key": "BuildingBatchRefreshRate",
 				"type": "float",
+				"summary": "Seconds to wait between batches when repairing or destroying a whole building.",
 				"default": 0.25
 			},
 			{
 				"key": "BuildingRepairBatchCount",
 				"type": "int",
+				"summary": "How many objects get repaired per batch.",
 				"default": 50
 			},
 			{
 				"key": "BuildingDestroyBatchCount",
 				"type": "int",
+				"summary": "How many objects get destroyed per batch.",
 				"default": 15
 			}
 		],
@@ -1412,14 +1480,14 @@
 				"kind": "console",
 				"help": "Player-specific configuration editing for the Hammer UI and its behaviour",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 1093
+				"line": 1095
 			},
 			{
 				"name": "hammer.uidistanceflymultiplier",
 				"kind": "variable",
 				"help": "The multiplication value of the distance needed for an entity to be picked up by the Hammer UI when flying",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 1178,
+				"line": 1180,
 				"auth": 1,
 				"type": "float"
 			},
@@ -1428,7 +1496,7 @@
 				"kind": "variable",
 				"help": "The minimum distance from an entity you're looking at to be picked up by the Hammer UI",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 1189,
+				"line": 1191,
 				"auth": 1,
 				"type": "float"
 			},
@@ -1437,7 +1505,7 @@
 				"kind": "variable",
 				"help": "The responsiveness of how fast the Hammer UI updates (lower is more accurate, but could be affecting performance)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 1200,
+				"line": 1202,
 				"auth": 1,
 				"type": "float"
 			},
@@ -1446,7 +1514,7 @@
 				"kind": "variable",
 				"help": "The maximum distance away of the moved entity from the player's face",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 1213,
+				"line": 1215,
 				"auth": 1,
 				"type": "float"
 			},
@@ -1455,7 +1523,7 @@
 				"kind": "variable",
 				"help": "Smoothing value of the moved entity (lesser is smoother)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 1224,
+				"line": 1226,
 				"auth": 1,
 				"type": "float"
 			},
@@ -1464,7 +1532,7 @@
 				"kind": "variable",
 				"help": "Bypass all logical checks for important entities when moving entities (use cautiously!)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 1235,
+				"line": 1237,
 				"auth": 2,
 				"type": "bool"
 			},
@@ -1473,7 +1541,7 @@
 				"kind": "variable",
 				"help": "Default UI X-axis position",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 1246,
+				"line": 1248,
 				"auth": 1,
 				"type": "float"
 			},
@@ -1482,7 +1550,7 @@
 				"kind": "variable",
 				"help": "Default UI Y-axis position",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 1257,
+				"line": 1259,
 				"auth": 1,
 				"type": "float"
 			},
@@ -1491,7 +1559,7 @@
 				"kind": "variable",
 				"help": "Building entity repair count per batch",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 1268,
+				"line": 1270,
 				"auth": 1,
 				"type": "int"
 			},
@@ -1500,7 +1568,7 @@
 				"kind": "variable",
 				"help": "Building entity destruction count per batch",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 1279,
+				"line": 1281,
 				"auth": 1,
 				"type": "int"
 			},
@@ -1509,7 +1577,7 @@
 				"kind": "variable",
 				"help": "Speed of how fast batch iterations happen for building repairing and destroying",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 1290,
+				"line": 1292,
 				"auth": 1,
 				"type": "float"
 			},
@@ -1518,7 +1586,7 @@
 				"kind": "variable",
 				"help": "Minimum auth level for certain Hammer UI checks",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 1301,
+				"line": 1303,
 				"auth": 2,
 				"type": "int"
 			}
@@ -1541,75 +1609,75 @@
 				"name": "ShouldSubscribeToOnPlayerInput",
 				"signature": "public bool ShouldSubscribeToOnPlayerInput()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 93
+				"line": 95
 			},
 			{
 				"kind": "method",
 				"name": "ValidatePermanentPlayerInputHook",
 				"signature": "public void ValidatePermanentPlayerInputHook()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 114
+				"line": 116
 			},
 			{
 				"kind": "method",
 				"name": "CanBeMoved",
 				"signature": "public bool CanBeMoved(BasePlayer player, BaseEntity entity)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 127
+				"line": 129
 			},
 			{
 				"kind": "method",
 				"name": "CanBeToggled",
 				"signature": "public bool CanBeToggled(BaseEntity entity)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 232
+				"line": 234
 			},
 			{
 				"kind": "method",
 				"name": "TickCheck",
 				"signature": "public void TickCheck()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 248
+				"line": 250
 			},
 			{
 				"kind": "method",
 				"name": "ShouldShowUI",
 				"signature": "public bool ShouldShowUI(HammerEditor editor, out BaseEntity entity)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 306
+				"line": 308
 			},
 			{
 				"kind": "method",
 				"name": "ApplyGUI",
 				"signature": "public void ApplyGUI(BasePlayer player, BaseEntity entity, bool showExtra)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 324
+				"line": 326
 			},
 			{
 				"kind": "method",
 				"name": "ClearGUI",
 				"signature": "public void ClearGUI(BasePlayer player)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 533
+				"line": 535
 			},
 			{
 				"kind": "method",
 				"name": "CelsiusToFahrenheit",
 				"signature": "public static float CelsiusToFahrenheit(float celsius)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 751
+				"line": 753
 			},
 			{
 				"kind": "method",
 				"name": "Hammer",
 				"signature": "public void Hammer(ConsoleSystem.Arg arg)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-				"line": 1093
+				"line": 1095
 			}
 		],
 		"phrases": null,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/HammerModule/HammerModule.cs",
-		"line": 6
+		"line": 8
 	},
 	{
 		"name": "ImageDatabase",
@@ -1617,8 +1685,8 @@
 		"slug": "image-database",
 		"assembly": "Carbon.Common",
 		"version": "1.0.0",
-		"summary": null,
-		"remarks": null,
+		"summary": "Downloads and stores the images that plugins and the admin panel show in game.",
+		"remarks": "Always on. The stored images are cleared when the server gets a new save, usually after a wipe.",
 		"enabledByDefault": true,
 		"forceEnabled": true,
 		"marksModded": false,
@@ -1629,11 +1697,13 @@
 			{
 				"key": "TimeoutPerUrl",
 				"type": "float",
+				"summary": "Meant to be the seconds to wait for each image. It has no effect in 3.0.",
 				"default": 2
 			},
 			{
 				"key": "LoadDefaultImagesOnStartup",
 				"type": "bool",
+				"summary": "Downloads the images of Carbon's own panels when the server starts, if they aren't stored yet.",
 				"default": true
 			}
 		],
@@ -1644,7 +1714,7 @@
 				"kind": "console",
 				"help": null,
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 73,
+				"line": 75,
 				"auth": 2
 			},
 			{
@@ -1652,7 +1722,7 @@
 				"kind": "console",
 				"help": null,
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 81,
+				"line": 83,
 				"auth": 2
 			},
 			{
@@ -1660,7 +1730,7 @@
 				"kind": "console",
 				"help": null,
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 90,
+				"line": 92,
 				"auth": 2
 			}
 		],
@@ -1671,180 +1741,180 @@
 				"name": "SaveDatabase",
 				"signature": "public void SaveDatabase()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 171
+				"line": 173
 			},
 			{
 				"kind": "method",
 				"name": "Validate",
 				"signature": "public bool Validate()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 208
+				"line": 210
 			},
 			{
 				"kind": "method",
 				"name": "QueueBatch",
 				"signature": "public void QueueBatch(bool @override, IEnumerable<string> urls)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 229
+				"line": 231
 			},
 			{
 				"kind": "method",
 				"name": "QueueBatch",
 				"signature": "public void QueueBatch(bool @override, Action<List<ImageQueueResult>> onComplete, IEnumerable<string> urls)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 257
+				"line": 259
 			},
 			{
 				"kind": "method",
 				"name": "Queue",
 				"signature": "public void Queue(bool @override, Dictionary<string, string> mappedUrls)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 346
+				"line": 348
 			},
 			{
 				"kind": "method",
 				"name": "Queue",
 				"signature": "public void Queue(bool @override, Action<List<ImageQueueResult>> onComplete, Dictionary<string, string> mappedUrls)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 363
+				"line": 365
 			},
 			{
 				"kind": "method",
 				"name": "Queue",
 				"signature": "public void Queue(Dictionary<string, string> mappedUrls)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 380
+				"line": 382
 			},
 			{
 				"kind": "method",
 				"name": "Queue",
 				"signature": "public void Queue(Action<List<ImageQueueResult>> onComplete, Dictionary<string, string> mappedUrls)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 389
+				"line": 391
 			},
 			{
 				"kind": "method",
 				"name": "Queue",
 				"signature": "public void Queue(bool @override, string key, string url)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 399
+				"line": 401
 			},
 			{
 				"kind": "method",
 				"name": "Queue",
 				"signature": "public void Queue(bool @override, string url)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 409
+				"line": 411
 			},
 			{
 				"kind": "method",
 				"name": "Queue",
 				"signature": "public void Queue(string key, string url)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 413
+				"line": 415
 			},
 			{
 				"kind": "method",
 				"name": "Queue",
 				"signature": "public void Queue(string url)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 417
+				"line": 419
 			},
 			{
 				"kind": "method",
 				"name": "AddImage",
 				"signature": "public void AddImage(string keyOrUrl, byte[] imageData, FileStorage.Type type = FileStorage.Type.png)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 422
+				"line": 424
 			},
 			{
 				"kind": "method",
 				"name": "AddMap",
 				"signature": "public void AddMap(string key, string url)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 426
+				"line": 428
 			},
 			{
 				"kind": "method",
 				"name": "RemoveMap",
 				"signature": "public void RemoveMap(string key)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 430
+				"line": 432
 			},
 			{
 				"kind": "method",
 				"name": "GetKeyImage",
 				"signature": "public string GetKeyImage(string key)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 435
+				"line": 437
 			},
 			{
 				"kind": "method",
 				"name": "GetImage",
 				"signature": "public uint GetImage(string keyOrUrl)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 444
+				"line": 446
 			},
 			{
 				"kind": "method",
 				"name": "GetImageString",
 				"signature": "public string GetImageString(string keyOrUrl)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 460
+				"line": 462
 			},
 			{
 				"kind": "method",
 				"name": "SendImage",
 				"signature": "public void SendImage(BasePlayer player, string name)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 464
+				"line": 466
 			},
 			{
 				"kind": "method",
 				"name": "HasImage",
 				"signature": "public bool HasImage(string keyOrUrl)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 476
+				"line": 478
 			},
 			{
 				"kind": "method",
 				"name": "DeleteImage",
 				"signature": "public bool DeleteImage(string url)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 481
+				"line": 483
 			},
 			{
 				"kind": "method",
 				"name": "DeleteAllImages",
 				"signature": "public void DeleteAllImages(string url)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 494
+				"line": 496
 			},
 			{
 				"kind": "method",
 				"name": "GetQRCode",
 				"signature": "public uint GetQRCode(string text, int pixels = 20, bool transparent = false, bool quietZones = true, bool whiteMode = false)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 512
+				"line": 514
 			},
 			{
 				"kind": "method",
 				"name": "GetId",
 				"signature": "public static string GetId(string url)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 556
+				"line": 558
 			},
 			{
 				"kind": "method",
 				"name": "RunQueue",
 				"signature": "public static IEnumerator RunQueue(ImageQueue imageQueue, Action<List<ImageQueueResult>> callback)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-				"line": 561
+				"line": 563
 			}
 		],
 		"phrases": null,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ImageDatabaseModule/ImageDatabaseModule.cs",
-		"line": 11
+		"line": 13
 	},
 	{
 		"name": "Modal",
@@ -1852,8 +1922,8 @@
 		"slug": "modal",
 		"assembly": "Carbon.Common",
 		"version": "1.0.0",
-		"summary": null,
-		"remarks": null,
+		"summary": "Pop-up forms that plugins and the admin panel can show to a player.",
+		"remarks": "Always on.",
 		"enabledByDefault": true,
 		"forceEnabled": true,
 		"marksModded": false,
@@ -1870,19 +1940,19 @@
 				"name": "Open",
 				"signature": "public Modal Open(BasePlayer player, string title, Dictionary<string, Modal.Field> fields, Action<BasePlayer, Modal> onConfirm = null, Action onCancel = null, Action<Modal, string, Modal.Field, object, object> onFieldChanged = null)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ModalModule/ModalModule.cs",
-				"line": 27
+				"line": 29
 			},
 			{
 				"kind": "method",
 				"name": "Close",
 				"signature": "public void Close(BasePlayer player)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ModalModule/ModalModule.cs",
-				"line": 49
+				"line": 51
 			}
 		],
 		"phrases": null,
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ModalModule/ModalModule.cs",
-		"line": 6
+		"line": 8
 	},
 	{
 		"name": "SelectiveEAC",
@@ -1890,8 +1960,8 @@
 		"slug": "selective-eac",
 		"assembly": "Carbon.Modules",
 		"version": "1.0.0",
-		"summary": null,
-		"remarks": null,
+		"summary": "Lets players you choose join without Easy Anti-Cheat.",
+		"remarks": "Easy Anti-Cheat doesn't check these players at all, so only add people you trust.",
 		"enabledByDefault": false,
 		"forceEnabled": false,
 		"marksModded": false,
@@ -1902,11 +1972,13 @@
 			{
 				"key": "UsePermission",
 				"type": "string",
+				"summary": "Players with this permission can join without Easy Anti-Cheat.",
 				"default": "selectiveeac.use"
 			},
 			{
 				"key": "UseGroup",
 				"type": "string",
+				"summary": "Members of this group can join without Easy Anti-Cheat. The module creates the group.",
 				"default": "selectiveeac"
 			}
 		],
@@ -1921,7 +1993,7 @@
 		"api": [],
 		"phrases": null,
 		"file": "src/Carbon.Components/Carbon.Modules/src/SelectiveEACModule/SelectiveEACModule.cs",
-		"line": 21
+		"line": 23
 	},
 	{
 		"name": "StackManager",
@@ -1929,8 +2001,8 @@
 		"slug": "stack-manager",
 		"assembly": "Carbon.Modules",
 		"version": "1.0.0",
-		"summary": null,
-		"remarks": null,
+		"summary": "Changes how many of an item fit in one stack, for each category or item.",
+		"remarks": "The server is listed as modded while this is on. Turning it off restores the original stack sizes.",
 		"enabledByDefault": false,
 		"forceEnabled": false,
 		"marksModded": true,
@@ -1941,31 +2013,37 @@
 			{
 				"key": "GlobalMultiplier",
 				"type": "float",
+				"summary": "Multiplies the stack size of every category below. 2 is twice as many per stack.",
 				"default": 1
 			},
 			{
 				"key": "GlobalItemsMultiplier",
 				"type": "float",
+				"summary": "Multiplies the stack sizes set in Items.",
 				"default": 1
 			},
 			{
 				"key": "ProhibitItemContainerStacking",
 				"type": "bool",
+				"summary": "Leaves items that hold other items at their original stack size.",
 				"default": false
 			},
 			{
 				"key": "ProhibitItemConsumableContainerStacking",
 				"type": "bool",
+				"summary": "Leaves items with contents you can drink or eat, like water bottles, at their original stack size.",
 				"default": true
 			},
 			{
 				"key": "ProhibitItemFishableStacking",
 				"type": "bool",
+				"summary": "Leaves fish at their original stack size.",
 				"default": false
 			},
 			{
 				"key": "Categories",
 				"type": "Dictionary<ItemCategory, float>",
+				"summary": "Multiplier for each item category.",
 				"default": {
 					"Ammunition": 1,
 					"Attire": 1,
@@ -1986,11 +2064,13 @@
 			{
 				"key": "Items",
 				"type": "Dictionary<string, float>",
+				"summary": "Exact stack size of single items, by item short name. Used instead of the category multiplier.",
 				"default": {}
 			},
 			{
 				"key": "Blacklist",
 				"type": "HashSet<string>",
+				"summary": "Item short names the category multipliers skip. An entry in Items still counts.",
 				"default": []
 			}
 		],
@@ -2005,12 +2085,12 @@
 				"name": "IsBypassed",
 				"signature": "public bool IsBypassed(ItemDefinition definition)",
 				"file": "src/Carbon.Components/Carbon.Modules/src/StackManagerModule/StackManagerModule.cs",
-				"line": 97
+				"line": 99
 			}
 		],
 		"phrases": null,
 		"file": "src/Carbon.Components/Carbon.Modules/src/StackManagerModule/StackManagerModule.cs",
-		"line": 18
+		"line": 20
 	},
 	{
 		"name": "Vanish",
@@ -2018,8 +2098,8 @@
 		"slug": "vanish",
 		"assembly": "Carbon.Modules",
 		"version": "1.0.0",
-		"summary": null,
-		"remarks": null,
+		"summary": "Lets admins turn invisible with /vanish.",
+		"remarks": "You need the vanish.allow permission, even as a server owner.",
 		"enabledByDefault": false,
 		"forceEnabled": false,
 		"marksModded": false,
@@ -2031,63 +2111,75 @@
 				"key": "[Anchor] Legend",
 				"type": "string",
 				"name": "AnchorLegend",
+				"summary": "The numbers InvisibleTextAnchor can have. Changing this text does nothing.",
 				"readOnly": true,
 				"default": "(0=UpperLeft, 1=UpperCenter, 2=UpperRight, 3=MiddleLeft, 4=MiddleCenter, 5=MiddleRight, 6=LowerLeft, 7=LowerCenter, 8=LowerRight)"
 			},
 			{
 				"key": "VanishPermission",
 				"type": "string",
+				"summary": "Permission to use vanish.",
 				"default": "vanish.allow"
 			},
 			{
 				"key": "VanishUnlockWhileVanishedPermission",
 				"type": "string",
+				"summary": "Permission to open locked doors and boxes while vanished.",
 				"default": "vanish.unlock"
 			},
 			{
 				"key": "PermanentVanishPermission",
 				"type": "string",
+				"summary": "Players with this permission vanish when they wake up and can't turn it off.",
 				"default": "vanish.permanent"
 			},
 			{
 				"key": "VanishCommand",
 				"type": "string",
+				"summary": "Chat and console command that turns vanish on or off.",
 				"default": "vanish"
 			},
 			{
 				"key": "ToggleNoclipOnVanish",
 				"type": "bool",
+				"summary": "Turns noclip on when you vanish, if you are an admin or moderator.",
 				"default": true
 			},
 			{
 				"key": "ToggleNoclipOnUnvanish",
 				"type": "bool",
+				"summary": "Turns noclip off when you reappear, if you are an admin or moderator.",
 				"default": false
 			},
 			{
 				"key": "InvisibleText",
 				"type": "string",
+				"summary": "Text on your screen while vanished. Empty hides it.",
 				"default": "You are currently invisible."
 			},
 			{
 				"key": "InvisibleTextSize",
 				"type": "int",
+				"summary": "Font size of the text.",
 				"default": 10
 			},
 			{
 				"key": "InvisibleTextColor",
 				"type": "string",
+				"summary": "Color of the text, as hex.",
 				"default": "#8bba49"
 			},
 			{
 				"key": "InvisibleTextAnchor [Anchor]",
 				"type": "TextAnchor",
 				"name": "InvisibleTextAnchor",
+				"summary": "Where the text sits in its area, 0 (upper left) to 8 (lower right).",
 				"default": 7
 			},
 			{
 				"key": "InvisibleTextAnchorX",
 				"type": "float[]",
+				"summary": "Left and right edge of the text area, as a share of the screen from 0 to 1.",
 				"default": [
 					0,
 					1
@@ -2096,6 +2188,7 @@
 			{
 				"key": "InvisibleTextAnchorY",
 				"type": "float[]",
+				"summary": "Bottom and top edge of the text area, as a share of the screen from 0 to 1.",
 				"default": [
 					0,
 					0.025
@@ -2104,16 +2197,19 @@
 			{
 				"key": "InvisibleIconUrl",
 				"type": "string",
+				"summary": "URL of an icon on your screen while vanished. Empty for none.",
 				"default": ""
 			},
 			{
 				"key": "InvisibleIconColor",
 				"type": "string",
+				"summary": "Color of the icon: red, green, blue and opacity from 0 to 1.",
 				"default": "1 1 1 0.3"
 			},
 			{
 				"key": "InvisibleIconMinAnchor",
 				"type": "float[]",
+				"summary": "Point on the screen the icon's lower left corner is measured from, 0 to 1.",
 				"default": [
 					0.5,
 					0
@@ -2122,6 +2218,7 @@
 			{
 				"key": "InvisibleIconMaxAnchor",
 				"type": "float[]",
+				"summary": "Point on the screen the icon's upper right corner is measured from, 0 to 1.",
 				"default": [
 					0.5,
 					0
@@ -2130,6 +2227,7 @@
 			{
 				"key": "InvisibleIconMinOffset",
 				"type": "float[]",
+				"summary": "Distance of the icon's lower left corner from that point, in pixels.",
 				"default": [
 					-350,
 					15
@@ -2138,6 +2236,7 @@
 			{
 				"key": "InvisibleIconMaxOffset",
 				"type": "float[]",
+				"summary": "Distance of the icon's upper right corner from that point, in pixels.",
 				"default": [
 					-250,
 					125
@@ -2146,15 +2245,18 @@
 			{
 				"key": "Effect",
 				"type": "EffectConfig",
+				"summary": "Effects played when you vanish and reappear.",
 				"fields": [
 					{
 						"key": "Vanishing",
 						"type": "string",
+						"summary": "Effect prefab played when you vanish.",
 						"default": "assets/prefabs/npc/patrol helicopter/effects/rocket_fire.prefab"
 					},
 					{
 						"key": "Unvanishing",
 						"type": "string",
+						"summary": "Effect prefab played when you reappear.",
 						"default": "assets/bundled/prefabs/fx/player/gutshot_scream.prefab"
 					}
 				],
@@ -2166,31 +2268,37 @@
 			{
 				"key": "BroadcastVanishSounds",
 				"type": "bool",
+				"summary": "Players nearby hear the effects too. Off plays them for you only.",
 				"default": false
 			},
 			{
 				"key": "WhooshSoundOnVanish",
 				"type": "bool",
+				"summary": "Plays an effect when you vanish.",
 				"default": true
 			},
 			{
 				"key": "GutshotScreamOnUnvanish",
 				"type": "bool",
+				"summary": "Plays an effect when you reappear.",
 				"default": true
 			},
 			{
 				"key": "EnableLogs",
 				"type": "bool",
+				"summary": "Writes to the server console who vanished or reappeared, and where.",
 				"default": true
 			},
 			{
 				"key": "TeleportBackOnUnvanish",
 				"type": "bool",
+				"summary": "Sends you back to where you vanished when you reappear.",
 				"default": false
 			},
 			{
 				"key": "CanDamageWhenVanished",
 				"type": "bool",
+				"summary": "Vanished players can do damage. Off, they can only damage what they own.",
 				"default": true
 			}
 		],
@@ -2215,7 +2323,7 @@
 				"setting": "VanishCommand",
 				"help": null,
 				"file": "src/Carbon.Components/Carbon.Modules/src/VanishModule/VanishModule.cs",
-				"line": 62
+				"line": 64
 			}
 		],
 		"hooks": [
@@ -2232,40 +2340,40 @@
 				"name": "IsPlayerVanished",
 				"signature": "public bool IsPlayerVanished(ulong playerId)",
 				"file": "src/Carbon.Components/Carbon.Modules/src/VanishModule/VanishModule.cs",
-				"line": 80
+				"line": 82
 			},
 			{
 				"kind": "method",
 				"name": "IsPlayerVanished",
 				"signature": "public bool IsPlayerVanished(BasePlayer player)",
 				"file": "src/Carbon.Components/Carbon.Modules/src/VanishModule/VanishModule.cs",
-				"line": 81
+				"line": 83
 			},
 			{
 				"kind": "method",
 				"name": "GetVanishedPlayerPosition",
 				"signature": "public Vector3 GetVanishedPlayerPosition(ulong playerId)",
 				"file": "src/Carbon.Components/Carbon.Modules/src/VanishModule/VanishModule.cs",
-				"line": 83
+				"line": 85
 			},
 			{
 				"kind": "method",
 				"name": "GetVanishedPlayerPosition",
 				"signature": "public Vector3 GetVanishedPlayerPosition(BasePlayer player)",
 				"file": "src/Carbon.Components/Carbon.Modules/src/VanishModule/VanishModule.cs",
-				"line": 84
+				"line": 86
 			},
 			{
 				"kind": "method",
 				"name": "DoVanish",
 				"signature": "public void DoVanish(BasePlayer player, bool wants, bool withUI = true, bool toggleNoclip = true, bool ignorePermanentVanish = false)",
 				"file": "src/Carbon.Components/Carbon.Modules/src/VanishModule/VanishModule.cs",
-				"line": 157
+				"line": 159
 			}
 		],
 		"phrases": null,
 		"file": "src/Carbon.Components/Carbon.Modules/src/VanishModule/VanishModule.cs",
-		"line": 24
+		"line": 26
 	},
 	{
 		"name": "Whitelist",
@@ -2273,8 +2381,8 @@
 		"slug": "whitelist",
 		"assembly": "Carbon.Modules",
 		"version": "1.0.0",
-		"summary": null,
-		"remarks": null,
+		"summary": "Only lets players join who are on your list.",
+		"remarks": "Players with auth level 2 can always join. In Carbon Vanilla there are no groups or permissions, so nobody else can.",
 		"enabledByDefault": false,
 		"forceEnabled": false,
 		"marksModded": false,
@@ -2285,11 +2393,13 @@
 			{
 				"key": "BypassPermission",
 				"type": "string",
+				"summary": "Players with this permission can join.",
 				"default": "whitelist.bypass"
 			},
 			{
 				"key": "BypassGroup",
 				"type": "string",
+				"summary": "Members of this group can join. The module creates the group.",
 				"default": "whitelisted"
 			}
 		],
@@ -2310,13 +2420,13 @@
 				"name": "CanBypass",
 				"signature": "public bool CanBypass(string playerId)",
 				"file": "src/Carbon.Components/Carbon.Modules/src/WhitelistModule/WhitelistModule.cs",
-				"line": 84
+				"line": 86
 			}
 		],
 		"phrases": {
 			"denied": "Not whitelisted"
 		},
 		"file": "src/Carbon.Components/Carbon.Modules/src/WhitelistModule/WhitelistModule.cs",
-		"line": 10
+		"line": 12
 	}
 ]
