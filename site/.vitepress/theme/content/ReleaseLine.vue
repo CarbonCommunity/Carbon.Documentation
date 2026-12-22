@@ -11,6 +11,7 @@ const isThree = computed(() => major(stable.value) >= 3)
   <p class="line">
     <span>Stable is {{ stable?.version }}.</span>
     <template v-if="!isThree"> Carbon 3.0 replaces it with the Rust update on 7 January 2027, and this site already describes 3.0.</template>
+    <a href="/carbon-3">What’s new in 3.0</a>
     <a href="/references/release-notes/">Release notes</a>
   </p>
 </template>

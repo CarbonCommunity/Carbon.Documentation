@@ -112,6 +112,7 @@ small a {
 }
 
 .segments {
+  justify-self: start;
   flex-wrap: wrap;
 }
 

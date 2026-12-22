@@ -1,0 +1,125 @@
+---
+title: Manage it from a browser
+description: Turn on Carbon's browser panel, connect to it safely and give each person on your team their own access.
+---
+
+# Manage it from a browser
+
+Console, chat, players, plugins and a map of your server, from any browser. The server part comes with every edition of Carbon and is switched off until you turn it on.
+
+## Turn it on
+
+In the server console, with any free port:
+
+```console
+c.webpanel.setport 28507
+c.webpanel.setenabled true
+```
+
+You should see:
+
+```console
+Started Carbon.Bridge on port 28507 (WebControlPanel)
+```
+
+Now open `carbon/config.webpanel.json` and copy the `Password` of the account called `owner`. Carbon made it up for you.
+
+## Connect
+
+Open the [Control Panel](/tools/control-panel/), add a server, and enter the address and that password. There is no user name. What the address is depends on where your server runs.
+
+::: warning The connection is not encrypted
+Carbon's side of it is plain `ws://`. Whoever can listen in between can read your password and everything you do. That is also why a browser refuses to connect a page on `https://` to a server elsewhere. The ways below avoid both.
+:::
+
+### The server is on this computer
+
+Use `127.0.0.1:28507`. Nothing leaves your machine, so there is nothing to encrypt.
+
+### You can log in with SSH
+
+Run this on your own computer and leave it open:
+
+```bash
+ssh -L 28507:127.0.0.1:28507 you@your-server
+```
+
+Then connect to `127.0.0.1:28507`. SSH carries the connection and encrypts it. You don't have to open the port to the internet at all. This works from Windows, macOS and Linux, and Safari is the one browser that may refuse it.
+
+To make sure nobody reaches the port directly, set `Ip` to `127.0.0.1` in the config file. The value `localhost` that is there at first listens on every address of the machine, not only the local one.
+
+### You have a domain
+
+Put a web server with a certificate in front. With [Caddy](https://caddyserver.com) the whole configuration is:
+
+```text
+panel.example.com {
+	reverse_proxy 127.0.0.1:28507
+}
+```
+
+Then connect to `panel.example.com` with the secure option on. Raise `MaxConnectionsPerIp` in the config file, because now everyone seems to come from the same address.
+
+### You only have a hosting panel
+
+Ask your host for an extra TCP port and use it in `c.webpanel.setport`. The connection to it is plain, so your browser blocks it from this site.
+
+It does work from a page on `http://`. This site is [open source](https://github.com/CarbonCommunity/Carbon.Documentation): with [Node.js](https://nodejs.org) installed, download it, run `npm install` and `npm run dev`, and open the Control Panel at the address it prints. Your password then crosses the internet unencrypted, so use one you use nowhere else and give that account only the rights it needs.
+
+## Give each person their own account
+
+The password decides who someone is, so two people with one password can't be told apart or removed one by one. Add an entry to `WebAccounts` for everybody. A right you leave out is off:
+
+```json
+{
+	"Name": "mia",
+	"Password": "long-and-random-V8kq2xPz",
+	"Permissions": {
+		"chat_view": true,
+		"chat_input": true,
+		"players_view": true,
+		"map_view": true
+	}
+}
+```
+
+Use letters, digits, `-` and `_` in passwords. Others may never match. Then load the file:
+
+```console
+c.webpanel.loadcfg
+```
+
+This disconnects everyone for a moment. To remove someone, delete their entry and load the file again.
+
+### Rights that amount to full control
+
+| Right | Because |
+| --- | --- |
+| `console_input` | The console can do anything, including making someone an owner |
+| `plugins_edit` | Loads and unloads plugins |
+| `permissions_edit` | Hands out every permission |
+| `entities_edit` | Deletes buildings and vehicles |
+| `players_inventory` | Shows inventories and also moves and removes items |
+
+`players_ip` shows the addresses of your players. Give it only to people who need them.
+
+<For edition="vanilla minimal">
+
+The `permissions_` rights do nothing on your edition, the panel can only edit permissions on Carbon + Oxide.
+
+</For>
+
+## Every setting
+
+The file is `carbon/config.webpanel.json`. After a change, run `c.webpanel.loadcfg`.
+
+<ConfigEditor source="webpanel" />
+
+## When it doesn't connect
+
+A wrong password and a closed port look the same in the browser. Check in this order:
+
+1. `c.webpanel.connected` in the server console prints `True`. If not, look for `WebControlPanel couldn't start:` in the log. The reason follows it, most often `The server port isn't set in the config`.
+2. The port is open in the firewall, for TCP. With SSH it doesn't need to be.
+3. You used this port and not the one for RCON.
+4. After many quick attempts, wait a few seconds. More than five in five seconds from one address are dropped.
