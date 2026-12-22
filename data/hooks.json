@@ -65,7 +65,7 @@
 	{
 		"name": "CanAdministerVending",
 		"category": "Vending",
-		"summary": "Called to determine whether to administer vending. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player can administer a vending machine.",
 		"parameters": [
 			{
 				"name": "player",
@@ -84,7 +84,7 @@
 		"name": "CanAdministerVending",
 		"fullName": "CanAdministerVending [NPC]",
 		"category": "Vending",
-		"summary": "Called to determine whether to administer vending. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player can administer a vending machine.",
 		"parameters": [
 			{
 				"name": "player",
@@ -492,7 +492,7 @@
 	{
 		"name": "CanBypassQueue",
 		"category": "Player",
-		"summary": "Called to determine whether to bypass queue. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a joining connection can skip the server queue.",
 		"parameters": [],
 		"returns": "bool",
 		"behavior": "Override",
@@ -501,7 +501,7 @@
 	{
 		"name": "CanCastFishingRod",
 		"category": "Fishing",
-		"summary": "Called to determine whether to cast fishing rod. Return true to allow the action and false to block it.",
+		"summary": "Called when a player tries to cast a fishing rod at a valid fishing spot, before the bobber is spawned.",
 		"parameters": [],
 		"returns": "void",
 		"behavior": "Unspecified",
@@ -510,7 +510,7 @@
 	{
 		"name": "CanCatchFish",
 		"category": "Fishing",
-		"summary": "Called to determine whether to catch fish. Return true to allow the action and false to block it.",
+		"summary": "Called when a player lands a fish, before the item is given to them.",
 		"parameters": [],
 		"returns": "void",
 		"behavior": "Unspecified",
@@ -545,7 +545,7 @@
 	{
 		"name": "CanChangeGrade",
 		"category": "Structure",
-		"summary": "Called to determine whether to change grade. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player can change a building block to a grade and skin.",
 		"parameters": [
 			{
 				"name": "player",
@@ -627,7 +627,7 @@
 		"name": "CanCraft",
 		"fullName": "CanCraft [ItemCrafter]",
 		"category": "Crafting",
-		"summary": "Called to determine whether to craft. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player can craft an item.",
 		"parameters": [
 			{
 				"name": "itemCrafter",
@@ -642,7 +642,7 @@
 		"name": "CanCraft",
 		"fullName": "CanCraft [PlayerBlueprints]",
 		"category": "Crafting",
-		"summary": "Called to determine whether to craft. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player can craft an item.",
 		"parameters": [
 			{
 				"name": "playerBlueprints",
@@ -682,7 +682,7 @@
 	{
 		"name": "CanDemolish",
 		"category": "Structure",
-		"summary": "Called to determine whether to demolish. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player can demolish a building part.",
 		"parameters": [
 			{
 				"name": "player",
@@ -723,7 +723,7 @@
 		"name": "CanDeployScientists",
 		"fullName": "CanDeployScientists [BradleyAPC]",
 		"category": "NPC",
-		"summary": "Called to determine whether to deploy scientists. Return true to allow the action and false to block it.",
+		"summary": "Called when an attacked Bradley APC checks whether it can deploy scientists.",
 		"parameters": [
 			{
 				"name": "bradleyAPC",
@@ -737,7 +737,7 @@
 	{
 		"name": "CanDesignFirework",
 		"category": "Firework",
-		"summary": "Called to determine whether to design firework. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player can change the design of a pattern firework.",
 		"parameters": [
 			{
 				"name": "player",
@@ -795,7 +795,7 @@
 	{
 		"name": "CanDropActiveItem",
 		"category": "Player",
-		"summary": "Called to determine whether to drop active item. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player should drop the item they are holding.",
 		"parameters": [
 			{
 				"name": "basePlayer",
@@ -870,7 +870,7 @@
 	{
 		"name": "CanEquipItem",
 		"category": "Item",
-		"summary": "Called to determine whether to equip item. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether an item can go into a player's belt.",
 		"parameters": [
 			{
 				"name": "playerInventory",
@@ -932,7 +932,7 @@
 	{
 		"name": "CanFireLiquidWeapon",
 		"category": "Weapon",
-		"summary": "Called to determine whether to fire liquid weapon. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player can fire a liquid weapon.",
 		"parameters": [
 			{
 				"name": "player",
@@ -1298,7 +1298,7 @@
 	{
 		"name": "CanLootPlayer",
 		"category": "Player",
-		"summary": "Called to determine whether to loot player. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player can loot another player.",
 		"parameters": [
 			{
 				"name": "basePlayer",
@@ -1481,7 +1481,7 @@
 	{
 		"name": "CanPickupAllFromRack",
 		"category": "Global",
-		"summary": "Called to check whether the player can take all weapons from a weapon rack. Return true to allow the action and false to block it.",
+		"summary": "Called before a player takes all weapons from a weapon rack.",
 		"parameters": [
 			{
 				"name": "rack",
@@ -1504,7 +1504,7 @@
 	{
 		"name": "CanPickupEntity",
 		"category": "Player",
-		"summary": "Called to determine whether to pickup entity. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player can finish picking up a deployed entity.",
 		"parameters": [
 			{
 				"name": "player",
@@ -1522,7 +1522,7 @@
 	{
 		"name": "CanPickupFromRack",
 		"category": "Global",
-		"summary": "Called to check whether the player can take a specific weapon from a weapon rack. Return true to allow the action and false to block it.",
+		"summary": "Called before a player takes a weapon from a weapon rack.",
 		"parameters": [
 			{
 				"name": "rack",
@@ -1687,7 +1687,7 @@
 	{
 		"name": "CanReceiveCall",
 		"category": "Phone",
-		"summary": "Called to determine whether to receive call. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a telephone can receive a call.",
 		"parameters": [
 			{
 				"name": "phoneController",
@@ -1777,7 +1777,7 @@
 	{
 		"name": "CanSamSiteShoot",
 		"category": "Entity",
-		"summary": "Called before a SAM site fires a rocket.",
+		"summary": "Called when a SAM site is about to fire a rocket, before it checks that it has ammo.",
 		"parameters": [
 			{
 				"name": "samSite",
@@ -1871,7 +1871,7 @@
 	{
 		"name": "CanStackItem",
 		"category": "Item",
-		"summary": "Called to determine whether to stack item. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether an item can stack with another item.",
 		"parameters": [
 			{
 				"name": "item",
@@ -1904,7 +1904,7 @@
 		"name": "CanSwapToSeat",
 		"fullName": "CanSwapToSeat [BaseMountable]",
 		"category": "Player",
-		"summary": "Called to determine whether to swap to seat. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player can swap to a seat.",
 		"parameters": [
 			{
 				"name": "player",
@@ -1923,7 +1923,7 @@
 		"name": "CanSwapToSeat",
 		"fullName": "CanSwapToSeat [ModularCarSeat]",
 		"category": "Player",
-		"summary": "Called to determine whether to swap to seat. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player can swap to a seat.",
 		"parameters": [
 			{
 				"name": "player",
@@ -2057,7 +2057,7 @@
 		"name": "CanUpdateSign",
 		"fullName": "CanUpdateSign [Signage]",
 		"category": "Player",
-		"summary": "Called to determine whether to update sign. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player can edit a sign, photo frame or carvable pumpkin.",
 		"parameters": [
 			{
 				"name": "player",
@@ -2076,7 +2076,7 @@
 		"name": "CanUpdateSign",
 		"fullName": "CanUpdateSign [PhotoFrame]",
 		"category": "Player",
-		"summary": "Called to determine whether to update sign. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player can edit a sign, photo frame or carvable pumpkin.",
 		"parameters": [
 			{
 				"name": "player",
@@ -2095,7 +2095,7 @@
 		"name": "CanUpdateSign",
 		"fullName": "CanUpdateSign [CarvablePumpkin]",
 		"category": "Player",
-		"summary": "Called to determine whether to update sign. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player can edit a sign, photo frame or carvable pumpkin.",
 		"parameters": [
 			{
 				"name": "player",
@@ -2139,7 +2139,7 @@
 	{
 		"name": "CanUseGesture",
 		"category": "Player",
-		"summary": "Called to determine whether to use gesture. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player has access to a gesture.",
 		"parameters": [
 			{
 				"name": "player",
@@ -2157,7 +2157,7 @@
 	{
 		"name": "CanUseHBHFSensor",
 		"category": "Player",
-		"summary": "Called to determine whether to use hbhf sensor. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player can use an HBHF sensor.",
 		"parameters": [
 			{
 				"name": "player",
@@ -2194,7 +2194,7 @@
 		"name": "CanUseLockedEntity",
 		"fullName": "CanUseLockedEntity [CodeLock, open]",
 		"category": "Player",
-		"summary": "Called to determine whether to use locked entity. Return true to allow the action and false to block it.",
+		"summary": "Called when a player tries to open or close something that has a code lock or key lock.",
 		"parameters": [
 			{
 				"name": "player",
@@ -2213,7 +2213,7 @@
 		"name": "CanUseLockedEntity",
 		"fullName": "CanUseLockedEntity [CodeLock, close]",
 		"category": "Player",
-		"summary": "Called to determine whether to use locked entity. Return true to allow the action and false to block it.",
+		"summary": "Called when a player tries to open or close something that has a code lock or key lock.",
 		"parameters": [
 			{
 				"name": "player",
@@ -2232,7 +2232,7 @@
 		"name": "CanUseLockedEntity",
 		"fullName": "CanUseLockedEntity [KeyLock, close]",
 		"category": "Player",
-		"summary": "Called to determine whether to use locked entity. Return true to allow the action and false to block it.",
+		"summary": "Called when a player tries to open or close something that has a code lock or key lock.",
 		"parameters": [
 			{
 				"name": "player",
@@ -2251,7 +2251,7 @@
 		"name": "CanUseLockedEntity",
 		"fullName": "CanUseLockedEntity [KeyLock, open]",
 		"category": "Player",
-		"summary": "Called to determine whether to use locked entity. Return true to allow the action and false to block it.",
+		"summary": "Called when a player tries to open or close something that has a code lock or key lock.",
 		"parameters": [
 			{
 				"name": "player",
@@ -2269,7 +2269,7 @@
 	{
 		"name": "CanUseMailbox",
 		"category": "Player",
-		"summary": "Called to determine whether to use mailbox. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player counts as the owner of a mailbox.",
 		"parameters": [
 			{
 				"name": "player",
@@ -2306,7 +2306,7 @@
 	{
 		"name": "CanUseVending",
 		"category": "Vending",
-		"summary": "Called to determine whether to use vending. Return true to allow the action and false to block it.",
+		"summary": "Called when a player tries to open a panel of a vending machine.",
 		"parameters": [
 			{
 				"name": "player",
@@ -2324,7 +2324,7 @@
 	{
 		"name": "CanUseWires",
 		"category": "Player",
-		"summary": "Called to determine whether to use wires. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player can use the wire tool.",
 		"parameters": [],
 		"returns": "bool",
 		"behavior": "Override",
@@ -2412,7 +2412,7 @@
 	{
 		"name": "CanWearItem",
 		"category": "Item",
-		"summary": "Called to determine whether to wear item. Return true to allow the action and false to block it.",
+		"summary": "Called when checking whether a player can wear an item.",
 		"parameters": [
 			{
 				"name": "playerInventory",
@@ -2672,7 +2672,7 @@
 	{
 		"name": "OnAmmoUnload",
 		"category": "Weapon",
-		"summary": "Called before a player unloads the ammo from a weapon.",
+		"summary": "Called when a player tries to unload the ammo from a weapon.",
 		"parameters": [
 			{
 				"name": "local0",
@@ -2728,7 +2728,7 @@
 		"name": "OnAnimalDungProduced",
 		"fullName": "OnAnimalDungProduced [RidableHorse]",
 		"category": "Animal",
-		"summary": "Called when an animal dung is produced.",
+		"summary": "Called after a horse produces dung and the item is dropped.",
 		"parameters": [
 			{
 				"name": "ridableHorse",
@@ -2743,7 +2743,7 @@
 		"name": "OnAnimalDungProduced",
 		"fullName": "OnAnimalDungProduced [RidableHorse] [Variable]",
 		"category": "Animal",
-		"summary": "Called when an animal dung is produced.",
+		"summary": "Called after a horse produces dung and the item is dropped.",
 		"parameters": [],
 		"returns": "void",
 		"behavior": "Unspecified",
@@ -3484,7 +3484,7 @@
 	{
 		"name": "OnBoomboxStationValidate",
 		"category": "Radio",
-		"summary": "Called when a boombox station is validated.",
+		"summary": "Called when checking whether a radio station URL is valid for a boombox.",
 		"parameters": [
 			{
 				"name": "url",
@@ -3534,7 +3534,7 @@
 	{
 		"name": "OnBradleyApcInitialize",
 		"category": "Vehicle",
-		"summary": "Called when a bradley apc initializes.",
+		"summary": "Called before the Bradley APC is initialized.",
 		"parameters": [
 			{
 				"name": "bradleyAPC",
@@ -3976,7 +3976,7 @@
 	{
 		"name": "OnCargoPlaneSignaled",
 		"category": "Entity",
-		"summary": "Called when a cargo plane is signaled.",
+		"summary": "Called after a supply signal spawns a cargo plane.",
 		"parameters": [
 			{
 				"name": "local0",
@@ -3994,7 +3994,7 @@
 	{
 		"name": "OnCargoShipEgress",
 		"category": "Entity",
-		"summary": "Called when a cargo ship egresses.",
+		"summary": "Called when the cargo ship is about to start leaving the map.",
 		"parameters": [
 			{
 				"name": "cargoShip",
@@ -4190,7 +4190,7 @@
 	{
 		"name": "OnClanMemberAdded",
 		"category": "Clan",
-		"summary": "Called when a clan member is added.",
+		"summary": "Called after a player accepts a clan invite and is added to the clan.",
 		"parameters": [],
 		"returns": "void",
 		"behavior": "Discarded",
@@ -4289,7 +4289,7 @@
 	{
 		"name": "OnClientDisconnected",
 		"category": "Player",
-		"summary": "Called after a client's connection has been closed, for any reason.",
+		"summary": "Called when a client's connection to the server has closed, with the reason.",
 		"parameters": [
 			{
 				"name": "cn",
@@ -4426,7 +4426,7 @@
 	{
 		"name": "OnCodeEntered",
 		"category": "Structure",
-		"summary": "Called when a code is entered.",
+		"summary": "Called when a player enters a code on a locked code lock, before the code is checked.",
 		"parameters": [
 			{
 				"name": "codeLock",
@@ -4866,7 +4866,7 @@
 	{
 		"name": "OnCuiDraggableDrop",
 		"category": "CommunityUI",
-		"summary": "Called when a cui draggable is dropped.",
+		"summary": "Called when a client reports that a player dropped a draggable CUI element.",
 		"parameters": [],
 		"returns": "void",
 		"behavior": "Discarded",
@@ -5029,7 +5029,7 @@
 	{
 		"name": "OnCupboardProtectionCalculated",
 		"category": "Structure",
-		"summary": "Called when a cupboard protection is calculated.",
+		"summary": "Called after a tool cupboard recalculates how many minutes its upkeep will last.",
 		"parameters": [
 			{
 				"name": "buildingPrivlidge",
@@ -5335,7 +5335,7 @@
 	{
 		"name": "OnDestroyUI",
 		"category": "CUI",
-		"summary": "Called when a tracked CUI panel is destroyed for a player, before the client is told to remove it.",
+		"summary": "Called when CuiHelper.DestroyUi removes a CUI panel from a player, before the client is told to remove it.",
 		"parameters": [
 			{
 				"name": "player",
@@ -5373,7 +5373,7 @@
 		"name": "OnDieselEngineToggled",
 		"fullName": "OnDieselEngineToggled [off]",
 		"category": "Entity",
-		"summary": "Called when a diesel engine toggles.",
+		"summary": "Called after a diesel engine is turned on or off.",
 		"parameters": [
 			{
 				"name": "dieselEngine",
@@ -5388,7 +5388,7 @@
 		"name": "OnDieselEngineToggled",
 		"fullName": "OnDieselEngineToggled [on]",
 		"category": "Entity",
-		"summary": "Called when a diesel engine toggles.",
+		"summary": "Called after a diesel engine is turned on or off.",
 		"parameters": [
 			{
 				"name": "dieselEngine",
@@ -5420,7 +5420,7 @@
 	{
 		"name": "OnDigitalClockRing",
 		"category": "Electronic",
-		"summary": "Called when a digital clock rings.",
+		"summary": "Called before a digital clock starts ringing.",
 		"parameters": [
 			{
 				"name": "digitalClock",
@@ -5434,7 +5434,7 @@
 	{
 		"name": "OnDigitalClockRingStop",
 		"category": "Electronic",
-		"summary": "Called when a digital clock ring stops.",
+		"summary": "Called before a digital clock stops ringing.",
 		"parameters": [
 			{
 				"name": "digitalClock",
@@ -5555,7 +5555,7 @@
 		"name": "OnDoorKnocked",
 		"fullName": "OnDoorKnocked [Door]",
 		"category": "Structure",
-		"summary": "Called when a door is knocked.",
+		"summary": "Called after a player knocks on a door.",
 		"parameters": [
 			{
 				"name": "door",
@@ -5574,7 +5574,7 @@
 		"name": "OnDoorKnocked",
 		"fullName": "OnDoorKnocked [DoorKnocker]",
 		"category": "Structure",
-		"summary": "Called when a door is knocked.",
+		"summary": "Called after a player knocks on a door.",
 		"parameters": [
 			{
 				"name": "doorKnocker",
@@ -5606,7 +5606,7 @@
 	{
 		"name": "OnDroppedItemCombined",
 		"category": "Item",
-		"summary": "Called when a dropped item is about to be merged into the stack of another dropped item.",
+		"summary": "Called when another dropped item is about to be merged into this one, before the stack size limit is checked.",
 		"parameters": [
 			{
 				"name": "droppedItem",
@@ -5743,7 +5743,7 @@
 	{
 		"name": "OnEngineStartFinished",
 		"category": "Vehicle",
-		"summary": "Called when an engine start finishes.",
+		"summary": "Called after a vehicle engine finishes starting and is switched on.",
 		"parameters": [],
 		"returns": "void",
 		"behavior": "Unspecified",
@@ -5794,7 +5794,7 @@
 	{
 		"name": "OnEngineStatsRefreshed",
 		"category": "Vehicle",
-		"summary": "Called when an engine stats is refreshed.",
+		"summary": "Called after an engine module has recalculated its performance.",
 		"parameters": [
 			{
 				"name": "vehicleModuleEngine",
@@ -5840,7 +5840,7 @@
 	{
 		"name": "OnEngineStopped",
 		"category": "Vehicle",
-		"summary": "Called when an engine stops.",
+		"summary": "Called after a vehicle engine is stopped.",
 		"parameters": [],
 		"returns": "void",
 		"behavior": "Unspecified",
@@ -5939,7 +5939,7 @@
 		"name": "OnEntityDeath",
 		"fullName": "OnEntityDeath [BaseCombatEntity]",
 		"category": "Entity",
-		"summary": "Called when an entity is dead.",
+		"summary": "Called when an entity dies or a resource such as a tree or ore node is destroyed, before it is removed.",
 		"parameters": [
 			{
 				"name": "baseCombatEntity",
@@ -5954,7 +5954,7 @@
 		"name": "OnEntityDeath",
 		"fullName": "OnEntityDeath [ResourceEntity]",
 		"category": "Entity",
-		"summary": "Called when an entity is dead.",
+		"summary": "Called when an entity dies or a resource such as a tree or ore node is destroyed, before it is removed.",
 		"parameters": [
 			{
 				"name": "resourceEntity",
@@ -5969,7 +5969,7 @@
 		"name": "OnEntityDeath",
 		"fullName": "OnEntityDeath [MonumentBlocker]",
 		"category": "Entity",
-		"summary": "Called when an entity is dead.",
+		"summary": "Called when an entity dies or a resource such as a tree or ore node is destroyed, before it is removed.",
 		"parameters": [
 			{
 				"name": "monumentBlocker",
@@ -6210,7 +6210,7 @@
 	{
 		"name": "OnEntityLoaded",
 		"category": "Entity",
-		"summary": "Called when an entity is loaded.",
+		"summary": "Called when an entity is about to load its saved data.",
 		"parameters": [
 			{
 				"name": "baseNetworkable",
@@ -6588,7 +6588,7 @@
 		"name": "OnExcavatorMiningToggled",
 		"fullName": "OnExcavatorMiningToggled [start]",
 		"category": "Resource",
-		"summary": "Called when an excavator mining toggles.",
+		"summary": "Called after the giant excavator starts or stops mining.",
 		"parameters": [
 			{
 				"name": "excavatorArm",
@@ -6603,7 +6603,7 @@
 		"name": "OnExcavatorMiningToggled",
 		"fullName": "OnExcavatorMiningToggled [stop]",
 		"category": "Resource",
-		"summary": "Called when an excavator mining toggles.",
+		"summary": "Called after the giant excavator starts or stops mining.",
 		"parameters": [
 			{
 				"name": "excavatorArm",
@@ -6657,7 +6657,7 @@
 	{
 		"name": "OnExcavatorSuppliesRequested",
 		"category": "Electronic",
-		"summary": "Called when an excavator supplies is requested.",
+		"summary": "Called after a player requests a supply drop from the excavator's signal computer and the plane is spawned.",
 		"parameters": [
 			{
 				"name": "excavatorSignalComputer",
@@ -6679,7 +6679,7 @@
 	{
 		"name": "OnExplosiveDropped",
 		"category": "Weapon",
-		"summary": "Called when an explosive is dropped.",
+		"summary": "Called after a player drops an explosive or other thrown weapon.",
 		"parameters": [
 			{
 				"name": "player",
@@ -6750,7 +6750,7 @@
 	{
 		"name": "OnEyePosValidate",
 		"category": "Player",
-		"summary": "Called when an eye pos is validated.",
+		"summary": "Called when the server is about to validate the eye position a player's attack came from.",
 		"parameters": [
 			{
 				"name": "attackEntity",
@@ -6776,7 +6776,7 @@
 	{
 		"name": "OnFeedbackReported",
 		"category": "Player",
-		"summary": "Called when a feedback is reported.",
+		"summary": "Called when a player sends a feedback report.",
 		"parameters": [
 			{
 				"name": "local1",
@@ -6923,7 +6923,7 @@
 	{
 		"name": "OnFireworkExhausted",
 		"category": "Firework",
-		"summary": "Called when a firework is exhausted.",
+		"summary": "Called after a firework has burned out.",
 		"parameters": [
 			{
 				"name": "baseFirework",
@@ -7286,7 +7286,7 @@
 	{
 		"name": "OnGibsSpawned",
 		"category": "Entity",
-		"summary": "Called when a gibs is spawned.",
+		"summary": "Called after the gibs of a destroyed object are created.",
 		"parameters": [
 			{
 				"name": "local0",
@@ -7473,7 +7473,7 @@
 	{
 		"name": "OnGrowableGathered",
 		"category": "Resource",
-		"summary": "Called when a growable is gathered.",
+		"summary": "Called when a player harvests a growable plant, just before the item is given to them. Not called when it is eaten.",
 		"parameters": [
 			{
 				"name": "growableEntity",
@@ -7796,7 +7796,7 @@
 	{
 		"name": "OnIORefCleared",
 		"category": "Electronic",
-		"summary": "Called when an IO ref is cleared.",
+		"summary": "Called when an IO entity's reference to a connected entity is cleared.",
 		"parameters": [
 			{
 				"name": "iORef",
