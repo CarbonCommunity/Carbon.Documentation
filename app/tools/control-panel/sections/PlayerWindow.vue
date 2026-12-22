@@ -3,6 +3,7 @@ import { ArrowDownToLine, Backpack, Ban, Droplet, ExternalLink, HeartPulse, KeyR
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import CopyButton from '../../../content/CopyButton.vue'
 import { lazy } from '../../../lib/lazy'
+import '../../layout-designer/fonts/fonts.css'
 import { CONTENT_KINDS, entityDetails, searchContent, type Content, type Entity, type Item, type Player } from '../../server/calls'
 import { ask } from '../ask'
 import { duration, number, quote } from '../format'
@@ -12,7 +13,7 @@ import { change } from '../toasts'
 import ContentPicture from '../ui/ContentPicture.vue'
 import ItemPicture from '../ui/ItemPicture.vue'
 import { useContentFiles } from '../use-content'
-import { describeItem, useInventory } from '../use-inventory'
+import { BACKPACK_SLOT, describeItem, useInventory } from '../use-inventory'
 import ItemSlots from './ItemSlots.vue'
 
 /** A player the way they see themselves in the game's inventory, with what an admin needs beside it. */
@@ -42,7 +43,6 @@ const clothing = computed(() => data.value?.wear.map((x) => x.shortName) ?? (isA
 
 // ---------- The backpack ----------
 
-const BACKPACK_SLOT = 7
 const backpack = computed(() => (inventory.itemAt({ container: 'wear', position: BACKPACK_SLOT }) ? data.value?.backpack : null))
 const isBackpackOpen = ref(false)
 const isBackpack = (slot: typeof picked.value) => slot?.container === 'wear' && slot.position === BACKPACK_SLOT
@@ -216,8 +216,8 @@ async function give() {
               </div>
               <div class="ends">
                 <button type="button" :aria-pressed="isPlacing" @click="isPlacing = !isPlacing"><Move :size="16" /> Move</button>
-                <button type="button" @click="put({ container: 'drop', position: 0 })" @dragover.prevent @drop.prevent="put({ container: 'drop', position: 0 })"><ArrowDownToLine :size="16" /> Drop</button>
-                <button type="button" class="delete" @click="put({ container: 'delete', position: 0 })" @dragover.prevent @drop.prevent="put({ container: 'delete', position: 0 })"><Trash2 :size="16" /> Delete</button>
+                <button type="button" @click="put({ container: 'drop', position: 0 })" @dragover.prevent @drop.prevent="inventory.drop({ container: 'drop', position: 0 })"><ArrowDownToLine :size="16" /> Drop</button>
+                <button type="button" class="delete" @click="put({ container: 'delete', position: 0 })" @dragover.prevent @drop.prevent="inventory.drop({ container: 'delete', position: 0 })"><Trash2 :size="16" /> Delete</button>
               </div>
             </template>
             <p class="hint" :class="{ alone: !pickedItem }" role="status">
@@ -312,6 +312,8 @@ html:has(.player-window[open]) {
 
 <style scoped>
 dialog {
+  /* What Rust's own interface is written in. */
+  --font: 'Roboto Condensed', 'Archivo Variable', system-ui, sans-serif;
   --gap: 4px;
   --slot: clamp(46px, min(5.1vw, 8.4dvh), 88px);
   --panel: rgb(236 232 226 / 0.055);
@@ -326,6 +328,7 @@ dialog {
   border: 0;
   background: none;
   color: var(--text);
+  font-family: var(--font);
 }
 
 dialog::backdrop {

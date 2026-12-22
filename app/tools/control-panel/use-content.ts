@@ -41,4 +41,14 @@ export function useContentFiles() {
   }
 }
 
+/** Whether there is nothing to hear on a recording. The game records what it plays itself, so with its sound off a tape stays empty. */
+export async function isSilent(url: string) {
+  const file = await (await fetch(url)).arrayBuffer()
+  const sound = await new OfflineAudioContext(1, 1, 48_000).decodeAudioData(file)
+  for (let i = 0; i < sound.numberOfChannels; i++) {
+    if (sound.getChannelData(i).some((x) => Math.abs(x) > 0.001)) return false
+  }
+  return true
+}
+
 export type ContentFiles = ReturnType<typeof useContentFiles>

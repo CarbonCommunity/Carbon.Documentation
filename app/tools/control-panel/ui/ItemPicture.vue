@@ -1,3 +1,10 @@
+<script lang="ts">
+import { reactive } from 'vue'
+
+/** Pictures that arrived before show right away, also when an item moves to another slot. */
+const arrived = reactive(new Set<string>())
+</script>
+
 <script setup lang="ts">
 import { ref } from 'vue'
 import { nameOfItem } from '../items'
@@ -5,14 +12,13 @@ import { nameOfItem } from '../items'
 const props = defineProps<{ shortName: string }>()
 /** New items don't have a picture right away. */
 const failed = ref('')
-const loaded = ref('')
 </script>
 
 <template>
   <span v-if="failed === props.shortName" class="name">{{ nameOfItem(shortName) }}</span>
   <template v-else>
-    <span v-if="loaded !== shortName" class="wait" />
-    <img :key="shortName" :src="`https://cdn.carbonmod.gg/items/${shortName}.png`" alt="" draggable="false" :class="{ loaded: loaded === shortName }" @load="loaded = shortName" @error="failed = shortName" />
+    <span v-if="!arrived.has(shortName)" class="wait" />
+    <img :key="shortName" :src="`https://cdn.carbonmod.gg/items/${shortName}.png`" alt="" decoding="sync" draggable="false" :class="{ loaded: arrived.has(shortName) }" @load="arrived.add(shortName)" @error="failed = shortName" />
   </template>
 </template>
 

@@ -6,6 +6,8 @@ interface ItemInfo {
   shortName: string
   name: string
   description: string
+  /** How many fit in a slot, unless the server changed it. */
+  stack: number
 }
 
 /** What can be given. */
@@ -17,9 +19,9 @@ let request: Promise<void> | undefined
 /** Every item in Rust, with names to read. Over a megabyte, so only when someone looks at one or starts to give one. */
 export function loadItems() {
   request ??= fetch(ITEMS_URL)
-    .then((response) => response.json() as Promise<{ ShortName: string; DisplayName: string; Description: string | null; Hidden: boolean }[]>)
+    .then((response) => response.json() as Promise<{ ShortName: string; DisplayName: string; Description: string | null; Stack: number; Hidden: boolean }[]>)
     .then((items) => {
-      const infoOf = (x: (typeof items)[number]) => ({ shortName: x.ShortName, name: x.DisplayName, description: x.Description ?? '' })
+      const infoOf = (x: (typeof items)[number]) => ({ shortName: x.ShortName, name: x.DisplayName, description: x.Description ?? '', stack: x.Stack })
       allItems.value = new Map(items.map((x) => [x.ShortName, infoOf(x)]))
       itemList.value = items
         .filter((x) => !x.Hidden)
@@ -33,5 +35,8 @@ export function loadItems() {
 }
 
 export const nameOfItem = (shortName: string) => allItems.value.get(shortName)?.name ?? shortName
+
+/** 0 while the items aren't loaded. */
+export const stackOfItem = (shortName: string) => allItems.value.get(shortName)?.stack ?? 0
 
 export const descriptionOfItem = (shortName: string) => allItems.value.get(shortName)?.description ?? ''

@@ -7,7 +7,7 @@ import { describeItem, type InventoryState } from '../use-inventory'
 
 /** Slots of one container in a row, or in as many rows as `columns` makes. */
 const props = defineProps<{ inventory: InventoryState; container: 'main' | 'belt' | 'wear' | 'backpack'; label: string; count: number; columns: number; /** The first slot, when the ones before it are elsewhere. */ first?: number; /** Drawn in empty slots. */ icon?: Component; /** Instead of how many of it there are. */ badge?: string }>()
-const { data, picked, isMoving, isPlacing, itemAt, isPicked, pick, press, put } = props.inventory
+const { data, picked, isPlacing, itemAt, isPicked, press, dragged, drag, drop } = props.inventory
 
 const slots = computed(() =>
   Array.from({ length: props.count }, (_, i) => {
@@ -29,13 +29,13 @@ const labelOf = (position: number) => (props.count > 1 ? `${props.label} ${posit
       :aria-pressed="isPicked(slot)"
       :aria-label="item ? describeItem(item) : `Empty, ${labelOf(slot.position)}`"
       :title="item ? describeItem(item) : undefined"
-      :disabled="isMoving || (!item && !picked)"
+      :disabled="!item && !picked && !dragged"
       :draggable="!!item"
       @click="press(slot)"
-      @dragstart="pick(slot)"
-      @dragend="pick(null)"
+      @dragstart="drag(slot)"
+      @dragend="drag(null)"
       @dragover.prevent
-      @drop.prevent="put(slot)"
+      @drop.prevent="drop(slot)"
     >
       <template v-if="item">
         <ItemPicture :short-name="item.shortName" />

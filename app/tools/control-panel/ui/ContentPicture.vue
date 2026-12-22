@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { AudioLines, Box, ImageOff, Store } from '@lucide/vue'
+import { AudioLines, ImageOff, Store } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { loadFireworkPattern, type Content, type Star } from '../../server/calls'
 import { usePanel } from '../panel'
 import type { ContentFiles } from '../use-content'
 
 /** What a player made, as a picture. Asks the server for it once it's on screen. */
-const props = defineProps<{ content: Pick<Content, 'netId' | 'kind' | 'text' | 'files'>; urlOf: ContentFiles; /** Which file, for signs with several pictures. */ index?: number }>()
+const props = defineProps<{ content: Pick<Content, 'netId' | 'kind' | 'shortName' | 'text' | 'files'>; urlOf: ContentFiles; /** Which file, for signs with several pictures. */ index?: number }>()
 const { session } = usePanel()
 
 const box = useTemplateRef('box')
@@ -15,7 +15,7 @@ const url = ref('')
 const stars = shallowRef<Star[]>([])
 const isMissing = ref(false)
 const file = computed(() => props.content.files[props.index ?? 0])
-const isPicture = computed(() => props.content.kind === 'sign' || props.content.kind === 'photo')
+const isPicture = computed(() => props.content.kind === 'sign' || props.content.kind === 'photo' || props.content.kind === 'sculpture')
 const isWaiting = computed(() => !isMissing.value && (isPicture.value ? !url.value : props.content.kind === 'firework' && stars.value.length === 0))
 /** The pattern fills the picture whatever its size. */
 const reach = computed(() => Math.max(0.01, ...stars.value.map((x) => Math.max(Math.abs(x.x), Math.abs(x.y)))) * 1.15)
@@ -42,8 +42,10 @@ watch(
       if (isPicture.value) {
         const found = await props.urlOf(props.content, wanted)
         if (netId !== props.content.netId || wanted !== file.value) return
-        url.value = found ?? ''
-        isMissing.value = !found
+        const picture = found && props.content.kind === 'sculpture' ? await drawSculpture(found) : found
+        if (netId !== props.content.netId) return
+        url.value = picture ?? ''
+        isMissing.value = !picture
       } else if (props.content.kind === 'firework') {
         const found = await loadFireworkPattern(session.link, netId)
         if (netId !== props.content.netId) return
@@ -55,6 +57,11 @@ watch(
     }
   }
 )
+
+async function drawSculpture(address: string) {
+  const [{ pictureOf }, file] = await Promise.all([import('../sculpture3d/sculpture-view'), fetch(address).then((x) => x.arrayBuffer())])
+  return pictureOf(new Uint8Array(file), props.content.shortName)
+}
 
 const colorOf = (star: Star) => `rgb(${star.color.map((x) => Math.round(Math.min(1, x) * 255)).join(' ')})`
 </script>
@@ -68,7 +75,6 @@ const colorOf = (star: Star) => `rgb(${star.color.map((x) => Math.round(Math.min
     </svg>
     <span v-else-if="content.kind === 'shop'" class="shop"><Store :size="20" :stroke-width="1.5" aria-hidden="true" />{{ content.text }}</span>
     <AudioLines v-else-if="content.kind === 'recording'" :size="40" :stroke-width="1.3" aria-hidden="true" />
-    <Box v-else-if="content.kind === 'sculpture'" :size="40" :stroke-width="1.3" aria-hidden="true" />
   </span>
 </template>
 

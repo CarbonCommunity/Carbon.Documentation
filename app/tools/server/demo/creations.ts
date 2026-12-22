@@ -75,6 +75,27 @@ function heart(): Star[] {
   })
 }
 
+/** A snowman, the way Rust stores a sculpture. Its LZ4 has nothing but plain bytes in it. */
+function carve() {
+  const [width, height, depth] = [30, 36, 30]
+  const balls = [[0, 8, 0, 9], [0, 19, 0, 6.5], [0, 28, 0, 4.8], [0, 28, 5, 1.5], [7, 20, 0, 1.8], [-7, 20, 0, 1.8]]
+  const field = new Uint8Array(width * height * depth)
+  for (let i = 0; i < field.length; i++) {
+    const [x, y, z] = [(i % width) - 14.5, Math.floor(i / width) % height, Math.floor(i / (width * height)) - 14.5]
+    const distance = Math.max(1 - y, Math.min(...balls.map(([bx, by, bz, radius]) => Math.hypot(x - bx, y - by, z - bz) - radius)))
+    field[i] = Math.min(255, Math.max(0, (distance / 10 + 0.5) * 255))
+  }
+  const size = new DataView(new ArrayBuffer(17))
+  size.setUint16(0, 0x0a0f)
+  for (const [i, value] of [width, height, depth].entries()) {
+    size.setUint8(2 + i * 5, 13 + i * 8)
+    size.setFloat32(3 + i * 5, value, true)
+  }
+  const message = [...new Uint8Array(size.buffer), 18, (field.length & 127) | 128, ((field.length >> 7) & 127) | 128, field.length >> 14, ...field]
+  const rest = message.length - 15
+  return Uint8Array.from([0xf0, ...Array<number>(Math.floor(rest / 255)).fill(255), rest % 255, ...message])
+}
+
 export interface DemoCreation {
   kind: ContentKind
   shortName: string
@@ -97,7 +118,7 @@ export const CREATIONS: DemoCreation[] = [
   { kind: 'firework', shortName: 'mortarpattern', authors: [5], stars: heart() },
   { kind: 'photo', shortName: 'photo.entity', authors: [9], files: [photo(1)] },
   { kind: 'sign', shortName: 'sign.wooden.huge', authors: [7, 5], files: [sign(3)] },
-  { kind: 'sculpture', shortName: 'sculpture.wood.large', authors: [3] },
+  { kind: 'sculpture', shortName: 'sculpture.ice.deployed', authors: [3], files: [carve] },
   { kind: 'sign', shortName: 'sign.medium.wood', authors: [4, 0], files: [sign(5)] },
   { kind: 'photo', shortName: 'photo.entity', authors: [4], files: [photo(2)] },
   { kind: 'sign', shortName: 'sign.post.single', authors: [10], files: [sign(1)] },

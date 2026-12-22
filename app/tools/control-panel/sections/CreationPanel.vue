@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import CopyButton from '../../../content/CopyButton.vue'
 import { clearContent, clearPlayerContent, type Content } from '../../server/calls'
 import { ask } from '../ask'
@@ -8,14 +8,18 @@ import { usePanel } from '../panel'
 import { messageOf, toast } from '../toasts'
 import ContentPicture from '../ui/ContentPicture.vue'
 import SidePanel from '../ui/SidePanel.vue'
-import { KIND_NAMES, type ContentFiles } from '../use-content'
+import { isSilent, KIND_NAMES, type ContentFiles } from '../use-content'
 
 const props = defineProps<{ content: Content; urlOf: ContentFiles }>()
 const emit = defineEmits<{ close: []; removed: [isGone: (content: Content) => boolean]; find: [text: string] }>()
 const { session, can, open } = usePanel()
 
+/** Brings three.js along. */
+const SculptureModel = defineAsyncComponent(() => import('../sculpture3d/SculptureModel.vue'))
+
 const isBusy = ref(false)
-const recording = ref('')
+/** The address of a recording or a sculpture. */
+const file = ref('')
 const problem = ref('')
 const pictures = computed(() => (props.content.kind === 'sign' || props.content.kind === 'photo' ? props.content.files.map((_, i) => i) : [0]))
 /** Photos are kept away from the map, at its middle. */
@@ -31,10 +35,12 @@ const owner = computed(() => (authors.value.length === 0 && props.content.owner 
 watch(
   () => props.content,
   async (content) => {
-    if (content.kind !== 'recording') return
+    if (content.kind !== 'recording' && content.kind !== 'sculpture') return
     try {
-      recording.value = (await props.urlOf(content, content.files[0])) ?? ''
-      if (!recording.value) problem.value = 'The recording is gone.'
+      file.value = (await props.urlOf(content, content.files[0])) ?? ''
+      if (!file.value) problem.value = 'It’s gone from the server.'
+      // A browser that can't read it here may still play it.
+      else if (content.kind === 'recording' && (await isSilent(file.value).catch(() => false))) problem.value = 'There is no sound on this recording. The game records what it plays itself, so its sound was probably off.'
     } catch (error) {
       problem.value = messageOf(error)
     }
@@ -75,11 +81,11 @@ async function removeAll(author: Content['authors'][number]) {
   <SidePanel :title="KIND_NAMES[content.kind][0]" @close="emit('close')">
     <div class="pictures">
       <template v-for="index in pictures" :key="index">
-        <ContentPicture v-if="content.kind !== 'recording'" class="picture" :content="content" :url-of="urlOf" :index="index" />
+        <ContentPicture v-if="content.kind !== 'recording' && content.kind !== 'sculpture'" class="picture" :content="content" :url-of="urlOf" :index="index" />
       </template>
-      <audio v-if="recording" :src="recording" controls />
+      <audio v-if="file && content.kind === 'recording'" :src="file" controls />
+      <SculptureModel v-if="file && content.kind === 'sculpture'" :url="file" :short-name="content.shortName" />
     </div>
-    <p v-if="content.kind === 'sculpture'" class="small-text note">Sculptures can’t be shown here. Look at it in the game.</p>
     <p v-if="problem" class="small-text note">{{ problem }}</p>
 
     <div class="actions">

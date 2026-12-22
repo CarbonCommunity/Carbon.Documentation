@@ -74,6 +74,7 @@ export class DemoConnection extends Link {
   readonly kind = 'demo'
 
   private readonly timers: ReturnType<typeof setTimeout>[] = []
+  private nextAnswer = 0
   private readonly players: DemoPlayer[]
   private readonly entities: DemoEntity[] = []
   private readonly logs: LogLine[] = []
@@ -187,7 +188,9 @@ export class DemoConnection extends Link {
 
     const answer = this.answers[name]
     if (!answer) throw new CallError('timeout', 'The demo server doesn’t have this.')
-    this.after(between(30, 110), async () => {
+    // In the order they were sent, like a real server.
+    this.nextAnswer = Math.max(this.nextAnswer, performance.now() + between(30, 110))
+    this.after(this.nextAnswer - performance.now(), async () => {
       const reply = new BinaryWriter()
       if ((await answer(reply, new BinaryReader(bytes))) !== false) this.push(name, reply)
     })
