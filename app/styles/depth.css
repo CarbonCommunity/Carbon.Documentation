@@ -45,6 +45,11 @@
 }
 
 /* A picture behind a whole section, across the window. It fades out above and below. */
+/* 50vw counts the scrollbar too, so the picture is a little wider than the page. That bit is cut off. */
+.scenes {
+  overflow-x: clip;
+}
+
 .scene-band {
   position: relative;
 }
