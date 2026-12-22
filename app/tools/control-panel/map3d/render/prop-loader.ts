@@ -5,17 +5,38 @@ import type { MaterialData } from '../unity/material'
 import type { MeshData } from '../unity/mesh'
 import type { ColliderData, RenderItem, TemplateData } from '../unity/scene-extract'
 import { type FrameBudget, WorkPriority } from './frame-budget'
-import { createTexture, type GpuCaps } from './gpu-textures'
+import { createTexture, dropPixels, type GpuCaps, textureBytes } from './gpu-textures'
 import { type MaterialEntry, MaterialFactory, type TerrainSharedUniforms } from './material-factory'
 import type { PathResources } from './path-renderer'
 import type { PendingContent, Placement, PropRenderer } from './prop-renderer'
 import type { ShaderWarmup } from './shader-warmup'
-import type { MergeRequest } from './static-merge'
+import { mergedBytes, type MergeRequest } from './static-merge'
 import type { TerrainField } from './terrain-field'
 
 /** Prefabs placed at least this many times are instanced; rarer ones (monuments) are merged. */
 const INSTANCE_THRESHOLD = 3
 const CONCURRENCY = 6
+/** With little of the memory budget left, fewer load at once: what is on its way isn't counted yet. */
+const CONCURRENCY_TIGHT = 2
+const TIGHT = 0.8
+/** Over the memory budget, the farthest content goes until this much of it is in use. */
+const TRIM_TO = 0.85
+/** How far the reach shrinks at a time to get there. */
+const TRIM_STEP = 0.95
+/**
+ * A chunk whose merged geometry alone takes this much of it goes first, and stays out: its textures take
+ * about as much again, and everything else would have to go for it.
+ */
+const TOO_BIG = 0.4
+/** Below this much of it, content farther away may load again... */
+const GROW_BELOW = 0.7
+/**
+ * ...after this long (ms), twice as long each time memory runs out around the same place (m), so the same
+ * content doesn't keep coming and going.
+ */
+const GROW_WAIT = 4000
+const GROW_WAIT_MAX = 120_000
+const SAME_PLACE = 60
 /** Placements stream in square cells this big (a multiple of the prop renderer's static cell). */
 const STREAM_CELL = 96
 /** Content starts loading a little before it would come into view... */
@@ -46,6 +67,13 @@ export interface LoadProgress {
   missing: number
 }
 
+export interface MemoryUse {
+  used: number
+  budget: number
+  /** Part of the draw distances that content loads in: 1 unless memory is short. */
+  reach: number
+}
+
 const STREAM_LABEL = 'Loading nearby objects'
 const IDENTITY = new THREE.Matrix4().elements
 
@@ -63,6 +91,8 @@ interface StreamGroup {
   /** A chunk is fetching the group's template or first meshes; the others wait for what it learns. */
   busy: boolean
   chunks: Chunk[]
+  /** Farness of its chunk nearest to the camera, as of the last plan. */
+  nearest: number
 }
 
 /** The placements of one group within one stream cell: the unit content is loaded and unloaded in. */
@@ -75,6 +105,12 @@ interface Chunk {
   max: THREE.Vector3
   maxScale: number
   state: 'pending' | 'loading' | 'loaded' | 'gone'
+  /** Its shaders are compiled. Until then it can't be unloaded: three.js never finishes compiling for a disposed material. */
+  ready: boolean
+  /** Bytes of its merged geometry, 0 for instanced chunks. */
+  bytes: number
+  /** Doesn't fit in the memory budget next to anything else. */
+  tooBig: boolean
   /** In the pending list (pending or loading chunks). */
   listed: boolean
   /** Meshes and materials a loaded chunk holds on to. */
@@ -100,7 +136,7 @@ function templateExtent(template: TemplateData) {
 
 function meshBytes(mesh: MeshData) {
   let bytes = 0
-  for (const array of [mesh.positions, mesh.normals, mesh.tangents, mesh.colors, mesh.uv0, mesh.uv1, mesh.indices]) {
+  for (const array of [mesh.positions, mesh.normals, mesh.colors8, mesh.uv0, mesh.uv1, mesh.indices]) {
     bytes += array?.byteLength ?? 0
   }
   return bytes
@@ -120,6 +156,11 @@ const materialKeysOf = (template: TemplateData) => [...new Set(template.items.fl
  * cell; a cell loads once the camera is within the draw distance of the content in it (known once
  * its template and meshes are), on-screen cells first and nearest first. Meshes, materials and
  * textures are counted per loaded cell and freed when no loaded cell uses them.
+ *
+ * All of it stays under a memory budget. When it goes over, the content that matters least goes: what is
+ * closest to the end of its own draw distance, so small or far things before big or near ones. Copies of
+ * a repeated prefab share its meshes and textures, so they stay or go together, by the nearest one. The
+ * reach shrinks to match, and grows back once there is memory to spare.
  */
 export class PropLoader implements PathResources {
   private readonly meshes = new Map<string, Promise<MeshData | null>>()
@@ -136,6 +177,16 @@ export class PropLoader implements PathResources {
   /** Materials nothing uses, and since when. */
   private readonly unusedMaterials = new Map<string, number>()
   private readonly textureRefs = new Map<string, number>()
+  /** Size of each texture on the GPU, or about to be. */
+  private readonly textureSizes = new Map<string, number>()
+  private textureTotal = 0
+  private reach = 1
+  /** Where the camera was when memory last ran out. */
+  private readonly trimCamera = new THREE.Vector3(Infinity, 0, 0)
+  private growWait = GROW_WAIT
+  private growAt = 0
+  /** Even what is right at the camera doesn't fit: nothing more loads until the camera moves. */
+  private full = false
   readonly materials: MaterialFactory
   private cancelled = false
   progress: LoadProgress = { label: '', done: 0, total: 0, missing: 0 }
@@ -164,12 +215,30 @@ export class PropLoader implements PathResources {
     private readonly caps: GpuCaps,
     shared: TerrainSharedUniforms,
     private readonly textureSize: number,
+    private readonly memoryBudget: number,
     private readonly renderer: THREE.WebGLRenderer,
     private readonly budget: FrameBudget,
     private readonly warmup: ShaderWarmup,
     private readonly onProgress: (progress: LoadProgress) => void
   ) {
     this.materials = new MaterialFactory((key, linear) => this.texture(key, linear), shared, true, caps.maxTextures)
+  }
+
+  private get used() {
+    return this.props.bytes + this.textureTotal + this.idleBytes
+  }
+
+  get memory(): MemoryUse {
+    return { used: this.used, budget: this.memoryBudget, reach: this.reach }
+  }
+
+  private setTextureSize(cacheKey: string, bytes: number) {
+    this.textureTotal += bytes - (this.textureSizes.get(cacheKey) ?? 0)
+    if (bytes > 0) {
+      this.textureSizes.set(cacheKey, bytes)
+    } else {
+      this.textureSizes.delete(cacheKey)
+    }
   }
 
   /** Textures are counted per material that asked for them, and disposed when the last one is released. */
@@ -181,14 +250,20 @@ export class PropLoader implements PathResources {
       pending = this.client
         .texture(key, this.textureSize)
         .then((data) => {
-          const texture = data && !this.cancelled ? createTexture(data, this.caps, { linear }) : null
+          // Released again while it was being read: nobody is waiting for it.
+          const texture = data && !this.cancelled && this.textureRefs.has(cacheKey) ? createTexture(data, this.caps, { linear }) : null
           if (!texture) {
             return null
+          }
+          this.setTextureSize(cacheKey, textureBytes(texture))
+          if (this.used > this.memoryBudget && !this.full) {
+            this.planDirty = true
           }
           // Uploaded within the frame budget, after any geometry waiting to go in, before it is used.
           return this.budget.schedule(WorkPriority.Texture, () => {
             if (!this.cancelled) {
               this.renderer.initTexture(texture)
+              dropPixels(texture)
             }
             return texture
           })
@@ -207,6 +282,7 @@ export class PropLoader implements PathResources {
       return
     }
     this.textureRefs.delete(cacheKey)
+    this.setTextureSize(cacheKey, 0)
     const pending = this.textures.get(cacheKey)
     this.textures.delete(cacheKey)
     pending?.then((t) => t?.dispose())
@@ -283,15 +359,19 @@ export class PropLoader implements PathResources {
         const bytes = mesh ? meshBytes(mesh) : 0
         this.idleMeshes.set(key, bytes)
         this.idleBytes += bytes
-        for (const [oldest, size] of this.idleMeshes) {
-          if (this.idleBytes <= IDLE_MESH_BYTES) {
-            break
-          }
-          this.idleMeshes.delete(oldest)
-          this.idleBytes -= size
-          this.meshes.delete(oldest)
-        }
+        this.dropIdleMeshes(this.reach < 1 ? 0 : IDLE_MESH_BYTES)
       })
+    }
+  }
+
+  private dropIdleMeshes(limit: number) {
+    for (const [oldest, size] of this.idleMeshes) {
+      if (this.idleBytes <= limit) {
+        break
+      }
+      this.idleMeshes.delete(oldest)
+      this.idleBytes -= size
+      this.meshes.delete(oldest)
     }
   }
 
@@ -319,10 +399,11 @@ export class PropLoader implements PathResources {
   }
 
   /** Disposes materials (and textures only they used) that stayed unused through the grace period. */
-  private disposeUnusedMaterials(now: number) {
+  private disposeUnusedMaterials(grace = MATERIAL_GRACE) {
+    const now = performance.now()
     let disposed = false
     for (const [key, since] of this.unusedMaterials) {
-      if (now - since < MATERIAL_GRACE) {
+      if (now - since < grace) {
         continue
       }
       this.unusedMaterials.delete(key)
@@ -492,7 +573,7 @@ export class PropLoader implements PathResources {
   }
 
   private createGroup(path: string | null, instanced: boolean): StreamGroup {
-    return { path, template: null, instanced, extent: 0, version: 0, missing: false, busy: false, chunks: [] }
+    return { path, template: null, instanced, extent: 0, version: 0, missing: false, busy: false, chunks: [], nearest: 0 }
   }
 
   private createChunk(group: StreamGroup): Chunk {
@@ -504,6 +585,9 @@ export class PropLoader implements PathResources {
       max: new THREE.Vector3(-Infinity, -Infinity, -Infinity),
       maxScale: 0,
       state: 'pending',
+      ready: false,
+      bytes: 0,
+      tooBig: false,
       listed: false,
       meshKeys: [],
       materialKeys: [],
@@ -526,6 +610,9 @@ export class PropLoader implements PathResources {
   invalidateRanges() {
     this.settingsVersion++
     this.planDirty = true
+    this.reach = 1
+    this.full = false
+    this.trimCamera.x = Infinity
   }
 
   /** Resolves once nothing in range is left to load. */
@@ -575,8 +662,32 @@ export class PropLoader implements PathResources {
     return Math.sqrt(dx * dx + dy * dy + dz * dz)
   }
 
+  /** How far out the chunk is within the range it loads in: 0 at the camera, 1 where it starts to load. */
+  private farness(chunk: Chunk, camera: THREE.Vector3) {
+    const distance = this.distanceTo(chunk, camera) - LOAD_PAD
+    return distance <= 0 ? 0 : distance / (this.chunkRange(chunk) * LOAD_MARGIN)
+  }
+
+  /** What the reach is held against: one more copy of a prefab that is loaded anyway costs next to nothing. */
+  private cost(chunk: Chunk, camera: THREE.Vector3) {
+    return chunk.group.instanced ? chunk.group.nearest : this.farness(chunk, camera)
+  }
+
   private inRange(chunk: Chunk, camera: THREE.Vector3) {
-    return this.distanceTo(chunk, camera) <= this.chunkRange(chunk) * LOAD_MARGIN + LOAD_PAD
+    return this.farness(chunk, camera) <= 1 && this.cost(chunk, camera) <= this.reach
+  }
+
+  private findNearest(camera: THREE.Vector3) {
+    for (const list of [this.pending, this.loaded]) {
+      for (const chunk of list) {
+        chunk.group.nearest = Infinity
+      }
+    }
+    for (const list of [this.pending, this.loaded]) {
+      for (const chunk of list) {
+        chunk.group.nearest = Math.min(chunk.group.nearest, this.farness(chunk, camera))
+      }
+    }
   }
 
   /** Call every frame with the camera (Unity space) and its view frustum (Unity space). */
@@ -589,7 +700,7 @@ export class PropLoader implements PathResources {
     const since = now - this.planTime
     const moved = this.planCamera.distanceToSquared(camera) > 16
     const unused = this.unusedMaterials.size > 0 && since > PLAN_ACTIVE
-    if ((this.planDirty && since > PLAN_DIRTY) || (moved && since > PLAN_MOVED) || (this.inFlight > 0 && since > PLAN_ACTIVE) || unused) {
+    if ((this.planDirty && since > PLAN_DIRTY) || (moved && since > PLAN_MOVED) || ((this.inFlight > 0 || this.canGrow(now)) && since > PLAN_ACTIVE) || unused) {
       this.plan(camera, frustum, now)
     }
   }
@@ -610,29 +721,47 @@ export class PropLoader implements PathResources {
       }
     }
     this.pending.length = write
+    this.findNearest(camera)
     this.unloadFar(camera)
-    this.disposeUnusedMaterials(now)
+    this.disposeUnusedMaterials()
+    this.trim(camera, now)
 
     const candidates: { chunk: Chunk; priority: number }[] = []
     for (const chunk of this.pending) {
+      if (this.full) {
+        break
+      }
       if (chunk.state !== 'pending') {
         continue
       }
-      const d = this.distanceTo(chunk, camera)
-      if (d > this.chunkRange(chunk) * LOAD_MARGIN + LOAD_PAD) {
+      if (chunk.tooBig || !this.inRange(chunk, camera)) {
         continue
       }
+      const d = this.distanceTo(chunk, camera)
       this.sphere.center.addVectors(chunk.min, chunk.max).multiplyScalar(0.5)
       this.sphere.radius = chunk.min.distanceTo(chunk.max) * 0.5 + chunk.group.extent * chunk.maxScale + 20
       const onScreen = frustum.intersectsSphere(this.sphere)
       candidates.push({ chunk, priority: onScreen ? d : d * OFFSCREEN_WEIGHT + OFFSCREEN_PAD })
     }
     candidates.sort((a, b) => a.priority - b.priority)
-    this.queue = candidates.map((c) => c.chunk)
+    // How far a prefab can be seen from is unknown until one of it was read, and most of the map turns
+    // out to be out of range then. So only the first of each such prefab goes in.
+    const unread = new Set<StreamGroup>()
+    this.queue = []
+    for (const { chunk } of candidates) {
+      if (!chunk.group.template) {
+        if (chunk.group.busy || unread.has(chunk.group)) {
+          continue
+        }
+        unread.add(chunk.group)
+      }
+      this.queue.push(chunk)
+    }
     this.cursor = 0
     this.pump()
     if (this.inFlight === 0 && this.cursor >= this.queue.length) {
       this.settle()
+      this.grow(now)
     } else {
       this.progress.total = this.progress.done + this.inFlight + (this.queue.length - this.cursor)
       this.report(STREAM_LABEL)
@@ -641,34 +770,89 @@ export class PropLoader implements PathResources {
 
   /** Takes out loaded chunks the camera is well past, and lets go of what they held. */
   private unloadFar(camera: THREE.Vector3) {
-    const owners = new Set<number>()
-    const gone: Chunk[] = []
+    const gone = new Set<Chunk>()
+    for (const chunk of this.loaded) {
+      if (chunk.ready && this.distanceTo(chunk, camera) > this.chunkRange(chunk) * UNLOAD_MARGIN + UNLOAD_PAD) {
+        gone.add(chunk)
+      }
+    }
+    this.unload(gone)
+  }
+
+  /** Over the memory budget: takes out what matters least, and stops loading anything like it. */
+  private trim(camera: THREE.Vector3, now: number) {
+    this.full = false
+    if (this.used < this.memoryBudget) {
+      return
+    }
+    this.dropIdleMeshes(0)
+    this.disposeUnusedMaterials(0)
+    this.growWait = camera.distanceTo(this.trimCamera) < SAME_PLACE ? Math.min(GROW_WAIT_MAX, this.growWait * 2) : GROW_WAIT
+    this.growAt = now + this.growWait
+    this.trimCamera.copy(camera)
+    const target = this.memoryBudget * TRIM_TO
+    const huge = this.loaded.filter((chunk) => chunk.ready && chunk.bytes > this.memoryBudget * TOO_BIG)
+    for (const chunk of huge) {
+      chunk.tooBig = true
+    }
+    this.unload(new Set(huge))
+    this.disposeUnusedMaterials(0)
+    const order = this.loaded
+      .filter((chunk) => chunk.ready)
+      .map((chunk) => ({ chunk, cost: this.cost(chunk, camera) }))
+      .filter((entry) => entry.cost > 0)
+      .sort((a, b) => b.cost - a.cost)
+    // Meshes and textures are shared, so what a chunk frees only shows once it is out.
+    let i = 0
+    while (i < order.length && this.used > target) {
+      const { cost } = order[i]
+      const gone = new Set<Chunk>()
+      // A few at a time, and all copies of a prefab at once.
+      while (i < order.length && order[i].cost >= cost * TRIM_STEP) {
+        gone.add(order[i++].chunk)
+      }
+      this.unload(gone)
+      this.disposeUnusedMaterials(0)
+      // Just short of what was taken out, so it doesn't come straight back.
+      this.reach = Math.min(this.reach, cost * TRIM_STEP * 0.999)
+    }
+    this.full = this.used >= this.memoryBudget
+  }
+
+  private canGrow(now: number) {
+    return this.reach < 1 && this.inFlight === 0 && now >= this.growAt && this.used < this.memoryBudget * GROW_BELOW
+  }
+
+  /** Memory to spare again: lets content load from a little farther away, a step per plan. */
+  private grow(now: number) {
+    if (this.canGrow(now)) {
+      this.reach = Math.min(1, Math.max(this.reach * 1.15, this.reach + 0.02))
+      this.planDirty = true
+    }
+  }
+
+  private unload(gone: Set<Chunk>) {
     let write = 0
     for (const chunk of this.loaded) {
-      if (chunk.state !== 'loaded') {
-        continue
-      }
-      if (this.distanceTo(chunk, camera) > this.chunkRange(chunk) * UNLOAD_MARGIN + UNLOAD_PAD) {
-        owners.add(chunk.id)
-        gone.push(chunk)
-      } else {
+      if (chunk.state === 'loaded' && !gone.has(chunk)) {
         this.loaded[write++] = chunk
       }
     }
     this.loaded.length = write
-    if (gone.length === 0) {
+    if (gone.size === 0) {
       return
     }
-    this.props.removeOwners(owners)
+    this.props.removeOwners(new Set([...gone].map((chunk) => chunk.id)))
     for (const chunk of gone) {
       this.releaseMaterials(chunk.materialKeys)
       this.releaseMeshes(chunk.meshKeys)
       chunk.materialKeys = []
       chunk.meshKeys = []
       chunk.state = 'pending'
+      chunk.ready = false
       this.list(chunk)
     }
-    this.stats.unloaded += gone.length
+    this.stats.unloaded += gone.size
     this.updateStats()
   }
 
@@ -698,7 +882,12 @@ export class PropLoader implements PathResources {
   }
 
   private pump() {
-    while (this.inFlight < CONCURRENCY && !this.cancelled) {
+    while (this.inFlight < (this.used > this.memoryBudget * TIGHT ? CONCURRENCY_TIGHT : CONCURRENCY) && !this.cancelled) {
+      if (this.used >= this.memoryBudget) {
+        // The next plan makes room, or finds that there is none to make.
+        this.planDirty ||= !this.full
+        break
+      }
       const chunk = this.next()
       if (!chunk) {
         break
@@ -824,6 +1013,7 @@ export class PropLoader implements PathResources {
         return
       }
       const groups = result.groups
+      chunk.bytes = mergedBytes(groups)
       content = await this.budget.schedule(WorkPriority.Geometry, () => this.commit(chunk, materialKeys, () => this.props.addMerged(template, groups, materials, chunk.placements, chunk.id)))
     }
     if (!content) {
@@ -831,7 +1021,10 @@ export class PropLoader implements PathResources {
     }
     // Hidden until its programs are compiled; the textures it samples catch up on their own.
     await this.warmup.prepare(content.objects)
+    chunk.ready = true
     content.reveal()
+    // Now that it can be taken out, the next plan may find room.
+    this.planDirty ||= this.used > this.memoryBudget
   }
 
   /** Mesh sizes became known: what is in range has to be worked out again. */
@@ -898,6 +1091,8 @@ export class PropLoader implements PathResources {
     }
     this.textures.clear()
     this.textureRefs.clear()
+    this.textureSizes.clear()
+    this.textureTotal = 0
     this.meshes.clear()
     this.meshRefs.clear()
     this.idleMeshes.clear()

@@ -100,3 +100,34 @@ export function createTexture(data: TextureData, caps: GpuCaps, options: Texture
   texture.needsUpdate = true
   return texture
 }
+
+/** What a texture takes up on the GPU. */
+export function textureBytes(texture: THREE.Texture) {
+  return (texture.mipmaps as { data: ArrayBufferView | null }[]).reduce((sum, level) => sum + (level.data?.byteLength ?? 0), 0)
+}
+
+/**
+ * Lets go of the pixels of a texture that is on the GPU, all but a tiny mip level. three.js's shadow pass
+ * can hold on to a disposed texture and upload it again, which then costs next to nothing.
+ */
+export function dropPixels(texture: THREE.Texture) {
+  // Compressed textures can only start at a level whose sides are multiples of 4.
+  const smallest = (texture.mipmaps as { width: number; height: number }[]).findLast((level) => level.width % 4 === 0 && level.height % 4 === 0)
+  if (!smallest) {
+    return
+  }
+  texture.mipmaps = [smallest] as typeof texture.mipmaps
+  const image = texture.image as { data?: unknown } | null
+  if (image?.data) {
+    image.data = null
+  }
+}
+
+/** A copy with its own offset, repeat and channel that draws from the same texture on the GPU. */
+export function shareTexture(texture: THREE.Texture) {
+  const { version } = texture.source
+  const copy = texture.clone()
+  // Cloning marks the pixels as changed, and they may be gone by now.
+  texture.source.version = version
+  return copy
+}

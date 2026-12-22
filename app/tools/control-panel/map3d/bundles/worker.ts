@@ -25,7 +25,10 @@ function prepareMesh(mesh: MeshData | null, transfer: Transferable[]) {
   // Done here so the render thread never loops over vertices.
   mesh.colors8 = packColors(mesh)
   transfer.push(mesh.colors8.buffer as ArrayBuffer)
-  for (const field of ['positions', 'normals', 'tangents', 'colors', 'uv0', 'uv1', 'indices'] as const) {
+  // Nothing draws with these two, and they are half of a mesh's bytes.
+  mesh.tangents = null
+  mesh.colors = null
+  for (const field of ['positions', 'normals', 'uv0', 'uv1', 'indices'] as const) {
     const value = mesh[field]
     if (value) {
       const own = owned(value)

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { FoliageRule } from '../bundles/library'
-import type { MeshData } from '../unity/mesh'
+import { type MeshData, packColors } from '../unity/mesh'
 import { STARVE_FRAMES } from './frame-budget'
 import type { MaterialEntry } from './material-factory'
 import type { PathResources } from './path-renderer'
@@ -391,13 +391,7 @@ export class GrassRenderer {
     const uv = new THREE.BufferAttribute(mesh.uv0 ?? new Float32Array(mesh.vertexCount * 2), 2)
     geometry.setAttribute('uv', uv)
     geometry.setAttribute('uv1', mesh.uv1 ? new THREE.BufferAttribute(mesh.uv1, 2) : uv)
-    const colors = new Uint8Array(mesh.vertexCount * 4).fill(255)
-    if (mesh.colors) {
-      for (let i = 0; i < colors.length; i++) {
-        colors[i] = Math.round(Math.min(1, Math.max(0, mesh.colors[i])) * 255)
-      }
-    }
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4, true))
+    geometry.setAttribute('color', new THREE.BufferAttribute(mesh.colors8 ?? packColors(mesh), 4, true))
     const sub = mesh.submeshes[0] ?? { start: 0, count: mesh.indices.length }
     const indices = mesh.indices.subarray(sub.start, sub.start + sub.count)
     geometry.setIndex(new THREE.BufferAttribute(indices instanceof Uint16Array ? indices.slice() : (indices as Uint32Array).slice(), 1))

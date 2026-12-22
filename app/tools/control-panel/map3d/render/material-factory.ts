@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { shareTexture } from './gpu-textures'
 import type { MaterialData, MaterialTexture } from '../unity/material'
 
 export type MaterialKind = 'skip' | 'standard' | 'foliage' | 'cliff' | 'cliffLod' | 'transparent' | 'decal'
@@ -1173,12 +1174,11 @@ export class MaterialFactory {
         if (!loaded || holds.released) {
           return
         }
-        const instance = loaded.clone()
+        const instance = shareTexture(loaded)
         holds.map = instance
         instance.repeat.set(albedo.scale[0], albedo.scale[1])
         instance.offset.set(albedo.offset[0], albedo.offset[1])
         instance.channel = channel
-        instance.needsUpdate = false
         material.map = instance
       })
     }

@@ -33,10 +33,24 @@ export type RangeReader = (offset: number, length: number) => Promise<Uint8Array
 /** Files at or below this size are read into memory whole (scene files are read densely). */
 const PRELOAD_LIMIT = 40 * 1024 * 1024
 const PAGE_SIZE = 2 * 1024 * 1024
-const MAX_PAGES = 40
+/** Pages kept in memory, over all files of a worker. */
+const MAX_PAGES = 48
+
+/** Every reader's cached pages, least recently used first, with how to drop each. */
+const recentPages = new Map<Promise<Uint8Array>, () => void>()
+
+function keepPage(page: Promise<Uint8Array>, drop: () => void) {
+  recentPages.delete(page)
+  recentPages.set(page, drop)
+  if (recentPages.size > MAX_PAGES) {
+    const [oldest, dropOldest] = recentPages.entries().next().value!
+    recentPages.delete(oldest)
+    dropOldest()
+  }
+}
 
 /**
- * Serves reads of a large file through an LRU of fixed-size pages, so walking thousands of small,
+ * Serves reads of a large file through fixed-size pages, so walking thousands of small,
  * neighbouring objects (a prefab's GameObjects/Transforms) costs a few big reads instead of thousands.
  */
 class PagedReader {
@@ -72,17 +86,12 @@ class PagedReader {
 
   private page(index: number): Promise<Uint8Array> {
     let page = this.pages.get(index)
-    if (page) {
-      this.pages.delete(index)
+    if (!page) {
+      const start = index * PAGE_SIZE
+      page = this.readRange(start, Math.min(PAGE_SIZE, this.size - start))
       this.pages.set(index, page)
-      return page
     }
-    const start = index * PAGE_SIZE
-    page = this.readRange(start, Math.min(PAGE_SIZE, this.size - start))
-    this.pages.set(index, page)
-    if (this.pages.size > MAX_PAGES) {
-      this.pages.delete(this.pages.keys().next().value as number)
-    }
+    keepPage(page, () => this.pages.delete(index))
     return page
   }
 }

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { PathMeshSet, ProceduralAssets } from '../bundles/library'
 import { type MapPath, PathKind } from '../world/map-data'
-import type { MeshData } from '../unity/mesh'
+import { type MeshData, packColors } from '../unity/mesh'
 import { STARVE_FRAMES } from './frame-budget'
 import type { MaterialEntry } from './material-factory'
 import type { TerrainField } from './terrain-field'
@@ -184,16 +184,6 @@ function slerp(a: THREE.Vector3, b: THREE.Vector3, t: number, out: THREE.Vector3
   return out.set(ax * c + tmpB.x * s, ay * c + tmpB.y * s, az * c + tmpB.z * s)
 }
 
-function colorBytes(mesh: MeshData) {
-  const out = new Uint8Array(mesh.vertexCount * 4).fill(255)
-  if (mesh.colors) {
-    for (let i = 0; i < out.length; i++) {
-      out[i] = Math.round(Math.min(1, Math.max(0, mesh.colors[i])) * 255)
-    }
-  }
-  return out
-}
-
 /**
  * Roads and rails: the client's segment meshes (one per LOD) bent along each path the server sends,
  * as PathMeshTemplate does, in chunks of five segments. LODs are picked per chunk by distance, and
@@ -335,7 +325,7 @@ export class PathRenderer {
     const colors = new Uint8Array(total * 4)
     const indexCount = mesh.indices.length * chunk.segmentCount
     const indices = total > 65535 ? new Uint32Array(indexCount) : new Uint16Array(indexCount)
-    const srcColors = colorBytes(mesh)
+    const srcColors = (mesh.colors8 ?? packColors(mesh))
     const point = new THREE.Vector3()
     const tangent = new THREE.Vector3()
     const forward = new THREE.Vector3()

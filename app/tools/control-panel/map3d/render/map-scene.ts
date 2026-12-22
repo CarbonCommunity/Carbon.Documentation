@@ -4,14 +4,14 @@ import type { AssetClient } from '../bundles/client'
 import type { MapPath, MapWorldInfo, Monument, PrefabSet } from '../world/map-data'
 import { FrameBudget, WorkPriority } from './frame-budget'
 import { emptyProfile, frameProfiler, GpuTimer, type ProfileReport } from './frame-profiler'
-import { createTexture, detectCaps, type GpuCaps } from './gpu-textures'
+import { createTexture, detectCaps, dropPixels, type GpuCaps } from './gpu-textures'
 import { GrassRenderer } from './grass-renderer'
 import { createTerrainSharedUniforms, type TerrainSharedUniforms } from './material-factory'
 import { MarkerLayer } from './marker-layer'
 import { PathRenderer } from './path-renderer'
 import { PostProcessing } from './post-processing'
 import { CollisionWorld } from './collision-world'
-import { type LoadProgress, PropLoader } from './prop-loader'
+import { type LoadProgress, type MemoryUse, PropLoader } from './prop-loader'
 import { PropRenderer } from './prop-renderer'
 import { ShaderWarmup } from './shader-warmup'
 import { SkyEnvironment } from './sky-environment'
@@ -41,6 +41,7 @@ export interface FrameStats {
   props: { instancedBatches: number; staticGroups: number; instances: number; drawn: number }
   grass: { cells: number; instances: number; batches: number }
   paths: { chunks: number; drawn: number; geometries: number }
+  memory: MemoryUse
   /** Longest frame in the last half second (ms). */
   worstFrame: number
   /** Average main-thread streaming work per frame (ms). */
@@ -143,6 +144,7 @@ export class MapScene {
     props: { instancedBatches: 0, staticGroups: 0, instances: 0, drawn: 0 },
     grass: { cells: 0, instances: 0, batches: 0 },
     paths: { chunks: 0, drawn: 0, geometries: 0 },
+    memory: { used: 0, budget: 0, reach: 1 },
     worstFrame: 0,
     work: 0,
     queued: 0,
@@ -155,7 +157,9 @@ export class MapScene {
 
   constructor(
     private readonly container: HTMLElement,
-    private settings: ViewerSettings
+    private settings: ViewerSettings,
+    /** Bytes of models and textures to stay under. */
+    private readonly memoryBudget: number
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true, logarithmicDepthBuffer: false })
     // Asking for the compiler's messages waits for it, which stalls frames.
@@ -679,7 +683,7 @@ export class MapScene {
     }
     this.loader?.dispose()
     this.collision?.dispose()
-    const loader = new PropLoader(client, this.props, field, this.caps, this.shared, this.settings.textureSize, this.renderer, this.budget, this.warmup, onProgress)
+    const loader = new PropLoader(client, this.props, field, this.caps, this.shared, this.settings.textureSize, this.memoryBudget, this.renderer, this.budget, this.warmup, onProgress)
     this.loader = loader
     this.collision = new CollisionWorld(loader)
 
@@ -697,6 +701,7 @@ export class MapScene {
           if (t) {
             t.wrapS = t.wrapT = THREE.RepeatWrapping
             this.renderer.initTexture(t)
+            dropPixels(t)
           }
         }
         this.terrainTextures = [albedo, normal].filter((t) => t !== null)
@@ -953,6 +958,7 @@ export class MapScene {
         props: { ...this.props.stats },
         grass: { ...(this.grass?.stats ?? { cells: 0, instances: 0, batches: 0 }) },
         paths: { ...(this.paths?.stats ?? { chunks: 0, drawn: 0, geometries: 0 }) },
+        memory: this.loader?.memory ?? { used: 0, budget: this.memoryBudget, reach: 1 },
         worstFrame: Math.round(this.worstFrame),
         work: Math.round((this.workTime / Math.max(1, this.frames)) * 10) / 10,
         queued: this.budget.queued,

@@ -322,3 +322,5 @@ export function mergeTransferables(groups: MergedGroup[]): ArrayBuffer[] {
   }
   return out
 }
+
+export const mergedBytes = (groups: MergedGroup[]) => mergeTransferables(groups).reduce((sum, buffer) => sum + buffer.byteLength, 0)

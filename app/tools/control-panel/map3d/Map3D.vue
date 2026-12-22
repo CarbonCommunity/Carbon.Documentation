@@ -9,6 +9,7 @@ import MonumentList from './MonumentList.vue'
 import ViewSettings from './ViewSettings.vue'
 import { useBundles } from './bundles/use-bundles'
 import type { FrameStats, MapScene } from './render/map-scene'
+import { closeMemory, openMemory } from './render/memory-budget'
 import { loadSettings, saveSettings, viewerSettings } from './settings'
 import type { Monument } from './world/map-data'
 import { formatHour } from './world/places'
@@ -54,22 +55,24 @@ async function draw() {
   const { MapScene } = await import('./render/map-scene')
   if (isGone || !canvas.value) return
   try {
-    const drawn = new MapScene(canvas.value, viewerSettings(settings))
+    const drawn = new MapScene(canvas.value, viewerSettings(settings), openMemory())
     drawn.setMarkersEnabled(settings.labels)
     drawn.onWalkChange = (walking) => (isWalking.value = walking)
     drawn.onContextLost = () => {
-      stop()
+      stop(true)
       graphics.value = 'lost'
     }
     scene.value = drawn
     graphics.value = 'ready'
   } catch {
+    closeMemory()
     graphics.value = 'missing'
   }
 }
 
-function stop() {
+function stop(ranOut = false) {
   const drawn = scene.value
+  if (drawn) closeMemory(ranOut)
   scene.value = null
   isWalking.value = false
   drawn?.dispose()
@@ -275,7 +278,7 @@ function setHour(event: Event) {
         </div>
         <div v-else-if="graphics === 'lost'" class="blocked">
           <h3>The graphics card stopped drawing</h3>
-          <p>That happens after a driver update, sleep, or when memory runs out. A lower quality under View uses less.</p>
+          <p>That happens after a driver update, sleep, or when memory runs out. Drawn again, the map uses half the memory.</p>
           <button type="button" class="button" @click="draw">Draw it again</button>
         </div>
         <div v-else-if="blocked" class="blocked">

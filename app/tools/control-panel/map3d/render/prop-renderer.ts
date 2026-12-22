@@ -74,12 +74,21 @@ export interface PendingContent {
   reveal(): void
 }
 
+/** What one instance takes up: its matrix twice here and once on the GPU, and its culling data. */
+const INSTANCE_BYTES = 250
+
+/** Frees an attribute's array once it is on the GPU. */
+function dropArray(this: THREE.BufferAttribute) {
+  ;(this as { array: THREE.TypedArray | null }).array = null
+}
+
 interface GeometrySet {
   attributes: Record<string, THREE.BufferAttribute>
   submeshes: THREE.BufferGeometry[]
   mesh: MeshData
   radius: number
   center: THREE.Vector3
+  bytes: number
 }
 
 class InstancedBatch {
@@ -314,12 +323,18 @@ export class PropRenderer {
   /** How many batches draw each geometry set. */
   private readonly geometryUsers = new Map<string, number>()
   private dirty = true
+  private geometryBytes = 0
   stats = { instancedBatches: 0, staticGroups: 0, instances: 0, drawn: 0 }
   /** Biome lookup for placements that leave the choice per BiomeVisuals (biome < 0, e.g. level scenes). */
   biomeAt: ((x: number, z: number) => number) | null = null
 
   constructor(private settings: PropSettings) {
     this.group.name = 'Props'
+  }
+
+  /** Bytes the geometry in here takes up, on the GPU and beside it. */
+  get bytes() {
+    return this.geometryBytes + this.stats.instances * INSTANCE_BYTES
   }
 
   setSettings(settings: PropSettings) {
@@ -362,7 +377,12 @@ export class PropRenderer {
       geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(...mesh.boundsCenter), Math.hypot(...mesh.boundsExtent))
       return geometry
     })
+    // Kept here as well as on the GPU: the same arrays build the geometry again after it was unloaded.
+    const arrays = new Set([...Object.values(attributes), ...submeshes.map((g) => g.index!)])
+    const bytes = 2 * [...arrays].reduce((sum, a) => sum + a.array.byteLength, 0)
+    this.geometryBytes += bytes
     set = {
+      bytes,
       attributes,
       submeshes,
       mesh,
@@ -534,6 +554,7 @@ export class PropRenderer {
         }
         this.group.remove(s.object)
         s.object.geometry.dispose()
+        this.geometryBytes -= s.bytes
         s.removed = true
         return false
       })
@@ -550,6 +571,7 @@ export class PropRenderer {
     for (const g of set.submeshes) {
       g.dispose()
     }
+    this.geometryBytes -= set.bytes
     this.geometries.delete(key)
   }
 
@@ -574,6 +596,9 @@ export class PropRenderer {
       geometry.setAttribute('uv1', new THREE.BufferAttribute(g.uv1s, 2))
       geometry.setAttribute('color', new THREE.BufferAttribute(g.colors, 4, true))
       geometry.setIndex(new THREE.BufferAttribute(g.indices, 1))
+      for (const attribute of [...Object.values(geometry.attributes), geometry.index!]) {
+        ;(attribute as THREE.BufferAttribute).onUpload(dropArray)
+      }
       geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(g.sphere[0], g.sphere[1], g.sphere[2]), g.sphere[3])
       const object = new THREE.Mesh(geometry, entry.material)
       object.castShadow = item.castShadows && this.settings.shadows && entry.kind !== 'decal'
@@ -603,6 +628,7 @@ export class PropRenderer {
         bytes: g.positions.byteLength + g.normals.byteLength + g.uvs.byteLength + g.uv1s.byteLength + g.colors.byteLength + g.indices.byteLength,
       }
       this.statics.push(group)
+      this.geometryBytes += group.bytes
       created.push(group)
     }
     this.dirty = true
@@ -723,6 +749,7 @@ export class PropRenderer {
     }
     this.group.clear()
     this.geometries.clear()
+    this.geometryBytes = 0
     this.batches.clear()
     this.batchList = []
     for (const s of this.statics) {

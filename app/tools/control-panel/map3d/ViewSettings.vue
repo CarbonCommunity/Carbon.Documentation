@@ -19,6 +19,8 @@ async function copyTimings() {
 }
 
 onScopeDispose(() => clearTimeout(timer))
+
+const megabytes = (bytes: number) => Math.round(bytes / 1024 / 1024).toLocaleString('en')
 </script>
 
 <template>
@@ -67,7 +69,9 @@ onScopeDispose(() => clearTimeout(timer))
         <div><dt>Slowest frame</dt><dd>{{ stats.worstFrame }} ms</dd></div>
         <div><dt>Draw calls</dt><dd>{{ stats.calls.toLocaleString('en') }}</dd></div>
         <div><dt>Triangles</dt><dd>{{ (stats.triangles / 1e6).toFixed(2) }} million</dd></div>
+        <div><dt>Models and textures</dt><dd>{{ megabytes(stats.memory.used) }} of {{ megabytes(stats.memory.budget) }} MB</dd></div>
       </dl>
+      <p v-if="stats.memory.reach < 1">Memory is short here, so objects appear from closer up.</p>
       <button type="button" class="button small" title="The last 20 seconds, for a bug report" @click="copyTimings">
         <component :is="hasCopied ? Check : Copy" :size="15" /> {{ hasCopied ? 'Copied' : 'Copy frame timings' }}
       </button>
