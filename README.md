@@ -82,3 +82,9 @@ dotnet run --project examples -- C:\rustserver
 ```
 
 A comment above a block says what the code alone doesn't. `examples/Blocks.cs` lists them all.
+
+## Writing a news post
+
+Add a file to `site/news/carbon/` or `site/news/docs/`, with the same frontmatter as [hammer.md](site/news/carbon/hammer.md): `layout: landing`, `title`, `description`, `date`, `author`, `cover` (artwork with a transparent background), `scene` (a screenshot from `site/public/news/scenes`, without `.webp`) and `tags`. The top of the post, the news page and the RSS feed are made from it.
+
+Put the text in `<NewsPost>` and each part in `<NewsSection>`. `<NewsSection scene="jungle">` shows that screenshot behind the part.

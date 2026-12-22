@@ -1,52 +1,173 @@
 <script setup lang="ts">
 import { useData } from 'vitepress'
-import { longDate } from '../lib/news'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { data as posts } from '../../../news/posts.data'
+import NewsMeta from './NewsMeta.vue'
 
-/** Wraps a post: a readable column, the date from the frontmatter, and pictures side by side when they share a paragraph. */
+/** Wraps a post: the top is made from its frontmatter, the rest is the text, in NewsSections. */
 const { frontmatter } = useData()
+const date = computed(() => new Date(frontmatter.value.date).toISOString().slice(0, 10))
+const others = computed(() => posts.filter((post) => post.title !== frontmatter.value.title).slice(0, 3))
+
+const root = ref<HTMLElement>()
+let watcher: IntersectionObserver | undefined
+
+// Videos play on their own while they are on screen, without sound.
+onMounted(() => {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  watcher = new IntersectionObserver(
+    (entries) => {
+      for (const { target, isIntersecting } of entries) {
+        const video = target as HTMLVideoElement
+        if (isIntersecting) video.play().catch(() => {})
+        else video.pause()
+      }
+    },
+    { threshold: 0.5 }
+  )
+  for (const video of root.value!.querySelectorAll('video')) {
+    video.muted = true
+    video.loop = true
+    watcher.observe(video)
+  }
+})
+onBeforeUnmount(() => watcher?.disconnect())
 </script>
 
 <template>
-  <article>
-    <p class="meta"><a class="plain" href="/news/">News</a> <time :datetime="frontmatter.date">{{ longDate(frontmatter.date) }}</time> by {{ frontmatter.author }}</p>
-    <slot />
+  <article ref="root" class="news-post">
+    <header>
+      <img class="behind" :src="`/news/scenes/${frontmatter.scene}.webp`" alt="" width="1920" height="1080" />
+      <img class="art" :src="frontmatter.cover" alt="" width="1200" height="598" />
+      <h1>{{ frontmatter.title }}</h1>
+      <NewsMeta :author="frontmatter.author" :date="date" :tags="frontmatter.tags ?? []" />
+      <p>{{ frontmatter.description }}</p>
+    </header>
+    <div class="prose body"><slot /></div>
+    <nav class="more" aria-label="More news">
+      <h2>More news</h2>
+      <ul>
+        <li v-for="post in others" :key="post.url">
+          <a :href="post.url"><strong>{{ post.title }}</strong><span>{{ post.description }}</span></a>
+        </li>
+      </ul>
+    </nav>
   </article>
 </template>
 
 <style>
-.prose article {
-  max-width: 46rem;
-  margin: 0 auto;
+.news-post > header {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  padding: clamp(24px, 5vw, 72px) 20px clamp(40px, 5vw, 72px);
+  isolation: isolate;
+  text-align: center;
 }
 
-.prose article > .meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  margin: 0 0 14px;
-  color: var(--faint);
-  font-size: 14.5px;
-}
-
-.prose article > .meta a {
-  color: var(--ember);
-}
-
-.prose article video {
+.news-post > header > .behind {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.62;
+  mask-image: linear-gradient(#000 35%, transparent 94%);
+}
+
+.news-post > header > .art {
+  width: min(100%, 760px);
+  height: auto;
+  filter: drop-shadow(0 24px 50px rgb(0 0 0 / 0.6));
+}
+
+.news-post > header > h1 {
+  font-size: clamp(36px, 5.4vw, 76px);
+  font-stretch: 116%;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  text-transform: uppercase;
+}
+
+.news-post > header > .meta {
+  justify-content: center;
+}
+
+.news-post > header > p {
+  max-width: 42rem;
+  color: #d8d2c8;
+  font-size: clamp(18px, 1.6vw, 23px);
+  line-height: 1.5;
+}
+
+.news-post .body h2 {
+  margin-top: 0;
+  font-size: clamp(25px, 2.7vw, 36px);
+  font-stretch: 114%;
+  font-weight: 780;
+  letter-spacing: -0.025em;
+  text-transform: uppercase;
+}
+
+.news-post .body video {
+  width: 100%;
+  height: auto;
   margin-top: 20px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
 
-.prose article p:has(> img + img) {
+.news-post .body p:has(> img + img) {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
 
+.news-post .more {
+  max-width: calc(60rem + 48px);
+  margin: 72px auto 0;
+  padding: 0 24px;
+}
+
+.news-post .more h2 {
+  font-size: 20px;
+}
+
+.news-post .more ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 24px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.news-post .more a {
+  display: block;
+  height: 100%;
+  padding-top: 14px;
+  border-top: 2px solid var(--line-strong);
+}
+
+.news-post .more a:hover {
+  border-color: var(--ember);
+}
+
+.news-post .more strong {
+  display: block;
+  font-size: 18px;
+}
+
+.news-post .more span {
+  color: var(--muted);
+  font-size: 14.5px;
+}
+
 @media (max-width: 560px) {
-  .prose article p:has(> img + img) {
+  .news-post .body p:has(> img + img) {
     grid-template-columns: 1fr;
     gap: 0;
   }

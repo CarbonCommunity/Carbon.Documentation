@@ -6,7 +6,12 @@ export interface NewsItem {
   url: string
   /** Year-month-day */
   date: string
+  author: string
+  tags: string[]
+  /** The artwork, with a transparent background */
   cover: string
+  /** The screenshot behind it, a name from /news/scenes */
+  scene: string
 }
 
 declare const data: NewsItem[]
@@ -20,7 +25,10 @@ export default createContentLoader('news/*/*.md', {
         title: frontmatter.title,
         description: frontmatter.description,
         date: new Date(frontmatter.date).toISOString().slice(0, 10),
+        author: frontmatter.author,
+        tags: frontmatter.tags ?? [],
         cover: frontmatter.cover,
+        scene: frontmatter.scene,
       }))
       .sort((a, b) => b.date.localeCompare(a.date)),
 })

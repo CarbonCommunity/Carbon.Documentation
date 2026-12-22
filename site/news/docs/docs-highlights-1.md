@@ -1,21 +1,25 @@
 ---
-layout: page
-title: What this site can do
+layout: landing
+title: Docs Highlights
 description: The Control Panel, the server browser and the lists that update themselves.
 date: 2025-07-03
 author: Raul
 cover: /news/docs-highlights.webp
+scene: docs-header
+tags: [docs, news, server owners]
 ---
 
 <NewsPost>
-
-# What this site can do
+<NewsSection>
 
 This site is more than pages of text. It has tools that run your server from the browser, and lists that keep themselves up to date.
 
 ::: info From July 2025
 The site was rebuilt since, so the pictures look different from what you see today. The lists of items, entities and Rust's commands moved to [Rustlas](https://rustlas.com/public/items).
 :::
+
+</NewsSection>
+<NewsSection>
 
 ## Run your server from the browser
 
@@ -38,11 +42,17 @@ Hand out permissions, and chat with your players:
 
 ![The chat in the Control Panel](/news/controlp-6-showcase.webp){width=1600 height=956}
 
+</NewsSection>
+<NewsSection>
+
 ## Find a server
 
 The [Server Browser](/tools/server-browser/), by Evora, searches thousands of servers by name, address, map or tag as you type. Filter by region, player count or Rust version, and copy the address to join.
 
 ![The server browser with a search](/news/serverbrowser-showcase.webp){width=1600 height=878}
+
+</NewsSection>
+<NewsSection>
 
 ## Look things up
 
@@ -52,4 +62,5 @@ The [Server Browser](/tools/server-browser/), by Evora, searches thousands of se
 
 New versions of Carbon come with every monthly Rust update, sometimes with another one in between. The [release notes](/references/release-notes/) say what changed.
 
+</NewsSection>
 </NewsPost>

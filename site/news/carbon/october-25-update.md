@@ -1,17 +1,21 @@
 ---
-layout: page
-title: October update
+layout: landing
+title: October Update
 description: Drag and drop in player interfaces, custom vitals, entity scaling, and accounts for the Control Panel.
 date: 2025-10-01
 author: Raul
 cover: /news/october-25-update.webp
+scene: october-header
+tags: [carbon, control, panel, cui, rust, update]
 ---
 
 <NewsPost>
-
-# October update
+<NewsSection>
 
 Facepunch merged several long-awaited changes from the community into Rust, and Carbon supports them from day one. On our side, the Control Panel now has accounts.
+
+</NewsSection>
+<NewsSection scene="wall-cabinet">
 
 ## Drag and drop in interfaces
 
@@ -20,6 +24,9 @@ A panel can be made draggable, and your plugin hears where the player put it. Ku
 <video controls preload="none" poster="/news/draggables-demo.webp" src="/news/draggables-demo.mp4" width="1280" height="720"></video>
 
 You can also rotate any element, thanks to 0xF in [#69](https://github.com/Facepunch/Rust.Community/pull/69). [Interfaces with CUI](/devs/cui) shows how to use both.
+
+</NewsSection>
+<NewsSection>
 
 ## Custom vitals
 
@@ -41,15 +48,24 @@ public int timeLeft;
 
 Carbon has a manager that sends them for you: [Custom vitals](/devs/vitals).
 
+</NewsSection>
+<NewsSection scene="community">
+
 ## Bigger and smaller entities
 
 Set `networkEntityScale` to `true` on an entity, change `transform.localScale` and call `SendNetworkUpdate()`. Players see the new size.
 
 To try it, look at something in the game and type `ent scale 2`. `ent scale 1` puts it back.
 
+</NewsSection>
+<NewsSection>
+
 ## Your own item icons
 
 Put the CRC of a picture from `FileStorage` in `item.itemImageId` and call `item.MarkDirty()`. The item shows it right away.
+
+</NewsSection>
+<NewsSection>
 
 ## Smaller things that now work
 
@@ -57,6 +73,9 @@ Put the CRC of a picture from `FileStorage` in `item.itemImageId` and call `item
 - The drone fee you set is the one players see.
 - Melee weapons can be made impossible to throw.
 - A changed maximum health scales correctly on the player's screen.
+
+</NewsSection>
+<NewsSection scene="spotlight">
 
 ## Accounts for the Control Panel
 
@@ -66,4 +85,5 @@ It is off until you configure it. [Manage it from a browser](/owners/web-panel) 
 
 The full list of changes is in the [release notes](/references/release-notes/) of 2.0.211.
 
+</NewsSection>
 </NewsPost>
