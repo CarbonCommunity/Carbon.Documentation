@@ -385,12 +385,12 @@
 			"paid": false
 		}
 	],
-	"umod": [
+	"oxidemod": [
 		{
 			"name": "NTeleportation",
 			"author": "nivex",
 			"summary": "Multiple teleportation systems for admin and players",
-			"url": "https://umod.org/plugins/nteleportation",
+			"url": "https://oxidemod.com/resources/600707392603836417",
 			"image": "https://oxidemodusercontent.com/818532367468220416/1797893406366/5b67729bb22f6.jpg",
 			"paid": false
 		},
@@ -398,7 +398,7 @@
 			"name": "Admin Radar",
 			"author": "nivex",
 			"summary": "Allows admins to have a radar to help detect cheaters and other entities",
-			"url": "https://umod.org/plugins/admin-radar",
+			"url": "https://oxidemod.com/resources/596428770510524421",
 			"image": "https://oxidemodusercontent.com/818532367468220416/1797893396754/5b7e1bc17d769.png",
 			"paid": false
 		},
@@ -406,7 +406,7 @@
 			"name": "Remover Tool",
 			"author": "Tryhard",
 			"summary": "Building and entity removal tool",
-			"url": "https://umod.org/plugins/remover-tool",
+			"url": "https://oxidemod.com/resources/600708621534908417",
 			"image": "https://oxidemodusercontent.com/916364994807484416/1797893748377/5f69e0b028169.png",
 			"paid": false
 		},
@@ -414,7 +414,7 @@
 			"name": "Copy Paste",
 			"author": "misticos",
 			"summary": "Copy and paste your buildings to save them or move them",
-			"url": "https://umod.org/plugins/copy-paste",
+			"url": "https://oxidemod.com/resources/606344637843132417",
 			"image": "https://oxidemodusercontent.com/602314607953596416/1797893506684/5b7bf4f563837.jpg",
 			"paid": false
 		},
@@ -422,7 +422,7 @@
 			"name": "No Give Notices",
 			"author": "MrBlue",
 			"summary": "Prevents F1 item giving notices from showing in the chat",
-			"url": "https://umod.org/plugins/no-give-notices",
+			"url": "https://oxidemod.com/resources/599646321772220417",
 			"image": "https://oxidemodusercontent.com/1348023657432764416/1797893446348/5ddb370600424.png",
 			"paid": false
 		},
@@ -430,7 +430,7 @@
 			"name": "Better Loot",
 			"author": "MagicServices",
 			"summary": "A complete re-work of the native drop system.",
-			"url": "https://umod.org/plugins/better-loot",
+			"url": "https://oxidemod.com/resources/600707640067772417",
 			"image": "https://oxidemodusercontent.com/1418252710315708416/1797893832154/681cf8ac1ad5b.png",
 			"paid": false
 		},
@@ -438,7 +438,7 @@
 			"name": "Backpacks",
 			"author": "WhiteThunder",
 			"summary": "Allows players to have backpacks that provide them with extra inventory space",
-			"url": "https://umod.org/plugins/backpacks",
+			"url": "https://oxidemod.com/resources/596428778899132425",
 			"image": "https://oxidemodusercontent.com/835352726079164416/1797893684374/5b8b28ea9b4fd.png",
 			"paid": false
 		},
@@ -446,7 +446,7 @@
 			"name": "Furnace Splitter",
 			"author": "FastBurst",
 			"summary": "Splits up ores into equal stacks when you put them into furnaces",
-			"url": "https://umod.org/plugins/furnace-splitter",
+			"url": "https://oxidemod.com/resources/600706306279100417",
 			"image": "https://oxidemodusercontent.com/727836310636220416/1797893632134/5d60230520052.png",
 			"paid": false
 		},
@@ -454,7 +454,7 @@
 			"name": "Instant Craft",
 			"author": "rostov114",
 			"summary": "Allows players to instantly craft items with features",
-			"url": "https://umod.org/plugins/instant-craft",
+			"url": "https://oxidemod.com/resources/600718213908156417",
 			"image": "https://oxidemodusercontent.com/624785830708924416/1797893571656/5bedc9fe1d378.png",
 			"paid": false
 		},
@@ -462,7 +462,7 @@
 			"name": "Admin Utilities",
 			"author": "dFxPhoeniX",
 			"summary": "Admin Utilities is a plugin who have some functionalities like noclip. under terrain and more.",
-			"url": "https://umod.org/plugins/admin-utilities",
+			"url": "https://oxidemod.com/resources/1000995291137724417",
 			"image": "https://oxidemodusercontent.com/998206238361276416/1797893797296/61177aa671888.jpg",
 			"paid": false
 		},
@@ -470,7 +470,7 @@
 			"name": "Zone Manager",
 			"author": "k1lly0u",
 			"summary": "Advanced zone manager for creating in-game zones",
-			"url": "https://umod.org/plugins/zone-manager",
+			"url": "https://oxidemod.com/resources/599689242085052417",
 			"image": "https://oxidemodusercontent.com/588060978841276416/1797893377759/5b63be616ab11.jpg",
 			"paid": false
 		},
@@ -478,7 +478,7 @@
 			"name": "Player Administration",
 			"author": "ThibmoRozier",
 			"summary": "Allows server admins to moderate users using a GUI from within the game",
-			"url": "https://umod.org/plugins/player-administration",
+			"url": "https://oxidemod.com/resources/596428837619388425",
 			"image": "https://oxidemodusercontent.com/612160325551804416/1797893549572/5b57e1e48cf1e.png",
 			"paid": false
 		},
@@ -486,7 +486,7 @@
 			"name": "Death Notes",
 			"author": "MrBlue",
 			"summary": "Broadcasts deaths to chat along with detailed information.",
-			"url": "https://umod.org/plugins/death-notes",
+			"url": "https://oxidemod.com/resources/596428791482044427",
 			"image": "https://oxidemodusercontent.com/1348023657432764416/1797893437440/5c238b58799f7.png",
 			"paid": false
 		},
@@ -494,7 +494,7 @@
 			"name": "Admin Panel",
 			"author": "Mabel",
 			"summary": "A small GUI panel of clickable commands for admins",
-			"url": "https://umod.org/plugins/admin-panel",
+			"url": "https://oxidemod.com/resources/596428770510524425",
 			"image": "https://oxidemodusercontent.com/1018396548269756416/1797893800682/5bf02177a3c53.png",
 			"paid": false
 		},
@@ -502,7 +502,7 @@
 			"name": "Sign Artist",
 			"author": "Whispers88",
 			"summary": "Load custom images to signs from a remote URL",
-			"url": "https://umod.org/plugins/sign-artist",
+			"url": "https://oxidemod.com/resources/600709854660284417",
 			"image": "https://oxidemodusercontent.com/609519717582524416/1797893542728/5b6774e6e22df.jpg",
 			"paid": false
 		},
@@ -510,7 +510,7 @@
 			"name": "Skins",
 			"author": "misticos",
 			"summary": "Change workshop skins of items easily",
-			"url": "https://umod.org/plugins/skins",
+			"url": "https://oxidemod.com/resources/600723913967292417",
 			"image": "https://oxidemodusercontent.com/602314607953596416/1797893504184/5d36d041410f2.png",
 			"paid": false
 		},
@@ -518,7 +518,7 @@
 			"name": "Crafting Controller",
 			"author": "Whispers88",
 			"summary": "Allows you to modify the time spend crafting and which items can be crafted",
-			"url": "https://umod.org/plugins/crafting-controller",
+			"url": "https://oxidemod.com/resources/600706838955708417",
 			"image": "https://oxidemodusercontent.com/609519717582524416/1797893539923/5b6772171d3dc.jpg",
 			"paid": false
 		},
@@ -526,7 +526,7 @@
 			"name": "Human NPC",
 			"author": "Razor",
 			"summary": "Adds interactive human NPCs which can be modded by other plugins",
-			"url": "https://umod.org/plugins/human-npc",
+			"url": "https://oxidemod.com/resources/600706675377852417",
 			"image": "https://oxidemodusercontent.com/602179782051516416/1797893488588/5b6771f03128b.jpg",
 			"paid": false
 		},
@@ -534,7 +534,7 @@
 			"name": "GUI Shop",
 			"author": "OfficeEgg",
 			"summary": "GUI Shop based on Economics, supports NPCs",
-			"url": "https://umod.org/plugins/gui-shop",
+			"url": "https://oxidemod.com/resources/600705278674620417",
 			"image": "https://oxidemodusercontent.com/872137246115516416/1797893734134/5f80fe12851f5.png",
 			"paid": false
 		},
@@ -542,7 +542,7 @@
 			"name": "BGrade",
 			"author": "Ryan",
 			"summary": "Auto update building blocks when placed",
-			"url": "https://umod.org/plugins/bgrade",
+			"url": "https://oxidemod.com/resources/596428774704828417",
 			"image": "https://oxidemodusercontent.com/587985221322428416/1797893369587/5b57e1d5c2c75.png",
 			"paid": false
 		},
@@ -550,7 +550,7 @@
 			"name": "Auto Doors",
 			"author": "bushhy",
 			"summary": "Automatically closes doors behind players after X seconds",
-			"url": "https://umod.org/plugins/auto-doors",
+			"url": "https://oxidemod.com/resources/599648662193852417",
 			"image": "https://oxidemodusercontent.com/706129667557052416/1797893610070/5c4d3c4f674bb.png",
 			"paid": false
 		},
@@ -558,7 +558,7 @@
 			"name": "Blueprint Share",
 			"author": "NomadWarrior",
 			"summary": "Allows players to share blueprints with their clan, team or friends.",
-			"url": "https://umod.org/plugins/blueprint-share",
+			"url": "https://oxidemod.com/resources/700329813345980417",
 			"image": "https://oxidemodusercontent.com/700322758526652416/1797893607014/60dad9e8b4164.png",
 			"paid": false
 		},
@@ -566,7 +566,7 @@
 			"name": "Godmode",
 			"author": "dFxPhoeniX",
 			"summary": "Allows players with permission to be invulerable and god-like",
-			"url": "https://umod.org/plugins/godmode",
+			"url": "https://oxidemod.com/resources/599644698576572417",
 			"image": "https://oxidemodusercontent.com/998206238361276416/1797893795827/64aaf73ce1d8e.png",
 			"paid": false
 		},
@@ -574,7 +574,7 @@
 			"name": "Vehicle License",
 			"author": "Mabel",
 			"summary": "Allows players to buy, spawn and recall: Boat, RHIB, Sedan, HotAirBalloon, MiniCopter, CH47, etc.",
-			"url": "https://umod.org/plugins/vehicle-license",
+			"url": "https://oxidemod.com/resources/626420044793532417",
 			"image": "https://oxidemodusercontent.com/1018396548269756416/1797893800710/5c76dd174773c.png",
 			"paid": false
 		}

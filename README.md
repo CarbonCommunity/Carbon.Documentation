@@ -38,7 +38,7 @@ It runs on [Nuxt](https://nuxt.com). `npm run host` is `dev` for other devices i
 ```bash
 npm run sync -- ../Carbon data     # from a Carbon checkout, needs the .NET 11 SDK
 node scripts/sync-live.mjs         # hooks, releases and release notes from api.carbonmod.gg
-node scripts/sync-plugins.mjs      # plugins from Codefling and uMod, for the carousel
+node scripts/sync-plugins.mjs      # plugins from Codefling and OxideMod, for the carousel
 npm run commits                    # history of Carbon's repositories, for the commits page
 ```
 
@@ -78,7 +78,7 @@ Start the server with `carbon.sh`.
 | `<EditionPicker />`, `<EditionTable />` | Questions that end in an edition, and the full comparison |
 | `<StartScript />` | Fills in a start script |
 | `<GrantBuilder />` | Turns choices into permission commands |
-| `<PluginShowcase />` | A carousel of random plugins from Codefling and uMod |
+| `<PluginShowcase />` | A carousel of random plugins from Codefling and OxideMod |
 | `<CarbonFolder />` | What's in the `carbon` folder |
 | `<TroubleFinder />` | Finds the entry for a pasted console line. Reads the `###` headings around it. |
 

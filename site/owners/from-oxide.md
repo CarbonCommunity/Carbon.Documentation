@@ -19,7 +19,7 @@ It can’t run Oxide plugins and copies nothing over. Take [Carbon + Oxide or Mi
 
 ### Stop whatever installs Oxide
 
-Many panels and start scripts put Oxide back on every start. Turn that off first: look for a setting called Oxide, uMod or modding framework, or for a download line in your script. [Hosting](/owners/hosting) has more on panels.
+Many panels and start scripts put Oxide back on every start. Turn that off first: look for a setting called Oxide, OxideMod, uMod or modding framework, or for a download line in your script. [Hosting](/owners/hosting) has more on panels.
 
 ### Stop the server and make a copy
 

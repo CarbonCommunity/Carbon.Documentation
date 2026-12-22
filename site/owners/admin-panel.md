@@ -58,7 +58,7 @@ The **Plugins** tab lists what is on your server and what you can get from [Code
 
 <For edition="carbon">
 
-uMod is there too, switched off. Open the gear at the top right and untick **Disable external vendor (Plugins tab)**.
+OxideMod (formerly uMod) is there too, switched off. Open the gear at the top right and untick **Disable external vendor (Plugins tab)**.
 
 </For>
 

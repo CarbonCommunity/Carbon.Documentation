@@ -2,7 +2,7 @@
 import { nextTick, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
 import { ArrowLeft, ArrowRight, Shuffle } from '@lucide/vue'
 
-/** A few random plugins from Codefling and uMod. data/plugins.json is written by scripts/sync-plugins.mjs. */
+/** A few random plugins from Codefling and OxideMod. data/plugins.json is written by scripts/sync-plugins.mjs. */
 interface Plugin {
   name: string
   author: string
@@ -12,11 +12,11 @@ interface Plugin {
   paid: boolean
 }
 
-type Card = Plugin & { source: 'Codefling' | 'uMod' }
+type Card = Plugin & { source: 'Codefling' | 'OxideMod' }
 
 const PER_SOURCE = 5
 
-let known: { codefling: Plugin[]; umod: Plugin[] } | undefined
+let known: { codefling: Plugin[]; oxidemod: Plugin[] } | undefined
 const cards = shallowRef<Card[]>([])
 const failed = ref(false)
 const broken = ref(new Set<string>())
@@ -31,10 +31,10 @@ function pick(list: Plugin[]) {
 
 async function shuffle() {
   if (!known) return
-  const umod = pick(known.umod)
+  const oxidemod = pick(known.oxidemod)
   cards.value = pick(known.codefling).flatMap((plugin, index) => [
     { ...plugin, source: 'Codefling' as const },
-    ...(umod[index] ? [{ ...umod[index], source: 'uMod' as const }] : []),
+    ...(oxidemod[index] ? [{ ...oxidemod[index], source: 'OxideMod' as const }] : []),
   ])
   await nextTick()
   track.value?.scrollTo({ left: 0, behavior: 'instant' })
@@ -77,7 +77,7 @@ onMounted(async () => {
     <ul ref="track" @scroll.passive="measure">
       <li v-for="card in cards" :key="card.url">
         <a class="plain" :href="card.url" target="_blank" rel="noopener">
-          <span class="picture" :class="{ icon: card.source === 'uMod' }">
+          <span class="picture" :class="{ icon: card.source === 'OxideMod' }">
             <span v-if="broken.has(card.image)" class="letter" aria-hidden="true">{{ card.name[0] }}</span>
             <img v-else :src="card.image" alt="" loading="lazy" referrerpolicy="no-referrer" @error="broken.add(card.image)" />
           </span>
@@ -176,7 +176,7 @@ onMounted(async () => {
   object-fit: cover;
 }
 
-/* uMod has small square icons. */
+/* OxideMod has small square icons. */
 .picture.icon img {
   width: 72px;
   height: 72px;

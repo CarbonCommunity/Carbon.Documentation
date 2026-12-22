@@ -6,7 +6,7 @@ import { EDITIONS, prefs, type Edition } from '../lib/prefs'
 type Plugins = 'any' | 'vanilla' | 'unsure'
 
 const PLUGINS: { value: Plugins; label: string; note: string }[] = [
-  { value: 'any', label: 'Plugins I download or already have', note: 'From uMod, Codefling, a friend, your old Oxide server.' },
+  { value: 'any', label: 'Plugins I download or already have', note: 'From OxideMod, Codefling, a friend, your old Oxide server.' },
   { value: 'vanilla', label: 'Only plugins written for Carbon Vanilla', note: 'The author says so, or their class is a VanillaPlugin.' },
   { value: 'unsure', label: 'I don’t know yet', note: 'Then keep every door open.' },
 ]

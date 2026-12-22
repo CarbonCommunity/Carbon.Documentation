@@ -1,4 +1,4 @@
-// Saves a selection of plugins from Codefling and uMod into data/plugins.json, for the carousel on
+// Saves a selection of plugins from Codefling and OxideMod into data/plugins.json, for the carousel on
 // "Add your first plugin". Codefling doesn't let browsers of other sites read its list, so it's read here.
 import { readFile, writeFile } from 'node:fs/promises'
 
@@ -55,13 +55,14 @@ async function codefling() {
   return [...select(all.filter((x) => x.paid)), ...select(all.filter((x) => !x.paid))]
 }
 
-async function umod() {
+// uMod became OxideMod. OxideMod's own API needs a key, but the old search still answers without one.
+async function oxidemod() {
   const all = []
   for (let page = 1; page <= 8; page++) {
     const { data } = await get(`https://umod.org/plugins/search.json?query=&page=${page}&sort=downloads&sortdir=desc&categories=rust`)
     all.push(...data)
   }
-  return select(
+  const plugins = select(
     all
       .filter((x) => !x.tags_all?.split(',').includes('api'))
       .filter((x) => x.url?.startsWith('https://umod.org/plugins/') && x.icon_url?.startsWith('https://'))
@@ -76,12 +77,21 @@ async function umod() {
         downloads: x.downloads,
       }))
   )
+  for (const plugin of plugins) plugin.url = await newAddress(plugin.url)
+  return plugins.filter((x) => x.url)
 }
 
-const plugins = { codefling: await codefling(), umod: await umod() }
+/** The old address of a plugin leads to its page on OxideMod. */
+async function newAddress(url) {
+  const response = await fetch(url, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(30_000), headers: { 'User-Agent': 'carbonmod.gg-sync' } })
+  const address = response.headers.get('location')
+  return address?.startsWith('https://oxidemod.com/resources/') ? address : undefined
+}
+
+const plugins = { codefling: await codefling(), oxidemod: await oxidemod() }
 for (const [source, list] of Object.entries(plugins)) {
   if (list.length < 10) throw new Error(`Only ${list.length} plugins from ${source}, that can't be right`)
 }
 
 await writeFile(new URL('../data/plugins.json', import.meta.url), JSON.stringify(plugins, null, '\t') + '\n')
-console.log(`${plugins.codefling.length} plugins from Codefling, ${plugins.umod.length} from uMod`)
+console.log(`${plugins.codefling.length} plugins from Codefling, ${plugins.oxidemod.length} from OxideMod`)
