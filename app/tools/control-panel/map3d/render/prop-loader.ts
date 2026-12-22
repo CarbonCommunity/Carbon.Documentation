@@ -143,7 +143,12 @@ function meshBytes(mesh: MeshData) {
 }
 
 const meshKeysOf = (template: TemplateData) => [...new Set(template.items.map((i) => i.mesh))]
-const materialKeysOf = (template: TemplateData) => [...new Set(template.items.flatMap((i) => i.materials).filter((k): k is string => !!k))]
+/** Materials of the items that show (a visibilityMask): the other biomes' and coarser LODs' textures stay unread. */
+const materialKeysOf = ({ items }: TemplateData, visible: Uint8Array) => {
+  const shown = new Set<RenderItem>()
+  visible.forEach((v, i) => v && shown.add(items[i % items.length]))
+  return [...new Set([...shown].flatMap((i) => i.materials).filter((k): k is string => !!k))]
+}
 
 /**
  * Streams prefab content from the asset workers into the prop renderer as the camera comes near it,
@@ -951,7 +956,8 @@ export class PropLoader implements PathResources {
     }
     const template = group.template
     const meshKeys = meshKeysOf(template)
-    const materialKeys = materialKeysOf(template)
+    const visible = this.props.visibilityMask(template, chunk.placements)
+    const materialKeys = materialKeysOf(template, visible)
     const learning = meshKeys.some((k) => !this.meshRadius.has(k))
     if (learning) {
       group.busy = true
@@ -996,7 +1002,7 @@ export class PropLoader implements PathResources {
       }
       let result
       try {
-        result = await this.client.merge(this.mergeRequest(template, meshKeys, materials, chunk.placements))
+        result = await this.client.merge(this.mergeRequest(template, meshKeys, materials, chunk.placements, visible))
         meshKeys.forEach((key, i) => {
           if (!this.meshRadius.has(key)) {
             this.meshRadius.set(key, result!.radii[i])
@@ -1050,7 +1056,7 @@ export class PropLoader implements PathResources {
     return content
   }
 
-  private mergeRequest(template: TemplateData, meshKeys: string[], materials: Map<string, MaterialEntry | null>, placements: Placement[]): MergeRequest {
+  private mergeRequest(template: TemplateData, meshKeys: string[], materials: Map<string, MaterialEntry | null>, placements: Placement[], visible: Uint8Array): MergeRequest {
     const meshIndex = new Map(meshKeys.map((k, i) => [k, i]))
     const matrices = new Float32Array(placements.length * 16)
     placements.forEach((p, i) => matrices.set(p.matrix, i * 16))
@@ -1068,7 +1074,7 @@ export class PropLoader implements PathResources {
       })),
       meshKeys,
       placements: matrices,
-      visible: this.props.visibilityMask(template, placements),
+      visible,
       materials: [...materials].filter(([, entry]) => !!entry).map(([key]) => key),
     }
   }

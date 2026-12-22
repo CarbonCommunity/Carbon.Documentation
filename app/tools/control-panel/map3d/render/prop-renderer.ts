@@ -411,7 +411,7 @@ export class PropRenderer {
     return this.settings.maxDistance
   }
 
-  private itemVisibleIn(item: RenderItem, biome: number, variants: Set<number>, placementMatrix: THREE.Matrix4) {
+  private itemVisibleIn(item: RenderItem, biome: number, placementMatrix: THREE.Matrix4) {
     if (item.biome === 0) {
       return true
     }
@@ -419,22 +419,19 @@ export class PropRenderer {
       tmpVec.fromArray(item.biomeCenter).applyMatrix4(placementMatrix)
       biome = this.biomeAt?.(tmpVec.x, tmpVec.z) ?? 2
     }
-    // BiomeVisuals: the instance's biome if the prefab has that variant, temperate otherwise.
-    const chosen = variants.has(biome) ? biome : variants.has(2) ? 2 : [...variants][0]
-    return item.biome === chosen
+    return (item.biome & biome) !== 0
   }
 
   /** placements × items: 1 where the item shows for that placement (BiomeVisuals variants). */
   visibilityMask(template: TemplateData, placements: Placement[]) {
     indexLodChains(template)
-    const variants = new Set(template.items.map((i) => i.biome).filter((b) => b !== 0))
     const items = template.items
     const mask = new Uint8Array(placements.length * items.length)
     const instanceMatrix = new THREE.Matrix4()
     placements.forEach((placement, p) => {
       instanceMatrix.fromArray(placement.matrix as number[])
       for (let i = 0; i < items.length; i++) {
-        mask[p * items.length + i] = isFinest(items[i]) && this.itemVisibleIn(items[i], placement.biome, variants, instanceMatrix) ? 1 : 0
+        mask[p * items.length + i] = isFinest(items[i]) && this.itemVisibleIn(items[i], placement.biome, instanceMatrix) ? 1 : 0
       }
     })
     return mask
@@ -453,7 +450,6 @@ export class PropRenderer {
   /** Repeated prefabs: one instanced batch per mesh × submesh × material × LOD band. owner can take them out again. */
   addInstanced(template: TemplateData, meshes: Map<string, MeshData | null>, materials: Map<string, MaterialEntry | null>, placements: Placement[], owner: number): PendingContent {
     indexLodChains(template)
-    const variants = new Set(template.items.map((i) => i.biome).filter((b) => b !== 0))
     const instanceMatrix = new THREE.Matrix4()
     const itemMatrix = new THREE.Matrix4()
     const hlodCenter = new THREE.Vector3()
@@ -489,7 +485,7 @@ export class PropRenderer {
         touched.add(batch)
         for (const placement of placements) {
           instanceMatrix.fromArray(placement.matrix as number[])
-          if (!this.itemVisibleIn(item, placement.biome, variants, instanceMatrix)) {
+          if (!this.itemVisibleIn(item, placement.biome, instanceMatrix)) {
             continue
           }
           tmpMatrix.multiplyMatrices(instanceMatrix, itemMatrix)

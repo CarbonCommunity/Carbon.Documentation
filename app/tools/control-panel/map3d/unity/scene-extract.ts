@@ -20,7 +20,7 @@ export interface RenderItem {
   lodChain: number
   /** Point LOD distances are measured from, in template space. */
   lodCenter: [number, number, number]
-  /** BiomeVisuals variant this belongs to (TerrainBiome bit), 0 = shown in every biome. */
+  /** TerrainBiome bits this is shown in (BiomeVisuals), 0 = shown in every biome. */
   biome: number
   /** Where the owning BiomeVisuals samples the biome map, in template space. */
   biomeCenter: [number, number, number]
@@ -86,6 +86,9 @@ const BIOME_FIELDS: [string, number][] = [
   ['Tundra', 4],
   ['Arctic', 8],
 ]
+const BIOME_TEMPERATE = 2
+/** BiomeVisuals has no jungle field: the jungle gets the temperate variant. */
+const BIOME_JUNGLE = 16
 
 type Mat4 = Float64Array
 
@@ -206,7 +209,7 @@ export async function extractHierarchy(db: AssetDatabase, file: SerializedFile, 
     return info ? { info, data: await file.read(info) } : null
   }
 
-  const visit = async (transformInfo: ObjectInfo, parent: Mat4, biome: number, biomeCenter: [number, number, number], isRoot: boolean) => {
+  const visit = async (transformInfo: ObjectInfo, parent: Mat4, biome: number, biomeCenter: [number, number, number], isRoot: boolean, dormant: boolean) => {
     if (transformInfo.classID === CLASS_RECTTRANSFORM) {
       return // UI
     }
@@ -214,8 +217,16 @@ export async function extractHierarchy(db: AssetDatabase, file: SerializedFile, 
     const go = await readLocal(transform.m_GameObject)
     // Asset scenes store every prefab root disabled; only the hierarchy below it counts.
     const ignoreActive = isRoot && !options.keepRootTransform
-    if (!go || go.info.classID !== CLASS_GAMEOBJECT || (!go.data.m_IsActive && !ignoreActive)) {
+    if (!go || go.info.classID !== CLASS_GAMEOBJECT) {
       return
+    }
+    // BiomeVisuals turns its variants on and off itself, so most are stored disabled.
+    const variant = biomeVariants.get(go.info.pathID)
+    if (!go.data.m_IsActive && !ignoreActive) {
+      if (!variant) {
+        return
+      }
+      dormant = true
     }
     if (isRoot && options.skipRootNames?.has(go.data.m_Name)) {
       return
@@ -223,9 +234,11 @@ export async function extractHierarchy(db: AssetDatabase, file: SerializedFile, 
 
     const local = mat4FromTRS(transform.m_LocalPosition, transform.m_LocalRotation, transform.m_LocalScale)
     const matrix = isRoot && !options.keepRootTransform ? mat4Identity() : mat4Multiply(parent, local)
-    const variant = biomeVariants.get(go.info.pathID)
     if (variant) {
-      biome = variant.biome
+      biome = biome === 0 ? variant.biome : biome & variant.biome
+      if (biome === 0) {
+        return // A variant inside a variant of other biomes never shows.
+      }
       biomeCenter = variant.center
     }
 
@@ -252,7 +265,8 @@ export async function extractHierarchy(db: AssetDatabase, file: SerializedFile, 
         case CLASS_SPHERECOLLIDER:
         case CLASS_CAPSULECOLLIDER:
         case CLASS_MESHCOLLIDER: {
-          if (!SOLID_LAYERS.has(go.data.m_Layer ?? 0)) {
+          // Colliders and nested prefabs carry no biome: only the variants enabled in the asset add theirs.
+          if (dormant || !SOLID_LAYERS.has(go.data.m_Layer ?? 0)) {
             break
           }
           const c = await file.read(info)
@@ -334,7 +348,9 @@ export async function extractHierarchy(db: AssetDatabase, file: SerializedFile, 
               for (const [field, bit] of BIOME_FIELDS) {
                 const target: PPtr | undefined = mb[field]
                 if (target && target.m_FileID === 0 && target.m_PathID !== 0n) {
-                  biomeVariants.set(target.m_PathID, { biome: bit, center: position })
+                  // Biomes often share a variant: one road for everything but the arctic.
+                  const shared = biomeVariants.get(target.m_PathID)?.biome ?? 0
+                  biomeVariants.set(target.m_PathID, { biome: shared | bit | (bit === BIOME_TEMPERATE ? BIOME_JUNGLE : 0), center: position })
                 }
               }
               break
@@ -347,7 +363,7 @@ export async function extractHierarchy(db: AssetDatabase, file: SerializedFile, 
               break
             default:
               // Entities whose visuals live in a separate prefab (TreeEntity, BushEntity…).
-              if (script.endsWith('Entity')) {
+              if (!dormant && script.endsWith('Entity')) {
                 const mb = await file.read(info)
                 const guid = mb.prefab?.guid
                 if (typeof guid === 'string' && guid.length > 0) {
@@ -365,14 +381,14 @@ export async function extractHierarchy(db: AssetDatabase, file: SerializedFile, 
     for (const child of transform.m_Children ?? []) {
       const info = child.m_FileID === 0 ? file.getObject(child.m_PathID) : undefined
       if (info && (info.classID === CLASS_TRANSFORM || info.classID === CLASS_RECTTRANSFORM)) {
-        await visit(info, matrix, biome, biomeCenter, false)
+        await visit(info, matrix, biome, biomeCenter, false, dormant)
       }
     }
   }
 
   const origin: [number, number, number] = [0, 0, 0]
   for (const root of roots) {
-    await visit(root, mat4Identity(), 0, origin, true)
+    await visit(root, mat4Identity(), 0, origin, true, false)
   }
 
   // Unity LODGroups: convert screen-relative heights into distances for the assumed FOV.
