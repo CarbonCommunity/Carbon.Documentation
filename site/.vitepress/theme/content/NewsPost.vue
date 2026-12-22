@@ -3,6 +3,7 @@ import { useData } from 'vitepress'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { data as posts } from '../../../news/posts.data'
 import NewsMeta from './NewsMeta.vue'
+import PhotoViewer from './PhotoViewer.vue'
 
 /** Wraps a post: the top is made from its frontmatter, the rest is the text, in NewsSections. */
 const { frontmatter } = useData()
@@ -10,7 +11,31 @@ const date = computed(() => new Date(frontmatter.value.date).toISOString().slice
 const others = computed(() => posts.filter((post) => post.title !== frontmatter.value.title).slice(0, 3))
 
 const root = ref<HTMLElement>()
+const viewer = ref<InstanceType<typeof PhotoViewer>>()
 let watcher: IntersectionObserver | undefined
+
+/** The photos in the text. Not the ones behind it, and not ones that are links. */
+function photoOf(target: EventTarget | null) {
+  const image = (target as HTMLElement).closest<HTMLImageElement>('.column img')
+  return image && !image.closest('a') ? image : undefined
+}
+
+function openPhoto(event: Event) {
+  const image = photoOf(event.target)
+  if (!image) return
+  event.preventDefault()
+  viewer.value!.open(image)
+}
+
+// The photos come from Markdown, so what makes them work with a keyboard is added here.
+onMounted(() => {
+  for (const image of root.value!.querySelectorAll<HTMLImageElement>('.column img')) {
+    if (!photoOf(image)) continue
+    image.tabIndex = 0
+    image.setAttribute('role', 'button')
+    image.setAttribute('aria-label', `Open photo: ${image.alt}`)
+  }
+})
 
 // Videos play on their own while they are on screen, without sound.
 onMounted(() => {
@@ -43,7 +68,7 @@ onBeforeUnmount(() => watcher?.disconnect())
       <NewsMeta :author="frontmatter.author" :date="date" :tags="frontmatter.tags ?? []" />
       <p>{{ frontmatter.description }}</p>
     </header>
-    <div class="prose body"><slot /></div>
+    <div class="prose body" @click="openPhoto" @keydown.enter="openPhoto" @keydown.space="openPhoto"><slot /></div>
     <nav class="more" aria-label="More news">
       <h2>More news</h2>
       <ul>
@@ -52,6 +77,7 @@ onBeforeUnmount(() => watcher?.disconnect())
         </li>
       </ul>
     </nav>
+    <PhotoViewer ref="viewer" />
   </article>
 </template>
 
@@ -110,6 +136,10 @@ onBeforeUnmount(() => watcher?.disconnect())
   font-weight: 780;
   letter-spacing: -0.025em;
   text-transform: uppercase;
+}
+
+.news-post .column img[role='button'] {
+  cursor: zoom-in;
 }
 
 .news-post .body video {
