@@ -89,18 +89,22 @@ onBeforeUnmount(() => watcher?.disconnect())
   gap: 18px;
   padding: clamp(24px, 5vw, 72px) 20px clamp(40px, 5vw, 72px);
   isolation: isolate;
+  overflow: hidden;
   text-align: center;
 }
 
 .news-post > header > .behind {
   position: absolute;
-  inset: 0;
+  /* Past the edges, where the blur would fade out. */
+  inset: -48px;
   z-index: -1;
-  width: 100%;
-  height: 100%;
+  width: calc(100% + 96px);
+  height: calc(100% + 96px);
+  max-width: none;
   object-fit: cover;
+  filter: blur(14px);
   opacity: 0.62;
-  mask-image: linear-gradient(#000 35%, transparent 94%);
+  mask-image: linear-gradient(#000 35%, transparent 90%);
 }
 
 .news-post > header > .art {

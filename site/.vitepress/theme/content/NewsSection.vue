@@ -25,18 +25,20 @@ defineProps<{ scene?: string }>()
 /* prose styles pictures in the text. This one isn't. */
 .news-section > img.behind {
   position: absolute;
-  inset: 0;
+  /* Past the edges, where the blur would fade out. */
+  inset: -48px;
   z-index: -1;
-  width: 100%;
-  height: 100%;
+  width: calc(100% + 96px);
+  height: calc(100% + 96px);
+  max-width: none;
   margin: 0;
   border: 0;
   border-radius: 0;
   object-fit: cover;
   object-position: center 30%;
-  filter: saturate(0.55);
+  filter: blur(16px) saturate(0.55);
   opacity: 0.42;
-  mask-image: linear-gradient(transparent, #000 160px, #000 calc(100% - 160px), transparent);
+  mask-image: linear-gradient(transparent, transparent 48px, #000 208px, #000 calc(100% - 208px), transparent calc(100% - 48px));
 }
 
 .column {
