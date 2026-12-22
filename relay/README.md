@@ -1,6 +1,6 @@
 # Carbon’s relay
 
-Connects the [Control Panel](https://carbonmod.gg/tools/control-panel/) to a server that has no open port and no certificate. The server and the browser both connect out to it, and it passes on what they send. It is a Cloudflare Worker at `relay.carbonmod.gg` with one Durable Object per server.
+Connects the [Control Panel](https://carbonmod.gg/tools/control-panel/) to a server that has no open port and no certificate. The server and the browser both connect out to it, and it passes on what they send. It is a Cloudflare Worker at `carbon-relay.carbon-relay.workers.dev` with one Durable Object per server.
 
 ## Who holds what
 
@@ -33,7 +33,9 @@ Set `Relay.Address` to `ws://127.0.0.1:8787` in the server’s config, and start
 
 ## Deploy
 
-`.github/workflows/relay.yml` does it when something in this folder changes on `main`, once the repository has the secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Make the token in Cloudflare from the template “Edit Cloudflare Workers”, for this account and only the zone carbonmod.gg. The first deploy makes the DNS record and the certificate for `relay.carbonmod.gg`, so that name can’t have a record yet.
+`.github/workflows/relay.yml` does it when something in this folder changes on `main`, once the repository has the secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The relay runs on its own Cloudflare account, not the one carbonmod.gg is on. Make the token there, from the template “Edit Cloudflare Workers”.
+
+The address is built into Carbon, and servers keep using it until they update. Never change the account’s `workers.dev` name, and keep this address running even if the relay gets another one.
 
 A deploy disconnects everyone for a moment. Servers and panels come back by themselves.
 
@@ -50,4 +52,4 @@ A deploy disconnects everyone for a moment. Servers and panels come back by them
 
 An IPv6 address counts as its whole /64.
 
-Cloudflare’s free plan allows 100,000 requests a day for the whole account, and 20 messages count as one. When they are used up, the relay stops until midnight UTC. Requests that get refused count too, so these limits can’t stop someone who wants to use them up. A rate limiting rule in Cloudflare for `relay.carbonmod.gg` stops the simple ways, and the paid plan the rest.
+Cloudflare’s free plan allows 100,000 requests a day for the whole account, and 20 messages count as one. When they are used up, the relay stops until midnight UTC. Requests that get refused count too, so these limits can’t stop someone who wants to use them up. The paid plan raises the limit. Rate limiting rules only work on a domain of your own, not on `workers.dev`.

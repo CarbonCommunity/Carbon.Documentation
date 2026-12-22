@@ -34971,7 +34971,7 @@
 				"kind": "field",
 				"name": "Relay",
 				"signature": "public RelayConfig Relay",
-				"summary": "Reaching the panel through carbonmod.gg instead of a port.",
+				"summary": "Reaching the panel through a relay instead of a port.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
 				"line": 97
 			},
@@ -35331,7 +35331,7 @@
 		"kind": "class",
 		"declaration": "public class PanelConfig",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-		"line": 130,
+		"line": 137,
 		"members": [
 			{
 				"kind": "field",
@@ -35339,7 +35339,7 @@
 				"signature": "public float MapImageScale",
 				"summary": "Resolution of the map image, 0.1 to 1. Lower is smaller and loads faster.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 133
+				"line": 140
 			}
 		]
 	},
@@ -35776,15 +35776,15 @@
 				"signature": "public bool Enabled",
 				"summary": "Connects out to the relay, so the panel works without an open port. What goes through it is encrypted, the relay can't read it.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 123
+				"line": 125
 			},
 			{
 				"kind": "field",
 				"name": "Address",
 				"signature": "public string Address",
-				"summary": "Address of the relay.",
+				"summary": "Address of a relay you run yourself. Empty uses Carbon's.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 125
+				"line": 127
 			},
 			{
 				"kind": "field",
@@ -35792,7 +35792,7 @@
 				"signature": "public string Key",
 				"summary": "Secret key the server's ID is made from. Carbon fills it in. Empty it to get a new ID.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 127
+				"line": 129
 			}
 		]
 	},
@@ -35807,42 +35807,42 @@
 			"BridgeServer"
 		],
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-		"line": 136,
+		"line": 143,
 		"members": [
 			{
 				"kind": "method",
 				"name": "OnServerConnected",
 				"signature": "public override void OnServerConnected()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 138
+				"line": 145
 			},
 			{
 				"kind": "method",
 				"name": "OnPasswordValidate",
 				"signature": "public override bool OnPasswordValidate(string password)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 144
+				"line": 151
 			},
 			{
 				"kind": "method",
 				"name": "OnSocketValidate",
 				"signature": "public override bool OnSocketValidate(IWebSocketConnection socket)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 149
+				"line": 156
 			},
 			{
 				"kind": "method",
 				"name": "OnBridgeConnection",
 				"signature": "public override void OnBridgeConnection(BridgeConnection connection)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 154
+				"line": 161
 			},
 			{
 				"kind": "method",
 				"name": "OnBridgeDisconnection",
 				"signature": "public override void OnBridgeDisconnection(BridgeConnection connection)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 163
+				"line": 170
 			}
 		]
 	},
@@ -35927,42 +35927,42 @@
 			"BridgeMessages"
 		],
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-		"line": 168,
+		"line": 175,
 		"members": [
 			{
 				"kind": "property",
 				"name": "ShouldPool",
 				"signature": "public override bool ShouldPool { get; }",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 170
+				"line": 177
 			},
 			{
 				"kind": "method",
 				"name": "OnCommand",
 				"signature": "protected override void OnCommand(BridgeRead read)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 172
+				"line": 179
 			},
 			{
 				"kind": "method",
 				"name": "OnCustom",
 				"signature": "protected override void OnCustom(BridgeRead read)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 177
+				"line": 184
 			},
 			{
 				"kind": "method",
 				"name": "OnRpc",
 				"signature": "protected override void OnRpc(BridgeRead read)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 182
+				"line": 189
 			},
 			{
 				"kind": "method",
 				"name": "OnUnhandled",
 				"signature": "protected override void OnUnhandled(BridgeRead read)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 187
+				"line": 194
 			}
 		]
 	},

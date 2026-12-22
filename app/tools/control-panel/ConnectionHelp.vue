@@ -26,7 +26,7 @@ const warnings = computed(() => warningsFor(props.saved))
       </li>
       <li>The ID is the same as the one you typed.</li>
       <li>The password is the one in <code>carbon/config.webpanel.json</code>. Upper and lower case count.</li>
-      <li>The server can open connections to <code>relay.carbonmod.gg</code> on port 443.</li>
+      <li>The server can open connections to <code>carbon-relay.carbon-relay.workers.dev</code> on port 443.</li>
       <li>Carbon is new enough to have the relay. If it doesn’t know the command above, update it.</li>
     </ol>
     <ol v-else-if="saved.Bridge">

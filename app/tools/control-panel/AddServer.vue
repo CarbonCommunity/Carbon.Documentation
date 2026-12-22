@@ -74,7 +74,7 @@ onUnmounted(cancel)
         <button type="button" :aria-pressed="target.Relay" @click="target.Relay = true">Through the relay</button>
         <button type="button" :aria-pressed="!target.Relay" @click="target.Relay = false">Directly</button>
       </div>
-      <p v-if="target.Relay">The server connects out to carbonmod.gg and so does this page. You don’t need an open port or a certificate. What they send each other is encrypted, and the relay can’t read it.</p>
+      <p v-if="target.Relay">The server connects out to Carbon’s relay and so does this page. You don’t need an open port or a certificate. What they send each other is encrypted, and the relay can’t read it.</p>
       <p v-else>This page connects to a port on your server. The port has to be open, and a page on https can only do it when the server has a certificate.</p>
       <p>Run these two in the server console.<template v-if="!target.Relay"> Any free port works.</template></p>
       <div v-for="command in commands" :key="command" class="command">

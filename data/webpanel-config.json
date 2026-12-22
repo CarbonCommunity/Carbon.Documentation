@@ -61,7 +61,7 @@
 	{
 		"key": "Relay",
 		"type": "RelayConfig",
-		"summary": "Reaching the panel through carbonmod.gg instead of a port.",
+		"summary": "Reaching the panel through a relay instead of a port.",
 		"fields": [
 			{
 				"key": "Enabled",
@@ -72,8 +72,8 @@
 			{
 				"key": "Address",
 				"type": "string",
-				"summary": "Address of the relay.",
-				"default": "wss://relay.carbonmod.gg"
+				"summary": "Address of a relay you run yourself. Empty uses Carbon's.",
+				"default": ""
 			},
 			{
 				"key": "Key",
@@ -84,7 +84,7 @@
 		],
 		"default": {
 			"Enabled": false,
-			"Address": "wss://relay.carbonmod.gg",
+			"Address": "",
 			"Key": ""
 		}
 	},
