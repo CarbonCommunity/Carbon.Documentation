@@ -1,0 +1,280 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-padding-top: calc(var(--bar) + 24px);
+  scrollbar-color: var(--line-strong) transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 16px/1.65 var(--font);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-stretch: 110%;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+p,
+ul,
+ol,
+dl,
+figure,
+blockquote,
+pre {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+code,
+kbd,
+pre,
+samp {
+  font-family: var(--mono);
+  font-feature-settings: 'calt' 0;
+}
+
+img,
+svg,
+video {
+  display: block;
+  max-width: 100%;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ember);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+::selection {
+  background: var(--ember-deep);
+  color: #fff;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- Shared controls ---------- */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--raised);
+  font-size: 15px;
+  font-weight: 560;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+
+.button:hover:not(:disabled) {
+  border-color: var(--faint);
+}
+
+.button.primary {
+  border-color: transparent;
+  background: var(--ember-deep);
+  color: #fff;
+}
+
+.button.primary:hover:not(:disabled) {
+  background: #dc4029;
+}
+
+.button.quiet {
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+
+.button.quiet:hover:not(:disabled) {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.button.danger {
+  color: var(--bad);
+}
+
+.button.small {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 13.5px;
+}
+
+.field {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  font-size: 15px;
+}
+
+.field::placeholder {
+  color: var(--faint);
+}
+
+.field:focus {
+  outline: none;
+  border-color: var(--ember);
+}
+
+/* A row of choices where one is active. */
+.segments {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-sunken);
+}
+
+.segments > button,
+.segments > a {
+  padding: 5px 12px;
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 540;
+  line-height: 1.5;
+  white-space: nowrap;
+  transition:
+    color 0.15s,
+    background 0.15s;
+}
+
+.segments > :hover {
+  color: var(--text);
+}
+
+.segments > [aria-pressed='true'],
+.segments > [aria-selected='true'],
+.segments > [aria-checked='true'],
+.segments > [aria-current] {
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 540;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+
+.tag.good {
+  border-color: rgb(127 191 122 / 0.35);
+  color: var(--good);
+}
+
+.tag.warn {
+  border-color: rgb(224 171 79 / 0.35);
+  color: var(--warn);
+}
+
+.tag.bad {
+  border-color: rgb(239 107 98 / 0.35);
+  color: var(--bad);
+}
+
+.tag.ember {
+  border-color: var(--ember-line);
+  color: var(--ember);
+}
+
+/* ---------- Content for one setup or audience ----------
+   Every variant is in the page. The attributes on <html> pick what shows,
+   so nothing jumps while the page loads. */
+
+html[data-os='windows'] .for-linux,
+html[data-os='linux'] .for-windows,
+html[data-edition='carbon'] .for-vanilla:not(.for-carbon),
+html[data-edition='carbon'] .for-minimal:not(.for-carbon),
+html[data-edition='vanilla'] .for-carbon:not(.for-vanilla),
+html[data-edition='vanilla'] .for-minimal:not(.for-vanilla),
+html[data-edition='minimal'] .for-carbon:not(.for-minimal),
+html[data-edition='minimal'] .for-vanilla:not(.for-minimal),
+html[data-audience='owner'] .for-developer,
+html[data-audience='developer'] .for-owner {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

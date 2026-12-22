@@ -1,0 +1,152 @@
+<script setup lang="ts">
+import { Content, useData, useRoute } from 'vitepress'
+import { computed, defineAsyncComponent, onMounted, watch } from 'vue'
+import { audienceOf, prefs, startPrefs } from './lib/prefs'
+import { listenForPalette, palette } from './lib/palette'
+import Home from './home/Home.vue'
+import NotFound from './shell/NotFound.vue'
+import Outline from './shell/Outline.vue'
+import PageFoot from './shell/PageFoot.vue'
+import Sidebar from './shell/Sidebar.vue'
+import SiteFoot from './shell/SiteFoot.vue'
+import TopBar from './shell/TopBar.vue'
+
+const Palette = defineAsyncComponent(() => import('./shell/Palette.vue'))
+
+const { frontmatter, page } = useData()
+const route = useRoute()
+
+/**
+ * doc:  sidebar, text and outline. The default.
+ * wide: sidebar and a wide column, for reference lists.
+ * page: one centered column without a sidebar.
+ * app:  a tool that fills the window.
+ */
+const layout = computed(() => (page.value.isNotFound ? 'missing' : ((frontmatter.value.layout as string | undefined) ?? 'doc')))
+
+onMounted(() => {
+  startPrefs()
+  listenForPalette()
+  watch(
+    () => route.path,
+    (path) => (prefs.audience = audienceOf(path) ?? prefs.audience)
+  )
+})
+</script>
+
+<template>
+  <a class="skip" href="#content">Skip to content</a>
+  <TopBar />
+
+  <main v-if="layout === 'app'" id="content" class="app"><Content /></main>
+  <main v-else-if="layout === 'missing'" id="content"><NotFound /></main>
+  <main v-else-if="layout === 'home'" id="content"><Home /></main>
+  <main v-else-if="layout === 'page'" id="content" class="page prose"><Content /></main>
+
+  <div v-else class="frame" :class="layout">
+    <aside class="left"><Sidebar /></aside>
+    <main id="content" class="middle">
+      <Content class="prose" />
+      <PageFoot />
+    </main>
+    <aside v-if="layout === 'doc'" class="right"><Outline :key="route.path" /></aside>
+  </div>
+
+  <SiteFoot v-if="layout !== 'app'" />
+  <Palette v-if="palette.isLoaded" />
+</template>
+
+<style scoped>
+.skip {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  padding: 10px 16px;
+  border-radius: var(--radius);
+  background: var(--ember-deep);
+  color: #fff;
+  transform: translateY(-200%);
+}
+
+.skip:focus {
+  transform: none;
+}
+
+.frame {
+  display: grid;
+  grid-template-columns: var(--sidebar) minmax(0, 1fr) var(--outline);
+  gap: 56px;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.frame.wide {
+  grid-template-columns: var(--sidebar) minmax(0, 1fr);
+}
+
+.left,
+.right {
+  position: sticky;
+  top: var(--bar);
+  height: calc(100dvh - var(--bar));
+}
+
+.left > *,
+.right > * {
+  height: 100%;
+}
+
+.left {
+  border-right: 1px solid var(--line);
+}
+
+.middle {
+  max-width: var(--measure);
+  padding: 44px 0 0;
+}
+
+.wide .middle {
+  max-width: none;
+}
+
+.page {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 56px 24px 0;
+}
+
+.app {
+  height: calc(100dvh - var(--bar));
+  overflow: auto;
+}
+
+@media (max-width: 1200px) {
+  .frame {
+    grid-template-columns: var(--sidebar) minmax(0, 1fr);
+    gap: 44px;
+  }
+
+  .right {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .frame,
+  .frame.wide {
+    display: block;
+    padding: 0 20px;
+  }
+
+  .left {
+    display: none;
+  }
+
+  .middle {
+    max-width: none;
+    padding-top: 28px;
+  }
+}
+</style>

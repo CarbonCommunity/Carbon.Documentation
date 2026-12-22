@@ -1,0 +1,28 @@
+{
+  "name": "carbonmod.gg",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vitepress dev site",
+    "build": "vitepress build site",
+    "preview": "vitepress preview site",
+    "check": "vue-tsc --noEmit",
+    "sync": "dotnet run --project sync --"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0",
+    "vitepress": "^1.6.4",
+    "vue-tsc": "^3.0.0"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "^5.0.0",
+    "@fontsource-variable/jetbrains-mono": "^5.0.0",
+    "@lucide/vue": "^1.0.0",
+    "minisearch": "^7.2.0",
+    "vue": "^3.5.0"
+  }
+}

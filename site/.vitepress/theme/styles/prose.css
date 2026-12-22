@@ -1,0 +1,212 @@
+.prose {
+  font-size: 16.5px;
+  line-height: 1.7;
+}
+
+.prose > div > *:first-child {
+  margin-top: 0;
+}
+
+.prose h1 {
+  font-size: clamp(30px, 4.5vw, 40px);
+  font-weight: 680;
+  letter-spacing: -0.022em;
+}
+
+.prose h1 + p {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 19px;
+  line-height: 1.55;
+}
+
+.prose h2 {
+  margin-top: 56px;
+  font-size: 25px;
+}
+
+.prose h3 {
+  margin-top: 36px;
+  font-size: 19px;
+}
+
+.prose h4 {
+  margin-top: 28px;
+  font-size: 16.5px;
+}
+
+.prose :is(h1, h2, h3, h4) .header-anchor {
+  float: left;
+  margin-left: -0.85em;
+  padding-right: 0.2em;
+  color: var(--ember);
+  font-weight: 400;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.prose :is(h1, h2, h3, h4):hover .header-anchor,
+.prose .header-anchor:focus {
+  opacity: 1;
+}
+
+.prose p,
+.prose ul,
+.prose ol,
+.prose dl {
+  margin-top: 16px;
+}
+
+.prose :is(ul, ol) {
+  padding-left: 22px;
+}
+
+.prose li + li {
+  margin-top: 6px;
+}
+
+.prose li > :is(ul, ol, p) {
+  margin-top: 6px;
+}
+
+.prose li::marker {
+  color: var(--faint);
+}
+
+.prose :is(p, li, td, dd, .custom-block) a:not(.plain, .button) {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--ember);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  transition: color 0.15s;
+}
+
+.prose :is(p, li, td, dd, .custom-block) a:not(.plain, .button):hover {
+  color: var(--ember-hover);
+}
+
+.prose strong {
+  font-weight: 650;
+}
+
+.prose hr {
+  margin: 48px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.prose blockquote {
+  margin-top: 16px;
+  padding-left: 16px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--muted);
+}
+
+.prose img {
+  margin-top: 20px;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.prose :not(pre) > code {
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: var(--raised);
+  font-size: 0.865em;
+  overflow-wrap: anywhere;
+}
+
+.prose kbd,
+kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  background: var(--surface);
+  font-size: 12px;
+}
+
+/* ---------- Tables ---------- */
+
+.prose table {
+  display: block;
+  width: 100%;
+  margin-top: 20px;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.prose th {
+  padding: 8px 16px 8px 0;
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 560;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.prose td {
+  padding: 10px 16px 10px 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.prose td:first-child code {
+  overflow-wrap: normal;
+}
+
+/* ---------- Notes ---------- */
+
+.prose .custom-block {
+  margin-top: 24px;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--tone, var(--line-strong));
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--surface);
+  font-size: 15.5px;
+  line-height: 1.6;
+}
+
+.prose .custom-block > :first-child {
+  margin-top: 0;
+}
+
+.prose .custom-block > * + * {
+  margin-top: 8px;
+}
+
+.prose .custom-block-title {
+  font-weight: 650;
+}
+
+.prose .custom-block.tip {
+  --tone: var(--good);
+}
+
+.prose .custom-block.info {
+  --tone: var(--info);
+}
+
+.prose .custom-block.warning {
+  --tone: var(--warn);
+}
+
+.prose .custom-block.danger {
+  --tone: var(--bad);
+}
+
+.prose details.custom-block {
+  border-left-width: 1px;
+  border-radius: var(--radius);
+}
+
+.prose details.custom-block summary {
+  font-weight: 600;
+  cursor: pointer;
+}

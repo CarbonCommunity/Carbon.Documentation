@@ -1,0 +1,178 @@
+[
+	{
+		"tag": "production_build",
+		"version": "2.0.273",
+		"date": 1797641878,
+		"protocol": "2026.12.03.1",
+		"files": [
+			"Carbon.Linux.Minimal.tar.gz",
+			"Carbon.Linux.Release.tar.gz",
+			"Carbon.Windows.Minimal.zip",
+			"Carbon.Windows.Release.zip"
+		]
+	},
+	{
+		"tag": "edge_build",
+		"version": "3.1.1338",
+		"date": 1797943170,
+		"protocol": "2027.01.07.0",
+		"files": [
+			"Carbon.Linux.Debug.tar.gz",
+			"Carbon.Linux.Debug.Vanilla.tar.gz",
+			"Carbon.Linux.Minimal.tar.gz",
+			"Carbon.Linux.Minimal.Vanilla.tar.gz",
+			"Carbon.Windows.Debug.Vanilla.zip",
+			"Carbon.Windows.Debug.zip",
+			"Carbon.Windows.Minimal.Vanilla.zip",
+			"Carbon.Windows.Minimal.zip"
+		]
+	},
+	{
+		"tag": "experimental_build",
+		"version": "2.9.117",
+		"date": 1793902394,
+		"protocol": "2026.11.05.0",
+		"files": [
+			"Carbon.Linux.Debug.tar.gz",
+			"Carbon.Linux.Minimal.tar.gz",
+			"Carbon.Linux.Release.tar.gz",
+			"Carbon.Windows.Debug.zip",
+			"Carbon.Windows.Minimal.zip",
+			"Carbon.Windows.Release.zip"
+		]
+	},
+	{
+		"tag": "rustbeta_staging_build",
+		"version": "3.3.1589",
+		"date": 1797902111,
+		"protocol": "2027.01.07.0",
+		"files": [
+			"Carbon.Linux.Debug.tar.gz",
+			"Carbon.Linux.Debug.Vanilla.tar.gz",
+			"Carbon.Linux.Minimal.tar.gz",
+			"Carbon.Linux.Minimal.Vanilla.tar.gz",
+			"Carbon.Windows.Debug.Vanilla.zip",
+			"Carbon.Windows.Debug.zip",
+			"Carbon.Windows.Minimal.Vanilla.zip",
+			"Carbon.Windows.Minimal.zip"
+		]
+	},
+	{
+		"tag": "rustbeta_release_build",
+		"version": "3.4.357",
+		"date": 1797781861,
+		"protocol": "2027.01.07.0",
+		"files": [
+			"Carbon.Linux.Debug.tar.gz",
+			"Carbon.Linux.Debug.Vanilla.tar.gz",
+			"Carbon.Linux.Minimal.tar.gz",
+			"Carbon.Linux.Minimal.Vanilla.tar.gz",
+			"Carbon.Linux.Release.tar.gz",
+			"Carbon.Linux.Release.Vanilla.tar.gz",
+			"Carbon.Windows.Debug.Vanilla.zip",
+			"Carbon.Windows.Debug.zip",
+			"Carbon.Windows.Minimal.Vanilla.zip",
+			"Carbon.Windows.Minimal.zip",
+			"Carbon.Windows.Release.Vanilla.zip",
+			"Carbon.Windows.Release.zip"
+		]
+	},
+	{
+		"tag": "rustbeta_aux01_build",
+		"version": "2.5.510",
+		"date": 1789470361,
+		"protocol": "0.0.1.0-aux01",
+		"files": [
+			"Carbon.Linux.Debug.tar.gz",
+			"Carbon.Linux.Minimal.tar.gz",
+			"Carbon.Windows.Debug.zip",
+			"Carbon.Windows.Minimal.zip"
+		]
+	},
+	{
+		"tag": "rustbeta_aux02_build",
+		"version": "2.6.512",
+		"date": 1779275502,
+		"protocol": "0.0.1.0-aux02",
+		"files": [
+			"Carbon.Linux.Debug.tar.gz",
+			"Carbon.Linux.Minimal.tar.gz",
+			"Carbon.Windows.Debug.zip",
+			"Carbon.Windows.Minimal.zip"
+		]
+	},
+	{
+		"tag": "rustbeta_aux03_build",
+		"version": "2.7.224",
+		"date": 1784581578,
+		"protocol": "0.0.1.0-aux03",
+		"files": [
+			"Carbon.Linux.Debug.tar.gz",
+			"Carbon.Linux.Minimal.tar.gz",
+			"Carbon.Windows.Debug.zip",
+			"Carbon.Windows.Minimal.zip"
+		]
+	},
+	{
+		"tag": "profiler_build",
+		"version": "2.8.147",
+		"date": 1796085518,
+		"protocol": null,
+		"files": [
+			"Carbon.Linux.Profiler.tar.gz",
+			"Carbon.Windows.Profiler.zip"
+		]
+	},
+	{
+		"tag": "edge_ferrite_build",
+		"version": "3.1.1338",
+		"date": 1797943170,
+		"protocol": "2027.01.07.0",
+		"files": [
+			"Carbon.Linux.Debug.Ferrite.tar.gz",
+			"Carbon.Linux.Debug.Ferrite.Vanilla.tar.gz",
+			"Carbon.Linux.Minimal.Ferrite.tar.gz",
+			"Carbon.Linux.Minimal.Ferrite.Vanilla.tar.gz",
+			"Carbon.Windows.Debug.Ferrite.Vanilla.zip",
+			"Carbon.Windows.Debug.Ferrite.zip",
+			"Carbon.Windows.Minimal.Ferrite.Vanilla.zip",
+			"Carbon.Windows.Minimal.Ferrite.zip"
+		]
+	},
+	{
+		"tag": "rustbeta_staging_ferrite_build",
+		"version": "3.3.1589",
+		"date": 1797902111,
+		"protocol": "2027.01.07.0",
+		"files": [
+			"Carbon.Linux.Debug.Ferrite.tar.gz",
+			"Carbon.Linux.Debug.Ferrite.Vanilla.tar.gz",
+			"Carbon.Linux.Minimal.Ferrite.tar.gz",
+			"Carbon.Linux.Minimal.Ferrite.Vanilla.tar.gz",
+			"Carbon.Windows.Debug.Ferrite.Vanilla.zip",
+			"Carbon.Windows.Debug.Ferrite.zip",
+			"Carbon.Windows.Minimal.Ferrite.Vanilla.zip",
+			"Carbon.Windows.Minimal.Ferrite.zip"
+		]
+	},
+	{
+		"tag": "rustbeta_release_ferrite_build",
+		"version": "3.4.357",
+		"date": 1797781861,
+		"protocol": "2027.01.07.0",
+		"files": [
+			"Carbon.Linux.Debug.Ferrite.tar.gz",
+			"Carbon.Linux.Debug.Ferrite.Vanilla.tar.gz",
+			"Carbon.Linux.Minimal.Ferrite.tar.gz",
+			"Carbon.Linux.Minimal.Ferrite.Vanilla.tar.gz",
+			"Carbon.Linux.Release.Ferrite.tar.gz",
+			"Carbon.Linux.Release.Ferrite.Vanilla.tar.gz",
+			"Carbon.Windows.Debug.Ferrite.Vanilla.zip",
+			"Carbon.Windows.Debug.Ferrite.zip",
+			"Carbon.Windows.Minimal.Ferrite.Vanilla.zip",
+			"Carbon.Windows.Minimal.Ferrite.zip",
+			"Carbon.Windows.Release.Ferrite.Vanilla.zip",
+			"Carbon.Windows.Release.Ferrite.zip"
+		]
+	}
+]

@@ -1,0 +1,42 @@
+:root {
+  color-scheme: dark;
+
+  --bg: #141312;
+  --bg-sunken: #0f0e0e;
+  --surface: #1b1a18;
+  --raised: #242220;
+  --line: #2d2a28;
+  --line-strong: #423e3a;
+
+  --text: #ece8e2;
+  --muted: #aaa39a;
+  --faint: #8c857c;
+
+  --ember: #ff5b38;
+  --ember-hover: #ff7455;
+  --ember-deep: #cb3520;
+  --ember-tint: rgb(255 91 56 / 0.1);
+  --ember-line: rgb(255 91 56 / 0.35);
+
+  --good: #7fbf7a;
+  --warn: #e0ab4f;
+  --bad: #ef6b62;
+  --info: #7fa9c9;
+
+  /* One color for each edition, used wherever editions are compared. */
+  --edition-carbon: var(--ember);
+  --edition-vanilla: #e6d3a8;
+  --edition-minimal: #8fb0bd;
+
+  --font: 'Archivo Variable', system-ui, sans-serif;
+  --mono: 'JetBrains Mono Variable', ui-monospace, Consolas, monospace;
+
+  --radius: 4px;
+  --radius-large: 8px;
+  --bar: 60px;
+  --sidebar: 272px;
+  --outline: 216px;
+  --measure: 46rem;
+
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
