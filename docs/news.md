@@ -1,7 +1,7 @@
 ---
 layout: home
 title: News
-description: A variety of blog posts for Carbon and the docs website, as well as tutorials. Stay tuned for more!
+description: Carbon news, update announcements and docs highlights.
 ---
 
 <script setup lang="ts">

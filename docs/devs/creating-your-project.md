@@ -1,138 +1,125 @@
+---
+title: Creating Your Project
+description: Set up an IDE project that knows about Rust and Carbon, so you get autocomplete and build errors while you write plugins.
+---
+
 <script setup lang="ts">
 import CarbonButton from '@/components/CarbonButton.vue'
-import { BedIcon, CloudDownloadIcon, DatabaseIcon, DownloadIcon, FilePenIcon, FilePlusIcon, FolderPlusIcon, PlayIcon, PowerIcon, ScrollTextIcon, SnailIcon } from 'lucide-vue-next'
+import { CloudDownloadIcon, DatabaseIcon, FilePenIcon, FilePlusIcon, PackageIcon, PowerIcon } from 'lucide-vue-next'
 </script>
 
 # <DatabaseIcon class="carbon-icon" /> Creating Your Project
 
-This section will guide you through creating your project and linking it to a local development server.
+This page shows you how to make a C# project that references Rust and Carbon. Do this once, after you have a [local server](/devs/local-server-hosting) running.
 
-A local server ensures you have the latest DLLs for both Rust and Carbon.
+Carbon compiles plugins itself, from the `.cs` files in `carbon/plugins`. The IDE project is only there to give you autocomplete, navigation and error checking.
 
-:::tabs
-== Template
-You can download the Visual Studio 2022 project template for Carbon below. This acts as a self-contained server and
-development environment for Carbon plugins.
+## Quick start
 
-### **Features:**
+1. Install [Visual Studio](https://visualstudio.microsoft.com/) with the ".NET desktop development" workload, or [JetBrains Rider](https://www.jetbrains.com/rider/).
+2. In your server's `carbon/config.json`, set `"DeveloperMode": true`.
+3. Restart the server once. Carbon now writes publicized Rust assemblies to `carbon/developer/patched_assemblies`.
+4. Create a new folder for your project, for example `C:\RustDev\MyPlugins`.
+5. In that folder, create `MyPlugins.csproj` with this content. Change the path to point at your server folder:
 
-- Batch file to download
-  the [Carbon QuickStart Repository](https://github.com/CarbonCommunity/Carbon.QuickStart/tree/main/win)
-- Preconfigured `.csproj` file pointing to `Carbon.targets`
-- Self-contained local server within the project folder
+   ```xml
+   <Project Sdk="Microsoft.NET.Sdk">
+     <Import Project="C:\RustDev\server\Carbon.targets" />
 
-<CarbonButton href="https://cdn.carbonmod.gg/TemplateProject.zip" text="TemplateProject.zip" :icon="CloudDownloadIcon" external/> 
-== Instructions
-1. Download `TemplateProject.zip` and move it to:
-   `%USERPROFILE%\Documents\Visual Studio 2022\Templates\ProjectTemplates\`
-2. Open Visual Studio 2022 → `Create a new project` → search `carbon` → select `Carbon Template`
-3. Set project `Name` and `Location`, check `Place solution and project in the same directory`, then click `Create`
-4. Run `Rust/Download_Quickstart.bat` followed by `update_edge.bat` – wait for each to complete
-5. Edit and run `run.bat`
-6. Restart Visual Studio after the server boots
+     <PropertyGroup>
+       <TargetFramework>net48</TargetFramework>
+       <LangVersion>latest</LangVersion>
+     </PropertyGroup>
+   </Project>
+   ```
+
+6. Open the `.csproj` in your IDE and add a `.cs` file. Continue with [Creating your first plugin](/devs/creating-your-first-plugin).
+
+## <FilePenIcon class="carbon-icon" /> Turn on developer mode
+
+Developer mode makes Carbon save copies of the Rust assemblies it patches. These copies are "publicized": private members are made public, the same way Carbon sees them when it compiles your plugin. Your IDE needs them to match what Carbon allows.
+
+You can turn it on in two ways:
+
+- Set `"DeveloperMode": true` in `carbon/config.json`.
+- Run `c.developermode true` in the server console. This saves the config for you.
+
+Carbon writes the files at startup, so restart the server after you turn it on.
+
+## <FilePlusIcon class="carbon-icon" /> What Carbon.targets does
+
+Every Carbon release puts a `Carbon.targets` file in the server's root folder. When your project imports it, it:
+
+- References every DLL in `RustDedicated_Data/Managed`.
+- References the publicized copies in `carbon/developer/patched_assemblies`.
+- References Carbon's DLLs from `carbon/managed`: `Carbon.dll`, `Carbon.Common.dll`, `Carbon.SDK.dll`, `Carbon.Startup.dll`, `Carbon.Profiler.dll`, `Carbon.Test.dll`, `Carbon.UniTask.dll` and `Carbon.Proxy.dll`.
+- Adds Carbon's compiler polyfills analyzer, if present, so newer C# features work on .NET Framework 4.8.
+- Turns off the default .NET standard library, so you compile against Rust's own `mscorlib`.
+- Sets `RustServerRootPath` to the server folder, which you can use in your own build steps.
+
+All references are set to not copy into your build output.
+
+::: info Carbon 3.0
+In 3.0, `Carbon.targets` also detects Ferrite (.NET 11) servers and switches to their folders, and references optional packages in `carbon/managed/packages`, such as `Carbon.Oxide`. [Learn more](/devs/project/carbon-3-migration)
 :::
 
-## <CloudDownloadIcon class="carbon-icon" /> Choosing an IDE
+## Copy plugins to the server on build
 
-For optimal development, install either:
-
-- [**Visual Studio 2022**](https://visualstudio.microsoft.com/vs/)
-- [**Rider**](https://www.jetbrains.com/rider/)
-
-:::tip Visual Studio 2022
-This tutorial assumes you're using **VS2022**
-:::
-
-## <FolderPlusIcon class="carbon-icon" /> Step 1: Create Your Directory Structure
-
-Create a base directory (e.g., `F:\RustModding`) with two subfolders:
-
-1. `Carbon Server` – Contains server files
-2. `Plugin Dev` – For plugin development
-
-:::danger Important
-**Windows has a 256-character path limit.**  
-Keep folders close to your root directory to avoid issues.
-:::
-
-## <DownloadIcon class="carbon-icon" /> Step 2: Download the Carbon QuickStart Files
-
-Download from the [Carbon QuickStart Repository](https://github.com/CarbonCommunity/Carbon.QuickStart/tree/main/win) and
-place contents in `Carbon Server`.
-
-:::info Installation Guide
-See [Installation Instructions](/devs/local-server-hosting) for server setup details.
-:::
-
-## <ScrollTextIcon class="carbon-icon" /> Step 3: Update Carbon
-
-Run the `update_edge.bat` file inside the Carbon Server folder. This will download the latest files required for Carbon
-to function.
-
-:::tip Branch Selection
-For specific branches, run corresponding update files:
-
-- `update_production.bat`
-- `update_preview.bat`
-- `update_edge.bat`
-- `update_rustbeta_staging.bat`
-
-:::
-
-## <FilePenIcon class="carbon-icon" /> Step 4: Configure the Server
-
-Edit `run.bat` to modify server settings like name and ports.
-
-:::danger Default Password
-Make sure you change your password to something unique.
-
-If your password is the default password, your **RCon** will not work.
-:::
-
-## <PlayIcon class="carbon-icon" /> Step 5: Start the Server
-
-Run `run.bat` and wait for the server to fully boot.
-
-## <FilePenIcon class="carbon-icon" /> Step 6: Enable Developer Mode
-
-1. Navigate to `<root>/carbon/config.json`
-2. Set `DeveloperMode` to `true`
-
-:::info DLL Management
-Developer Mode saves patched DLLs to `carbon/developer/patched_assemblies/` for plugin development. These are referenced
-by `Carbon.targets`.
-:::
-
-## <FilePlusIcon class="carbon-icon" /> Step 7: Create Plugin Project
-
-When prompted to choose a framework, select `.NET Framework 4.8` and proceed with the project creation.
-
-## <FilePenIcon class="carbon-icon" /> Step 8: Modify the Project File
-
-Inside your newly created project, locate the `.csproj` file. Open it in a text editor and add the following line on the
-second line of the file:
+Carbon only loads plugins from `carbon/plugins`. To copy your files there every time you build, add this to your `.csproj`, inside `<Project>`:
 
 ```xml
-<Import Project="<root>/Carbon.targets"/>
+<Target Name="CopyPluginsToServer" AfterTargets="Build">
+  <ItemGroup>
+    <PluginFiles Include="*.cs" />
+  </ItemGroup>
+  <Copy SourceFiles="@(PluginFiles)" DestinationFolder="$(RustServerRootPath)carbon/plugins" SkipUnchangedFiles="true" />
+</Target>
 ```
 
-This ensures that your project has access to the necessary Carbon assemblies. Save the file once done.
+Carbon watches the `carbon/plugins` folder and reloads a plugin when its file changes.
 
-## <PowerIcon class="carbon-icon" /> Step 9: Restart Your IDE
+::: tip One plugin per file
+Carbon expects one plugin class per `.cs` file, and the class name must match the file name. Keep each plugin in its own file in the project root.
+:::
 
-To apply the changes, close and reopen your IDE.
+## <PackageIcon class="carbon-icon" /> NuGet package (optional)
 
----
+Carbon is also published on NuGet as [`Carbon.Community`](https://www.nuget.org/packages/Carbon.Community). It contains `Carbon.Common.dll`, `Carbon.SDK.dll`, `Carbon.Profiler.dll` and `Carbon.Test.dll` for .NET Framework 4.8.
 
-Once you've completed these steps, your development environment will be fully set up, and you’ll have everything needed
-to start creating plugins for Carbon.
+The package does **not** include the Rust assemblies. For plugin work, `Carbon.targets` is the better choice. Use the package when you build a library or run CI without a Rust server.
 
-🎉 Happy Coding! 🚀
+```xml
+<ItemGroup>
+  <PackageReference Include="Carbon.Community" Version="*" />
+</ItemGroup>
+```
 
-<p>
-  <SnailIcon class="carbon-icon" /> Snail for good luck!
-</p>
+## <CloudDownloadIcon class="carbon-icon" /> Visual Studio template (optional)
 
-<p>
-  <BedIcon class="carbon-icon" /> bed
-</p>
+There is a Visual Studio project template that sets up the project and a local server in one folder.
+
+<CarbonButton href="https://cdn.carbonmod.gg/TemplateProject.zip" text="TemplateProject.zip" :icon="CloudDownloadIcon" external/>
+
+1. Move `TemplateProject.zip` (do not extract it) to `%USERPROFILE%\Documents\Visual Studio 2022\Templates\ProjectTemplates\`.
+2. In Visual Studio, choose **Create a new project**, search for `carbon`, and pick **Carbon Template**.
+3. Set the name and location, tick **Place solution and project in the same directory**, and click **Create**.
+4. In the new project, run `Rust/Download_Quickstart.bat`, then the `update_*.bat` script for the branch you want.
+5. Edit and run `run.bat`.
+6. Restart Visual Studio after the server has booted once.
+
+## <PowerIcon class="carbon-icon" /> Troubleshooting
+
+| Problem | Fix |
+| --- | --- |
+| Rust types like `BasePlayer` are red. | Check the `Import` path points to the real `Carbon.targets`, then reload the project. |
+| Private Rust members show errors. | Turn on developer mode and restart the server, so `patched_assemblies` exists. |
+| References are missing after a Rust or Carbon update. | Restart the server, then restart your IDE. |
+| Build fails with many `System` errors. | Make sure `TargetFramework` is `net48`. |
+| Files fail to load or install. | Move your server and project closer to the drive root. Windows has a 260-character path limit. |
+
+## Related
+
+- [Local server hosting](/devs/local-server-hosting)
+- [Creating your first plugin](/devs/creating-your-first-plugin)
+- [Plugin basics](/devs/plugin-basics)
+- [Conditionals](/devs/features/conditionals)

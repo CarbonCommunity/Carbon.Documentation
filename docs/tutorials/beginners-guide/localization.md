@@ -1,6 +1,6 @@
 ---
 title: Localization
-description: Learn to create customizable, multi-language, messages for your plugins.
+description: Put your plugin's chat messages in lang files so server owners can edit them and players see their own language.
 header: https://files.facepunch.com/Alistair/128/04/2025/3P09/jungleupdate_jungleruins_22.jpg
 date: 2025-07-05T13:42:51.509Z
 tags:
@@ -24,219 +24,150 @@ collectionid: 3
 <NewsSectionTitle text="Introduction" author="bubbafett5611"/>
 <NewsSection marginless>
 
-When you release plugins to the public, it is a good idea to have the plugin support localization. Luckily, supporting message customization and multiple languages is extremely easy to do!
+Localization means keeping your plugin's messages in separate lang files instead of hard-coding them. Server owners can then reword or translate them, and each player sees messages in their own game language when a translation exists.
 
-In this tutorial, we will cover how to create lang files for your plugin and how to support localization in your plugin.
+This tutorial shows how to register messages, send them to players, and fill in values like player names.
 
-:::warning
-This tutorial assumes you know the following:
-- How to create basic Carbon or Oxide plugins
-- Basic C# syntax and structure (classes, methods, fields)
-- How to run and test your plugin on a Rust server
+:::warning Before you start
+This tutorial assumes you can create and load a basic plugin and know basic C#. If not, start with [Creating your First Plugin](/tutorials/beginners-guide/first-plugin).
 :::
 
 </NewsSection>
 
-<NewsSectionSubtitle text="What are Lang Files?"/>
+<NewsSectionSubtitle text="What are lang files?"/>
 <NewsSection marginless>
 
-Lang files are JSON files created by both Carbon and Oxide to allow plugins to support multiple languages in their messages to users. This allows for greater customization and accessability.
+A lang file is a JSON file of message keys and texts. There is one file per plugin, per language:
 
-At their core, each lang JSON is just a dictionary of strings that allow you to lookup a specific message key and return in the correct language for the user it is sending the message to using their Rust Client language settings.
+| Framework | Location |
+| --- | --- |
+| Carbon | `carbon/lang/<language>/YourPlugin.json` |
+| Oxide | `oxide/lang/<language>/YourPlugin.json` |
 
-Lang also supports string replacement, allowing you to send users dynamic messages.
+`<language>` is a language code such as `en`, `es` or `de`. For example, `carbon/lang/en/HelloThere.json` looks like this:
 
-**Example:**
 ```json
 {
-  "cooldown_player": "You're cooled down. Please wait {0}.",
-  "unknown_chat_cmd_1": "<color=orange>Unknown command:</color> {0}",
-  "unknown_chat_cmd_2": "<color=orange>Unknown command:</color> {0}\n<size=12s>Suggesting: {1}</size>",
-  "unknown_chat_cmd_separator_1": ", ",
-  "unknown_chat_cmd_separator_2": " or ",
-  "no_perm": "You don't have any of the required permissions to run this command.",
-  "no_group": "You aren't in any of the required groups to run this command.",
-  "no_auth": "You don't have the minimum auth level [{0}] required to execute this command [your level: {1}]."
+  "Hello": "Hello there!",
+  "NoPerm": "You do not have permission to use this command.",
+  "Welcome": "Welcome to the server, {0}!"
 }
 ```
 
-</NewsSection>
-<NewsSectionSubtitle text="Creating Lang Files!"/>
-<NewsSection marginless>
-
-When a plugin loads, it calls the method `LoadDefaultMessages()` from the `Plugin` class. So, to create our first lang files we have to override this method with our own. Since lang relies on dictionaries, we need to make sure we are using `System.Collections.Generic` to make them available to us.
-
-In order to actually register the messages with the framework we need to use `lang.RegisterMessages()` which will take our dictionary and create a lang file for the selected language from it. So in my example, I'm going to create a simple `Hello` message that will greet a player when they use a chat command. I'm also going to make sure I select the language I am registering, in this case I am using `"en"`.
-
-```cs:line-numbers
-using System.Collections.Generic;
-
-    protected override void LoadDefaultMessages()
-    {
-        lang.RegisterMessages(new Dictionary<string, string>
-        {
-            ["Hello"] = "Hello there!",
-        }, this, "en");
-    }
-```
-
-Now, already we can use this message without much effort! I generally create a helper method for sending localized chat messages, so lets go through that now.
-
-So first, I'll create a new method called `LangMessage()` that takes a `BasePlayer` and a `string` for the message key.
-
-Inside that method, I'm using to use a method from BasePlayer called `ChatMessage()` to send the message to the player's chat.
-
-```cs:line-numbers
-using System.Collections.Generic;
-
-    protected override void LoadDefaultMessages()
-    {
-        lang.RegisterMessages(new Dictionary<string, string>
-        {
-            ["Hello"] = "Hello there!",
-        }, this, "en");
-    }
-
-    private void LangMessage(BasePlayer player, string key)// [!code ++]
-    {// [!code ++]
-        player.ChatMessage(lang.GetMessage(key, this, player.UserIDString));// [!code ++]
-    }// [!code ++]
-```
-
-So now, we have our messages being created, and a helper method to let us easily send those messages to a player's chat. Now we just need to create a command that will actually send the message.
-
-I'll do this by create a new method called `CmdHello()` and putting our helper method we just created inside of it. When creating the method, we need to make sure our method signature is `BasePlayer player, string command, string[] args` for the command to function correctly. Depending on the namespace you are using, you might use `IPlayer` instead of `BasePlayer`.
-
-```cs:line-numbers
-using System.Collections.Generic;
-
-    protected override void LoadDefaultMessages()
-    {
-        lang.RegisterMessages(new Dictionary<string, string>
-        {
-            ["Hello"] = "Hello there!",
-        }, this, "en");
-    }
-    
-    private void LangMessage(BasePlayer player, string key)
-    {
-        player.ChatMessage(lang.GetMessage(key, this, player.UserIDString));
-    }
-    
-    private void CmdHello(BasePlayer player, string command, string[] args)// [!code ++]
-    {// [!code ++]
-        LangMessage(player, "Hello");// [!code ++]
-    }// [!code ++]
-```
-
-We also need to register the command with the framework, there are a few ways to do this but today I'm doing to register the command manually when the plugin initializes using the `Init()` hook.
-
-I'm also going to add a permission check to make sure the user can use the command, so I'll need to register the permission as well. So, I'm going to create a field that will store the string we use as the permission `HelloThere.use`.
-
-I'll also go ahead and add a message to my dictionary of message that I will use to tell players they don't have permission.
-
-```cs:line-numbers
-using System.Collections.Generic;
-
-    public const string PermUse = "HelloThere.use";// [!code ++]
-    
-    protected override void LoadDefaultMessages()
-    {
-        lang.RegisterMessages(new Dictionary<string, string>
-        {
-            ["Hello"] = "Hello there!",
-            ["NoPerm"] = "You do not have permission to use this command.",// [!code ++]
-        }, this, "en");
-    }
-    
-    private void Init()// [!code ++]
-    {// [!code ++]
-        cmd.AddChatCommand("hi", this, nameof(CmdHello));// [!code ++]
-        permission.RegisterPermission(PermUse, this);// [!code ++]
-    }// [!code ++]
-    
-    private void LangMessage(BasePlayer player, string key)
-    {
-        player.ChatMessage(lang.GetMessage(key, this, player.UserIDString));
-    }
-    
-    private void CmdHello(BasePlayer player, string command, string[] args)
-    {
-        if(!permission.UserHasPermission(player.UserIDString, PermUse))// [!code ++]
-        {// [!code ++]
-            LangMessage(player, "NoPerm");// [!code ++]
-            return;// [!code ++]
-        }// [!code ++]
-        
-        LangMessage(player, "Hello");
-    }
-```
-
-While this is great, you can't really build the messages dynamically with the current system. So, I'm going to add an overload for lang message that accepts a string array called `args`. I'm also going to use `string.Format` to allow us to parse the lang message and replace `{0}` with a players name. Then I'll send a second message to the player greeting them by their name.
-
-```cs:line-numbers
-using System.Collections.Generic;
-
-    public const string PermUse = "HelloThere.use";
-    
-    protected override void LoadDefaultMessages()
-    {
-        lang.RegisterMessages(new Dictionary<string, string>
-        {
-            ["Hello"] = "Hello there!",
-            ["NoPerm"] = "You do not have permission to use this command.",
-            ["Welcome"] = "Welcome to the server, {0}!", // [!code ++]
-        }, this, "en");
-    }
-    
-    private void Init()
-    {
-        cmd.AddChatCommand("hi", this, nameof(CmdHello));
-        permission.RegisterPermission(PermUse, this);
-    }
-    
-    private void LangMessage(BasePlayer player, string key)
-    {
-        player.ChatMessage(lang.GetMessage(key, this, player.UserIDString));
-    }
-    
-    private void LangMessage(BasePlayer player, string key, params string[] args) // [!code ++]
-    {// [!code ++]
-        player.ChatMessage(string.Format(lang.GetMessage(key, this, player.UserIDString),args));// [!code ++]
-    }// [!code ++]
-    
-    private void CmdHello(BasePlayer player, string command, string[] args)
-    {
-        if(!permission.UserHasPermission(player.UserIDString, PermUse))
-        {
-            LangMessage(player, "NoPerm");
-            return;
-        }
-        
-        LangMessage(player, "Hello");
-        LangMessage(player,"Welcome", player.displayName);// [!code ++]
-    }
-```
-
-Congratulations! You have create a fully functional localized plugin, you can register multiple languages in `LoadDefaultMessages()` just make sure you match it to the correctly language code like `es` for spanish!
+Your code only uses the keys (`Hello`, `NoPerm`, `Welcome`). The text comes from the file.
 
 </NewsSection>
-<NewsSectionSubtitle text="Full Example Plugin!"/>
+
+<NewsSectionSubtitle text="Step 1: Register your messages"/>
 <NewsSection marginless>
 
-You can find my full example plugin below!
+Override `LoadDefaultMessages` and pass your default messages to `lang.RegisterMessages`. Carbon calls this method while your plugin loads, before `Init`.
 
-```cs
+```csharp
+using System.Collections.Generic;
+
+protected override void LoadDefaultMessages()
+{
+    lang.RegisterMessages(new Dictionary<string, string>
+    {
+        ["Hello"] = "Hello there!",
+        ["NoPerm"] = "You do not have permission to use this command.",
+        ["Welcome"] = "Welcome to the server, {0}!",
+    }, this, "en");
+}
+```
+
+The first time this runs, Carbon writes `carbon/lang/en/HelloThere.json`.
+
+If the file already exists, Carbon only adds keys that are missing. It never overwrites text the server owner has changed.
+
+To ship more languages, call `RegisterMessages` again with another language code:
+
+```csharp
+lang.RegisterMessages(new Dictionary<string, string>
+{
+    ["Hello"] = "¡Hola!",
+    ["NoPerm"] = "No tienes permiso para usar este comando.",
+    ["Welcome"] = "¡Bienvenido al servidor, {0}!",
+}, this, "es");
+```
+
+</NewsSection>
+
+<NewsSectionSubtitle text="Step 2: Get a message for a player"/>
+<NewsSection marginless>
+
+Use `lang.GetMessage(key, this, player.UserIDString)` to get the text in that player's language.
+
+Carbon picks the language like this:
+
+1. The player's language. Carbon reads it from their game client when they connect.
+2. If there is no text for that language, English (`en`).
+3. If there is no English text either, the key itself.
+
+Most plugins add a small helper that also fills in values. `string.Format` replaces `{0}`, `{1}` and so on with the extra arguments:
+
+```csharp
+private string GetMsg(string key, BasePlayer player, params object[] args)
+{
+    string text = lang.GetMessage(key, this, player?.UserIDString);
+    return args.Length > 0 ? string.Format(text, args) : text;
+}
+```
+
+Pass `null` as the player to get the server's default language. Owners set that with the `c.lang` console variable.
+
+</NewsSection>
+
+<NewsSectionSubtitle text="Step 3: Send it"/>
+<NewsSection marginless>
+
+Now use the helper in a chat command. The command checks a permission and greets the player by name.
+
+```csharp
+private const string PermUse = "hellothere.use";
+
+private void Init()
+{
+    permission.RegisterPermission(PermUse, this);
+}
+
+[ChatCommand("hi")]
+private void HiCommand(BasePlayer player, string command, string[] args)
+{
+    if (!permission.UserHasPermission(player.UserIDString, PermUse))
+    {
+        player.ChatMessage(GetMsg("NoPerm", player));
+        return;
+    }
+
+    player.ChatMessage(GetMsg("Hello", player));
+    player.ChatMessage(GetMsg("Welcome", player, player.displayName));
+}
+```
+
+:::tip Registering commands in code
+Instead of the `[ChatCommand]` attribute, you can register the command in `Init` with `cmd.AddChatCommand("hi", this, nameof(HiCommand));`. Both work the same.
+:::
+
+</NewsSection>
+
+<NewsSectionSubtitle text="The full plugin"/>
+<NewsSection marginless>
+
+Save this as `carbon/plugins/HelloThere.cs`.
+
+```csharp
 using System.Collections.Generic;
 
 namespace Oxide.Plugins;
 
 [Info("HelloThere", "Bubbafett", "1.0.1")]
-[Description("Cool plugin that tells players about cool permissions.")]
+[Description("Greets players in their own language.")]
 public class HelloThere : RustPlugin
 {
-    public const string PermUse = "HelloThere.use";
-    
+    private const string PermUse = "hellothere.use";
+
     protected override void LoadDefaultMessages()
     {
         lang.RegisterMessages(new Dictionary<string, string>
@@ -245,35 +176,59 @@ public class HelloThere : RustPlugin
             ["NoPerm"] = "You do not have permission to use this command.",
             ["Welcome"] = "Welcome to the server, {0}!",
         }, this, "en");
+
+        lang.RegisterMessages(new Dictionary<string, string>
+        {
+            ["Hello"] = "¡Hola!",
+            ["NoPerm"] = "No tienes permiso para usar este comando.",
+            ["Welcome"] = "¡Bienvenido al servidor, {0}!",
+        }, this, "es");
     }
-    
+
     private void Init()
     {
-        cmd.AddChatCommand("hi", this, nameof(CmdHello));
         permission.RegisterPermission(PermUse, this);
     }
-    
-    private void LangMessage(BasePlayer player, string key)
+
+    [ChatCommand("hi")]
+    private void HiCommand(BasePlayer player, string command, string[] args)
     {
-        player.ChatMessage(lang.GetMessage(key, this, player.UserIDString));
-    }
-    
-    private void LangMessage(BasePlayer player, string key, params string[] args)
-    {
-        player.ChatMessage(string.Format(lang.GetMessage(key, this, player.UserIDString),args));
-    }
-    
-    private void CmdHello(BasePlayer player, string command, string[] args)
-    {
-        if(!permission.UserHasPermission(player.UserIDString, PermUse))
+        if (!permission.UserHasPermission(player.UserIDString, PermUse))
         {
-            LangMessage(player, "NoPerm");
+            player.ChatMessage(GetMsg("NoPerm", player));
             return;
         }
-        
-        LangMessage(player, "Hello");
-        LangMessage(player,"Welcome", player.displayName);
+
+        player.ChatMessage(GetMsg("Hello", player));
+        player.ChatMessage(GetMsg("Welcome", player, player.displayName));
+    }
+
+    private string GetMsg(string key, BasePlayer player, params object[] args)
+    {
+        string text = lang.GetMessage(key, this, player?.UserIDString);
+        return args.Length > 0 ? string.Format(text, args) : text;
     }
 }
 ```
+
+To test it:
+
+1. Save the file. Carbon creates `carbon/lang/en/HelloThere.json` and `carbon/lang/es/HelloThere.json`.
+2. Grant yourself the permission: `c.grant user YourName hellothere.use`.
+3. Type `/hi` in chat.
+4. Change a message in the English file and run `c.reload HelloThere`. Type `/hi` again to see your edit.
+
+::: info Carbon 3.0
+Lang files work the same in Carbon 3.0 for `CarbonPlugin` and Oxide plugins. The Carbon Vanilla flavor of 3.0 has no lang system, so `VanillaPlugin` plugins must handle their own messages. [Learn more](/devs/project/carbon-3-migration)
+:::
+
+</NewsSection>
+
+<NewsSectionSubtitle text="Next steps"/>
+<NewsSection marginless>
+
+- [Hooks](/tutorials/beginners-guide/hooks): react to what happens in the game.
+- [Commands](/devs/features/commands): every way to add chat and console commands.
+- [Permissions](/devs/features/permissions): more on permissions and groups.
+
 </NewsSection>

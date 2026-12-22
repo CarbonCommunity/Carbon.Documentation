@@ -1,387 +1,364 @@
 ---
 title: LUI (Lightweight UI)
-description: LUI is a **core UI component** of the Carbon framework that provides a fluent, object-oriented API for constructing and managing CUI elements in Rust.
+description: LUI is Carbon's fast, chainable API for building and updating Rust CUI from Carbon plugins.
 ---
 
 # LUI (Lightweight UI)
 
-LUI is a **core UI component** of the Carbon framework that provides a fluent, object-oriented API for constructing and
-managing CUI elements in Rust. It simplifies creation, updates, and dispatch of UI elements, supports advanced layout
-logic, and is tightly integrated with Carbon’s UI and image systems.
+LUI is Carbon's built-in API for building Rust UI (CUI). You create elements with short method calls, chain extra settings onto them, and send the result to a player as compact bytes. It is part of Carbon, so there is nothing to install.
 
-:::info Note
-This is an internal utility of Carbon (not a plugin) for creating and managing CUI elements. Always available within
-Carbon.
+You reach it through `cui.v2` on a `CUI` instance.
+
+## Quick start
+
+This plugin opens a small window with a close button when a player types `/hello`.
+
+```csharp
+using Carbon.Components;
+using UnityEngine;
+
+namespace Carbon.Plugins;
+
+[Info("LuiExample", "you", "1.0.0")]
+public class LuiExample : CarbonPlugin
+{
+    private const string Root = "luiexample.root";
+
+    [ChatCommand("hello")]
+    private void HelloCommand(BasePlayer player, string command, string[] args)
+    {
+        // Disposing the CUI returns all LUI elements to the pool
+        using CUI cui = new CUI(CuiHandler);
+
+        // A full-screen parent on the Overlay layer. SetDestroy removes an old copy first.
+        var root = cui.v2.CreateParent(CUI.ClientPanels.Overlay, LuiPosition.Full, Root)
+            .SetDestroy(Root);
+
+        // A 300x150 window in the middle of the screen
+        var window = cui.v2.CreatePanel(root, LuiPosition.MiddleCenter, new LuiOffset(-150, -75, 150, 75), "0.1 0.1 0.1 0.95")
+            .AddCursor();
+
+        cui.v2.CreateText(window, LuiPosition.Full, new LuiOffset(0, 40, 0, 0), 18, LuiColors.White, "Hello from LUI!", TextAnchor.MiddleCenter);
+
+        var close = cui.v2.CreateButton(window, LuiPosition.LowerCenter, new LuiOffset(-50, 10, 50, 40), "luiexample.close", "0.7 0.2 0.2 1");
+        cui.v2.CreateText(close, LuiPosition.Full, LuiOffset.None, 14, LuiColors.White, "Close", TextAnchor.MiddleCenter);
+
+        cui.v2.SendUi(player);
+    }
+
+    // Buttons are protected by default, so the command must be a ProtectedCommand
+    [ProtectedCommand("luiexample.close")]
+    private void CloseCommand(ConsoleSystem.Arg arg)
+    {
+        var player = arg.Player();
+        if (player == null) return;
+
+        using CUI cui = new CUI(CuiHandler);
+        cui.Destroy(Root, player);
+    }
+}
+```
+
+The steps are always the same:
+
+1. Create a `CUI` with `using`, passing your plugin's `CuiHandler`.
+2. Create a parent with `cui.v2.CreateParent`.
+3. Add child elements with `cui.v2.Create...`, and chain `Set...` methods to adjust them.
+4. Send it with `cui.v2.SendUi(player)`.
+
+::: info Carbon 3.0
+In 3.0, `CuiHandler` is available on every plugin, not only `CarbonPlugin`. `TimerFormat` moves to `Carbon.Components`. [Learn more](/devs/project/carbon-3-migration)
 :::
 
-## Overview
+## Layout basics
 
-- **Type:** `Carbon.Components.LUI`
-- **Purpose:** Simplified, high-performance UI construction and manipulation
-- **Dependencies:** `CUI`, `ImageDatabaseModule`
-- **Source**:
-  [`Carbon.Common/LUI.cs`](https://github.com/CarbonCommunity/Carbon/tree/main/src/Carbon.Components/Carbon.Common/src/Carbon/Components/LUI.cs)
+Every element has a **position** (anchors) and an **offset** (pixels), like Unity's RectTransform.
 
-## Getting Started
+- `LuiPosition(xMin, yMin, xMax, yMax)` sets the anchors as fractions of the parent, from `0` to `1`. `(0, 0)` is the bottom-left corner.
+- `LuiOffset(xMin, yMin, xMax, yMax)` moves the element's edges in pixels, relative to those anchors.
 
-### Creating an Instance
+Common combinations:
 
-```csharp
-// `CuiHandler` is an instance of Carbon's CUI system
-using CUI cui = new CUI(CuiHandler);
-```
+| Goal | Position | Offset |
+| --- | --- | --- |
+| Fill the parent | `LuiPosition.Full` | `LuiOffset.None` |
+| Fill the parent with a 10 px margin | `LuiPosition.Full` | `new LuiOffset(10, 10, -10, -10)` |
+| Fixed 200x100 box in the center | `LuiPosition.MiddleCenter` | `new LuiOffset(-100, -50, 100, 50)` |
+| Fixed box from the bottom-left of the parent | `LuiPosition.None` | `new LuiOffset(x, y, x + width, y + height)` |
 
-### Sending the UI to a Player
+Ready-made positions: `None`, `Full`, `UpperLeft`, `UpperCenter`, `UpperRight`, `MiddleLeft`, `MiddleCenter`, `MiddleRight`, `LowerLeft`, `LowerCenter`, `LowerRight`. `None` and `LowerLeft` are the same anchor, `(0, 0)`.
 
-```csharp
-// Sends built UI to player
-cui.v2.SendUi(player);
+Colors are strings in the form `"r g b a"`, with values from `0` to `1`. `LuiColors` has a few constants: `Transparent`, `White`, `Gray`, `Black`, `Red`, `Green`, `Blue`.
 
-// Sends JSON variant of UI
-// (optional debug/test alternative, sending UI in bytes is more efficient)
-cui.v2.SendUiJson(player);
-```
+### Parents and client layers
 
-## Creating Aliases
+`CreateParent` attaches your root element to one of Rust's UI layers in `CUI.ClientPanels`:
 
-Most of the elements have at least 4 aliases of methods, where only the first fields are changing.
-Example is based on Panel Creation.
+`Overall`, `Overlay`, `OverlayNonScaled`, `Hud`, `HudMenu`, `Under`, `UnderNonScaled`, `Inventory`, `TechTree`, `Crafting`, `Contacts`, `Clans`, `Map`.
 
-```csharp
-CreatePanel(string parent, LuiPosition position, LuiOffset offset, ...);           // Base
-CreatePanel(string parent, LuiOffset offset, ...);                                 // When position is None, we don't need to include it in method.
-CreatePanel(LuiContainer container, LuiPosition position, LuiOffset offset, ...);  // Same as first, but we can just put the element we created previously without name knowledge.
-CreatePanel(LuiContainer container, LuiOffset offset, ...);                        // Same as second, but we can just put the element we created previously without name knowledge.
-```
+You can also pass a `string` parent (the name of an element that already exists on the client) or another `LuiContainer`.
 
-## Creating Parent
+### Four overloads per element
 
-```csharp
-cui.v2.CreateParent(CUI.ClientPanels parent, LuiPosition position, string name = "");
-```
-
-Simple method for creating a parent that will be attached to one of the RUST CUI panels.
-You can find all types of client panels in the `CUI.ClientPanels` enum.
-
-## Creating Panels
+Every `Create...` method comes in four forms. Pick whichever is shortest:
 
 ```csharp
 cui.v2.CreatePanel(string parent, LuiPosition position, LuiOffset offset, string color, string name = "");
+cui.v2.CreatePanel(string parent, LuiOffset offset, string color, string name = "");             // position = LuiPosition.None
+cui.v2.CreatePanel(LuiContainer parent, LuiPosition position, LuiOffset offset, string color, string name = "");
+cui.v2.CreatePanel(LuiContainer parent, LuiOffset offset, string color, string name = "");
 ```
 
-Creates a simple panel (colored square) on certain position/offset.
-If there is no name input, the element name will be generated randomly.
+Passing the `LuiContainer` you got back from a previous call is the easiest way to nest elements.
 
-You can disable generating random names by setting `cui.v2.generateNames = false;`.
-But keep in mind that setting it to false requires you to set names on each individual element that you want to attach
-to some children's elements.
+### Element names
 
-List of helper methods:
+If you don't pass a `name`, LUI generates one. Give an element a fixed name when you need to update or destroy it later.
+
+Set `cui.v2.generateNames = false` to turn off generated names. Then every element that has children needs a name you set yourself.
+
+## Element types
+
+Every method returns a `LuiContainer`, so you can chain `Set...` methods onto it.
+
+| Method | Creates |
+| --- | --- |
+| `CreateParent(panel, position, name)` | Root element on a client layer. |
+| `CreateEmptyContainer(parent, name, add)` | Element with only a RectTransform. Useful for grouping. Pass `add: true` or it isn't sent. |
+| `CreatePanel(parent, position, offset, color)` | Colored rectangle. |
+| `CreateText(parent, position, offset, fontSize, color, text, alignment)` | Text. |
+| `CreateButton(parent, position, offset, command, color, isProtected = true)` | Clickable button that runs a console command. |
+| `CreateInput(parent, position, offset, color, text, fontSize, command, charLimit = 0, isProtected = true, font, alignment)` | Text input. Runs the command with the typed text on submit. |
+| `CreateSprite(parent, position, offset, sprite, color)` | Image from a Rust sprite path. |
+| `CreateImage(parent, position, offset, png, color)` | Image from a file storage ID. |
+| `CreateImageFromDb(parent, position, offset, dbName, color)` | Image from the Image Database. Returns `null` if the image isn't there. |
+| `CreateRawImageFromDb(parent, position, offset, dbName, color)` | Raw image from the Image Database. Returns `null` if the image isn't there. |
+| `CreateUrlImage(parent, position, offset, url, color)` | Image downloaded by the client from a URL. |
+| `CreateItemIcon(parent, position, offset, shortname or itemId, skinId = 0, color)` | Item icon. Returns `null` for an unknown shortname. |
+| `CreateSteamAvatar(parent, position, offset, steamId, color)` | Steam avatar. `steamId` is a `string`. |
+| `CreateCountdown(parent, position, offset, fontSize, color, text, alignment, startTime, endTime, step, interval, command, isProtected = true)` | Client-side countdown text. |
+| `CreateScrollView(parent, position, offset, vertical, horizontal, ...)` | Scrollable area. |
+| `CreateHorizontalLayoutGroup(parent, position, offset, spacing)` | Lays children out in a row. |
+| `CreateVerticalLayoutGroup(parent, position, offset, spacing)` | Lays children out in a column. |
+| `CreateGridLayoutGroup(parent, position, offset, cellSize)` | Lays children out in a grid. |
+| `CreateContentFitter(parent, position, offset, horizontal, vertical)` | Resizes to fit its content. |
+| `CreateLayoutElement(parent, position, offset, minWidth, minHeight)` | Size hints for layout groups. |
+| `CreateDraggable(parent, position, offset, color, filter, ...)` | Element the player can drag. |
+| `CreateSlot(parent, position, offset, filter)` | Drop target for draggables. |
+| `CreateCanvasGroup(parent, position, offset, alpha, blocksRaycasts, interactable)` | Controls alpha and input for its children. |
+| `CreateMask(parent, position, offset, showMaskGraphic, color)` | Hides children outside its area. |
+| `CreateTooltip(parent, position, offset, text, ...)` | Transparent area that shows a tooltip on hover. |
+
+### Text
+
+`CreateText` takes the font size, color, text and alignment. When you pass a `string` parent with a position, alignment defaults to `MiddleCenter`. The other overloads default to `UpperLeft`, so pass the alignment you want.
 
 ```csharp
-.SetColor(string color);
-.SetMaterial(string material);
+cui.v2.CreateText(window, LuiPosition.Full, LuiOffset.None, 14, LuiColors.White, "Hello", TextAnchor.MiddleLeft)
+    .SetTextFont(CUI.Handler.FontTypes.RobotoCondensedRegular)
+    .SetTextOverflow(VerticalWrapMode.Truncate);
 ```
 
-## Creating Text
+| Method | What it does |
+| --- | --- |
+| `SetText(text, fontSize = 0, color = null, alignment, update = false)` | Sets text, and optionally size, color and alignment. |
+| `SetTextColor(color)` | Sets the color. |
+| `SetTextFont(font)` | Sets the font from `CUI.Handler.FontTypes`. |
+| `SetTextAlign(align)` | Sets the alignment (`TextAnchor`). |
+| `SetTextOverflow(verticalOverflow)` | Sets vertical overflow (`VerticalWrapMode`). |
+
+Fonts in `CUI.Handler.FontTypes`: `RobotoCondensedBold`, `RobotoCondensedRegular`, `RobotoRegular`, `RobotoMonoBold`, `RobotoMonoRegular`, `PermanentMarker`, `DroidSansMono`, `Poxel`, `LCD`, `PressStart`, `Dripping`, `SuperChiby`, `NoToEmoji`, `NotoSansArabicBold`, `NotoSansArabicRegular`, `NotoSansHebrewBold`, `NotoSansCJKBold`, `Unifont`.
+
+### Buttons
+
+Buttons run a console command when clicked. `isProtected` is `true` by default, which wraps the command with `Community.Protect`. Register the handler with `[ProtectedCommand]`, as in the quick start. See [Commands](/devs/features/commands).
+
+| Method | What it does |
+| --- | --- |
+| `SetButton(command = null, color = null)` | Sets the command and color. The command is used as given (not protected). |
+| `SetButtonColors(color, normalColor, highlightedColor, pressedColor, selectedColor, disabledColor, colorMultiplier, fadeDuration)` | Sets the color for each button state. |
+| `SetButtonClose(name)` | Destroys the named element when clicked. |
+| `SetButtonSprite(sprite, imageType)` | Sets the button sprite. |
+| `SetButtonMaterial(material)` | Sets the button material. |
+| `SetButtonInteractable(bool)` | Enables or disables clicking. |
+
+### Input fields
+
+The input runs its command with the typed text appended when the player submits. Like buttons, the command is protected by default.
+
+| Method | What it does |
+| --- | --- |
+| `SetInput(color, text, fontSize, command, charLimit, font, alignment, update)` | Sets the main input options. |
+| `SetInputPassword(bool)` | Hides the typed characters. |
+| `SetInputReadOnly(bool)` | Makes the field read-only. |
+| `SetInputAutoFocus(bool)` | Focuses the field when it appears. |
+| `SetInputKeyboard(needsKeyboard = false, hudMenuInput = false)` | Controls keyboard capture. |
+| `SetInputLineType(lineType)` | Single line or multi line (`InputField.LineType`). |
+| `SetInputPlaceholder(placeholderId)` | Uses another element as placeholder. |
+| `SetInputInteractable(bool)` | Enables or disables input. |
+
+### Images
+
+| Method | What it does |
+| --- | --- |
+| `SetColor(color)` | Tint color. Also the panel color. |
+| `SetMaterial(material)` | Image material. |
+| `SetSprite(sprite, color, imageType)` | Rust sprite. |
+| `SetImage(png, color)` | File storage image. |
+| `SetImageType(imageType)` | `Simple`, `Sliced`, `Tiled` or `Filled`. |
+| `SetFillCenter(bool)`, `SetImageSlice(slice)`, `SetPpuMultiplier(value)` | Options for sliced images. |
+| `SetItemIcon(itemId, skinId)` | Item icon. |
+| `SetUrlImage(url, color)` | Raw image from a URL. |
+| `SetRawImage(png, color)` | Raw image from file storage. |
+| `SetSteamIcon(steamId, color)` | Steam avatar. `steamId` is a `string`. |
+| `SetRawSprite(sprite, color)`, `SetRawMaterial(material, color)` | Raw image sprite and material. |
+
+::: tip
+URL images are downloaded by each client and can appear late. Prefer the [Image Database](/devs/modules/image-db-module) with `CreateImageFromDb`.
+:::
+
+### Countdowns
+
+A countdown runs on the client, so the server doesn't need to send updates. The text replaces `%TIME_LEFT%` with the remaining time. When it reaches the end, it runs `command` (if set, protected by default like buttons) and destroys itself.
+
+| Method | What it does |
+| --- | --- |
+| `SetCountdown(startTime, endTime, step = 1, interval = 1, command = null, numberFormat = null)` | Sets the countdown range and speed. |
+| `SetCountdownDestroy(bool)` | Whether the element is destroyed at the end. Default `true`. |
+| `SetCountdownTimerFormat(TimerFormat)` | Time format, for example `TimerFormat.MinutesSeconds`. |
+
+`TimerFormat` lives in the `Oxide.Game.Rust.Cui` namespace. In Carbon 3.0 it moves to `Carbon.Components`.
+
+### Scroll views
+
+Create the scroll view, then set the size of the scrolling content with `SetScrollContent`.
 
 ```csharp
-cui.v2.CreateText(string parent, LuiPosition position, LuiOffset offset, int fontSize, string color, string text, TextAnchor alignment = TextAnchor.MiddleCenter, string name = "");
+var scroll = cui.v2.CreateScrollView(window, LuiPosition.Full, new LuiOffset(10, 10, -10, -10), vertical: true, horizontal: false)
+    .SetScrollContent(new LuiPosition(0, 1, 1, 1), new LuiOffset(0, -600, 0, 0)); // 600 px tall content
 ```
 
-Creates a text. By default, it creates text in RobotoBold font.
-Things like that and other methods that are less popular are added in sub-methods that can be added in the one-line
-method or by linking a variable.
-These methods can also be used while updating elements, so your request contains only things that you want to update —
-no unnecessary allocations!
+`LuiScrollbar` is a struct you can pass as `verticalScrollOptions` or `horizontalScrollOptions`. Its fields are `disabled`, `invert`, `autoHide`, `handleSprite`, `size`, `handleColor`, `highlightColor`, `pressedColor`, `trackSprite`, `trackColor` and `fadeDuration`. Leave it as `default` for a standard scrollbar.
+
+Other scroll methods: `SetScrollView(...)` (all options at once), `SetScrollPivot(pivot)` and `SetScrollbarPosition(horizontal, vertical)`.
+
+### Layout groups
+
+Layout groups position their children for you.
+
+| Group | Methods |
+| --- | --- |
+| Horizontal | `SetHorizontalLayoutSpacing`, `SetHorizontalLayoutAlignment`, `SetHorizontalLayoutForceExpand`, `SetHorizontalLayoutControl`, `SetHorizontalLayoutScale`, `SetHorizontalLayoutPadding` |
+| Vertical | `SetVerticalLayoutSpacing`, `SetVerticalLayoutAlignment`, `SetVerticalLayoutForceExpand`, `SetVerticalLayoutControl`, `SetVerticalLayoutScale`, `SetVerticalLayoutPadding` |
+| Grid | `SetCellSize`, `SetCellSpacing`, `SetStartCorner`, `SetStartAxis`, `SetChildAlign`, `SetContraint`, `SetContraintCount`, `SetGridLayoutPadding` |
+| Content size fitter | `SetFitMode` |
+| Layout element | `SetPrefferedSize`, `SetMinimalSize`, `SetFlexible`, `SetIgnoreLayout` |
+
+`SetContraint`, `SetContraintCount` and `SetPrefferedSize` are spelled this way in the API.
+
+### Draggables and slots
+
+`CreateDraggable` makes an element the player can drag, and `CreateSlot` makes a drop target. A draggable can only drop into slots with a matching `filter`.
+
+Extra draggable methods: `SetDraggable(...)`, `SetDragAlpha`, `SetParentLimitIndex`, `SetDraggableParentPadding`, `SetDraggableAnchorOffset`, `SetDraggableRPC`. Slots use `SetSlot(filter)`.
+
+## Common methods
+
+These work on any element.
+
+| Method | What it does |
+| --- | --- |
+| `AddCursor()` | Unlocks the mouse while the element is open. |
+| `AddKeyboard()` | Captures the keyboard while the element is open. |
+| `SetOutline(color, distance, useGraphicAlpha = false)` | Adds an outline. `distance` is a `Vector2`. |
+| `SetAnchors(pos)`, `SetOffset(off)`, `SetAnchorAndOffset(pos, off)` | Moves or resizes the element. |
+| `SetRotation(degrees)` | Rotates the element. |
+| `SetRectParent(name)`, `SetRectIndex(index)` | Moves it to another parent, or changes its sibling index. |
+| `SetDestroy(name)` | Destroys the named element before this one is created. |
+| `SetFadeOut(seconds)` | Fade-out time when the element is destroyed. |
+| `SetName(name)` | Renames the element. |
+| `SetActiveSelf(bool)` | Shows or hides the element. |
+| `SetTooltip(text, ...)` | Adds a tooltip. |
+| `SetCanvasGroup(alpha, blocksRaycasts, interactable)`, `SetMask(showMaskGraphic)` | Adds a canvas group or mask. |
+
+### Component-level settings
+
+Some settings take the component type as a generic argument, such as `LuiTextComp`, `LuiImageComp`, `LuiButtonComp` or `LuiOutlineComp`. These methods don't return the container, so call them last or on their own line.
+
+| Method | What it does |
+| --- | --- |
+| `SetEnabled<T>(bool)` | Enables or disables one component. |
+| `SetFadeIn<T>(seconds)` | Fade-in time of one component. |
+| `SetBlocksRaycast<T>(bool)` | Whether that component blocks clicks. |
+| `SetPlaceholderParentId<T>(id)` | Sets the placeholder parent of a component. |
+| `UpdateComp<T>()` | Returns the component itself so you can set any field. Creates it if missing. |
 
 ```csharp
-// One-line method.
-cui.v2.CreateText(...).SetTextFont(CUI.Handler.FontTypes.RobotoCondensedRegular);
+var text = cui.v2.CreateText(window, LuiPosition.Full, LuiOffset.None, 14, LuiColors.White, "Fading in");
+text.SetFadeIn<LuiTextComp>(0.5f);
 
-// Multi-line method.
-LUI.LuiContainer text = cui.v2.CreateText(...);
-text.SetTextFont(CUI.Handler.FontTypes.RobotoCondensedRegular);
+// Set a field that has no helper method
+text.UpdateComp<LuiTextComp>().verticalOverflow = "Overflow";
 ```
 
-List of helper methods:
+## Updating and destroying UI
+
+You don't need to redraw a whole window to change one thing. Update the element by name, then send. Only the changed fields go over the network.
 
 ```csharp
-.SetText(string input, int fontSize = 0, string color = null, TextAnchor alignment = TextAnchor.MiddleCenter, bool update = false);
-.SetTextColor(string color);
-.SetTextFont(CUI.Handler.FontTypes font);
-.SetTextAlign(TextAnchor align);
-.SetTextOverflow(VerticalWrapMode verticalOverflow);
+using CUI cui = new CUI(CuiHandler);
+
+cui.v2.UpdateText("luiexample.status", "Online", color: "0.3 0.9 0.3 1");
+cui.v2.UpdateColor("luiexample.window", "0.2 0.2 0.2 0.95");
+cui.v2.Update("luiexample.title").SetTextFont(CUI.Handler.FontTypes.RobotoCondensedBold);
+
+cui.v2.SendUi(player);
 ```
 
-## Creating Images
+| Method | What it updates |
+| --- | --- |
+| `Update(name)` | Nothing yet. Chain any `Set...` method onto it. |
+| `UpdatePosition(name, pos)`, `UpdatePosition(name, off)`, `UpdatePosition(name, pos, off)` | Anchors, offset or both. |
+| `UpdateRotation(name, rotation)` | Rotation. |
+| `UpdateColor(name, color)` | Color. |
+| `UpdateText(name, text, fontSize = 0, color = null)` | Text, and optionally size and color. |
+| `UpdateButtonCommand(name, command, isProtected = true)` | Button command. |
 
-- From RUST files (Sprites):
+To remove UI:
+
+- `cui.Destroy(name, player)` destroys an element and its children.
+- `SetDestroy(name)` on a new parent replaces the old copy in the same packet.
+- `SetButtonClose(name)` closes an element when a button is clicked, with no server round trip.
+
+## Sending and debugging
+
+| Method | What it does |
+| --- | --- |
+| `SendUi(player)` | Builds and sends the UI as bytes. Use this one. |
+| `GetUiBytes()` | Builds the UI once and returns the bytes. |
+| `SendUiBytes(player, bytes)` | Sends bytes from `GetUiBytes()`. |
+| `SendUiJson(player)` | Sends the UI as JSON. Slower, for debugging. |
+| `ToJson()` | Returns the built UI as a JSON string. |
 
 ```csharp
-cui.v2.CreateSprite(string parent, LuiPosition position, LuiOffset offset, string sprite, string color = LuiColors.White, string name = "");
+// Print the built UI to the console to inspect it
+Puts(cui.v2.ToJson());
 ```
 
-- From file (RUST SQL Data ID):
-
-```csharp
-cui.v2.CreateImage(string parent, LuiPosition position, LuiOffset offset, string png, string color = LuiColors.White, string name = "");
-```
-
-- From Carbon Image Database:
-
-```csharp
-cui.v2.CreateImageFromDb(string parent, LuiPosition position, LuiOffset offset, string dbName, string color = LuiColors.White, string name = "");
-```
-
-- Item Icons:
-
-```csharp
-cui.v2.CreateItemIcon(string parent, LuiPosition position, LuiOffset offset, string shortname, ulong skinId = 0, string name = "");
-cui.v2.CreateItemIcon(string parent, LuiPosition position, LuiOffset offset, int itemId, ulong skinId = 0, string name = "");
-```
-
-These methods allow you to put images into your UI. Each method is useful for its purpose.
-
-List of helper methods:
-
-```csharp
-.SetColor(string color);
-.SetMaterial(string material);
-.SetImageType(UnityEngine.UI.Image.Type imageType);
-.SetSprite(string sprite = null, string color = null, UnityEngine.UI.Image.Type imageType = Image.Type.Simple);
-.SetImage(string png = null, string color = null);
-.SetItemIcon(int itemid, ulong skinid);
-```
-
-## Creating Raw Images
-
-```csharp
-cui.v2.CreateUrlImage(string parent, LuiPosition position, LuiOffset offset, string url, string color = LuiColors.White, string name = "");
-```
-
-Raw images are images taken directly from the URL. They might take some time to download, so we recommend using
-databases, like the Carbon Image Database.
-They also allow downloading Steam avatars and other things.
-For Steam avatars, you can just create an empty container and assign size and the Steam icon.
-
-```csharp
-// Example
-cui.v2.CreateEmptyContainer(mainPanel, add: true).SetOffset(new LuiOffset(0, 0, 256, 256)).SetSteamIcon(564345673);
-```
-
-List of helper methods:
-
-```csharp
-.SetUrlImage(string url = null, string color = null)
-.SetSteamIcon(ulong steamid, string color = null);
-.SetRawSprite(string sprite, string color = null);
-.SetRawMaterial(string material, string color = null);
-```
-
-## Adding Buttons
-
-```csharp
-cui.v2.CreateButton(string parent, LuiPosition position, LuiOffset offset, string command, string color, bool isProtected = true, string name = "");
-```
-
-Creates a clickable button that the player can interact with.
-By default, commands in buttons are protected by Carbon command protection, so keep that in mind while assigning a
-command.
-
-List of helper methods:
-
-```csharp
-.SetButton(string command = null, string color = null)
-.SetButtonColors(string color = null, string normalColor = null, string highlightedColor = null, string pressedColor = null, string selectedColor = null, string disabledColor = null, float colorMultiplier = -1, float fadeDuration = -1);
-.SetButtonMaterial(string material);
-.SetButtonSprite(string sprite,  UnityEngine.UI.Image.Type imageType = Image.Type.Simple);
-.SetButtonClose(string close);
-```
-
-## Setting outline
-
-You can add an outline for most of the elements in the UI.
-There is no creation method for that, as you add it to a currently existing element.
-
-List of helper methods:
-
-```csharp
-.SetOutline(string color, Vector2 distance, bool useGraphicAlpha = false)
-```
-
-## Adding Input Fields
-
-```csharp
-cui.v2.CreateInput(string parent, LuiPosition position, LuiOffset offset, string color, string text, int fontSize, string command, int charLimit = 0, bool isProtected = true, CUI.Handler.FontTypes font = CUI.Handler.FontTypes.RobotoCondensedBold, TextAnchor alignment = TextAnchor.MiddleCenter, string name = "");
-```
-
-Creates an input field where the player can input anything he wants, and on submit it sends a command with input value
-on the end.
-Input fields can be modified to hide their values, setting the character limit and locking the player keyboard when you
-clicked the input.
-
-List of helper methods:
-
-```csharp
-.SetInput(string color = null, string text = null, int fontSize = 0, string command = null, int charLimit = 0, CUI.Handler.FontTypes font = CUI.Handler.FontTypes.RobotoCondensedBold, TextAnchor alignment = TextAnchor.MiddleCenter, bool update = false);
-.SetInputReadOnly(bool readOnly);
-.SetInputPassword(bool password);
-.SetInputAutoFocus(bool autofocus);
-.SetInputKeyboard(bool needsKeyboard = false, bool hudMenuInput = false);
-.SetInputLineType(InputField.LineType lineType);
-
-```
-
-## Adding Cursor And Keyboard
-
-Some of your elements might need a mouse to operate or keyboard.
-You can lock player movement and unlock the mouse and typing by adding this method to an existing element.
-
-```csharp
-.AddCursor();
-.AddKeyboard();
-```
-
-## Transform Methods
-
-These helper methods might be useful only for updating elements.
-
-List of helper methods:
-
-```csharp
-.SetAnchors(LuiPosition pos);
-.SetOffset(LuiOffset off);
-.SetAnchorAndOffset(LuiPosition pos, LuiOffset off);
-.SetRectParent(string setParent);
-.SetRectIndex(int setTransformIndex);
-```
-
-## Adding Countdowns
-
-```csharp
-cui.v2.CreateCountdown(string parent, LuiPosition position, LuiOffset offset, int fontSize, string color, string text, TextAnchor alignment, float startTime, float endTime, float step = 1, float interval = 1, string command = null, bool isProtected = true, string name = "");
-```
-
-Creates a countdown text that replaces `%TIME_LEFT%` with the formatted time in a string.
-Runs command when time has reached the end.
-Can be updated up to 50 times per second. It's a client-side update, so it might be pretty useful.
-
-List of helper methods:
-
-```csharp
-.SetCountdown(float startTime, float endTime, float step = 1, float interval = 1, string command = null, string numberFormat = null);
-.SetCountdownDestroy(bool destroy);
-```
-
-## Adding Scroll Views
-
-```csharp
-cui.v2.CreateScrollView(string parent, LuiPosition position, LuiOffset offset, bool vertical, bool horizontal, ScrollRect.MovementType movementType = ScrollRect.MovementType.Clamped, float elasticity = 0, bool inertia = false, float decelerationRate = 0, float scrollSensitivity = 0, LuiScrollbar verticalScrollOptions = default, LuiScrollbar horizontalScrollOptions = default, string name = "");
-```
-
-Creates a scrollable element.
-After creating an element, you need to assign the scroll size, using:
-`SetScrollContent(LuiPosition pos, LuiOffset offset)`
-The LuiScrollbar struct is a regular struct that you should create before building an ScrollView.
-It can be defaulted to not-assigned scroll.
-
-List of helper methods:
-
-```csharp
-.SetScrollView(bool vertical, bool horizontal, ScrollRect.MovementType movementType = ScrollRect.MovementType.Clamped, float elasticity = 0, bool inertia = false, float decelerationRate = 0, float scrollSensitivity = 0, LuiScrollbar verticalScrollOptions = default, LuiScrollbar horizontalScrollOptions = default, bool update = false);
-.SetScrollContent(LuiPosition pos, LuiOffset offset);
-```
-
-## Other UI Components
-
-You can find other undocumented elements (for now) that are being implemented in RUST, but they might be still under
-development.
-Currently, you can find:
-
-- **Draggable Elements**
-- **Slots**
-
-Each of these features has a corresponding `Create...` method with highly customizable parameters.
-
-## Updating UI Elements
-
-You can update UI in various ways.
-We've provided some most common fields for easy updating, like panel color, position and offset.
-
-```csharp
-cui.v2.UpdatePosition(string name, LuiPosition pos);
-cui.v2.UpdatePosition(string name, LuiOffset off);
-cui.v2.UpdatePosition(string name, LuiPosition pos, LuiOffset off);
-cui.v2.UpdateColor(string name, string color);
-cui.v2.UpdateText(string name, string text, int fontSize = 0, string color = null);
-cui.v2.UpdateButtonCommand(string name, string command, bool isProtected = true);
-```
-
-You can update any field you want by creating an update element, and modifying multiple properties in sequence.
-
-```csharp
-cui.v2.Update(string name).SetTextFont(CUI.Handler.FontTypes font);
-```
-
-## UI Sections
-
-Good practice in UI might be grouping elements. You can do it by using simple only RectTransform elements that can be
-created from empty containers.
-
-```csharp
-cui.v2.CreateEmptyContainer(string parent, string name = "", true).SetOffset(LuiOffset off);
-```
-
-## Global Update Methods
-
-You can find some global update methods, that works for each element type.
-
-```csharp
-.SetDestroy(string name);
-.SetFadeOut(float time);
-.SetName(string newName);
-```
-
-## Any Type Update Methods
-
-There are some fields, that are available in most of the elements, and they have their global methods, where you need to
-input their type.
-The T is one of the LuiCompBase classes, ex. `LuiTextComp, LuiOutlineComp, LuiScrollComp`
-
-```csharp
-.SetEnabled<T>(bool enabled = true);
-.SetFadeIn<T>(float fadeIn);
-```
-
-## Updating Anything
-
-Some methods might not expose all fields.
-We tried to share as much of them as we could in a readable method, but some rare fields might be needed sometimes.
-For that, you can use the UpdateComp method, which returns the field you've asked about.
-The T is one of the LuiCompBase classes, ex. `LuiTextComp, LuiOutlineComp, LuiScrollComp`
-
-```csharp
-.UpdateComp<T>();
-
-// Example
-myUiField.UpdateComp<LuiCountdownComp>().timerFormat = "HoursMinutesSeconds";
-```
-
-## Rendering to JSON
-
-For debugging purposes, you can generate the built LUI into JSON.
-It's recommended to put it in some kind of JSON Beautifier, as it's not-formatted code.
-
-```csharp
-cui.v2.ToJson();
-
-// You can draw the built code into console by doing that
-Debug.Log(cui.v2.ToJson());
-```
-
----
-
-For a full list of component types, fonts, alignments, and helper methods, see the
-[`LUI.cs`](https://github.com/CarbonCommunity/Carbon/tree/main/src/Carbon.Components/Carbon.Common/src/Carbon/Components/LUI.cs)
-source and support classes.
+The JSON isn't formatted. Paste it into a JSON formatter to read it.
+
+## Performance tips
+
+- Always create the `CUI` with `using`. Disposing it returns every element and component to LUI's pool.
+- Don't keep a `LuiContainer` after the `CUI` is disposed. It goes back to the pool and gets reused.
+- Use `SendUi`, not `SendUiJson`.
+- Sending the same UI to many players? Call `GetUiBytes()` once and `SendUiBytes` for each player.
+- Use `Update...` methods for small changes instead of redrawing the whole window.
+- Use countdowns for timers. They run on the client and need no updates.
+- Prefer images from the Image Database over URL images.
+
+## Related
+
+- [Commands](/devs/features/commands)
+- [Image Database module](/devs/modules/image-db-module)
+- [Source: LUI.cs](https://github.com/CarbonCommunity/Carbon/blob/production/src/Carbon.Components/Carbon.Common/src/Carbon/Components/LUI.cs)

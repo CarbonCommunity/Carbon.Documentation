@@ -1,7 +1,7 @@
 ---
 layout: page
 title: Hooks Reference
-description: Complete reference for all hooks in the game
+description: Every hook Carbon provides, with its signature and whether it is Oxide compatible.
 ---
 
 <script setup>

@@ -1,7 +1,7 @@
 ---
 layout: page
 title: Profiler Panel
-description: Web version of the in-game Carbon Profiler UI panel tab.
+description: Open a Carbon profiler recording (.cprf file) in your browser and sort it by assembly, call and memory.
 sidebar: false
 ---
 

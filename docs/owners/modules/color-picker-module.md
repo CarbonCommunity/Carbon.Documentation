@@ -1,56 +1,43 @@
+---
+title: Color Picker Module
+description: A built-in color selection window that the admin panel and plugins use to let players pick a color.
+---
+
 # Color Picker Module
 
-The Color Picker Module is a **core module** included in the Carbon modding framework for Rust. It provides an
-interactive and animated UI component that allows players to visually select colors, including brightness and alpha
-(transparency) values. Plugins can access this module directly to incorporate color picking into their functionality.
-
-> **Note:** This module is **built into Carbon** and does not require installation like traditional plugins. It is
-> always enabled and cannot be disabled.
-
-## Overview
+The Color Picker module is a pop-up window where a player picks a color, its brightness and its transparency. The admin panel and plugins open it when they need a color from you. There's nothing for server owners to set up.
 
 ![Color Picker](/misc/colorpicker_a.webp){width=1640px height=502px}
 
-- **Class Name:** `ColorPickerModule`
-- **Enabled by default:** Yes
-- **Force enabled:** Yes (cannot be disabled)
-- **Supports Configuration:** No
-- **Source:** [`Carbon.Common/ColorPickerModule`](https://github.com/CarbonCommunity/Carbon/tree/main/src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ColorPickerModule/ColorPickerModule.cs)
-- **Forces Modded Tag:** No
+## Overview
 
-This module is intended for use by **other plugins** to enable color selection through a UI interface. It includes
-fade-in animations, brightness and alpha sliders, and hex color input fields.
+| | |
+|---|---|
+| Module ID | `ColorPicker` |
+| Enabled by default | Yes |
+| Can be disabled | No (always on) |
+| Settings | None |
+| Commands | None |
+| Permissions | None |
+| Marks server as modded | No |
 
-## Accessing the Module in Plugins
+## What players see
 
-Plugins can access the `ColorPicker` module using:
+- A color grid to click on.
+- A brightness strip and a column of grey shades.
+- An **ALPHA** box where you type the transparency, from `0` (invisible) to `1` (solid).
+- A box where you can type a hex color code, such as `#FF8800`.
+- An **X** button that closes the window.
 
-```csharp
-var colorPicker = Carbon.Base.BaseModule.GetModule<ColorPickerModule>();
-```
+The plugin that opened the window decides what happens with the color you pick.
 
-## How It Works
+In the admin panel, it opens when you change panel colors on the **Configuration** page, edit a color in the config editor, or fill in a color field in a pop-up form.
 
-### Open the Picker
+## For developers
 
-```csharp
-colorPicker.Open(player, (hex, raw, alpha) => {
-    // Handle color picked by player
-});
-```
+To open the color picker from your plugin, see [Color Picker Module (developers)](/devs/modules/color-picker-module).
 
-- `player` – The `BasePlayer` to open the UI for.
-- `onColorPicked` – A callback invoked when the player selects a color. Returns:
-    - `hex` – Hex code of selected color.
-    - `raw` – RGB values as string (e.g. `"0.5 0.2 0.7"`).
-    - `alpha` – The alpha (opacity) value as a float.
+## Related
 
-## Example Use in Plugin
-
-```csharp
-colorPicker.Open(player, (hex, raw, alpha) =>
-{
-    Puts($"Player picked color {hex} with alpha {alpha}");
-    // Apply to UI or save preference
-});
-```
+- [What are Carbon Modules?](/owners/modules/what-are-modules)
+- [Admin Module](/owners/modules/admin-module)

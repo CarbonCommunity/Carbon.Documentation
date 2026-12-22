@@ -1,67 +1,44 @@
-# File Module
+---
+title: File Picker Module
+description: A built-in file browser window that plugins use to let players pick a file on the server.
+---
 
-The File Module is a **core module** included in the Carbon modding framework for Rust. It provides an in-game file
-browser UI that allows players to navigate directories, view files, and optionally delete or select them. It is
-primarily used by plugins that need user interaction with the server’s file system.
+# File Picker Module
 
-> **Note:** This module is **built into Carbon** and does not require installation like traditional plugins. It is
-> always enabled and cannot be disabled.
-
-## Overview
+The File Picker module (module ID `File`) is an in-game file browser. Plugins open it when they want a player to choose a file from the server, such as a config or data file. There's nothing for server owners to set up.
 
 ![File Picker](/misc/filepicker_a.webp){width=1640px height=502px}
 
-- **Class Name:** `FileModule`
-- **Enabled by default:** Yes
-- **Force enabled:** Yes (cannot be disabled)
-- **Supports Configuration:** No
-- **Source:** [`Carbon.Common/FileModule`](https://github.com/CarbonCommunity/Carbon/tree/main/src/Carbon.Components/Carbon.Common/src/Carbon/Modules/FileModule/FileModule.cs)
-- **Forces Modded Tag:** No
+## Overview
 
-This module is intended for use by **other plugins** that need to expose a browsable file system interface to players or
-admins in-game. It supports file filtering, directory limits, and callback integration.
+| | |
+|---|---|
+| Module ID | `File` |
+| Enabled by default | Yes |
+| Can be disabled | No (always on) |
+| Settings | None |
+| Commands | None |
+| Permissions | None |
+| Marks server as modded | No |
 
-## Accessing the Module in Plugins
+## What players see
 
-Plugins can access the `File` module using:
+- A list of folders and files with their date and size. Click a folder to open it.
+- Only files of the type the plugin asked for (for example `.json`) are shown.
+- The plugin can stop players from leaving a starting folder.
+- In the admin panel, the **Profiler** uses it to import saved profiles.
+- Click a file to pick it. The **X** button closes the browser without picking.
+- **DELETE** removes a file. Click it, then click **CONFIRM**.
 
-```csharp
-var fileModule = Carbon.Base.BaseModule.GetModule<FileModule>();
-```
+::: warning
+The browser can delete real files on your server. Only use plugins you trust that open it, and make sure they only open it for admins.
+:::
 
-## How It Works
+## For developers
 
-### Open the File Browser
+To open the file browser from your plugin, see [File Picker Module (developers)](/devs/modules/file-picker-module).
 
-```csharp
-fileModule.Open(player, "Title", "start/path", "path/limit", "json",
-    onConfirm: (player, browser) => {
-        Puts($"Selected file: {browser.SelectedFile}");
-    },
-    onCancel: (player, browser) => {
-        Puts("File selection cancelled.");
-    });
-```
+## Related
 
-- `player` – The `BasePlayer` to open the UI for.
-- `title` – UI header text.
-- `directory` – Starting path.
-- `directoryLimit` – Prevent navigation above this folder.
-- `extension` – File type filter (e.g., `json`, `txt`).
-- `onConfirm` – Callback when a file is selected.
-- `onCancel` – Callback when the browser is closed.
-- `onExtraInfo` – Optional callback to show extra info in UI per file.
-
-## Example Use in Plugin
-
-```csharp
-fileModule.Open(player, "Browse JSON Files", "/carbon/data", "/carbon/data", "json",
-    onConfirm: (player, browser) =>
-    {
-        Puts($"Confirmed: {browser.SelectedFile}");
-    },
-    onCancel: (player, browser) =>
-    {
-        Puts("Cancelled.");
-    });
-```
+- [What are Carbon Modules?](/owners/modules/what-are-modules)
+- [Admin Module](/owners/modules/admin-module)

@@ -1,7 +1,7 @@
 ---
 layout: page
 title: Rust Commands Reference
-description: Up to date list of all pre-built-in Rust commands.
+description: Every built-in Rust console command.
 ---
 
 <script setup>

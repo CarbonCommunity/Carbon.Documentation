@@ -1,6 +1,6 @@
 ---
 title: Changelog Generator
-description: Editing and converting changelogs to json
+description: Write Carbon release notes in a form and export them as JSON.
 layout: page
 ---
 

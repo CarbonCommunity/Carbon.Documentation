@@ -1,7 +1,7 @@
 ---
 layout: page
 title: Items Reference
-description: Complete reference for all items in the game
+description: Every item in Rust.
 ---
 
 <script setup>

@@ -1,7 +1,7 @@
 ---
 layout: home
-title: Commits Reference
-description: Every commit across the CarbonCommunity repositories, synced live from GitHub
+title: Commits
+description: Every commit across the Carbon, Carbon.Native and Carbon.Profiler repositories, on every branch.
 ---
 
 <script setup>

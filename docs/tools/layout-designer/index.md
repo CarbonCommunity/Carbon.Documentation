@@ -1,7 +1,7 @@
 ---
 layout: page
 title: Layout Designer
-description: WYSIWYG editor for designing Carbon/Oxide CUI layouts and capturing exact RectTransform values.
+description: Design Rust UI layouts visually and get ready-to-use C# for Carbon (LUI) or Oxide (CUI).
 sidebar: false
 ---
 

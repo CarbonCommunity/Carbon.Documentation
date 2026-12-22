@@ -1,70 +1,120 @@
-# StackManager Module
+---
+title: Stack Manager Module
+description: Change item stack sizes by category or per item, with global multipliers and a blacklist.
+---
 
-The StackManager Module is an **optional Carbon module** that allows fine-grained control over item stack sizes in Rust.
-It supports both global and per-item configuration, and applies changes dynamically on server load or when enabled.
+# Stack Manager Module
 
-> **Note:** This module is designed for balancing loot, optimizing inventory space, or reducing item spam. It does not
-> affect vanilla server validation.
+Stack Manager changes how many items fit in one inventory slot. You can scale whole categories, set exact sizes for single items, and exclude items you don't want touched.
 
-## Overview
+It is off by default. Use it for higher-rate servers or to reduce inventory clutter.
 
-![StackManager Module](/misc/stackmanager_a.webp){width=1640px height=502px}
+![Stack Manager Module](/misc/stackmanager_a.webp){width=1640px height=502px}
 
-- **Class Name:** `StackManagerModule`
-- **Enabled by default:** No
-- **Supports Configuration:** Yes
-- **Source:** [`Carbon.Modules/StackManagerModule`](https://github.com/CarbonCommunity/Carbon/tree/main/src/Carbon.Components/Carbon.Modules/src/StackManagerModule)
-- **Forces Modded Tag:** Yes
+## Quick start
 
-StackManager adjusts `ItemDefinition.stackable` values for all items based on configurable rules.
+1. In the server console, run `c.setmodule StackManager 1`.
+2. Open `carbon/modules/StackManager/config.json`.
+3. Change the category values, for example `"Resources": 2.0` to double resource stacks.
+4. Run `c.loadmodule StackManager` to apply your changes.
 
-## Configuration
+## Enable and configure
 
-The config is defined in `StackManagerConfig`:
+| What | How |
+| --- | --- |
+| Turn on | `c.setmodule StackManager 1` |
+| Turn off | `c.setmodule StackManager 0` (restores vanilla stack sizes) |
+| Config file | `carbon/modules/StackManager/config.json` |
+| Data file | `carbon/modules/StackManager/data.json` (the original vanilla stack sizes) |
+| Reload config | `c.loadmodule StackManager` |
+
+You can also turn the module on and edit it from the **Modules** tab of the [Admin Module](/owners/modules/admin-module).
+
+::: info Modded tag
+This module changes gameplay, so Carbon lists it as a reason your server is modded. Run `c.whymodded` to see all the reasons.
+:::
+
+## How stack sizes are worked out
+
+The module remembers each item's vanilla stack size in its data file. It then sets the new size like this:
+
+- **Item in `Items`:** new size = the value you set × `GlobalItemsMultiplier`. Categories and the blacklist are ignored for these items.
+- **Otherwise, item in a listed category:** new size = vanilla size × category value × `GlobalMultiplier`.
+- **Item in `Blacklist`:** category and global multipliers are not applied.
+
+Stack sizes are never set below 1.
+
+Some items are always skipped, whatever you set:
+
+- Photos.
+- Items that hold other items, when `ProhibitItemContainerStacking` is `true`.
+- Items with contents you can consume (like water bottles), when `ProhibitItemConsumableContainerStacking` is `true`.
+- Fishable items, when `ProhibitItemFishableStacking` is `true`.
+
+## Config keys
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `GlobalMultiplier` | `1.0` | Multiplies every category value. |
+| `GlobalItemsMultiplier` | `1.0` | Multiplies every value in `Items`. |
+| `ProhibitItemContainerStacking` | `false` | Don't change items that contain other items. |
+| `ProhibitItemConsumableContainerStacking` | `true` | Don't change items with consumable contents. |
+| `ProhibitItemFishableStacking` | `false` | Don't change fishable items. |
+| `Categories` | every category at `1.0` | Multiplier per item category. |
+| `Items` | empty | Exact stack size per item short name. |
+| `Blacklist` | `water`, `water.salt`, `water.radioactive` | Item short names to leave out of category scaling. |
+
+Category names: `Ammunition`, `Attire`, `Component`, `Construction`, `Electrical`, `Food`, `Fun`, `Items`, `Medical`, `Misc`, `Resources`, `Tool`, `Traps`, `Weapon`.
+
+Find item short names in the [items reference](/references/items/).
+
+## Example config
+
+Resources stack 5x, food 3x, and scrap is set to exactly 5000.
 
 ```json
 {
-  "GlobalMultiplier": 1.0,
-  "GlobalItemsMultiplier": 1.0,
-  "ProhibitItemContainerStacking": false,
-  "ProhibitItemConsumableContainerStacking": true,
-  "ProhibitItemFishableStacking": true,
-  "Categories": {
-    "Ammunition": 1.0,
-    "Food": 2.0,
-    "Medical": 2.5
-  },
-  "Items": {
-    "wood": 10000,
-    "stone": 5000
-  },
-  "Blacklist": [
-    "water",
-    "water.salt"
-  ]
-}
-```
-
-## Example Use Case
-
-```json
-{
-  "Categories": {
-    "Food": 3.0
-  },
-  "Items": {
-    "scrap": 5000,
-    "metal.refined": 1000
+  "Enabled": true,
+  "Config": {
+    "GlobalMultiplier": 1.0,
+    "GlobalItemsMultiplier": 1.0,
+    "ProhibitItemContainerStacking": false,
+    "ProhibitItemConsumableContainerStacking": true,
+    "ProhibitItemFishableStacking": false,
+    "Categories": {
+      "Ammunition": 1.0,
+      "Attire": 1.0,
+      "Component": 1.0,
+      "Construction": 1.0,
+      "Electrical": 1.0,
+      "Food": 3.0,
+      "Fun": 1.0,
+      "Items": 1.0,
+      "Medical": 1.0,
+      "Misc": 1.0,
+      "Resources": 5.0,
+      "Tool": 1.0,
+      "Traps": 1.0,
+      "Weapon": 1.0
+    },
+    "Items": {
+      "scrap": 5000
+    },
+    "Blacklist": [
+      "water",
+      "water.salt",
+      "water.radioactive"
+    ]
   }
 }
 ```
 
-- All food stacks are tripled.
-- Scrap is capped at `5000` per stack.
-- High quality metal is capped at `1000`.
+## Commands and permissions
 
----
+This module has no commands or permissions. It applies to every player.
 
-StackManager is perfect for fine-tuning inventory flow and improving server quality-of-life. Combine with loot mods for
-full control over Rust's economy.
+## Related
 
+- [What are modules?](/owners/modules/what-are-modules)
+- [Gather Manager Module](/owners/modules/optional-modules/gather-manager-module)
+- [Items reference](/references/items/)

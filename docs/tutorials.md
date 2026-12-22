@@ -1,7 +1,7 @@
 ---
 layout: home
 title: Tutorials
-description: A variety of blog posts for Carbon and the docs website, as well as tutorials. Stay tuned for more!
+description: Step-by-step tutorials for writing Carbon plugins.
 ---
 
 <script setup lang="ts">

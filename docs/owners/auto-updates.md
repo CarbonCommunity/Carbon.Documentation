@@ -1,57 +1,118 @@
 ---
 title: Auto Updates
-description: Carbon automatically updates by default, keeping your Carbon version ready to go relative to the Rust branch you're running.
+description: How Carbon updates itself and its hooks when your server starts, and how to control it.
 slug: auto-updates
 ---
 
 # Auto Updates
-![Auto Updates](/misc/auto-updates.webp){width=1640px height=502px}
-A formal explanation and in-depth understanding of all of the events that occur when Carbon self-updates.
 
-:::tabs
-===carbon/config.json
+Carbon checks for a newer build every time your server starts and installs it before the game loads. It also downloads the latest hooks. This page explains how that works and how to change it.
+
+![Auto Updates](/misc/auto-updates.webp){width=1640px height=502px}
+
+## Quick setup
+
+Auto updates are on by default. You don't need to do anything.
+
+To turn them off, set `Enabled` to `false` in `carbon/config.json` and restart:
+
 ```json
-...
-  "Analytics": {
-    "Enabled": true
-  },
-  "SelfUpdating": { // [!code focus]
-    "Enabled": true, // [!code focus]
-    "HookUpdates": true, // [!code focus]
-    "RedirectUri": null // [!code focus]
-  }, // [!code focus]
-  "Debugging": {
-    "ScriptDebuggingOrigin": "",
-    "HookLagSpikeThreshold": 1000
-  }
-...
+"SelfUpdating": {
+  "Enabled": false,
+  "HookUpdates": true,
+  "RedirectUri": null
+}
 ```
+
+| Key | Default | What it does |
+|---|---|---|
+| `Enabled` | `true` | Updates Carbon on startup when a newer build is out. |
+| `HookUpdates` | `true` | Downloads the latest hooks on startup. When `false`, Carbon uses the hooks already on disk. |
+| `RedirectUri` | `null` | Download Carbon from this URL on every startup instead of GitHub. |
+
+::: warning
+The updater downloads with `curl`. Windows 10 and later include it. On Linux, make sure `curl` is installed.
 :::
 
-## Update Schedule
-We release production updates usually twice a month on the stable builds (Carbon `production` build for the `public` Rust branch), with follow-up hotfix patches when applicable. 
+## What happens at startup
 
-We release the `production` build for the Rust wipe update **1 hour** before the actual Rust server update drops, using the `release` branch to build against (it's the build that gets merged to `public` on the clock). 
+1. Carbon reads `SelfUpdating` from `carbon/config.json`. If `Enabled` is `false`, it skips to step 5.
+2. It downloads the list of the latest Carbon builds from `api.carbonmod.gg` and compares it with the build you run.
+3. If the latest version differs from yours, it downloads the same build type for your operating system from the [GitHub Releases page](https://github.com/CarbonCommunity/Carbon/releases). For example, a Production Release install on Linux gets `Carbon.Linux.Release.tar.gz` from `production_build`.
+4. It replaces the files in `carbon/managed` and `carbon/native`. Nothing else is touched, so your plugins, configs and data are safe. A file that another process has locked is skipped, and the console says so.
+5. The server keeps booting. Carbon prepares the Rust assemblies and loads.
 
-Our other beta builds get updated accordingly to Facepunch's progression in the development of said branches. For example, `staging` branch only begins to have significant changes necessary for Carbon to update to, roughly mid-month.
+The console tells you what happened, for example `Carbon Release is up to date` or `finished self-updating`.
 
-## Self Updating
-**When does the self-updating actually happen?** It's entirely relative to the version you're actively running. 
+## Which builds update when
+
+Carbon only updates to newer versions of the build you installed. Production stays on Production, Edge stays on Edge, and so on. The build type stays the same too: a Minimal install gets the next Minimal build.
 
 ### Production
-**If you're running the stable version of the game (`public` branch) alongside the `production` stable Carbon build and there is a major protocol change for Carbon (eg. Rust wipe day), Carbon only self updates if you update to the latest Rust version.**
 
-### Staging (Betas)
-If you're running Rust staging branch, along the Carbon staging beta build and we release an update for that Staging beta build, your next restart will automatically update to it regardless of protocol.
+On Rust's wipe days, a new Carbon build often only works with the new Rust version. To avoid breaking your server, a **Production** install won't update to such a build until your Rust server is updated too.
 
-## What's Happening
-As soon as you start the Rust server with Carbon installed, here's what's happening:
-1. First and foremost before any Rust assemblies are loaded, **we're downloading the version list from our servers and then compare the locally installed build**.
-1. If we determine that you are out of date, **we're downloading the patch [from GitHub](https://github.com/CarbonCommunity/Carbon/releases) for the exact same build type you're running for your operating system, then we unzip all core files in the Carbon directory, primarily the `carbon/managed` files**.
-1. After this, the publicisation step happens, **where we publicise all relevant Rust assemblies and load those ones into memory for Unity to use, instead of the vanilla ones**.
-1. After all of that, the server boots up normally. The period of self updating is very, very brief, varying slightly relative to your server CPU and internet connection speed.
+- Update your Rust server files, then restart. Carbon updates with it.
+- If you restart without updating Rust, Carbon stays on the old build and logs `Skipped self-updating since the pending Carbon update has changed its protocol`.
 
-## Hook Self-Updating
-The hook updates happen after the self-updating process, actually when you start seeing logs of the server booting up, and before any extensions or plugins get loaded. 
+Carbon stores the versions it last saw in `carbon/.protocol` to make this check.
 
-**This is entirely tied to the Carbon protocol.**
+### Edge, Experimental and Rust beta builds
+
+These builds update on the next restart whenever a newer build is out. Nothing waits for Rust.
+
+## Hook updates
+
+Hooks are the points in Rust's code where plugins plug in. Carbon downloads the latest hooks from `cdn.carbonmod.gg` on every startup, after the server starts booting and before plugins load.
+
+- Carbon gets the hooks that match its own version (its "protocol").
+- If the download fails, Carbon logs `Unable to update the hooks at this time` and uses the hooks on disk.
+- Set `HookUpdates` to `false` to always use the hooks on disk.
+
+Run `c.protocol` to see the protocol your build uses.
+
+## Switching builds
+
+Use `c.changeversion` to move to a different build. The switch happens on the next restart.
+
+```bash
+c.changeversion production Release   # stable build
+c.changeversion edge Debug           # newest changes
+c.changeversion production Minimal   # plugins only
+c.changeversion rustbeta_staging Debug
+c.changeversion reset                # cancel a pending switch
+```
+
+The first argument is the build (`production`, `edge`, `experimental`, `rustbeta_staging`, `rustbeta_release`, `rustbeta_aux01`, `rustbeta_aux02`, `rustbeta_aux03`). The second is the build type (`Release`, `Debug` or `Minimal`). Check which types each build offers on [Getting Started](/owners/getting-started#releases).
+
+`c.changeversion` turns `SelfUpdating.Enabled` back on if it was off, because the switch needs it.
+
+## Update manually
+
+If auto updates are off, install updates the same way you installed Carbon:
+
+1. Stop the server.
+2. Download the build from [Getting Started](/owners/getting-started#releases).
+3. Extract it over your server folder.
+4. Start the server.
+
+See [Installing Carbon](/owners/installing-carbon) for details.
+
+## Release schedule
+
+- **Production** gets regular updates and hotfixes. On Rust's monthly wipe update, the matching Production build is usually published shortly before the Rust update goes live.
+- **Edge** and **Experimental** update as changes land.
+- **Rust beta builds** follow Facepunch's beta branches. For example, `staging` usually starts getting changes around the middle of the month.
+
+Follow the [News](/news) page and the [release notes](/references/release-notes/) to see what changed.
+
+::: info Carbon 3.0
+In 3.0 the updater also keeps your flavor (for example `.Vanilla`), uses download timeouts, and swaps locked files by renaming them instead of skipping them. [Learn more](/owners/carbon-3)
+:::
+
+## Related
+
+- [Configuring Carbon](/owners/configuring-carbon#selfupdating)
+- [Installing Carbon](/owners/installing-carbon)
+- [Getting Started](/owners/getting-started)
+- [Release notes](/references/release-notes/)

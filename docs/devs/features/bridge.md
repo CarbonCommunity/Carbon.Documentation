@@ -1,6 +1,6 @@
 ---
 title: Bridge
-description: A self-managing bridge system dedicated to allow server owners and plugin developers communicate between the server network, directly.
+description: Send data between your Rust servers (or any app) over a password-protected WebSocket, using Rust's own binary read/write format.
 ---
 
 <script setup lang="ts">
@@ -9,187 +9,239 @@ import { CodeIcon } from 'lucide-vue-next'
 </script>
 
 # Bridge
-A self-managing bridge system dedicated to allow server owners and plugin developers communicate between the server network, directly. It uses Rust's network reading/writing with the only difference being, this allows you to communicate with one or multiple servers at once.
+
+Bridge lets your servers talk to each other directly. One server runs a Bridge **server**, and other servers (or tools) connect to it as Bridge **clients**. They send small binary messages both ways.
+Use it to sync data across a server network, run commands on another server, or build your own remote tools. Carbon's [WebControlPanel](/owners/features/webcontrolpanel) is built on it.
 
 <CarbonButton href="https://github.com/CarbonCommunity/Carbon/tree/main/src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs" :icon="CodeIcon" text="Source Code" external/>
 
-## Server
-At its core, it uses `Fleck` (AKA Facepunch `RCon`'s listener). It's entirely independent to Rust's `RCon` system, it just uses the core components at base (connection and memory management, etc.).
+## Quick start
 
-:::tip USEFUL
-Carbon attempts to boot up **Carbon.Bridge** right before Rust's `RCon` attempts to get online. It looks for `-bridge.ip` [optional], `-bridge-port` [optional] and `-bridge.password` [required]. 
-
-> By default, **the Bridge server won't boot**, unless the password is set in the command-line.
+This plugin starts a Bridge server, connects to it from the same process, and sends a message.
 
 ```csharp
-Carbon.Components.Bridge.Server.Start(
-    port: Carbon.Switches.GetBridgePort(defaultValue: $"{RCon.Port + 1}").ToInt(),
-    password: Carbon.Switches.GetBridgePassword(defaultValue: "unset"),
-    ip: Carbon.Switches.GetBridgeIp());
-```
-:::
-
-## Client
-A simple client websocket connector. Designed to connect to `BridgeServer` infrastructure and easily understand/communicate Bridge messages back and forth.
-
-You can create multiple `BridgeClient` connections to many of your servers, as necessary.
-
-This class is as straightforward as it gets. It connects to the server, disconnects from it when you choose to or the server goes down, and sends a data packet in the form of `BridgeWrite`, while listening to incoming server packets to ensure that back-n-forth communication. 
-
-## Messages
-A default message set for the bridge events and channels. **Carbon.Bridge** comes with the following channels you can use for various things.
-
-:::tip
-- `OnRpc(BridgeRead read)` — Designed to execute methods the same way Rust entities do.
-- `OnCommand(BridgeRead read)` — Handles events such as commands with arguments and such.
-- `OnCustom(BridgeRead read)` — Completely custom or separate handling of packets, designed the way you want.
-- `OnUnhandled(BridgeRead read)` — These are leftover events, to ensure there's no spilling of packets. 
-:::
-
-## Example
-Here's a fully working example of how this whole thing works. It's a good starting point too. Just follow summaries and don't let yourself be overwhelmed, it's actually easier than you think.
-
-:::info OUTPUT
-This is the output of the following code:
-
-```
-Loaded plugin BridgeExample v1.0.0 by Carbon Community [113ms]
-Carbon.Bridge Started on 28608
-Mrs Manuela has 43.7% chance of survival! [Client] [Thread Pool Worker|82]
-Hello world! [Thread Pool Worker|79]
-5 + 10 = 15 [Server] [Thread Pool Worker|75]
-```
-:::
-
-```cs:line-numbers
 using Carbon.Components;
-using Facepunch;
 
 namespace Carbon.Plugins;
 
-[Info("BridgeExample", "Carbon Community", "1.0")]
+[Info("BridgeExample", "Carbon Community", "1.0.0")]
 public class BridgeExample : CarbonPlugin
 {
-	public BridgeClient client;
+    private const string Password = "change-me";
 
-	private async void OnServerInitialized()
-	{
-		var messages = new CustomBridgeMessages();
+    private MyBridgeServer _server;
+    private BridgeClient _client;
 
-		Bridge.Server?.Shutdown();
+    private async void OnServerInitialized()
+    {
+        var port = RCon.Port + 1;
 
-		// Start a Bridge server on this Rust process
-		Bridge.Server ??= new();
-		Bridge.Server.Start(RCon.Port + 1, "supersecretpass", null, messages);
+        // 1. Start the server
+        _server = new MyBridgeServer();
+        _server.Start(new BridgeServerInfo
+        {
+            port = port,
+            password = Password,
+            context = Name,
+            messages = new MyMessages(),
+            maxConnections = 10,
+            maxConnectionsPerIp = 5
+        });
 
-		// Connect to that same Bridge server, can adjust it to connect to another local or external server, make sure ports are open
-		client = await Bridge.StartClient("localhost", RCon.Port + 1, "supersecretpass", messages);
+        // 2. Connect a client (use the other server's IP in real setups)
+        _client = await Bridge.StartClient("127.0.0.1", port, Password, new MyMessages());
 
-		var rpc = BridgeWrite.Rent();
-		rpc.BridgeMessage(BridgeMessages.Channels.Rpc);
-		rpc.Int32(123);
-		rpc.String("Manuela");
-		rpc.Float(43.7f);
-		await client.Send(rpc);
-		BridgeWrite.Return(ref rpc);
+        // 3. Send a message
+        var write = BridgeWrite.Rent();
+        write.BridgeMessage(BridgeMessages.Channels.Custom);
+        write.String("Hello from the client!");
+        await _client.Send(write);
+        BridgeWrite.Return(ref write);
+    }
 
-		var command = BridgeWrite.Rent();
-		command.BridgeMessage(BridgeMessages.Channels.Command);
-		command.String("env.time");
-		command.Int32(1);
-		command.String("12.5");
-		await client.Send(command);
-		BridgeWrite.Return(ref command);
+    private async void Unload()
+    {
+        _server?.Shutdown();
 
-		var custom = BridgeWrite.Rent();
-		custom.BridgeMessage(BridgeMessages.Channels.Custom);
-		custom.String("Hello world!");
-		await client.Send(custom);
-		BridgeWrite.Return(ref custom);
+        // Socket is null if the connection already closed
+        if (_client?.Socket != null)
+        {
+            await _client.Disconnect();
+            _client = null;
+        }
+    }
 
-		foreach (var connection in Bridge.Server.Connections.Values)
-		{
-			var rpc2 = BridgeWrite.Rent();
-			rpc2.BridgeMessage(BridgeMessages.Channels.Rpc);
-			rpc2.Int32(865);
-			rpc2.Int32(5);
-			rpc2.Int32(10);
-			connection.Send(rpc2);
-			BridgeWrite.Return(ref rpc2);
-		}
-	}
+    public class MyBridgeServer : BridgeServer
+    {
+        public override void OnBridgeConnection(BridgeConnection connection)
+        {
+            Logger.Log($"Bridge client #{connection.Id} connected");
+        }
 
-	private async void Unload()
-	{
-		if (client != null)
-		{
-			await client.Disconnect();
-			client = null;
-		}
-	}
+        public override void OnBridgeDisconnection(BridgeConnection connection)
+        {
+            Logger.Log($"Bridge client #{connection.Id} disconnected");
+        }
+    }
 
-	public class CustomBridgeMessages : BridgeMessages
-	{
-		/// <summary>
-		/// You can handle your own custom identified packets here, just like how Rust RPCs work.
-		/// </summary>
-		/// <param name="read"></param>
-		protected override void OnRpc(BridgeRead read)
-		{
-			var rpcId = read.Int32();
-			switch (rpcId)
-			{
-				case 123:
-				{
-					var val1 = read.String();
-					var val2 = read.Float();
-					Logger.Log(
-						$"Mrs {val1} has {val2}% chance of survival! [{(read.Connection == null ? "Server" : "Client")}]");
-					break;
-				}
-				case 865:
-				{
-					var val1 = read.Int32();
-					var val2 = read.Int32();
-					Logger.Log($"{val1} + {val2} = {val1 + val2} [{(read.Connection == null ? "Server" : "Client")}]");
-					break;
-				}
-			}
-		}
+    public class MyMessages : BridgeMessages
+    {
+        protected override void OnCustom(BridgeRead read)
+        {
+            var text = read.String();
+            var side = read.Connection == null ? "client" : "server";
+            Logger.Log($"[{side}] {text}");
+        }
 
-		/// <summary>
-		/// Can fire server server/unrestricted commands if you want.
-		/// </summary>
-		/// <param name="read"></param>
-		protected override void OnCommand(BridgeRead read)
-		{
-			using var args = Pool.Get<PooledList<object>>();
-			var command = read.String();
-			var argCount = read.Int32();
-			for (var i = 0; i < argCount; i++)
-			{
-				args.Add(read.String());
-			}
-
-			ConsoleSystem.Run(ConsoleSystem.Option.Server, command, args.ToArray());
-		}
-		
-		/// <summary>
-		/// Go wild doing whatever you need to be doing. Imma just print this log real quick.
-		/// </summary>
-		/// <param name="read"></param>
-		protected override void OnCustom(BridgeRead read)
-		{
-			Logger.Log(read.String());
-		}
-
-		/// <summary>
-		/// Good to keep track if stuff goes out of hand. Literally.
-		/// </summary>
-		/// <param name="read"></param>
-		protected override void OnUnhandled(BridgeRead read)
-		{
-		}
-	}
+        protected override void OnRpc(BridgeRead read) { }
+        protected override void OnCommand(BridgeRead read) { }
+        protected override void OnUnhandled(BridgeRead read) { }
+    }
 }
 ```
+
+## The server
+
+Make a class that derives from `BridgeServer`, then call `Start` with a `BridgeServerInfo`.
+
+| Field | What it is |
+|-------|------------|
+| `port` | Port to listen on. Open it in your firewall if other machines connect. |
+| `ip` | Address to bind to. Leave empty to use the default. |
+| `password` | Clients must send this to connect. Can be a [Vault](/devs/features/vault) key. |
+| `context` | A name shown in the start/stop log lines. |
+| `messages` | Your `BridgeMessages` handler. A do-nothing default is used if `null`. |
+| `maxConnections` | Most clients allowed at once. |
+| `maxConnectionsPerIp` | Most clients allowed from one IP. |
+
+::: warning Passwords
+By default the server does not start if the password is `null`, `unset` or `password`. It logs nothing when this happens, so check `IsConnected()` after `Start`.
+:::
+
+You must override these two methods:
+
+| Method | When it runs |
+|--------|--------------|
+| `OnBridgeConnection(BridgeConnection connection)` | A client connected. |
+| `OnBridgeDisconnection(BridgeConnection connection)` | A client disconnected. |
+
+You can also override these:
+
+| Method | Default |
+|--------|---------|
+| `OnPasswordValidate(string password)` | Rejects `null`, `unset` and `password`. |
+| `OnSocketValidate(IWebSocketConnection socket)` | Accepts the socket if its path is `/<password>`. |
+| `OnServerConnected()` / `OnServerDisconnected()` | Start and stop the loop that processes messages. Call `base` if you override them. |
+
+Other useful members:
+
+- `Connections` (by ID) and `ConnectionsList`: everyone connected right now.
+- `OnNewConnection` / `OnClosedConnection`: events you can subscribe to.
+- `IsConnected()`: whether the server is running.
+- `Shutdown()`: closes every connection and stops the server.
+
+The server handles incoming messages on the main thread, up to 100 per frame.
+
+## The client
+
+```csharp
+var client = await Bridge.StartClient(ip, port, password, messages, maxBufferSize: 8192);
+```
+
+| Member | What it does |
+|--------|--------------|
+| `Send(BridgeWrite write)` | Sends a message to the server. Awaitable. |
+| `Disconnect()` | Closes the connection. Awaitable. |
+| `Socket` | The underlying `ClientWebSocket`. Check `Socket?.State` to see if you're connected. It becomes `null` after the connection closes. |
+
+You can open as many clients as you need, for example one per server in your network.
+
+`maxBufferSize` is the largest message the client can receive, in bytes. Raise it if you send big messages.
+
+::: warning Client messages arrive on a background thread
+The client reads messages on a worker thread. Don't touch Unity or game objects directly in your handlers. Hop to the main thread first, for example with `NextTick(() => { ... })` in your plugin.
+:::
+
+If the connection fails, `StartClient` logs an error and still returns the client. Check `Socket?.State` is `WebSocketState.Open` before sending.
+
+Unlike the server, the client needs a real `BridgeMessages` object. Passing `null` breaks message handling.
+
+## Messages
+
+Every message starts with a channel. Your `BridgeMessages` class has one method per channel:
+
+| Channel | Handler | Meant for |
+|---------|---------|-----------|
+| `Channels.Rpc` | `OnRpc(BridgeRead read)` | Calling a function by ID, like Rust RPCs. |
+| `Channels.Command` | `OnCommand(BridgeRead read)` | Running commands with arguments. |
+| `Channels.Custom` | `OnCustom(BridgeRead read)` | Anything else you design. |
+| anything else | `OnUnhandled(BridgeRead read)` | Messages with an unknown channel. |
+
+The channels are only labels. Carbon doesn't run commands or RPCs for you. You decide what each handler does.
+
+`read.Connection` tells you where the message came from:
+
+- On the server, it is the `BridgeConnection` that sent it.
+- On a client, it is `null`.
+
+### Writing a message
+
+```csharp
+var write = BridgeWrite.Rent();
+write.BridgeMessage(BridgeMessages.Channels.Rpc); // always first
+write.Int32(123);          // your RPC ID
+write.String("Manuela");
+write.Float(43.7f);
+
+await client.Send(write);       // from a client
+// connection.Send(write);      // from the server, to one client
+
+BridgeWrite.Return(ref write);
+```
+
+`BridgeWrite` and `BridgeRead` wrap Rust's `NetWrite` and `NetRead`, so you get the same methods: `Int32`, `UInt64`, `Float`, `String`, `Bool`, `Vector3` and so on.
+Always read values in the same order you wrote them.
+
+### Reading a message
+
+```csharp
+protected override void OnRpc(BridgeRead read)
+{
+    switch (read.Int32())
+    {
+        case 123:
+            var name = read.String();
+            var chance = read.Float();
+            Logger.Log($"{name} has {chance}% chance of survival");
+            break;
+    }
+}
+```
+
+The `read` object is returned to a pool after your handler finishes. Don't keep it. To keep it, override `ShouldPool` to return `false`.
+
+### Replying from the server
+
+```csharp
+protected override void OnCustom(BridgeRead read)
+{
+    var text = read.String();
+
+    if (read.Connection != null)
+    {
+        var reply = BridgeWrite.Rent();
+        reply.BridgeMessage(BridgeMessages.Channels.Custom);
+        reply.String($"Server got: {text}");
+        read.Connection.Send(reply);
+        BridgeWrite.Return(ref reply);
+    }
+}
+```
+
+To message every client, loop over `server.ConnectionsList` and call `Send` on each.
+
+## Related
+
+- [WebControlPanel](/owners/features/webcontrolpanel)
+- [Vault](/devs/features/vault)
+- [Async Shutdown](/devs/features/async-shutdown)

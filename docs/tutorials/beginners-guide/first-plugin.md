@@ -1,6 +1,6 @@
 ---
 title: Creating your First Plugin
-description: Let's learn to make our first plugin together!
+description: Build a small Carbon plugin step by step, from an empty file to one that reacts to players.
 header: https://files.facepunch.com/Alistair/103/07/2025/9944/vlcsnap-2025-07-03-08h13m45s177-min.png
 date: 2025-07-05T21:45:36.805Z
 tags:
@@ -22,164 +22,196 @@ collectionid: 1
 <NewsSectionTitle text="Introduction" author="bubbafett5611"/>
 <NewsSection marginless>
 
-So, you decided you want to make your own plugin. Welcome! We can help you get started, and build a foundation that will get your feet under you, for now at least.
+This tutorial walks you through your first plugin. You will write a plugin that prints a message when it loads, gives players a rock when they wake up, and adds a chat command.
 
-In this tutorial, we will provide resources as well as instructions on how to setup a development environment, create a simple plugin, and how to load that plugin on a server.
+You don't need any modding experience. Basic C# helps, but every step is explained.
 
-:::warning
-This tutorial assumes you know the following:
-- How to read
+:::tip What you need
+- A Rust server with Carbon installed. A local test server is best. See [Local Server Hosting](/devs/local-server-hosting).
+- A code editor. See [Creating Your Project](/devs/creating-your-project) to set up one with autocomplete.
 :::
 
 </NewsSection>
 
-<NewsSectionSubtitle text="Let's get started!"/>
+<NewsSectionSubtitle text="Step 1: Create the file"/>
 <NewsSection marginless>
 
-Alright, let's get some things out of the way first. You need to setup a development environment, no matter if you are making an Oxide or Carbon plugin you can follow the instructions on [this page](https://carbonmod.gg/devs/creating-your-project) since is compatible with Oxide. You can also checkout this [Oxide Doc](https://docs.oxidemod.com/guides/developers/development-environment) for Oxide specific information.
+Plugins are single `.cs` files. Carbon compiles them for you, so you never build a DLL.
 
-:::info TIP!
-Carbon is compatible with Oxide plugins, so I HIGHLY recommend developing on a Carbon test server.
-:::
+1. Go to your server's `carbon/plugins` folder.
+2. Create a file called `MyFirstPlugin.cs`.
+3. Give the class inside the same name as the file: `MyFirstPlugin`.
 
-Once you have your development environment setup, we need to look at creating our first plugin. Both pages linked above have example plugins you can copy, but we are going to create ours together.
+Carbon uses the class name as the plugin's name. Your config file, lang files and console commands like `c.reload MyFirstPlugin` all use it.
 
-To kick things off, lets talk namespaces. Think of a namespace like the scope your plugin operates inside of, so depending on which namespace you use, you will have different methods and options you can use to create your plugin.
-
-When creating a plugin, you can use either `Carbon.Plugins` or `Oxide.Plugins`. If you want your plugin to be usable on both Carbon and Oxide servers, you should pick `Oxide.Plugins` but if you are creating a plugin for Carbon you should pick `Carbon.Plugins`. For this tutorial, I am going to use `Carbon.Plugins`.
-
-```cs:line-numbers
-namespace Carbon.Plugins;
-```
-
-Once your namespace is created, you need to create your class for your plugin. It is standard practice to match the class name to the plugin name. In my case, I am going to use `MyFirstPlugin` for both my plugin name and my class name. 
-
-Let's go ahead and create my class now, and because I am creating a Carbon plugin I am going to inherit from the class `CarbonPlugin` which is provided by Carbon.
-```cs:line-numbers
-namespace Carbon.Plugins;
-
-public class MyFirstPlugin : CarbonPlugin// [!code ++]
-{// [!code ++]
-}// [!code ++]
-```
-
-Both frameworks also require you to add information about your plugin before your class. This data is used to tell the framework what the title, author, version, and description of the plugin is.
-```cs:line-numbers
-namespace Carbon.Plugins;
-
-[Info("MyFirstPlugin", "Bubbafett", "1.0.0")]// [!code ++]
-[Description("A simple plugin that prints a message when loaded.")]// [!code ++]
-public class MyFirstPlugin : CarbonPlugin
-{
-}
-```
-At this point, you have the minimum required to be considered a plugin by both frameworks. This, however, is useless in it's current state. Let's fix that.
 </NewsSection>
-<NewsSectionSubtitle text="Do a flip!"/>
+
+<NewsSectionSubtitle text="Step 2: The smallest plugin"/>
 <NewsSection marginless>
 
-So at this point, we have namespace created for our plugin, the metadata, and the class all setup but the class is empty. We need to make it do something, so I am going to make our plugin send a message when the plugin loads.
+Paste this into the file:
 
-We can start by adding a hook to the plugin that is called when the plugin loads. Think of hooks as "listeners", they run the code inside the hook when they hear what they are listening for. You can see the entire list of hooks [here](https://carbonmod.gg/references/hooks/).
-
-I'm going to go ahead and create the hook now, but leave it empty.
-```cs:line-numbers
+```csharp
 namespace Carbon.Plugins;
 
-[Info("MyFirstPlugin", "Bubbafett", "1.0.0")]
+[Info("MyFirstPlugin", "YourName", "1.0.0")]
 [Description("A simple plugin that prints a message when loaded.")]
 public class MyFirstPlugin : CarbonPlugin
 {
-    private void Loaded()// [!code ++]
-    {// [!code ++]
-    }// [!code ++]
-}
-```
-So, now if we want something to happen when the plugin is loaded we can add it inside that method we just created. With that in mind, we can get into the really hard part of this tutorial, making it actually **do** something.
-
-For the hard part, we are going to use the `Puts()` to print a string into the console. I am also going to create something called a field at the top of the class to store the string we want to print. So, lets create a private field called `_message` and set it to the string `Do a flip!`.
-```cs:line-numbers
-namespace Carbon.Plugins;
-
-[Info("MyFirstPlugin", "Bubbafett", "1.0.0")]
-[Description("A Simple plugin that prints a message when loaded.")]
-public class MyFirstPlugin : CarbonPlugin
-{
-    private string _message = "Do a flip!";// [!code ++]
-
-    private void Loaded()
-    {
-        Puts(_message);// [!code ++]
-    }
 }
 ```
 
-Now, when the plugin loads it will print our message! Isn't that cool?! Well we aren't done yet, so buckle up.
-</NewsSection>
-<NewsSectionSubtitle text="Rock'n'Roll"/>
-<NewsSection>
+Here is what each part does:
 
-So we have it printing a message when the plugin loads, but what about when a player **DOES** something? How about we give the player an item when they wake up from a nap?
+- `namespace Carbon.Plugins;` tells Carbon this is a plugin.
+- `[Info(...)]` sets the title, author and version. Every plugin needs it.
+- `[Description(...)]` is a short summary. It is optional.
+- `CarbonPlugin` is the base class. It gives you everything you need: hooks, commands, permissions, configs, timers and more.
 
-So, I'm going to listen to the hook `OnPlayerSleepEnded()` which is called after the player has woken up and to test I am just going to print a message to console to make sure it fires like it should when we wake up.
-```cs:line-numbers
-namespace Carbon.Plugins;
+Save the file. Carbon notices the change and loads the plugin. In the server console you will see a line like this:
 
-[Info("MyFirstPlugin", "Bubbafett", "1.0.0")]
-[Description("A Simple plugin that prints a message when loaded.")]
-public class MyFirstPlugin : CarbonPlugin
-{
-    private string _message = "Do a flip!";
-    
-    private void Loaded()
-    {
-        Puts(_message);
-    }
-    
-    private void OnPlayerSleepEnded(BasePlayer basePlayer)// [!code ++]
-    {// [!code ++]
-        Puts("OnPlayerSleepEnded has been called!");// [!code ++]
-    }// [!code ++]
-}
+```text
+Loaded plugin MyFirstPlugin v1.0.0 by YourName [120ms]
 ```
 
-I'm going to use the `ItemManager` class's `CreateByName()` method to create a rock item. Then, I'll use `Player.GiveItem()` to actually give the item to the player.
-
-So let's remove the `Puts()` inside of `OnPlayerSleepEnded()` and add our item and give it to the player.
-
-Let's also send the player a message telling them we gave them an extra rock using the `ChatMessage()` method from the `BasePlayer` class. If you prefix a string with `$` you can insert dynamic information in the string like item names if you wrap it in `{}`, for example `$"Item Name: {rock.info.displayName.english}"`
-
-I also recommend exploring what options you can use for things like items and player. How you do this will depend on what IDE you have or if you are using a program like ILSpy to look at the existing code!
-
-```cs:line-numbers
-namespace Carbon.Plugins;
-
-[Info("MyFirstPlugin", "Bubbafett", "1.0.0")]
-[Description("A Simple plugin that prints a message when loaded.")]
-public class MyFirstPlugin : CarbonPlugin
-{
-    private string _message = "Do a flip!";
-    
-    private void Loaded()
-    {
-        Puts(_message);
-    }
-    
-    private void OnPlayerSleepEnded(BasePlayer basePlayer)
-    {
-        Item rock = ItemManager.CreateByName("rock");// [!code ++]
-        Player.GiveItem(basePlayer, rock);// [!code ++]
-        basePlayer.ChatMessage($"You have been given a {rock.info.displayName.english} for waking up!");// [!code ++]
-    }
-}
-```
-
-And there you have it! An entire functional plugin that does a thing or two!
-
-:::tip Useful Information!
-
-- When listening to a hook, if you don't plan on changing how the game functions you should return `void` instead of `object`
-- For hooks like `OnEntitySpawned()` you can replace things like `BaseEntity` with `BasePlayer` or something similar if you don't need to listen to **every** entity spawning
-
+:::info Carbon or Oxide?
+Carbon runs Oxide plugins too. If you want your plugin to work on both Carbon and Oxide servers, use `namespace Oxide.Plugins;` and inherit from `RustPlugin` instead. Everything else in this tutorial stays the same. If you only target Carbon, use `Carbon.Plugins` and `CarbonPlugin`.
 :::
+
+</NewsSection>
+
+<NewsSectionSubtitle text="Step 3: Do something when it loads"/>
+<NewsSection marginless>
+
+Right now the plugin does nothing. Let's print a message when it loads.
+
+To react to something, you add a **hook**. A hook is a method with a special name. Carbon calls it when that thing happens. `Loaded` is called once your plugin has finished loading.
+
+```csharp
+namespace Carbon.Plugins;
+
+[Info("MyFirstPlugin", "YourName", "1.0.0")]
+[Description("A simple plugin that prints a message when loaded.")]
+public class MyFirstPlugin : CarbonPlugin
+{
+    private string _message = "Do a flip!"; // [!code ++]
+
+    private void Loaded() // [!code ++]
+    { // [!code ++]
+        Puts(_message); // [!code ++]
+    } // [!code ++]
+}
+```
+
+`Puts` writes a line to the server console, prefixed with your plugin's title. Save the file and you will see:
+
+```text
+[MyFirstPlugin] Do a flip!
+```
+
+You can browse every hook on the [Hooks reference](/references/hooks/). The [Hooks tutorial](/tutorials/beginners-guide/hooks) explains them in more detail.
+
+</NewsSection>
+
+<NewsSectionSubtitle text="Step 4: React to a player"/>
+<NewsSection marginless>
+
+Now let's give players a rock when they wake up. The hook for that is `OnPlayerSleepEnded`. Carbon passes in the player who woke up.
+
+```csharp
+private void OnPlayerSleepEnded(BasePlayer player)
+{
+    Item rock = ItemManager.CreateByName("rock", 1);
+    player.GiveItem(rock);
+    player.ChatMessage($"You got a {rock.info.displayName.english} for waking up!");
+}
+```
+
+What this does:
+
+1. `ItemManager.CreateByName("rock", 1)` creates one rock. `"rock"` is the item's short name. You can find short names on the [Items reference](/references/items/).
+2. `player.GiveItem(rock)` puts it in the player's inventory.
+3. `player.ChatMessage(...)` sends a chat message only that player can see.
+
+The `$"..."` string lets you put values inside `{ }`. Here it inserts the item's English display name.
+
+Hooks that return `void` only listen. They cannot change what the game does. Some hooks let you block or change things by returning a value. The [Hooks tutorial](/tutorials/beginners-guide/hooks) covers that.
+
+</NewsSection>
+
+<NewsSectionSubtitle text="Step 5: Add a chat command"/>
+<NewsSection marginless>
+
+Players type chat commands with a slash, like `/flip`. Add the `[ChatCommand]` attribute to a method and Carbon registers it for you.
+
+```csharp
+[ChatCommand("flip")]
+private void FlipCommand(BasePlayer player, string command, string[] args)
+{
+    player.ChatMessage(_message);
+}
+```
+
+A chat command method takes these three parameters:
+
+| Parameter | What it holds |
+| --- | --- |
+| `player` | The player who typed the command. |
+| `command` | The command name, here `flip`. |
+| `args` | Any words typed after the command. `/flip twice` gives `args[0] == "twice"`. |
+
+</NewsSection>
+
+<NewsSectionSubtitle text="The full plugin"/>
+<NewsSection marginless>
+
+```csharp
+namespace Carbon.Plugins;
+
+[Info("MyFirstPlugin", "YourName", "1.0.0")]
+[Description("Prints a message, gives a rock on wake up and adds /flip.")]
+public class MyFirstPlugin : CarbonPlugin
+{
+    private string _message = "Do a flip!";
+
+    private void Loaded()
+    {
+        Puts(_message);
+    }
+
+    private void OnPlayerSleepEnded(BasePlayer player)
+    {
+        Item rock = ItemManager.CreateByName("rock", 1);
+        player.GiveItem(rock);
+        player.ChatMessage($"You got a {rock.info.displayName.english} for waking up!");
+    }
+
+    [ChatCommand("flip")]
+    private void FlipCommand(BasePlayer player, string command, string[] args)
+    {
+        player.ChatMessage(_message);
+    }
+}
+```
+
+:::tip Useful commands
+- `c.reload MyFirstPlugin` reloads your plugin. Carbon also reloads it on save.
+- `c.unload MyFirstPlugin` unloads it.
+- `c.plugins` lists every loaded plugin.
+
+Compile errors show up in the server console with the file name and line number.
+:::
+
+</NewsSection>
+
+<NewsSectionSubtitle text="Next steps"/>
+<NewsSection marginless>
+
+- [Hooks](/tutorials/beginners-guide/hooks): how hooks work and how to block game actions.
+- [Configuration Management](/tutorials/beginners-guide/config-management): let server owners change your settings.
+- [Localization](/tutorials/beginners-guide/localization): translatable chat messages.
+- [Developer docs](/devs/): commands, permissions, timers, UI and more.
+
+To explore the game's own classes like `BasePlayer` and `Item`, use your editor's autocomplete or a decompiler such as ILSpy or dnSpy.
+
 </NewsSection>

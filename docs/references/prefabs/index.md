@@ -1,7 +1,7 @@
 ---
 layout: page
 title: Prefabs Reference
-description: Complete reference for all prefabs in the game
+description: Every prefab path in Rust.
 ---
 
 <script setup>

@@ -1,5 +1,6 @@
 ---
 title: Loot Tables
+description: Rust loot tables and their drop chances. This reference is still being built.
 layout: page
 ---
 

@@ -1,7 +1,7 @@
 ---
 layout: page
 title: ConVar Reference
-description: All available CarbonAuto variables, expanding on Rust's possibilities
+description: Every Carbon console variable (c.*), including the gameplay multipliers.
 ---
 
 <script setup>

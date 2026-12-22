@@ -1,52 +1,69 @@
 ---
 title: Async Shutdown
-description: Grants the ability for plugins to let the server know that it should wait for a bit for the plugin to properly shut down after a while.
+description: Let your plugin finish async work, like saving or a last web request, before the server quits.
 ---
 
 # Async Shutdown
 
-This is a `CarbonPlugin` specific feature, which allows developers to halt (in a non-laggy way) the server shutdown to
-complete processes that require more than one frame to complete.
+Async shutdown lets a plugin make the server wait while it finishes work that takes more than one frame, such as uploading data or sending a final web request.
+The wait does not freeze the server thread, so the server stays responsive while your code runs.
 
-:::danger Important
-This affects the process of the **direct shutdown** and **queued restart** of the server.
+## Quick start
+
+Override `OnAsyncServerShutdown` in your plugin and `await` whatever you need:
+
+```csharp
+using System.Threading.Tasks;
+using Carbon.Extensions;
+
+namespace Carbon.Plugins;
+
+[Info("SafeShutdown", "You", "1.0.0")]
+public class SafeShutdown : CarbonPlugin
+{
+    public override async ValueTask OnAsyncServerShutdown()
+    {
+        Puts("Saving before shutdown...");
+
+        // Wait 3 seconds (stand-in for real work)
+        await AsyncEx.WaitForSeconds(3f);
+
+        // Wait for a web request to finish
+        await webrequest.EnqueueAsync("https://example.com/api/shutdown", null, (code, body) =>
+        {
+            Puts($"Shutdown report sent ({code})");
+        }, this, timeout: 10f);
+    }
+}
+```
+
+## How it works
+
+1. Someone runs `quit` on the server.
+2. Carbon stops the normal quit and calls `OnAsyncServerShutdown` on every enabled module, then on every loaded plugin.
+3. Each one is awaited **one after another**, in that order.
+4. When all of them are done, Carbon runs `quit` again and the server shuts down normally.
+
+If your method throws, Carbon logs the error and moves on to the next plugin.
+
+`OnAsyncServerShutdown` is defined on `BaseHookable`, so it works in any Carbon plugin and in modules. The default does nothing.
+
+::: warning No time limit
+Carbon waits until your task finishes. If it never finishes (for example, a request with no timeout that hangs), the server never shuts down. Always use timeouts.
 :::
 
-## How It Works
+## Useful helpers
 
-Carbon plugins inherit a virtual method for handling shutdowns:
+| Helper | What it does |
+|--------|--------------|
+| `AsyncEx.WaitForSeconds(float seconds)` | Waits for the given time. |
+| `AsyncEx.NextTick()` / `AsyncEx.NextFrame()` | Waits until the next server frame. |
+| `webrequest.EnqueueAsync(url, body, callback, owner, ...)` | Sends a web request and waits for the callback. See [Web Requests](/devs/features/web-requests). |
 
-```csharp
-public virtual async ValueTask OnAsyncServerShutdown()
-{
-    await Task.CompletedTask;
-}
-```
+`AsyncEx` is in the `Carbon.Extensions` namespace.
 
-Override this method in your plugin to execute asynchronous cleanup logic.
-The server shutdown process will wait until completion.
+## Related
 
-## Implementation Example
-
-Here’s how to override `OnAsyncServerShutdown` to delay shutdown for critical tasks:
-
-```csharp
-public override async ValueTask OnAsyncServerShutdown()
-{
-    // Simulate a 3-second cleanup task.
-    await AsyncEx.WaitForSeconds(3f);
-
-    // Wait for a full web request call — see [Web Requests](/devs/features/web-requests)
-    await webrequest.EnqueueAsync(
-        "https://google.com", 
-        null, 
-        (code, data) =>
-        {
-            if (code != 200)
-                return; // Handle errors
-            // Process response data
-        }, 
-        this
-    );
-}
-```
+- [Web Requests](/devs/features/web-requests)
+- [Timers](/devs/features/timers)
+- [Plugin basics](/devs/plugin-basics)

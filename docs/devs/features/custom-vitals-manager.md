@@ -1,181 +1,166 @@
 ---
 title: Custom Vitals Manager
-description: Management support for Rust's Custom Vitals
+description: Show your own status boxes above the player's health bar, for everyone or for one player.
 ---
 
 # Custom Vitals Manager
 
-
-<b>Custom Vitals Info</b> is a Facepunch class which defines a multitude of options to display on vitals above the player health area.
+Custom vitals are the small status boxes Rust shows above the player's health area. `CustomVitalManager` lets your plugin add, update and remove them, either for all players or for one player.
 
 <image src="/misc/custom-vitals.webp"/>
 
+## Quick start
 
-## Introduction
-
-The content structure is fairly straightforward. Theres a background color, two text objects, an icon and a countdown status value you can use. There currently isn't a health-bar like vital variant.
-
-:::code-group
-```cs [CustomVitalInfo]
-public Color backgroundColor;
-public Color leftTextColor;
-public Color rightTextColor;
-public Color iconColor;
-public string leftText;
-public string rightText;
-public string icon; // CRC FileStorage value (uint)
-public bool active;
-public int timeLeft;
-```
-:::
-
-### The Manager
-
-There are two types of custom vitals that the manager... manages. The <b>Shared vitals</b>, and the <b>player</b>-specific <b>vitals</b>. 
-
-Here's the [<b>source</b>](https://github.com/CarbonCommunity/Carbon/tree/main/src/Carbon.Components/Carbon.Common/src/Carbon/Components/CustomVitalManager.cs) for the implementation.
-
-## Shared Vitals
-
-<b>Shared vitals</b> are vitals which will be delivered to all connected players (as well as newly connected ones).
-
-:::code-group
-```cs [Shared Vitals Sample]
+```csharp
 using Carbon.Components;
-using Carbon.Modules;
+using UnityEngine;
 
-public readonly ImageDatabaseModule ImageDatabase = Carbon.Base.BaseModule.GetModule<ImageDatabaseModule>();
+namespace Carbon.Plugins;
 
-public CustomVitalManager.SharedIdentifiableVital globalVital;
-
-private void OnServerInitialized()
+[Info("VitalExample", "you", "1.0.0")]
+public class VitalExample : CarbonPlugin
 {
-    // Rent one from the manager's class or just use Pool.Get<CustomVitalInfo>()
-    //   they're one and the same thing
-    var vital = CustomVitalManager.RentVitalInfo(
-        icon: ImageDatabase.GetImageString("file"), 
-        iconColor: Color.red.WithAlpha(.6f), 
-        backgroundColor: Color.black.WithAlpha(.9f), 
-        leftText: "Searching files...", leftTextColor: Color.white.WithAlpha(.6f));
+    private CustomVitalManager.SharedIdentifiableVital _vital;
 
-    // Add and immediately apply the shared vital to all players
-    // expiry will automatically remove the global vital from all players 
-    globalVital = CustomVitalManager.AddSharedVital(vital, expiry: 10);
-}
+    private void OnServerInitialized()
+    {
+        var info = CustomVitalManager.RentVitalInfo(
+            backgroundColor: new Color(0f, 0f, 0f, 0.9f),
+            leftText: "Event starting soon", leftTextColor: Color.white);
 
-private void Unload()
-{
-    // Remove the shared vital. Changes are immediately applied to all players.
-    CustomVitalManager.RemoveSharedVital(globalVital);
+        // Shows the vital to every player, and to players who join later
+        _vital = CustomVitalManager.AddSharedVital(info);
+    }
 
-    // When in doubt, clear ALL shared vitals ever created, ever. 
-    CustomVitalManager.ClearSharedVitals();
-
-    globalVital = null;
+    private void Unload()
+    {
+        if (_vital != null) CustomVitalManager.RemoveSharedVital(_vital);
+    }
 }
 ```
+
+## What a vital contains
+
+Each vital is a Rust `CustomVitalInfo`. `CustomVitalManager.RentVitalInfo` gets one from Facepunch's pool and fills it in. Every argument is optional.
+
+| Field | Type | What it does |
+| --- | --- | --- |
+| `icon` | `string` | Icon image. Pass a file storage ID, for example from the Image Database. |
+| `iconColor` | `Color` | Tint of the icon. |
+| `backgroundColor` | `Color` | Background of the box. |
+| `leftText` / `leftTextColor` | `string` / `Color` | Text on the left side. |
+| `rightText` / `rightTextColor` | `string` / `Color` | Text on the right side. |
+| `timeLeft` | `int` | Countdown in seconds, used by the `{timeleft:...}` placeholder. |
+| `active` | `bool` | Whether the vital is shown. Default `true`. |
+
+There is no health-bar style vital.
+
+## Shared vitals and player vitals
+
+There are two kinds of vitals:
+
+- **Shared vitals** are shown to every connected player. Players who join later get them too.
+- **Player vitals** are shown to one player only.
+
+| Method | What it does |
+| --- | --- |
+| `AddSharedVital(info, expiry = 0, sendUpdate = true)` | Adds a shared vital. Returns a `SharedIdentifiableVital`. |
+| `AddVital(player, info, expiry = 0, sendUpdate = true)` | Adds a vital for one player. Returns a `PlayerIdentifiableVital`. |
+| `RemoveSharedVital(vital)` or `RemoveSharedVital(id)` | Removes one shared vital. |
+| `RemoveVital(player, vital)` or `RemoveVital(player, id)` | Removes one player vital. |
+| `ClearSharedVitals()` | Removes every shared vital. |
+| `ClearVitals(player)` | Removes every vital of one player. |
+| `TryGetSharedVital(id, out vital)` | Finds a shared vital by ID. |
+| `TryGetVital(id, out vital)` / `TryGetVital(playerId, id, out vital)` | Finds a player vital by ID. |
+| `GetSharedVitals()` / `GetPlayerVitals(player)` | Gets the stored vitals. |
+| `SendVitals(player)` / `SendVitalsToEveryone()` | Resends vitals manually. |
+
+`expiry` is in seconds. When it is above `0`, the vital removes itself after that time. Use `0` to keep it until you remove it.
+
+When a vital is removed, its `CustomVitalInfo` goes back to Facepunch's pool. Don't keep using it after that.
+
+::: warning
+Vitals are not removed when your plugin unloads. Always remove or clear them in `Unload`. Player vitals are stored by Steam ID, so they also come back when that player reconnects.
 :::
 
-:::warning NOTICE
+## Updating a vital
 
-When vitals are removed, they'll appropriately be sent back to Facepunches Pool.
+Change fields on `vital.info`, then call `SendUpdate()`. This works the same for shared and player vitals.
 
-:::
+| Member | What it does |
+| --- | --- |
+| `info` | The `CustomVitalInfo` you can edit. |
+| `id` | The vital's ID. |
+| `SendUpdate()` | Sends your changes to the player, or to everyone for shared vitals. |
+| `SetTimeLeft(seconds)` | Restarts the countdown. |
+| `RestartExpiry()` | Restarts the `expiry` timer. |
+| `RemoveSelf()` | Removes the vital. |
 
-## Player Vitals
-
-<b>Player vitals</b> are individual vitals, unique per player. 
+This example shows a player vital and changes it when the player runs a chat command:
 
 <video controls autoplay loop src="/misc/sillygoosery.mp4"></video>
 
-
-:::code-group
-```cs [Player Vitals Sample]
+```csharp
+using Carbon.Base;
 using Carbon.Components;
 using Carbon.Modules;
+using UnityEngine;
 
-public readonly ImageDatabaseModule ImageDatabase = BaseModule.GetModule<ImageDatabaseModule>();
+namespace Carbon.Plugins;
 
-public CustomVitalManager.PlayerIdentifiableVital playerVital;
-
-private void OnServerInitialized()
+[Info("RagdollVital", "you", "1.0.0")]
+public class RagdollVital : CarbonPlugin
 {
-    var self = BasePlayer.Find("Raul");
-    var vital = CustomVitalManager.RentVitalInfo(
-        icon: ImageDatabase.GetImageString("reload"), 
-        iconColor: Color.yellow.WithAlpha(.6f), 
-        backgroundColor: Color.black.WithAlpha(.9f), 
-        leftText: "Standing by...", leftTextColor: Color.white.WithAlpha(.6f));
-        
-    playerVital = CustomVitalManager.AddVital(self, vital);
-}
+    private readonly ImageDatabaseModule _images = BaseModule.GetModule<ImageDatabaseModule>();
 
-private void Unload()
-{
-    var self = BasePlayer.Find("Raul");
-    CustomVitalManager.ClearVitals(self); 
-}
-
-[ConsoleCommand("sillygoosery")]
-private void sillygoosery(ConsoleSystem.Arg arg)
-{
-    var player = arg.Player();
-    player.Ragdoll();
-    playerVital.info.icon = ImageDatabase.GetImageString("star");
-    playerVital.info.leftText = "Ragdolling";
-    playerVital.info.backgroundColor = Color.red.WithAlpha(.6f);
-    playerVital.info.rightText = "{timeleft:ss}s";
-    playerVital.info.rightTextColor = Color.white;
-    playerVital.SetTimeLeft(5); // Restarts the timer of the vital
-    playerVital.SendUpdate();
-
-    timer.In(5f, () =>
+    [ChatCommand("ragdoll")]
+    private void RagdollCommand(BasePlayer player, string command, string[] args)
     {
-        playerVital.info.icon = ImageDatabase.GetImageString("reload");
-        playerVital.info.leftText = "Standing by...";
-        playerVital.info.rightText = string.Empty;
-        playerVital.info.backgroundColor = Color.black.WithAlpha(.9f);
-        playerVital.SendUpdate();
-    });
+        var info = CustomVitalManager.RentVitalInfo(
+            icon: _images.GetImageString("star"),
+            iconColor: Color.white,
+            backgroundColor: new Color(1f, 0f, 0f, 0.6f),
+            leftText: "Ragdolling", leftTextColor: Color.white,
+            rightText: "{timeleft:ss}s", rightTextColor: Color.white);
+
+        // Removed automatically after 5 seconds
+        var vital = CustomVitalManager.AddVital(player, info, expiry: 5);
+        vital.SetTimeLeft(5);
+        vital.SendUpdate();
+
+        player.Ragdoll();
+    }
+
+    private void Unload()
+    {
+        // allPlayerList includes sleepers, whose vitals come back when they reconnect
+        foreach (var player in BasePlayer.allPlayerList)
+        {
+            CustomVitalManager.ClearVitals(player);
+        }
+    }
 }
 ```
-:::
 
-## Updating Vitals
+## Countdown formatting
 
-Both Shared and Player vitals follow the same format for applying and sending updates to the designated targets. Highly recommended to have a look at the example above on how changing vital variables works.
+Put `{timeleft:FORMAT}` in `leftText` or `rightText` to show the remaining time. Set the time with `timeLeft` or `SetTimeLeft`. With nothing after the colon, it shows `hh:mm:ss`.
 
-## TimeLeft Formatting
+| Token | Meaning |
+| --- | --- |
+| `s` / `ss` | Seconds, plain / zero-padded |
+| `m` / `mm` | Minutes, plain / zero-padded |
+| `h` / `hh` | Hours, plain / zero-padded |
+| `d` / `dd`, `ddd`, ... | Days, plain / padded to the token width |
 
-The `{timeleft:}` placeholder displays a countdown timer. With nothing after the colon, it defaults to `hh:mm:ss` format (e.g., `01:05:15`).
+Each part only shows its own unit: seconds stop at 59, minutes at 59 and hours at 23. Days can go into the thousands.
 
-### Format Tokens
+To show a literal character, put an escaped backslash (`\\` in a normal C# string) in front of it. For example, `\\:` shows a colon and `\\m` shows the letter "m". Spaces need it too (`\\ `).
 
-Each token is replaced with its corresponding time component. Double-letter tokens are zero-padded; single-letter tokens are not.
+Examples for 1 day, 3 hours, 5 minutes and 7 seconds:
 
-| Token | Description |
-|-------|-------------|
-| `s` | Seconds, no padding |
-| `ss` | Seconds, zero-padded |
-| `m` | Minutes, no padding |
-| `mm` | Minutes, zero-padded |
-| `h` | Hours, no padding |
-| `hh` | Hours, zero-padded |
-| `d` | Days, no padding |
-| `dd`, `ddd`, ... | Days, padded to token width |
-
-Each component displays only its own unit- seconds up to 60, minutes up to 60, hours up to 24. Days can extend into the thousands.
-
-### Inserting Literal Characters
-
-Use `\\` to escape each literal character. For example, `\\:` inserts a colon and `\\m` inserts the letter "m". Spaces also need to be escaped.
-
-### Examples
-
-Using a remaining time of 1 day, 3 hours, 5 minutes, and 7 seconds
-
-| Format String | Output |
-|---------------|--------|
+| Format | Shows |
+| --- | --- |
 | `{timeleft:}` | `03:05:07` |
 | `{timeleft:hh\\:mm\\:ss}` | `03:05:07` |
 | `{timeleft:h\\:mm\\:ss}` | `3:05:07` |
@@ -183,13 +168,18 @@ Using a remaining time of 1 day, 3 hours, 5 minutes, and 7 seconds
 | `{timeleft:m\\:ss}` | `5:07` |
 | `{timeleft:ss}` | `07` |
 | `{timeleft:s}` | `7` |
-| `{timeleft:m\\m\\ s\\s}` | `5m 7s`|
+| `{timeleft:m\\m\\ s\\s}` | `5m 7s` |
 | `{timeleft:h\\h\\ m\\m\\ s\\s}` | `3h 5m 7s` |
 | `{timeleft:d\\d\\ h\\h\\ m\\m\\ s\\s}` | `1d 3h 5m 7s` |
 
-:::info
-Placing tokens directly adjacent without an escaped separator (e.g., `ms`, `mms`) can cause unpredictable display behavior.
-Using multiple `{timeleft:}` placeholders in the same string (e.g., `{timeleft:mm}:{timeleft:ss}`) breaks the formatting. Use a single placeholder with escaped separators instead.
+::: tip
+- Always put an escaped separator between tokens. `ms` or `mms` can display oddly.
+- Use one `{timeleft:...}` per text. Two of them in the same string (like `{timeleft:mm}:{timeleft:ss}`) breaks the format.
 
-Formatting list and info curated by [shaftAlex](https://github.com/shaftAlex).
+Formatting notes by [shaftAlex](https://github.com/shaftAlex).
 :::
+
+## Related
+
+- [Image Database module](/devs/modules/image-db-module)
+- [Source: CustomVitalManager.cs](https://github.com/CarbonCommunity/Carbon/blob/production/src/Carbon.Components/Carbon.Common/src/Carbon/Components/CustomVitalManager.cs)

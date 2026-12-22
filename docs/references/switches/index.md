@@ -1,7 +1,7 @@
 ---
 layout: page
 title: Switches Reference
-description: A list of all Carbon switches
+description: Every Carbon command-line switch you can add to your server start command.
 ---
 
 <script setup>

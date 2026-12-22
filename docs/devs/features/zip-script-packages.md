@@ -1,107 +1,115 @@
 ---
 title: ZIP Scripts & Packages
-description: Or also described as ZIP packages, are individual plugins which are split in multiple different files under the same namespace and partial class name.
+description: Split one plugin across many files and ship it as a single .cszip archive.
 ---
 
 # ZIP Scripts & Packages
 
-This system allows developers to organize their code into modular, reusable components and ship plugins as `.cszip`
-archives.
+A `.cszip` file is a ZIP archive that holds one plugin split across several `.cs` files. Use it when a plugin grows too big for one file and `#region` blocks aren't enough.
 
-## Introduction
+Carbon compiles every file in the archive together as one plugin. Oxide doesn't support `.cszip`.
 
-This system allows developers to organise their code and ship the plugins in separate chunks, which are zip files with
-the `.cszip` extension, packed with a plugin split in multiple partial parts.
+## Quick start
 
-This is beneficial because it allows a lot more levels of organisation than just using `#regions`. This makes
-delivering and managing larger plugins way easier.
+1. Split your plugin into files that each declare the same `partial` class.
+2. Zip the `.cs` files together.
+3. Rename the archive to `MyPlugin.cszip`.
+4. Drop it in `carbon/plugins`.
 
-## Getting Started
+Carbon loads it like any other plugin and reloads it when the file changes.
 
-File name can be whatever you want it to be, for partial classes, it'd make sense to do something like the following:
+## Splitting a plugin
 
-### Primary Header File
+### The main file
 
-The primary file should be a partial class with the name of the plugin ("MyPlugin"), the info attribute and the
-CarbonPlugin base type, like the following example.
+One file holds the `[Info]` attribute and the base class.
 
-::: code-group
-
-```csharp:line-numbers [MyPlugin.Main.cs]
+```csharp
+// MyPlugin.cs
 namespace Carbon.Plugins;
 
-[Info("MyPlugin", "Carbon Community", "1.0.0")]
+[Info("MyPlugin", "You", "1.0.0")]
 public partial class MyPlugin : CarbonPlugin
 {
     private void OnServerInitialized()
     {
-        Puts("Wee woo!");
+        Puts("MyPlugin loaded.");
     }
 }
 ```
 
-:::
+### The other files
 
-### Partial Files
+Every other file uses the same namespace and the same `partial` class name. You don't need to repeat the base class.
 
-The rest of the files, have to define the exact same namespace as well as plugin partial class name. The base type is
-not mandatory to be defined (the compiler will say the same).
-
-::: code-group
-
-```csharp:line-numbers [MyPlugin.Commands.cs]
+```csharp
+// MyPlugin.Commands.cs
 namespace Carbon.Plugins;
 
 public partial class MyPlugin
 {
-    [Command("yoyo")]
-    private void CommandBeLike(BasePlayer player, string cmd, string[] args)
-    {
-        var test = "asdasd";
-
-        Puts($"Howdy :D! {test}");
-    }
-
-    [Command("helloworld")]
-    private void HelloWorld(BasePlayer player, string cmd, string[] args)
+    [ChatCommand("hello")]
+    private void HelloCommand(BasePlayer player, string command, string[] args)
     {
         player.ChatMessage("Hello world!");
     }
 }
 ```
 
-```csharp:line-numbers [MyPlugin.Hooks.cs]
+```csharp
+// MyPlugin.Hooks.cs
 namespace Carbon.Plugins;
 
 public partial class MyPlugin
 {
     private void OnPlayerConnected(BasePlayer player)
     {
-        Puts($"YO, {player} joined! :D");
-    }
-
-    private void OnEntityBuilt(Planner plan, UnityEngine.GameObject go)
-    {
-        Puts($"OnEntityBuilt works! {plan} {go}");
+        Puts($"{player.displayName} joined.");
     }
 }
 ```
 
-:::
+The file names inside the archive don't matter. A pattern like `MyPlugin.Commands.cs` keeps things easy to find.
 
-:::danger IMPORTANT
-After you've set up your plugin up, zip all your plugin partial class files up, then just drop the zip file in the
-`<root>/carbon/plugins` folder.
-:::
+## Rules
 
-## Debugging
+- Put only `.cs` files in the archive. Every entry is read as source code.
+- The archive name doesn't have to match the plugin name, but it helps.
+- Folders inside the archive are fine.
+- One archive is one plugin.
 
-You may load up the package plugins out of a debug-build-only folder found in the `<root>/carbon/plugins/cszip_dev`
-folder. All you need to do is to create a folder with the same name as your ZIP file, in which you place the `.cs` files
-in. Carbon will hot-load any changes made to any of those files.
+## Developing with cszip_dev
+
+Zipping after every change is slow. On **Debug builds** of Carbon you can work with plain folders instead:
+
+1. Create a folder in `carbon/plugins/cszip_dev` named after your plugin, for example `carbon/plugins/cszip_dev/MyPlugin`.
+2. Put your `.cs` files in it (subfolders are fine).
+3. Carbon compiles the folder as one plugin and reloads it whenever any file changes.
 
 ![CSZIP Sample](/misc/cszip-sample.webp){width=654px height=247px}
 
-:::tip DEBUG-BUILD ONLY
-This feature is entirely for **development** purposes and not for **live server production**.
+When you're done, zip the folder's contents into a `.cszip` to ship it.
+
+::: warning
+`cszip_dev` only works on Debug builds. Release and Minimal builds ignore the folder. Don't use it on a live server.
 :::
+
+## Related settings
+
+These keys in `carbon/config.json` control how `.cszip` files are watched.
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `Watchers.ZipScriptWatchers` | `true` | Reload `.cszip` plugins (and `cszip_dev` folders) when they change. |
+| `Processors.ZipScriptProcessingRate` | `0.5` | Seconds between checks for changed archives. |
+| `Watchers.ScriptWatcherOption` | `TopDirectoryOnly` | Set to `AllDirectories` to also load `.cs` and `.cszip` files from subfolders of `carbon/plugins`. Folders named `backups` or `debug` are skipped. |
+
+::: info Carbon 3.0
+`.cszip` files and `cszip_dev` folders work the same in 3.0. Behind the scenes, the old script processors were replaced by plugin sources (`Community.Runtime.PluginSources`). [Learn more](/devs/project/carbon-3-migration)
+:::
+
+## Related
+
+- [Creating your first plugin](/devs/creating-your-first-plugin)
+- [Plugin basics](/devs/plugin-basics)
+- [Local server hosting](/devs/local-server-hosting)

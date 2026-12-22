@@ -1,78 +1,45 @@
+---
+title: Modal Module
+description: A built-in pop-up form that the admin panel and plugins use to ask players for input.
+---
+
 # Modal Module
 
-The Modal Module is a **core module** included in the Carbon modding framework for Rust. It provides a flexible,
-interactive modal form system that allows plugins to prompt users for structured input using a wide variety of field
-types.
-
-> **Note:** This module is **built into Carbon** and does not require installation like traditional plugins. It is
-> always enabled and cannot be disabled.
-
-## Overview
+The Modal module shows pop-up forms (modals) in game. The admin panel and plugins use them to ask for input, such as a ban reason or a new group name. There's nothing for server owners to set up.
 
 ![Modal](/misc/modal_a.webp){width=1640px height=502px}
 
-- **Class Name:** `ModalModule`
-- **Enabled by default:** Yes
-- **Force enabled:** Yes (cannot be disabled)
-- **Supports Configuration:** No
-- **Source:** [`Carbon.Common/ModalModule`](https://github.com/CarbonCommunity/Carbon/tree/main/src/Carbon.Components/Carbon.Common/src/Carbon/Modules/ModalModule/ModalModule.cs)
-- **Forces Modded Tag:** No
+## Overview
 
-This module allows **plugins to create modals** with input fields such as strings, booleans, numbers, colors, enums, and
-even buttons. Field validation and callbacks are supported.
+| | |
+|---|---|
+| Module ID | `Modal` |
+| Enabled by default | Yes |
+| Can be disabled | No (always on) |
+| Settings | None |
+| Commands | None |
+| Permissions | None |
+| Marks server as modded | No |
 
-## Accessing the Module in Plugins
+## What players see
 
-Plugins can access the `ModalModule` using:
+A form with a title and one or more fields. A field can be:
 
-```csharp
-var modalModule = Carbon.Base.BaseModule.GetModule<ModalModule>();
-```
+- Text, a whole number, a decimal number, or a large ID number (like a Steam ID).
+- A yes/no toggle.
+- A drop-down list of options.
+- A color (Rust color or hex color).
+- A button that runs an action.
 
-## How It Works
+Fields marked with a red `*` are required. **CONFIRM** only works once every required field is valid. **CANCEL** closes the form.
 
-### Open a Modal
+You'll see modals in the admin panel when you kick or ban a player, or create and edit permission groups.
 
-```csharp
-var fields = new Dictionary<string, ModalModule.Modal.Field>
-{
-    ["name"] = ModalModule.Modal.Field.Make("Name", ModalModule.Modal.Field.FieldTypes.String, required: true),
-    ["age"] = ModalModule.Modal.Field.Make("Age", ModalModule.Modal.Field.FieldTypes.Integer),
-};
+## For developers
 
-modalModule.Open(player, "User Info", fields,
-    onConfirm: (player, modal) =>
-    {
-        var name = modal.Get<string>("name");
-        var age = modal.Get<int>("age");
-        Puts($"{player.displayName} entered: {name}, {age}");
-    },
-    onCancel: () =>
-    {
-        Puts("Modal was cancelled.");
-    });
-```
+To show your own forms from a plugin, see [Modal Module (developers)](/devs/modules/modal-module).
 
-- `player` – The `BasePlayer` the modal is displayed to.
-- `title` – The modal title text.
-- `fields` – A dictionary of field keys and configurations.
-- `onConfirm` – Invoked with the modal data when the user confirms.
-- `onCancel` – Called if the user cancels the modal.
+## Related
 
-## Example Use in Plugin
-
-```csharp
-var fields = new Dictionary<string, ModalModule.Modal.Field>
-{
-    ["favorite_color"] = ModalModule.Modal.Field.Make("Favorite Color", ModalModule.Modal.Field.FieldTypes.HexColor),
-    ["notifications"] = ModalModule.Modal.Field.Make("Enable Notifications", ModalModule.Modal.Field.FieldTypes.Boolean, @default: true)
-};
-
-modalModule.Open(player, "Preferences", fields,
-    onConfirm: (player, modal) =>
-    {
-        var color = modal.Get<string>("favorite_color");
-        var enabled = modal.Get<bool>("notifications");
-        Puts($"{player.displayName}'s prefs - Color: {color}, Notifications: {enabled}");
-    });
-```
+- [What are Carbon Modules?](/owners/modules/what-are-modules)
+- [Admin Module](/owners/modules/admin-module)

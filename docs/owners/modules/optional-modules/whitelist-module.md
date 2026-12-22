@@ -1,70 +1,99 @@
+---
+title: Whitelist Module
+description: Only let approved players join your server, using a permission or a group.
+---
+
 # Whitelist Module
 
-The Whitelist Module is an **optional Carbon module** that restricts server access to players who are explicitly
-permitted. It uses permission-based access control to allow or deny logins and includes localization support for denial
-messages.
+Whitelist blocks every player who isn't on your list. Players get on the list through a permission or a group.
 
-> **Note:** This module is **not enabled by default**. When enabled, only whitelisted users (via permission or group)
-> can connect to the server.
-
-## Overview
+It is off by default. Use it for private servers, events, or test servers.
 
 ![Whitelist Module](/misc/whitelist_a.webp){width=1640px height=502px}
 
-- **Class Name:** `WhitelistModule`
-- **Enabled by default:** No
-- **Supports Configuration:** Yes
-- **Source:** [`Carbon.Modules/WhitelistModule`](https://github.com/CarbonCommunity/Carbon/tree/main/src/Carbon.Components/Carbon.Modules/src/WhitelistModule)
-- **Forces Modded Tag:** No
+## Quick start
 
-This module enforces a simple, permission-based access list when players attempt to connect.
-
-## Configuration
-
-Defined in `WhitelistConfig`:
-
-```json
-{
-  "BypassPermission": "whitelist.bypass",
-  "BypassGroup": "whitelisted"
-}
-```
-
-### Bypass Logic
-
-Players can join the server if they:
-
-- Have the `whitelist.bypass` permission\
-**or**
-- Are in the `whitelisted` group\
-**or**
-- Have an `authLevel` of 2 or higher (admin)
-
-Grant permission or add to group via:
+1. In the server console, run `c.setmodule Whitelist 1`.
+2. Add your players:
 
 ```bash
-c.grant user 7656119XXXXXX whitelist.bypass
-c.usergroup add 7656119XXXXXX whitelisted
+c.usergroup add 76561198000000000 whitelisted
 ```
 
-Default Lang `en`:
+Players not on the list are now kicked when they connect, with the message "Not whitelisted". Owners (auth level 2, set with `ownerid`) can always join, so you won't lock yourself out.
+
+## Who can join
+
+A player can join if any of these is true:
+
+- They have the `whitelist.bypass` permission.
+- They are in the `whitelisted` group.
+- They are a server owner (auth level 2, set with `ownerid`). Moderators (auth level 1) still need the permission or group.
+
+Players already online when you enable the module are not kicked. The check runs when a player connects.
+
+## Enable and configure
+
+| What | How |
+| --- | --- |
+| Turn on | `c.setmodule Whitelist 1` |
+| Turn off | `c.setmodule Whitelist 0` |
+| Config file | `carbon/modules/Whitelist/config.json` |
+| Reload config | `c.loadmodule Whitelist` |
+
+You can also turn the module on and edit it from the **Modules** tab of the [Admin Module](/owners/modules/admin-module).
+
+## Managing the list
+
+```bash
+# Add a player by permission
+c.grant user 76561198000000000 whitelist.bypass
+
+# Or add a player to the group
+c.usergroup add 76561198000000000 whitelisted
+
+# Remove a player
+c.revoke user 76561198000000000 whitelist.bypass
+c.usergroup remove 76561198000000000 whitelisted
+```
+
+You can also grant the permission to a whole group, for example `c.grant group vip whitelist.bypass`.
+
+## Config keys
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `BypassPermission` | `whitelist.bypass` | Players with this permission can join. |
+| `BypassGroup` | `whitelisted` | Players in this group can join. The group is created for you. |
 
 ```json
 {
-  "denied": "Not whitelisted"
+  "Enabled": true,
+  "Config": {
+    "BypassPermission": "whitelist.bypass",
+    "BypassGroup": "whitelisted"
+  }
 }
 ```
 
-You can add support for other languages by modifying the `GetDefaultPhrases` method.
+## Permissions
 
-## Use Cases
+| Permission | What it does |
+| --- | --- |
+| `whitelist.bypass` | Lets the player join while the whitelist is on. |
 
-- Private or invite-only servers
-- Whitelist-based events
-- Staging/test environments
+The module has no commands.
 
----
+## Kick message
 
-The Whitelist Module is perfect for small communities or controlled access scenarios where public connection is not
-desired.
+The default English message is `Not whitelisted`, under the key `denied`. To change it, edit `carbon/lang/en/Whitelist.json`. For other languages, add the same file under that language's folder, for example `carbon/lang/de/Whitelist.json`.
 
+::: info Carbon 3.0
+Permission checks go through Carbon's access control. With the Oxide package installed, `c.grant` and `c.usergroup` work as above. Without it, only server owners (`ownerid`) can join. [Learn more](/owners/carbon-3)
+:::
+
+## Related
+
+- [What are modules?](/owners/modules/what-are-modules)
+- [Selective EAC Module](/owners/modules/optional-modules/selective-eac-module)
+- [Permissions for developers](/devs/features/permissions)

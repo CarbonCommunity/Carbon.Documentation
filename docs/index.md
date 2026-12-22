@@ -4,44 +4,43 @@ layout: home
 hero:
   name: "Carbon"
   text: "Modding Framework"
-  tagline: A drop-in replacement for Oxide modding framework for Rust game servers. Featuring self-updating, SQL permissions and an in-game interface to install, update and configure plugins.
+  tagline: A fast modding framework for Rust servers. It runs your Oxide plugins, keeps itself up to date, and comes with an in-game admin panel.
   actions:
     - theme: brand
       text: Get Carbon
-      icon: github
-      link: /owners/getting-started#releases
+      link: /owners/installing-carbon
     - theme: alt
-      text: Owner Docs
+      text: Server Owners
       link: /owners/getting-started
     - theme: alt
-      text: Developer Docs
-      link: /devs/local-server-hosting
+      text: Developers
+      link: /devs/
     - theme: alt
       text: Hooks
-      link: /references/hooks
+      link: /references/hooks/
     - theme: alt
-      text: Join Discord
+      text: Discord
       link: https://discord.gg/carbonmod
 
 features:
-  - title: High Performance
-    details: Carbon offers a carefully written framework with performance as the number one factor to provide an even better experience for your players.
-    icon: 📈
-  - title: Oxide Support
-    details: We have made it very easy to make the switch from Oxide to Carbon by keeping the folder/plugin structure the same. <a class="textLink" href="/owners/oxide-porting">Learn more</a>
+  - title: Runs Oxide Plugins
+    details: Most Oxide plugins work on Carbon without changes. Moving a server over takes a few steps. <a class="textLink" href="/owners/oxide-porting">Learn more</a>
     icon: 🎯
-  - title: Scalability
-    details: Carbon is super lightweight by only providing the very essential hooks needed, keeping things vanilla when there are no changes made by plugins.
-    icon: ⚖️
-  - title: Permissions
-    details: We have created a more optimized modular permission system that allows users to create their own serializers. <a class="textLink" href="/devs/features/permissions">Learn more</a>
-    icon: ⚙️
-  - title: Dynamic Hooks
-    details: Hooks are loaded dynamically to ensure only the hooks used by plugins are loaded. This eliminates a ton of redundant calls and will improve performance. <a class="textLink" href="/references/hooks">Learn more</a>
+  - title: Hooks Only When Needed
+    details: Most hooks are patched into the game only when a loaded plugin uses them. Hooks that no plugin uses are never patched in. <a class="textLink" href="/references/hooks/">Learn more</a>
     icon: 🪝
-  - title: Hot Reload
-    details: Carbon allows for your Harmony mods to be reloaded on the fly when changes are made.
+  - title: Updates Itself
+    details: On startup, Carbon checks for a newer build of the same release type (for example production or edge) and for updated hooks. You can turn this off in the config. <a class="textLink" href="/owners/auto-updates">Learn more</a>
+    icon: 🔄
+  - title: Plugin Hot Reload
+    details: Carbon watches your plugins folder. Save a plugin and it recompiles and reloads on its own, with no server restart.
     icon: 🔥
+  - title: In-Game Admin Panel
+    details: Manage plugins, permissions, players, config and the profiler from an in-game panel. <a class="textLink" href="/owners/modules/admin-module">Learn more</a>
+    icon: ⚙️
+  - title: Developer Docs
+    details: Write plugins, use Carbon's APIs, or work on Carbon itself. Guides, code samples and a full project overview. <a class="textLink" href="/devs/">Learn more</a>
+    icon: 🧑‍💻
 ---
 
 <script setup>

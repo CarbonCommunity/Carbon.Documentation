@@ -1,69 +1,98 @@
 ---
 title: How to Read
-description: how-to-read
+description: How this documentation site is organized and how to find what you need quickly.
 search: false
 ---
 
-# On the Art of Comprehension: A Guide
+# How to Read the Docs
 
-## A Foreword on the Sacred Duty of Reading
+This page explains how the Carbon docs are laid out, so you can find answers fast. It's for anyone new to the site, whether you run a server or write plugins.
 
-Greetings, seeker of knowledge. You have arrived here because you possess a powerful tool: the ability to read. Within this digital tome often lies the very secret you have traveled far and wide (or at least, clicked a link) to uncover.
+## Quick start
 
-The act of reading is not a passive reception of information. It is a pact between the author, who has painstakingly laid out their wisdom, and you, the reader, who has a solemn responsibility: **to actually read the words.**
+1. **Run a server?** Click **Server Owners** in the top bar.
+2. **Write plugins or work on Carbon?** Click **Developers** in the top bar.
+3. **Looking for something specific?** Press `Ctrl` + `K` (or `/`) and search.
 
-A well-read document is a problem solved before it is ever asked. It is a beacon of self-sufficiency. A skimmed, ignored, or half-read document is a tax on everyone's patience—a question waiting to be asked, whose answer is likely staring you in the face.
+## The two main sections
 
-This guide, therefore, is a treatise on how to respect your own intellect and the effort of the author. Read it. Understand it. Your enlightenment, and the tranquility of our support channels, depends on it.
+The site is split into two sections. Each one has its own sidebar.
 
-## Part I: The Anatomy of Comprehension
+| Section | Who it's for | What's in it |
+| --- | --- | --- |
+| [Server Owners](/owners/getting-started) | People who run a Rust server | Installing, configuring and updating Carbon, moving from Oxide, features, modules, troubleshooting. |
+| [Developers](/devs/) | People who write plugins or contribute to Carbon | Setting up a project, plugin basics, features like timers and UI, snippets, and how Carbon itself works. |
 
-### Section 1: The Prime Directive - Understand the Goal
+You can jump between them at any time. The first link at the top of each sidebar switches to the other section:
 
-Before you can find your answer, you must understand the author's intent. What are they *actually* trying to explain? This line of thinking inevitably prevents the dreaded **Confirmation Bias Problem**, where you only search for what you *think* the answer is, ignoring the actual solution presented.
+- **Switch to Developer docs** takes you from the owner pages to the developer pages.
+- **Switch to Server Owner docs** takes you back.
 
-> **A Virtuous, Goal-Oriented Approach:**
-> *"The introduction says this document is for 'server owners getting started.' The goal is to guide a new user through the initial setup. I will read the sections in order to understand the intended process."*
+## The top bar
 
-This is magnificent. An expert reader might now discover a far better, built-in feature that they didn't even know they needed. **Read the introduction.**
+| Menu | What you'll find |
+| --- | --- |
+| **Home** | The front page. |
+| **Server Owners** | The owner section. |
+| **Developers** | The developer section. |
+| **Tutorials** | Longer, step-by-step guides, including the [Beginner's Guide](/tutorials/beginners-guide) to writing plugins. |
+| **News** | Announcements and update posts. |
+| **References** | Searchable lists generated from Carbon and Rust. See below. |
+| **Tools** | Web tools that work with your server. See below. |
+| **Changes** | [Release Notes](/references/release-notes/) for each Carbon release, and the [Commits](/references/commits/) log. |
 
-### Section 2: The Pillars of Effective Reading
+## References
 
-Your comprehension must be built upon these pillars. If any are missing, your understanding is unsound and likely to collapse.
+References are lookup lists, not guides. Use them when you know what you're looking for.
 
-**Pillar A: The Words on the Page**
-Read the exact words in the document. Do not substitute words that are not there. Do not skip paragraphs. The document says, 'You **must** restart the server.' This likely means you must restart the server.
+- **Carbon**: [Hooks](/references/hooks/), [Commands](/references/commands/), [ConVars](/references/convars/) and [Switches](/references/switches/) (startup options).
+- **Rust**: [Items](/references/items/), [Blueprints](/references/blueprints/), [Entities](/references/entities/), [Prefabs](/references/prefabs/), [Loot Tables](/references/loot/), [ConVars](/references/rust-convars/) and [Commands](/references/rust-commands/).
 
-**Pillar B: The Sanctity of the Example**
-Examine the provided code examples. They are not decorative. They are the cold, hard facts of the implementation. If your code does not look like the example, your code is probably wrong.
+Most lists have their own search box at the top.
 
-> ```csharp
-> // This is beautiful and easy to understand.
-> // The author put it here for a reason.
-> if (player.HasPermission("teleport.home"))
-> {
->     Puts("Player has permission!");
-> }
-> ```
+## Tools
 
-**Pillar C: The Contextual Clues**
-Connect the sentences you are reading with the sentences you have *just* read. "I read the docs" does not mean you opened the page, your eyes glazed over, and you scrolled to the bottom. That is a red flag.
+The [Tools](/tools/) pages run in your browser. They include a [Control Panel](/tools/control-panel/) to manage your server over RCon, a [Profiler Panel](/tools/profiler-panel/) to open Carbon profiler recordings, a [Server Browser](/tools/server-browser/), a [Changelog Generator](/tools/changelog-generator/) and a [Layout Designer](/tools/layout-designer/).
 
-**Pillar D: The Document's Structure**
-A heading in a large font is more important than a footnote. A step-by-step guide has an order. *Logical Conclusion:* You should probably do these things in order.
+## Reading a page
 
-## Part II: The Cardinal Sins of Reading
+Most pages follow the same order:
 
-Committing these sins will lead to confusion and, in severe cases, you asking a question that is answered in the very document you claimed to have read.
+1. A short intro saying what the page covers and who it's for.
+2. A quick start with the shortest working steps or code.
+3. Details, with the most-used parts first.
+4. **Related** links to similar pages.
 
-1.  **The Sin of Skimming:** Your eyes dart across the page, landing only on words you recognize. You miss the crucial `not`, `must`, or `if` that changes everything. This is the cardinal sin.
-2.  **The Sin of the Keyword Search:** Believing that a complex process can be understood by `Ctrl+F` for a single term. You find the word "permission" but miss the entire section explaining how to assign it.
-3.  **The Sin of the Impatient Mind:** "This is too long." "Just give me the answer." Your desire for instant gratification is not the author's problem. Patience costs nothing and yields better results.
-4.  **The Sin of the Vague Interpretation:** "It says to do the thing with the file." What thing? What file? The author used precise language for a reason.
-5.  **The Sin of the Self-Deception:** "The guide says the file is in the `config` directory, but I'm looking in the `data` directory. The docs must be wrong." Do not blame the document for your own misadventure.
+The **On this page** outline on the right lets you jump to any heading.
 
-## A Final Exhortation
+### Callout boxes
 
-You have now been reminded of the power you hold. You know how to approach a document not as a burden, but as a gift.
+Colored boxes highlight things you shouldn't miss:
 
-Go forth and read. The answer you seek depends on it.
+::: tip
+Helpful advice or a shortcut.
+:::
+
+::: info Carbon 3.0
+What changes in Carbon 3.0. The rest of the page describes the current stable release.
+:::
+
+::: warning
+Something that can go wrong if you skip it.
+:::
+
+::: danger
+Something that can break your server or lose data.
+:::
+
+### Code blocks
+
+Code blocks have a copy button in the top-right corner. Some show tabs, for example **Windows** and **Linux**. Pick the one that matches your system.
+
+## Searching
+
+Press `Ctrl` + `K` (`Cmd` + `K` on macOS) or `/` to open search. It searches page titles, headings and text. Most reference lists also have their own search box.
+
+## Found a mistake?
+
+Click **Suggest a change** at the bottom of any page to edit it on GitHub. If you're stuck on a problem, read [How to Ask](/how-to-ask) and then ask in the [Carbon Discord](https://discord.gg/carbonmod).

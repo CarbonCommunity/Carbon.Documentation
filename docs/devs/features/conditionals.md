@@ -1,91 +1,140 @@
 ---
 title: Conditionals
-description: Execute code that's only compiled when a condition is met.
+description: Preprocessor symbols Carbon sets when it compiles your plugin, so you can include code only on certain platforms, branches or versions.
 ---
 
 # Conditionals
 
-If you have a plugin which has code that is supposed to be executed only on a specific framework, operating system,
-branch or even a specific Rust or Carbon protocol, you can use this system.
+When Carbon compiles a plugin, it sets a few preprocessor symbols. You can use them with `#if` to include code only on Carbon, only on Linux, only on a certain Rust branch, or only above a certain Rust or Carbon version.
+Code inside a `#if` that is false is never compiled, so it can even use APIs that don't exist on that server.
 
-## Framework
-
-Since Carbon is for the most part compatible with over `95%` of the plugins written for Oxide out there, you may want to
-use features that are only present in Carbon and not on Oxide.
-
-It's as simple using as the following example:
+## Quick start
 
 ```csharp
 private void OnServerInitialized()
 {
 #if CARBON
-    Puts("This is called on Carbon.");
-#endif
-
-#if !CARBON
-    Puts("This is called on Oxide.");
+    Puts("Running on Carbon.");
+#else
+    Puts("Running on Oxide.");
 #endif
 }
 ```
 
-## Operating System
+## Symbols Carbon sets
 
-Carbon feeds the Roslyn compiler the `WIN` or `UNIX` compilation symbols. They work as the following:
+| Symbol | When it is set |
+|--------|----------------|
+| `CARBON` | Always on Carbon. Use `#if !CARBON` for Oxide-only code. |
+| `RUST` | Always. |
+| `OXIDE_PUBLICIZED` | Always. Added for compatibility with Oxide plugins that check for it. |
+| `WIN` | The server runs on Windows. |
+| `UNIX` | The server runs on Linux. |
+| `MINIMAL` | The server runs the [Minimal](/owners/features/minimal) build of Carbon. |
+| `RUST_RELEASE` | Carbon build for Rust's release (main) branch. |
+| `RUST_STAGING` | Carbon build for Rust's staging branch. |
+| `RUST_AUX01` – `RUST_AUX04` | Carbon build for one of Rust's aux branches. |
+| `EXPERIMENTAL` | Experimental Carbon build. |
+| `MODIFIERS_PATCHED` | A [modifier](/devs/features/modifiers) file exists for this plugin. |
+
+Only one of the branch symbols (`RUST_RELEASE`, `RUST_STAGING`, `RUST_AUX01`–`RUST_AUX04`, `EXPERIMENTAL`) is set at a time.
+
+::: info Carbon 3.0
+`OXIDE_PUBLICIZED` is set by the Oxide compatibility package instead of Carbon's core config. On Ferrite servers, Ferrite adds its own symbols too. [Learn more](/devs/project/carbon-3-migration)
+:::
+
+## Operating system
 
 ```csharp
 private void OnServerInitialized()
 {
 #if WIN
-    Puts("This is called on Windows Rust servers.");
+    Puts("Windows server.");
 #elif UNIX
-    Puts("This is called on Linux Rust servers.");
+    Puts("Linux server.");
 #endif
 }
 ```
 
-## Rust Branch
-
-You may want to have code that gets executed only on a specific branch of Rust. If that's the case, this is how you do
-that:
+## Rust branch
 
 ```csharp
 private void OnServerInitialized()
 {
-#if STAGING
-    Puts("This is called on Rust staging-branch servers.");
-#elif AUX01
-    Puts("This is called on Rust aux01-branch servers.");
-#elif AUX02
-    Puts("This is called on Rust aux02-branch servers.");
+#if RUST_STAGING
+    Puts("Staging branch.");
+#elif RUST_AUX01 || RUST_AUX02
+    Puts("An aux branch.");
+#elif RUST_RELEASE
+    Puts("Release branch.");
 #endif
 }
 ```
 
-## Rust (and Carbon) Protocol
+## Rust and Carbon versions
 
-This might be the most helpful; let's say a future update of Rust or Carbon will release a new feature you'd like to use
-ASAP, although it'll make your plugin not compile until next update is released, but you want to publish the plugin
-update earlier.
+Sometimes you want to ship code for a Rust or Carbon update that isn't out yet. Version symbols let one file compile on both the old and the new version.
 
-You'd also want the version that implements that new logic only accessible in a future update to be within the currently
-released file, but want it to still compile. You can now use this:
+The format is `<GAME>_<CHECK>_<MAJOR>_<MINOR>_<PATCH>`:
+
+| Part | Values |
+|------|--------|
+| `GAME` | `RUST` (Rust protocol, for example `2511.243.1`) or `CARBON` (Carbon protocol, for example `2026.12.03`) |
+| `CHECK` | `ABV` (above), `BLW` (below) or `IS` (equal to) |
+| `MAJOR_MINOR_PATCH` | The version, with `_` instead of `.`. Missing parts count as `0`. |
 
 ```csharp
 private void OnServerInitialized()
 {
 #if RUST_ABV_2511_243_1
-    Puts("This is called when the current server protocol is above 2511.243.1.");
+    Puts("Rust protocol is above 2511.243.1.");
 #endif
 
 #if RUST_BLW_2510
-    Puts("This is called when the current server protocol is below 2510.*.*.");
+    Puts("Rust protocol is below 2510.0.0.");
 #elif RUST_IS_2511_243_1
-    Puts("This is called when the current server protocol is 2511.243.1.");
+    Puts("Rust protocol is exactly 2511.243.1.");
 #endif
 
-#if CARBON_ABV_2022_05_06 || RUST_IS_2511_243_1
-    Puts("This is called when the current Rust protocol is 2511.243.1.");
-    Puts("As well as Carbon protocol is above 2022.05.06.");
+#if CARBON_ABV_2026_12_03 || RUST_IS_2511_243_1
+    Puts("Carbon protocol is above 2026.12.03, or Rust is 2511.243.1.");
 #endif
 }
 ```
+
+Carbon reads every `#if` and `#elif` in your file, checks each version symbol against the running server, and sets the ones that are true. You can combine them with `||` and `&&`.
+
+::: warning No `!` or brackets on version symbols
+Carbon only recognises a version symbol when it starts the condition part, like `RUST_ABV_2511`. Written as `!RUST_ABV_2511` or `(RUST_ABV_2511)`, it is never set, so `#if !RUST_ABV_2511` is always true. Use `#else` or the opposite check (`BLW` instead of `!ABV`).
+:::
+
+::: tip
+Rust's protocol is `network.save.report` from `Rust.Protocol`. Only the first three numbers of Carbon's protocol are compared.
+:::
+
+## Adding your own symbols
+
+Server owners can add custom symbols. They are saved in `carbon/config.json` under `Compiler` → `ConditionalCompilationSymbols`.
+
+| Command | What it does |
+|---------|--------------|
+| `c.addconditional <symbol>` | Adds a symbol and recompiles plugins that use conditionals. |
+| `c.remconditional <symbol>` | Removes a symbol and recompiles plugins that use conditionals. |
+| `c.conditionals` | Lists the saved symbols. |
+
+All three need auth level 2.
+
+```csharp
+private void OnServerInitialized()
+{
+#if MY_SERVER_PVE
+    Puts("PvE rules enabled.");
+#endif
+}
+```
+
+## Related
+
+- [Creating your first plugin](/devs/creating-your-first-plugin)
+- [Modifiers](/devs/features/modifiers)
+- [Configuring Carbon](/owners/configuring-carbon)

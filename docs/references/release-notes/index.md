@@ -1,5 +1,6 @@
 ---
 title: Release Notes
+description: Changes in every Carbon release, newest first.
 layout: page
 ---
 

@@ -1,7 +1,7 @@
 ---
 layout: page
 title: Blueprints Reference
-description: Complete reference for all blueprints in the game
+description: Every crafting blueprint in Rust, with ingredients and workbench level.
 ---
 
 <script setup>

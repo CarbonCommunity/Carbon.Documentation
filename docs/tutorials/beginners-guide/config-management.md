@@ -1,6 +1,6 @@
 ---
 title: Configuration Management
-description: Learn to create, save, load, and update Rust plugin config files using C# classes for Oxide and Carbon!
+description: Create, load, save and update a JSON config file for your plugin so server owners can change its settings.
 header: https://files.facepunch.com/paddy/20250221/hopper_01.jpg
 date: 2025-07-04T21:52:21.879Z
 tags:
@@ -24,430 +24,324 @@ collectionid: 2
 <NewsSectionTitle text="Introduction" author="bubbafett5611"/>
 <NewsSection marginless>
 
-If you ever want to add a configurable option to your plugin, it might be tempting to simply define a field at the top of your code and call it done. However, if you plan to share your plugin publicly or expect others to modify its settings, it's best to use a configuration file instead.
+A config file lets server owners change your plugin's settings without editing your code. This tutorial shows you how to create one, load it, and add new options later without breaking existing servers.
 
-In this article, we will cover how to create, save, load, and update configuration files!
-
-:::warning
-This tutorial assumes you know the following:
-- How to create basic Carbon or Oxide plugins
-- Basic C# syntax and structure (classes, methods, fields)
-- How to run and test your plugin on a Rust server
+:::warning Before you start
+This tutorial assumes you can create and load a basic plugin and know basic C# (classes, fields, methods). If not, start with [Creating your First Plugin](/tutorials/beginners-guide/first-plugin).
 :::
 
 </NewsSection>
 
-<NewsSectionSubtitle text="What are Configuration Files?"/>
+<NewsSectionSubtitle text="What is a config file?"/>
 <NewsSection marginless>
 
-Configuration files for Carbon and Oxide are saved in JSON format at `carbon/configs/plugin_name.json` or `oxide/config/plugin_name.json`. These files allow server owners to customize plugin behavior by adjusting various settings specific to each plugin.
+A config file is a JSON file named after your plugin's class. Carbon keeps them in one folder:
 
-**Example Config:**
+| Framework | Location |
+| --- | --- |
+| Carbon | `carbon/configs/YourPlugin.json` |
+| Oxide | `oxide/config/YourPlugin.json` |
+
+The code in this tutorial works on both.
+
+By the end, the plugin we build will create this file:
+
 ```json
-// Config of the WhiteList Module from Carbon
 {
-  "Enabled": false,
-  "Config": {
-    "BypassPermission": "whitelist.bypass",
-    "BypassGroup": "whitelisted"
-  },
-  "Version": "781308331"
+  "Permission": "coolplugin.use",
+  "Announce joins": true,
+  "Config version (do not change)": 2
 }
 ```
 
 </NewsSection>
 
-<NewsSectionSubtitle text="Creating your Class!"/>
+<NewsSectionSubtitle text="Step 1: Describe your settings"/>
 <NewsSection marginless>
 
-Let’s say we want to create a plugin that sends a message when a player with a specific permission connects, but we also want the server owner to be able to configure that permission. That’s easy to do!
+Make a class that holds every setting. Each field becomes a key in the JSON file. The value you give the field is its default.
 
-First, we need to create a configuration class inside our plugin. I like to keep this organized by placing it inside a `#region`, which helps separate it from the rest of the code.
-
-```cs:line-numbers {3}
-#region Config
-
-    public class Configuration { }
-
-#endregion
-```
-
-Next, we'll add our first property to the class. I usually start with a version number. This is easily done using the `VersionNumber` struct from `Oxide.Core`. We’ll also use `[JsonProperty()]` from `Newtonsoft.Json` to control how the field appears in the JSON file, specifically setting `PropertyName = "string"` and ordering it last using `Order = int.MaxValue`.
-
-```cs:line-numbers {1-2,9-10}
-using Oxide.Core;
+```csharp
 using Newtonsoft.Json;
 
-#region Config
+public class Configuration
+{
+    [JsonProperty("Permission")]
+    public string UsePermission = "coolplugin.use";
 
-    public class Configuration
-    {
-        // Version numbers follow this format: Major.Minor.Patch
-        [JsonProperty(PropertyName = "Version (DO NOT CHANGE)", Order = int.MaxValue)]
-        public VersionNumber Version = new(1, 0, 0);
-    }
-
-#endregion
+    [JsonProperty("Config version (do not change)", Order = int.MaxValue)]
+    public int ConfigVersion = 1;
+}
 ```
 
-The **version number** will be useful later if we add new options after the plugin has been released publicly or deployed on a server. It allows us to safely update the configuration file as needed without breaking compatibility.
+- `[JsonProperty("...")]` sets the name owners see in the file. Use clear, readable names.
+- `Order = int.MaxValue` puts the version at the bottom of the file.
+- `ConfigVersion` lets you update old config files later. We'll use it in Step 4.
 
-Now, let's add the permission string we'll check for when a player connects. We'll do that by adding a new property to our **Configuration** class:
+Put this class inside your plugin class, and add a field to hold the loaded values:
 
-```cs:line-numbers {11-12}
-using Oxide.Core;
-using Newtonsoft.Json;
-
-#region Config
-
-    public class Configuration
-    {
-        [JsonProperty(PropertyName = "Version (DO NOT CHANGE)", Order = int.MaxValue)]
-        public VersionNumber Version = new(1, 0, 0);
-
-        [JsonProperty(PropertyName = "Permission")]
-        public string UsePermission = "CoolPlugin.use";
-    }
-
-#endregion
+```csharp
+private Configuration _config;
 ```
-
-This gives server owners the flexibility to change the required permission via the configuration file, without modifying the plugin code directly.
-
-Next, we will create a public instance of the `Configuration` class:
-
-```cs:line-numbers {6}
-using Oxide.Core;
-using Newtonsoft.Json;
-
-#region Config
-
-    public Configuration PluginConfig;
-
-    public class Configuration
-    {
-        [JsonProperty(PropertyName = "Version (DO NOT CHANGE)", Order = int.MaxValue)]
-        public VersionNumber Version = new(1, 0, 0);
-
-        [JsonProperty(PropertyName = "Permission")]
-        public string UsePermission = "CoolPlugin.use";
-    }
-
-#endregion
-```
-We create this instance so that we can **store and access** the loaded configuration data within our plugin. When the plugin is loaded, we’ll read the configuration file from disk and assign its values to this `PluginConfig` object. This way, any part of our plugin can reference `PluginConfig.UsePermission` (or other future options) without needing to parse the file every time.
 
 </NewsSection>
 
-<NewsSectionSubtitle text="Config File Management"/>
+<NewsSectionSubtitle text="Step 2: Load and save"/>
 <NewsSection marginless>
 
-The first thing you’ll want to do when managing your config file is ensure that a new one is created if none exists. This is especially important when your plugin is first loaded or if the config has been deleted or corrupted. To handle this, we override the `LoadDefaultConfig()` method. This method is called automatically by the plugin system when a config file is missing. In our implementation, we simply return a new instance of the `Configuration` class using a lambda expression.
+Override three methods from the plugin base class. Carbon calls them for you when the plugin loads.
 
-```cs:line-numbers {17}
-using Oxide.Core;
-using Newtonsoft.Json;
+```csharp
+protected override void LoadDefaultConfig()
+{
+    // Called when no config file exists yet
+    _config = new Configuration();
+}
 
-#region Config
+protected override void SaveConfig()
+{
+    Config.WriteObject(_config, true);
+}
 
-    public Configuration PluginConfig;
+protected override void LoadConfig()
+{
+    base.LoadConfig(); // Creates the file from LoadDefaultConfig if it's missing
 
-    public class Configuration
+    try
     {
-        [JsonProperty(PropertyName = "Version (DO NOT CHANGE)", Order = int.MaxValue)]
-        public VersionNumber Version = new(1, 0, 0);
-
-        [JsonProperty(PropertyName = "Permission")]
-        public string UsePermission = "CoolPlugin.use";
-    }
-
-    protected override void LoadDefaultConfig() => PluginConfig = new Configuration();
-
-#endregion
-```
-
-Next, we need to make sure the configuration can be saved whenever it changes, whether those changes come from the plugin or from server owners. We do this by overriding the `SaveConfig()` method. This method uses the `Config` object (a `DynamicConfigFile` provided by the base plugin class) and calls `WriteObject()` to serialize our `PluginConfig` instance into a readable JSON format.
-
-```cs:line-numbers {19}
-using Oxide.Core;
-using Newtonsoft.Json;
-
-#region Config
-
-    public Configuration PluginConfig;
-
-    public class Configuration
-    {
-        [JsonProperty(PropertyName = "Version (DO NOT CHANGE)", Order = int.MaxValue)]
-        public VersionNumber Version = new(1, 0, 0);
-
-        [JsonProperty(PropertyName = "Permission")]
-        public string UsePermission = "CoolPlugin.use";
-    }
-
-    protected override void LoadDefaultConfig() => PluginConfig = new Configuration();
-
-    protected override void SaveConfig() => Config.WriteObject(PluginConfig, true);
-
-#endregion
-```
-
-After that, we override the `LoadConfig()` method. In this override, we first call `base.LoadConfig()` to ensure the base functionality is executed. Then we set our public instance of the configuration class by calling `Config.ReadObject<Configuration>()`. If the result is `null`, we create a new config using our class and save it immediately. This guarantees that the plugin always has a valid configuration available.
-
-```cs:line-numbers {21-31}
-using Oxide.Core;
-using Newtonsoft.Json;
-
-#region Config
-
-    public Configuration PluginConfig;
-
-    public class Configuration
-    {
-        [JsonProperty(PropertyName = "Version (DO NOT CHANGE)", Order = int.MaxValue)]
-        public VersionNumber Version = new(1, 0, 0);
-
-        [JsonProperty(PropertyName = "Permission")]
-        public string UsePermission = "CoolPlugin.use";
-    }
-
-    protected override void LoadDefaultConfig() => PluginConfig = new Configuration();
-
-    protected override void SaveConfig() => Config.WriteObject(PluginConfig, true);
-
-    protected override void LoadConfig()
-    {
-        base.LoadConfig();
-        PluginConfig = Config.ReadObject<Configuration>();
-        if (PluginConfig == null)
+        _config = Config.ReadObject<Configuration>();
+        if (_config == null)
         {
-            PluginConfig = new Configuration();
-            SaveConfig();
-            return;
+            throw new JsonException("Config is empty");
         }
     }
-#endregion
-```
-And that's it! You now have a fully functional configuration system. But how do you actually use it? How do you safely read values from the config, and what happens if you add new options to the configuration file later?
-
-Let’s walk through how to read from your config and add values later when the plugin updates!
-
-</NewsSection>
-<NewsSectionSubtitle text="Reading the Config"/>
-<NewsSection marginless>
-
-Let’s start by listening to the `Init()` hook, which runs when the plugin is initialized. In this method, we’ll register the permission defined in the config so it can be used elsewhere in the plugin. To keep things organized, we’ll wrap this logic in a `#region` called **Hooks**.
-
-We reference the configuration by accessing the public `Configuration` instance we created earlier, `PluginConfig`, and using its `UsePermission` field.
-
-```cs:line-numbers {3-6}
-#region Hooks
-
-    private void Init()
+    catch (Exception ex)
     {
-        permission.RegisterPermission(PluginConfig.UsePermission, this);
+        PrintError($"Config file is invalid, using defaults: {ex.Message}");
+        _config = new Configuration();
+        return; // Don't overwrite the owner's broken file
     }
 
-#endregion
+    SaveConfig(); // Writes any new options back to the file
+}
 ```
 
-Next, we’ll listen for when a player connects using the `OnPlayerConnected()` hook. If the player has the required permission, we’ll send a message to everyone in chat welcoming them to the server.
+Here is what happens when the plugin loads:
 
-We do this by calling `permission.UserHasPermission()` inside an `if` statement, and broadcasting the appropriate message using `server.Broadcast()`.
+1. `base.LoadConfig()` checks for the file. If it's missing, Carbon calls `LoadDefaultConfig` and then `SaveConfig`, which writes your defaults.
+2. `Config.ReadObject<Configuration>()` reads the file into your class.
+3. If the JSON is broken (for example, a missing comma), the plugin logs an error and runs with defaults instead of crashing.
+4. `SaveConfig()` writes the file back. Any option missing from the file is added with its default value.
 
-```cs:line-numbers {8-18}
-#region Hooks
+`Config` is a `DynamicConfigFile` that every plugin already has. It points to your plugin's config file.
 
-    private void Init()
-    {
-        permission.RegisterPermission(PluginConfig.UsePermission, this);
-    }
-
-    private void OnPlayerConnected(BasePlayer player)
-    {
-        if (permission.UserHasPermission(player.UserIDString, PluginConfig.UsePermission))
-        {
-            server.Broadcast("Someone has connected with the Cool Plugin features enabled!");
-        }
-        else
-        {
-            server.Broadcast("Someone has connected without the Cool Plugin features enabled.");
-        }
-    }
-
-#endregion
-```
-
-Great! At this point, the server owner can change the permission string in the config, and the plugin will register and use that updated permission when players connect.
-
-But what happens if you want to add more configuration options after the config file has already been generated?
+Carbon loads the config before `Init` runs, so `_config` is ready in every hook.
 
 </NewsSection>
 
-<NewsSectionSubtitle text="Updating the Config"/>
+<NewsSectionSubtitle text="Step 3: Use the values"/>
 <NewsSection marginless>
 
-Let's go through updating the config, but first we need to add the new option into the `Configuration` class. I am going to create an `IsEnabled` bool field that will be used to see if the plugin even checks the permission or not. I will also update the version number to show that the plugin was updated.
+Read settings from `_config` anywhere in your plugin. Here we register the permission from the config and check it when a player joins.
 
-```cs:line-numbers {4,9-10}
-    public class Configuration
+```csharp
+private void Init()
+{
+    permission.RegisterPermission(_config.UsePermission, this);
+}
+
+private void OnPlayerConnected(BasePlayer player)
+{
+    if (permission.UserHasPermission(player.UserIDString, _config.UsePermission))
     {
-        [JsonProperty(PropertyName = "Version (DO NOT CHANGE)", Order = int.MaxValue)]
-        public VersionNumber Version = new(1, 0, 1);
-        
-        [JsonProperty(PropertyName = "Permission")]
-        public string UsePermission = "CoolPlugin.use";
-        
-        [JsonProperty(PropertyName = "Permission Enabled")]
-        public bool IsEnabled = true;
+        server.Broadcast($"{player.displayName} joined with Cool Plugin features!");
     }
+}
 ```
 
-Next, we add a new `UpdateConfig()` helper method that compares the plugin version with the version number found in the config file, and if it is greater or equal to the plugin version it will exit the method. I will also add a warning here using `PrintWarning()` to tell the server owner that the config was outdated and that it was updated. Then, I am going to call that method in the `LoadConfig()` override we created earlier.
+Now the owner can rename the permission in the config, reload the plugin, and the new name is used.
 
-```cs:line-numbers {12,15-19}
-    protected override void LoadConfig()
-    {
-        base.LoadConfig();
-        PluginConfig = Config.ReadObject<Configuration>();
-        if (PluginConfig == null)
-        {
-            PluginConfig = new Configuration();
-            SaveConfig();
-            return;
-        }
-        
-        UpdateConfig();
-    }
+:::tip Permission names
+Carbon stores permission names in lowercase. Start them with your plugin name, like `coolplugin.use`, so they don't clash with other plugins.
+:::
 
-    private void UpdateConfig()
-    {
-        if (PluginConfig.Version >= Version) return;
-        PrintWarning("Outdated configuration file detected. Updating...");
-    }
-```
-Now, to add the new config option we need to set it, update the version, and save the config. So we will set the `PluginConfig.IsEnabled` field to `true`, and set the `PluginConfig.Version` to `Version` which is a public instance of the actual plugin version from the metadata header required for the plugin. Once that is done, we will call the `SaveConfig()` override we created to ensure the config file gets updated correctly.
-```cs:line-numbers {5-7}
-    private void UpdateConfig()
-    {
-        if (PluginConfig.Version >= Version) return;
-        PrintWarning("Outdated configuration file detected. Updating...");
-        PluginConfig.IsEnabled = true;
-        PluginConfig.Version = Version;
-        SaveConfig();
-    }
-```
-So now, lets implement this new config in the `OnPlayerConnected()` hook we are listening to by adding an `if` statement at the top of the hook that returns if the new field is not `true`.
-```cs:line-numbers {3}
-    private void OnPlayerConnected(BasePlayer player)
-    {
-        if (!PluginConfig.IsEnabled) return;
-        if(permission.UserHasPermission(player.UserIDString,PluginConfig.UsePermission))
-        {
-            server.Broadcast("Someone has connected with the Cool Plugin features enabled!");
-        }
-        else
-        {
-            server.Broadcast("Someone has connected without the Cool Plugin features enabled.");
-        }
-    }
-```
-Awesome! You did it! Now, lets put it together in a full plugin!
 </NewsSection>
 
-<NewsSectionSubtitle text="Putting it all together!"/>
+<NewsSectionSubtitle text="Step 4: Add options later"/>
 <NewsSection marginless>
 
-Now let's wrap this up in a nice neat little bow! In this tutorial, we created a config class, learned how to create, save, and load the config, and how to update the config as the plugin grows!
+After you release your plugin, you will want to add new settings. Add a field with a default value:
 
-```cs
+```csharp
+public class Configuration
+{
+    [JsonProperty("Permission")]
+    public string UsePermission = "coolplugin.use";
+
+    [JsonProperty("Announce joins")] // [!code ++]
+    public bool AnnounceJoins = true; // [!code ++]
+
+    [JsonProperty("Config version (do not change)", Order = int.MaxValue)]
+    public int ConfigVersion = 2; // [!code ++]
+}
+```
+
+You don't need any extra code for this. When an old file is loaded, the missing `Announce joins` key gets its default value, and `SaveConfig()` writes it to the file.
+
+Use `ConfigVersion` when you need to **change** something in existing files. For example, renaming a key or changing a default. Compare the version in the file with the current one and fix things up:
+
+```csharp
+private const int CurrentConfigVersion = 2;
+
+private void UpdateConfig()
+{
+    if (_config.ConfigVersion >= CurrentConfigVersion)
+    {
+        return;
+    }
+
+    PrintWarning("Outdated config file detected. Updating...");
+
+    // Example: version 1 configs used a different default permission
+    if (_config.ConfigVersion < 2 && _config.UsePermission == "CoolPlugin.use")
+    {
+        _config.UsePermission = "coolplugin.use";
+    }
+
+    _config.ConfigVersion = CurrentConfigVersion;
+}
+```
+
+Call `UpdateConfig()` in `LoadConfig`, just before the final `SaveConfig()`.
+
+</NewsSection>
+
+<NewsSectionSubtitle text="The full plugin"/>
+<NewsSection marginless>
+
+Save this as `carbon/plugins/CoolPlugin.cs`. It creates `carbon/configs/CoolPlugin.json`.
+
+```csharp
+using System;
 using Newtonsoft.Json;
-using Oxide.Core;
 
 namespace Oxide.Plugins;
 
 [Info("CoolPlugin", "Bubbafett", "1.0.1")]
-[Description("Cool plugin that tells players about cool permissions.")]
-public class ConfigExample : RustPlugin
+[Description("Announces when players with a permission join.")]
+public class CoolPlugin : RustPlugin
 {
     #region Config
-    
-    public Configuration PluginConfig;
+
+    private const int CurrentConfigVersion = 2;
+    private Configuration _config;
 
     public class Configuration
     {
-        [JsonProperty(PropertyName = "Version (DO NOT CHANGE)", Order = int.MaxValue)]
-        public VersionNumber Version = new(1, 0, 1);
-        
-        [JsonProperty(PropertyName = "Permission")]
-        public string UsePermission = "CoolPlugin.use";
-        
-        [JsonProperty(PropertyName = "Permission Enabled")]
-        public bool IsEnabled = true;
+        [JsonProperty("Permission")]
+        public string UsePermission = "coolplugin.use";
+
+        [JsonProperty("Announce joins")]
+        public bool AnnounceJoins = true;
+
+        [JsonProperty("Config version (do not change)", Order = int.MaxValue)]
+        public int ConfigVersion = CurrentConfigVersion;
     }
-    
-    protected override void LoadDefaultConfig() => PluginConfig = new Configuration();
-    
-    protected override void SaveConfig() => Config.WriteObject(PluginConfig, true);
-    
+
+    protected override void LoadDefaultConfig() => _config = new Configuration();
+
+    protected override void SaveConfig() => Config.WriteObject(_config, true);
+
     protected override void LoadConfig()
     {
         base.LoadConfig();
-        PluginConfig = Config.ReadObject<Configuration>();
-        if (PluginConfig == null)
+
+        try
         {
-            PluginConfig = new Configuration();
-            SaveConfig();
+            _config = Config.ReadObject<Configuration>();
+            if (_config == null)
+            {
+                throw new JsonException("Config is empty");
+            }
+        }
+        catch (Exception ex)
+        {
+            PrintError($"Config file is invalid, using defaults: {ex.Message}");
+            _config = new Configuration();
             return;
         }
-        
+
         UpdateConfig();
+        SaveConfig();
     }
 
     private void UpdateConfig()
     {
-        if (PluginConfig.Version >= Version) return;
-        PrintWarning("Outdated configuration file detected. Updating...");
-        PluginConfig.IsEnabled = true;
-        PluginConfig.Version = Version;
-        SaveConfig();
+        if (_config.ConfigVersion >= CurrentConfigVersion)
+        {
+            return;
+        }
+
+        PrintWarning("Outdated config file detected. Updating...");
+        _config.ConfigVersion = CurrentConfigVersion;
     }
-    
+
     #endregion
+
     #region Hooks
-    
+
     private void Init()
     {
-        permission.RegisterPermission(PluginConfig.UsePermission, this);
+        permission.RegisterPermission(_config.UsePermission, this);
     }
-    
+
     private void OnPlayerConnected(BasePlayer player)
     {
-        if (!PluginConfig.IsEnabled) return;
-        if(permission.UserHasPermission(player.UserIDString,PluginConfig.UsePermission))
+        if (!_config.AnnounceJoins)
         {
-            server.Broadcast("Someone has connected with the Cool Plugin features enabled!");
+            return;
         }
-        else
+
+        if (permission.UserHasPermission(player.UserIDString, _config.UsePermission))
         {
-            server.Broadcast("Someone has connected without the Cool Plugin features enabled.");
+            server.Broadcast($"{player.displayName} joined with Cool Plugin features!");
         }
     }
-    
+
     #endregion
 }
 ```
+
+To test it:
+
+1. Save the file. Carbon loads the plugin and creates the config file.
+2. Grant yourself the permission: `c.grant user YourName coolplugin.use`.
+3. Reconnect. You should see the announcement in chat.
+4. Set `"Announce joins"` to `false` in the config, run `c.reload CoolPlugin`, and reconnect. No announcement.
+
+::: info Carbon 3.0
+Configs work the same in Carbon 3.0 for `CarbonPlugin` and Oxide plugins. The Carbon Vanilla flavor of 3.0 has no plugin config system, so `VanillaPlugin` plugins must store their own settings. [Learn more](/devs/project/carbon-3-migration)
+:::
 
 </NewsSection>
 
 <NewsSectionSubtitle text="Thanks!"/>
 <NewsSection marginless>
 
-This tutorial was made possible thanks to awesome community members who offered help and support!
+This tutorial was made possible thanks to community members who offered help and support.
 
 **Special thanks to:**
 - **ViolationHandler.exe** - How to update the config as the plugin updates
-- **Raul** - Setting the `PluginConfig` field on `LoadDefaultConfig()`
-- **Whispers88** - General Config handling
+- **Raul** - Setting the config field in `LoadDefaultConfig()`
+- **Whispers88** - General config handling
+
+</NewsSection>
+
+<NewsSectionSubtitle text="Next steps"/>
+<NewsSection marginless>
+
+- [Localization](/tutorials/beginners-guide/localization): translatable chat messages.
+- [Permissions](/devs/features/permissions): more on Carbon's permission system.
+- [Cookbook](/devs/cookbook): short snippets for common plugin tasks.
 
 </NewsSection>

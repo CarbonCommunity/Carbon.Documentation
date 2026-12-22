@@ -1,207 +1,194 @@
 ---
 title: Web Requests
-description: Make HTTP requests from your Carbon plugins using the built-in webrequest API, with both callback-based and async/await styles.
+description: Send HTTP requests from your plugin with the webrequest API, using callbacks or async/await.
 ---
 
 # Web Requests
 
-Carbon provides a built-in `webrequest` API for making outbound HTTP requests from plugins. It is fully compatible with
-Oxide and extends it with an async/await variant for use in Carbon-only plugins.
+The `webrequest` API sends HTTP requests (GET, POST, PUT, PATCH, DELETE) from your plugin without blocking the server. Use it to talk to Discord webhooks, your own website, or any REST API.
 
-:::info Availability
-`webrequest` is available in both `RustPlugin` and `CarbonPlugin`. The async variant (`EnqueueAsync`) requires
-`CarbonPlugin`.
-:::
+It's the same API as Oxide's. Carbon adds `async`/`await` versions on top.
 
-## GET Request
-
-The simplest request — fetch data from a URL.
+## Quick start
 
 ```csharp
-private void OnServerInitialized()
-{
-    webrequest.EnqueueGet("https://api.example.com/status", OnStatusReceived, this);
-}
+using Oxide.Core.Libraries;
 
-private void OnStatusReceived(int code, string response)
+namespace Carbon.Plugins;
+
+[Info("StatusCheck", "You", "1.0.0")]
+public class StatusCheck : CarbonPlugin
 {
-    if (code != 200 || response == null)
+    private void OnServerInitialized()
     {
-        PrintError($"Request failed: {code}");
-        return;
-    }
-
-    Puts($"Server status: {response}");
-}
-```
-
-## POST Request
-
-Send data to an endpoint.
-
-```csharp
-private void SendReport(string payload)
-{
-    webrequest.EnqueuePost(
-        "https://api.example.com/report",
-        payload,
-        (code, response) =>
+        webrequest.Enqueue("https://api.example.com/status", null, (code, response) =>
         {
             if (code != 200)
             {
-                PrintError($"Report failed ({code}): {response}");
+                PrintError($"Request failed with code {code}");
                 return;
             }
 
-            Puts("Report sent successfully.");
-        },
-        this
-    );
+            Puts($"Status: {response}");
+        }, this, RequestMethod.GET);
+    }
 }
 ```
 
-## Custom Headers
+The callback gets the HTTP status code and the response body as a string.
 
-Pass a `Dictionary<string, string>` as the `headers` parameter. Common use case: Authorization tokens.
+## Enqueue
 
 ```csharp
-private void FetchProtectedData()
+webrequest.Enqueue(url, body, callback, owner, method, headers, timeout);
+```
+
+| Parameter | Type | Default | What it is |
+| --- | --- | --- | --- |
+| `url` | `string` | | The address to call. |
+| `body` | `string` | | The request body. Pass `null` for GET. |
+| `callback` | `Action<int, string>` | | Runs when the request finishes: status code and response text. |
+| `owner` | `Plugin` | | Your plugin. Pass `this`. |
+| `method` | `RequestMethod` | `GET` | `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. |
+| `headers` | `Dictionary<string, string>` | `null` | Extra request headers. |
+| `timeout` | `float` | `0` | Seconds. `0` uses the default of 30 seconds. |
+| `decompressionMethod` | `DecompressionMethods` | `None` | Set to `GZip` or `Deflate` to unpack compressed responses. |
+
+`Enqueue` returns the `WebRequest` object. You can read `ResponseCode`, `ResponseDuration` and `ResponseError` from it after it finishes.
+
+## POST with JSON
+
+Non-GET requests send `Content-Type: application/x-www-form-urlencoded` by default. Set the header yourself when you send JSON.
+
+```csharp
+private void SendReport(object payload)
 {
+    var body = JsonConvert.SerializeObject(payload);
     var headers = new Dictionary<string, string>
     {
-        ["Authorization"] = "Bearer my-secret-token",
-        ["Content-Type"]  = "application/json",
+        ["Content-Type"] = "application/json"
     };
 
-    webrequest.EnqueueGet(
-        "https://api.example.com/private",
-        (code, response) => Puts(response),
-        this,
-        headers
-    );
+    webrequest.Enqueue("https://api.example.com/report", body, (code, response) =>
+    {
+        if (code < 200 || code >= 300)
+        {
+            PrintError($"Report failed ({code}): {response}");
+            return;
+        }
+
+        Puts("Report sent.");
+    }, this, RequestMethod.POST, headers);
 }
 ```
 
-## Timeout
-
-Requests default to 30 seconds. Pass a custom timeout (in seconds) as the last parameter.
+## Headers and authentication
 
 ```csharp
-// 10-second timeout
-webrequest.EnqueueGet(
-    "https://api.example.com/slow-endpoint",
-    (code, response) => Puts(response),
-    this,
-    null,
-    10f
-);
+var headers = new Dictionary<string, string>
+{
+    ["Authorization"] = "Bearer " + config.ApiToken
+};
+
+webrequest.Enqueue("https://api.example.com/private", null, (code, response) => Puts(response), this, RequestMethod.GET, headers);
 ```
 
-## Async / Await (Carbon-only)
+::: tip
+Don't hard-code tokens. Keep them in your config, and protect them with the [Vault](/devs/features/vault) on Carbon.
+:::
 
-`CarbonPlugin` exposes `EnqueueAsync`, which returns an awaitable `Task`. This lets you write linear code
-without nested callbacks — useful inside `OnAsyncServerShutdown` or any `async` method.
+## Timeouts
+
+Pass the timeout in seconds as the last argument. `0` (the default) means 30 seconds.
+
+```csharp
+webrequest.Enqueue("https://api.example.com/slow", null, (code, response) => Puts(response), this, RequestMethod.GET, null, 10f);
+```
+
+## Binary responses
+
+Use `EnqueueData` to get the response as a `byte[]`, for example to download an image. For POST, PUT, PATCH or DELETE, always pass a body (use `""` if you have none): a `null` body fails the request with code `0`.
+
+```csharp
+webrequest.EnqueueData("https://example.com/logo.png", null, (code, bytes) =>
+{
+    if (code == 200 && bytes != null)
+    {
+        Puts($"Downloaded {bytes.Length} bytes.");
+    }
+}, this);
+```
+
+## Async / await (Carbon only)
+
+`EnqueueAsync` and `EnqueueDataAsync` take the same arguments, but return a `Task` you can `await`. The task finishes after your callback has run.
 
 ```csharp
 private async void OnServerInitialized()
 {
-    await webrequest.EnqueueAsync(
-        "https://api.example.com/init",
-        null,
-        (code, response) =>
-        {
-            if (code != 200)
-            {
-                PrintError($"Init call failed: {code}");
-                return;
-            }
+    var request = await webrequest.EnqueueAsync("https://api.example.com/init", null, (code, response) =>
+    {
+        Puts($"Init response ({code}): {response}");
+    }, this);
 
-            Puts($"Init response: {response}");
-        },
-        this
-    );
-
-    Puts("Web request completed, continuing initialization.");
+    Puts($"Done in {request.ResponseDuration.TotalMilliseconds:0} ms.");
 }
 ```
 
-:::tip Oxide Compatibility
-Use the `#if CARBON` conditional to call `EnqueueAsync` only on Carbon while falling back to `EnqueueGet`
-on Oxide:
+These methods don't exist in Oxide. If your plugin must also run on Oxide, wrap them in `#if CARBON`:
 
 ```csharp
 private void OnServerInitialized()
 {
 #if CARBON
-    _ = EnqueueAsyncInit();
+    _ = InitAsync();
 #else
-    webrequest.EnqueueGet("https://api.example.com/init", OnInitResponse, this);
+    webrequest.Enqueue("https://api.example.com/init", null, OnInit, this);
 #endif
 }
 
 #if CARBON
-private async System.Threading.Tasks.Task EnqueueAsyncInit()
+private async System.Threading.Tasks.Task InitAsync()
 {
-    await webrequest.EnqueueAsync(
-        "https://api.example.com/init",
-        null,
-        OnInitResponse,
-        this
-    );
+    await webrequest.EnqueueAsync("https://api.example.com/init", null, OnInit, this);
 }
 #endif
 
-private void OnInitResponse(int code, string response)
+private void OnInit(int code, string response)
 {
     if (code == 200) Puts($"Init OK: {response}");
 }
 ```
 
-:::
+See [Conditionals](/devs/features/conditionals) for more on `#if CARBON`.
 
-## Sending JSON
+## Handling errors
 
-Serialize your payload with `JsonConvert` and set `Content-Type` accordingly.
+- Always check `code` before you use the response.
+- If the server can't be reached (DNS failure, timeout, refused connection), `code` is `0` and the response is empty.
+- If the server answers with an error (for example `404` or `500`), `code` is that status and the response is the error body.
+- Exceptions thrown inside your callback are caught and logged. They don't crash the server.
 
-```csharp
-private void PostJson(object payload)
-{
-    var body    = JsonConvert.SerializeObject(payload);
-    var headers = new Dictionary<string, string>
-    {
-        ["Content-Type"] = "application/json",
-    };
-
-    webrequest.EnqueuePost(
-        "https://api.example.com/data",
-        body,
-        (code, response) =>
-        {
-            if (code != 200)
-            {
-                PrintError($"POST failed ({code}): {response}");
-                return;
-            }
-
-            var result = JsonConvert.DeserializeObject<Dictionary<string, object>>(response);
-            Puts($"Got: {result?["message"]}");
-        },
-        this,
-        headers
-    );
-}
-```
-
-## Method Reference
+## Method reference
 
 | Method | Oxide | Carbon | Notes |
-|---|:---:|:---:|---|
-| `webrequest.EnqueueGet(url, callback, owner, headers, timeout)` | ✅ | ✅ | Shorthand for GET |
-| `webrequest.EnqueuePost(url, body, callback, owner, headers, timeout)` | ✅ | ✅ | Shorthand for POST |
-| `webrequest.Enqueue(url, body, callback, owner, method, headers, timeout)` | ✅ | ✅ | Any `RequestMethod` (GET, POST, PUT, DELETE, …) |
-| `webrequest.EnqueueAsync(url, body, callback, owner, method, headers, timeout)` | ❌ | ✅ | Awaitable; requires `CarbonPlugin` |
+| --- | :---: | :---: | --- |
+| `Enqueue(url, body, callback, owner, method, headers, timeout)` | Yes | Yes | Use this for every request. |
+| `EnqueueData(...)` | No | Yes | Same, with a `byte[]` response. |
+| `EnqueueAsync(...)` | No | Yes | Awaitable `Enqueue`. |
+| `EnqueueDataAsync(...)` | No | Yes | Awaitable `EnqueueData`. |
+| `EnqueueGet` / `EnqueuePost` / `EnqueuePut` | Yes | Yes | Obsolete. They call `Enqueue`. Use `Enqueue` in new code. |
 
-:::danger Important
-Always check the status code before using the response. A non-200 code or a `null` response means the
-request failed. Treating a failed response as valid data is a common source of `NullReferenceException`.
+## For server owners
+
+Carbon sends every request with its own User-Agent. If the machine has more than one IP address, set `WebRequestIp` in `carbon/config.json` (or in the Admin module's Carbon tab) to choose which one outgoing requests use.
+
+::: info Carbon 3.0
+`webrequest` moves to the Oxide package. `CarbonPlugin` and `RustPlugin` keep it unchanged. Plugins based on `VanillaPlugin` don't have it; use `System.Net.Http.HttpClient` or your own wrapper. [Learn more](/devs/project/carbon-3-migration)
 :::
+
+## Related
+
+- [Timers](/devs/features/timers)
+- [Vault](/devs/features/vault)
+- [Conditionals](/devs/features/conditionals)

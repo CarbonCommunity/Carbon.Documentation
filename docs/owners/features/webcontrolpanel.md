@@ -1,6 +1,6 @@
 ---
 title: WebControlPanel
-description: Remotely manage your Rust server from the browser — console, chat, players, permissions, entities, plugins and the profiler, all in one place.
+description: Manage your Rust server from a browser with Carbon's built-in remote admin panel.
 slug: webcontrolpanel
 ---
 
@@ -9,72 +9,80 @@ import CarbonButton from '@/components/CarbonButton.vue'
 import { GaugeIcon } from 'lucide-vue-next'
 </script>
 
-# 🛰️ WebControlPanel
+# WebControlPanel
 
-The **WebControlPanel** is Carbon's built-in remote admin system. You turn it on inside your
-server, open the [Control Panel](/tools/control-panel/) website in your browser, log in, and you
-get a live dashboard for your server — no extra software to install and nothing to host yourself.
+The WebControlPanel lets you manage your server from a browser: console, chat, players, plugins, entities, the profiler and a 3D map. It's built into Carbon and turned off by default.
 
-Think of it as a much richer, Carbon-aware version of RCon.
-
-:::tip Open the panel
-The web panel is hosted for you on the docs site — there's nothing to download.
+You turn it on in your server, then open the [Control Panel](/tools/control-panel/) page on this site and connect. There is nothing to install or host.
 
 <CarbonButton :icon="GaugeIcon" href="/tools/control-panel/" text="Open Control Panel"/><p></p>
+
+## Quick start
+
+1. Pick a free TCP port for the panel, for example `28507`. Open it in your firewall if you want to connect from another machine.
+2. In the server console, set the port. This also saves the config:
+
+   ```bash
+   c.webpanel.setport 28507
+   ```
+
+3. Turn the panel on:
+
+   ```bash
+   c.webpanel.setenabled true
+   ```
+
+4. Open `carbon/config.webpanel.json` and copy the `Password` of the `owner` account. Carbon created it for you on first start.
+5. Open the [Control Panel](/tools/control-panel/), click **+** to add a server, and fill in:
+   - **Address**: `your-server-ip:28507`
+   - **Password**: the password from step 4
+6. Turn on **Bridge**, then click **Connect**.
+
+Run `c.webpanel.connected` in the console to check that the panel is running. It prints `True` when it is.
+
+::: warning Use http:// for remote servers
+The panel connects with an unencrypted WebSocket (`ws://`). Browsers block that from an `https://` page. When you connect to a remote server, open the Control Panel with `http://` instead of `https://`.
+
+Connecting to your own machine (`localhost` or `127.0.0.1`) works either way.
 :::
 
-## What can it do?
+## What you get
 
-Once connected, you get a set of tabs:
+| Tab | What it's for | Needs Bridge |
+| --- | --- | --- |
+| **Console** | Live server log, and send commands. | No |
+| **Chat** | Read in-game chat and send messages. | No |
+| **Information** | Server details, description and header image. | No |
+| **Players** | Online players, their inventory, IP and location. | Yes |
+| **Permissions** | View and edit permission groups. | Yes |
+| **Entities** | Search, inspect, edit and kill entities. | Yes |
+| **Profiler** | Start and stop the [profiler](/owners/features/profiler), and load or delete recordings. | Yes |
+| **Plugins** | List, load, unload and inspect plugins. | Yes |
+| **Stats** | How much data the panel has sent and received. | No |
+| **3D Map** | Your map in 3D, with live entities. Point it at your Rust client's `Bundles` folder to see monuments and real textures. Files are read locally and never uploaded. | Yes |
 
-| Tab | What it's for |
-| --- | --- |
-| **Console** | Live server log output, and send commands (like RCon). |
-| **Chat** | Watch in-game chat and send messages as a custom name. |
-| **Information** | Server description, header image and general details. |
-| **Players** | Browse online players, peek at their inventory, see their IP/location. |
-| **Permissions** | View and edit Carbon permission groups. |
-| **Entities** | Search, inspect, edit and kill entities on the server. |
-| **Profiler** | Start/stop the [Mono profiler](/devs/features/mono-profiler), and load or delete recordings. |
-| **Plugins** | List, load, unload and inspect your plugins. |
-| **Stats** | General client-side stats. |
+You only see the tabs your account has permission for. You can add several servers and switch between them from the top bar.
 
-You can connect to **multiple servers at once** and switch between them from the top bar.
+::: details Connecting without Bridge (plain RCon)
+If you leave **Bridge** off, the Control Panel talks to Rust's own web RCon instead. Use your RCon port and `rcon.password`, for example `your-server-ip:28016`. You get Console, Chat, Information and Stats only. This works without enabling the WebControlPanel.
+:::
 
-## Turning it on
+## Commands
 
-By default the WebControlPanel is **disabled**. There are two ways to enable it.
-
-### Option A — console commands (easiest)
-
-Run these on your server console:
-
-```
-webpanel.setenabled true
-```
-
-That flips it on, saves the config and starts the server. A few more commands are available:
+All commands need admin (auth level 2).
 
 | Command | What it does |
 | --- | --- |
-| `c.webpanel.setenabled true/false` | Start or stop the panel server. |
-| `c.webpanel.setport` | Updates the port of the WebControlPanel Bridge server. |
-| `c.webpanel.loadcfg` | Reload the config from disk (re-reads accounts). |
-| `c.webpanel.savecfg` | Save the current config to disk. |
-| `c.webpanel.clients` | List everyone currently connected to the panel. |
-| `c.webpanel.connected` | Whether the panel server is currently running. |
+| `c.webpanel.setenabled true` | Turns the panel on (`false` turns it off). Saves the config and restarts the panel server. |
+| `c.webpanel.setport <port>` | Changes the panel port. Saves the config and restarts the panel server. |
+| `c.webpanel.loadcfg` | Reloads `config.webpanel.json` from disk and restarts the panel server. Run this after editing accounts. |
+| `c.webpanel.savecfg` | Writes the current config to disk. |
+| `c.webpanel.clients` | Lists everyone connected, with their address and account name. |
+| `c.webpanel.connected` | Read-only. `True` while the panel server is running. |
 
-> All of these require admin (auth level 2).
+## Config file
 
-### Option B — edit the config file
-
-The config lives at:
-
-```
-carbon/config.webpanel.json
-```
-
-It's created automatically the first time Carbon runs. Here's what it looks like:
+The config lives at `carbon/config.webpanel.json`. Carbon creates it on first start:
 
 ```json
 {
@@ -92,146 +100,102 @@ It's created automatically the first time Carbon runs. Here's what it looks like
     {
       "Name": "owner",
       "Password": "aB3xZ9q",
-      "Permissions": { "...": "all true" }
+      "Permissions": {
+        "console_view": true,
+        "console_input": true
+      }
     }
   ]
 }
 ```
 
-To enable it you need to, at minimum:
+The `owner` account gets a random 7-character password and every permission turned on. The example above shortens its permission list.
 
-1. Set `"Enabled": true`.
-2. Give `BridgeServer.Port` a real port (it must not be `0`).
-3. Set `BridgeServer.Ip` — can keep it `localhost` as long as the port is exposed outside your network if you want to access it over the internet.
+| Key | Default | What it does |
+| --- | --- | --- |
+| `Enabled` | `false` | Turns the panel on or off. |
+| `Panel.MapImageScale` | `1.0` | Scale of the map image the panel sends to the browser, from `0.1` to `1`. Lower is smaller and faster. |
+| `BridgeServer.Ip` | `localhost` | Address to listen on. `localhost` (or any value that isn't an IP address) listens on all network interfaces. Set a specific IP to listen only on that address. |
+| `BridgeServer.Port` | `0` | Port to listen on. The panel won't start while this is `0`. |
+| `BridgeServer.MaxConnections` | `500` | Maximum connected browsers in total. |
+| `BridgeServer.MaxConnectionsPerIp` | `5` | Maximum connected browsers from one IP address. |
+| `WebAccounts` | one `owner` account | Who can log in. See [Accounts and permissions](#accounts-and-permissions). |
 
-Then run `webpanel.loadcfg` (or restart the server) to apply it.
+The panel only starts when `Enabled` is `true`, `Ip` isn't empty and `Port` isn't `0`. If something is missing, Carbon logs `WebControlPanel couldn't start:` with the reason.
 
-> The panel only starts when `Enabled` is `true` **and** the IP isn't empty **and** the port isn't `0`.
+After you edit the file, run `c.webpanel.loadcfg` or restart the server.
 
-## Logging in
+## Accounts and permissions
 
-The panel doesn't use a username field — **the password _is_ your login**. On first run Carbon
-generates a random 7-character password for the default `owner` account, which has every
-permission enabled.
+There is no username field. **The password is the login.** Carbon finds the account whose `Password` matches what you typed.
 
-In the [Control Panel](/tools/control-panel/) website:
+You can add as many accounts as you want, each with its own password and permissions. Give each person their own account, so you can remove one person's access without affecting anyone else.
 
-1. Click **+** to add a server.
-2. Fill in the **Address** (e.g. `your-server-ip:28507`) and the **Password** from your config.
-3. Toggle **Bridge** on.
-4. Click **Connect**.
-
-::: warning HTTPS vs HTTP
-Browsers block insecure (`ws://`) connections from an `https://` page. If you're connecting to a
-remote server without an SSL certificate, open the panel over **`http://`** instead of `https://`.
-Connecting to your own machine (`localhost` / `127.0.0.1`) works either way.
-:::
-
-## Accounts & permissions
-
-You can create as many accounts as you like, each with its own password and its own set of
-permissions. This lets you hand out limited access — for example, a moderator who can read chat
-and the console but can't touch plugins or permissions.
-
-Each account has these toggles:
-
-| Permission | Grants |
+| Permission | Allows |
 | --- | --- |
-| `console_view` / `console_input` | Read the console / send commands. |
+| `console_view` / `console_input` | Read the console / send console commands. |
 | `chat_view` / `chat_input` | Read chat / send chat messages. |
 | `players_view` | See the player list. |
-| `players_ip` | See player IP addresses & locations. |
-| `players_inventory` | View & edit player inventories. |
-| `entities_view` / `entities_edit` | Inspect entities / edit & kill them. |
+| `players_ip` | See player IP addresses and locations. |
+| `players_inventory` | View and edit player inventories. |
+| `entities_view` / `entities_edit` | Inspect entities / edit and kill them. |
 | `permissions_view` / `permissions_edit` | View / change permission groups. |
-| `profiler_view` / `profiler_load` / `profiler_edit` | View profiles / load them / start-stop profiling. |
-| `plugins_view` / `plugins_edit` | List plugins / load & unload them. |
-| `map_view` / `map_entities` | See the map / see entities plotted on the map. |
+| `profiler_view` / `profiler_load` / `profiler_edit` | See recordings / load them / start and stop recording. |
+| `plugins_view` / `plugins_edit` | List plugins / load and unload them. |
+| `map_view` | Open the 3D map. |
+| `map_entities` | See entities on the map. |
+| `map_terrain` | Load the map's terrain data. |
+| `map_data` | Load the map's world prefab data (monuments, rocks, props). |
+| `draw_ui` | Show UI on players' screens. Used by the [Layout Designer](/tools/layout-designer/) live preview. |
 
-Example of an extra, restricted account:
+Any permission you leave out of an account is `false`.
+
+Example of a limited moderator account. Add it to the `WebAccounts` list:
 
 ```json
 {
   "Name": "moderator",
-  "Password": "choose-something-strong",
+  "Password": "choose-something-long-and-random",
   "Permissions": {
     "console_view": true,
-    "console_input": false,
     "chat_view": true,
     "chat_input": true,
     "players_view": true,
-    "players_ip": false,
-    "players_inventory": false,
-    "entities_view": false,
-    "entities_edit": false,
-    "permissions_view": false,
-    "permissions_edit": false,
-    "profiler_view": false,
-    "profiler_load": false,
-    "profiler_edit": false,
     "plugins_view": true,
-    "plugins_edit": false,
-    "map_view": true,
-    "map_entities": false
+    "map_view": true
   }
 }
 ```
 
-After editing accounts, run `webpanel.loadcfg` so the changes take effect.
-
-::: tip Security
-- Treat passwords like server passwords — anyone with one can act as that account.
-- Give each person their **own** account so you can revoke just theirs.
-- Only enable `console_input`, `plugins_edit`, `permissions_edit` and `entities_edit` for people
-  you fully trust — those can change your server.
+::: danger Treat passwords like RCon passwords
+Anyone with an account password can do everything that account allows. Only give `console_input`, `plugins_edit`, `permissions_edit`, `entities_edit` and `players_inventory` to people you fully trust.
 :::
 
----
+## Troubleshooting
 
-## How it works (the short version)
+| Problem | What to check |
+| --- | --- |
+| `c.webpanel.connected` prints `False` | Check the server log for `WebControlPanel couldn't start:`. Usually the port is still `0` or `Enabled` is `false`. |
+| The browser can't connect | Check the port is open in your firewall and your host's panel. If you opened the Control Panel with `https://`, switch to `http://`. |
+| Connected, but most tabs are missing | Turn on **Bridge** before connecting. Without it you're on plain RCon. Also check the account's permissions. |
+| A tab is missing for one person only | Their account lacks that `_view` permission. |
 
-This part is optional reading — handy if you're curious or debugging.
+## How it works
 
-- The panel runs on Carbon's **Bridge**, a lightweight WebSocket layer built on top of the same
-  networking Rust's RCon uses. When you enable the panel, Carbon starts a Bridge server on the IP
-  and port from your config.
-- The **frontend** (the website) is a static Vue app — it lives entirely in the
-  [Carbon.Documentation](https://github.com/CarbonCommunity/Carbon.Documentation) repo and talks
-  directly to your server's Bridge. There's no backend in the middle — your browser connects
-  straight to your server.
-- Your **password is the WebSocket path** — the server matches it against the accounts in
-  `config.webpanel.json` to figure out who you are and what you're allowed to do.
-- Each feature is an **RPC** (a named server method). The frontend calls things like
-  `ServerInfo`, `Players` or `ConsoleTail`; the server runs the matching handler and streams the
-  result back. Every RPC is permission-checked before it runs, so a missing permission simply
-  means that call does nothing.
+You don't need this to use the panel.
 
-### For developers
+- When enabled, Carbon starts a small WebSocket server (Carbon's [Bridge](/devs/features/bridge)) on the configured IP and port.
+- The [Control Panel](/tools/control-panel/) page is a static website. Your browser connects straight to your server. Nothing passes through a third-party server.
+- The browser sends the password as part of the connection address. Carbon matches it to an account and checks that account's permissions on every request.
 
-On the C# side everything lives in
-`src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/`. Adding a new endpoint is just a
-static method tagged with attributes:
+Developers can add their own panel calls. See [Bridge](/devs/features/bridge) and the WebControlPanel source in `src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/`.
 
-```csharp
-[WebCall]
-[WebCall.Condition.Permission(PermissionTypes.ConsoleView)]
-private static void RPC_ConsoleTail(BridgeRead read)
-{
-    var count = read.Int32();
-    // ...read args, do work...
+::: info Carbon 3.0
+In Carbon 3.0 the **Permissions** tab comes from the Oxide compatibility package, so it isn't available on Carbon Vanilla servers. Everything else works the same. [Learn more](/owners/carbon-3)
+:::
 
-    var write = StartRpcResponse();
-    write.WriteObject(/* your data */);
-    SendRpcResponse(read.Connection, write);
-}
-```
+## Related
 
-- `[WebCall]` registers the method. Its **name** is hashed into an ID that the frontend addresses
-  it by (the frontend calls `sendCall('ConsoleTail')`, which maps to `RPC_ConsoleTail`).
-- `[WebCall.Condition.Permission(...)]` gates it behind one of the account permissions.
-- `BridgeRead` reads the incoming arguments; `BridgeWrite` (via `StartRpcResponse` /
-  `SendRpcResponse`) writes the reply.
-- RPCs are queued and run on the main thread once per frame, so it's safe to touch game state.
-
-The matching frontend code is in
-`docs/src/components/control-panel/` in the Carbon.Documentation repo.
+- [Control Panel](/tools/control-panel/)
+- [Profiler](/owners/features/profiler)
+- [Profiler Panel](/tools/profiler-panel/)

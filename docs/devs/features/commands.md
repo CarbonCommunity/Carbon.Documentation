@@ -1,182 +1,284 @@
 ---
 title: Commands
-description: Comprehensive guide to command types and authentication in Carbon plugins for Rust
+description: How to add chat, console, RCon and protected commands to a Carbon plugin, and how to limit who can run them.
 ---
 
-# Command System Overview
+# Commands
 
-Carbon provides multiple command types to handle different interaction scenarios, along with powerful authentication
-mechanisms to control access.
+Commands let players and admins talk to your plugin from chat, the F1 console, the server console or RCon.
+You add a command by putting an attribute on a method. Carbon registers it when the plugin loads and removes it when the plugin unloads.
 
-:::info Core Concept
-Commands are the primary interface between players/admins and your plugin functionality. Carbon extends upon Rust and
-Oxide command systems with enhanced security and flexibility features.
-:::
-
-## Command Types Overview
-
-### 1. Chat Commands
-
-**Client-only execution** through in-game chat.
+## Quick start
 
 ```csharp
-[ChatCommand("welcome")]
+namespace Carbon.Plugins;
+
+[Info("Greeter", "You", "1.0.0")]
+public class Greeter : CarbonPlugin
+{
+    // Type /hello in chat
+    [ChatCommand("hello")]
+    private void HelloCommand(BasePlayer player, string command, string[] args)
+    {
+        player.ChatMessage($"Hello, {player.displayName}!");
+    }
+
+    // Type "greeter.ping" in the F1 console, server console or RCon
+    [ConsoleCommand("greeter.ping")]
+    private void PingCommand(ConsoleSystem.Arg arg)
+    {
+        arg.ReplyWith("pong");
+    }
+}
+```
+
+::: tip Keep command methods private
+Carbon looks for command attributes on **non-public instance methods** only. Use `private` (or `protected`/`internal`). A `public` or `static` method with a command attribute is not registered.
+:::
+
+## Command types
+
+| Attribute | Chat | F1 console | Server console & RCon | Use it for |
+|-----------|:----:|:----------:|:---------------------:|------------|
+| `[ChatCommand("name")]` | Yes | No | No | Player commands typed with `/` |
+| `[ConsoleCommand("name")]` | No | Yes | Yes | Admin tools, scripts, binds |
+| `[Command("name")]` | Yes | Yes | Yes | One method for every place |
+| `[RConCommand("name")]` | No | No | Yes | Server-side commands players can't run |
+| `[ProtectedCommand("name")]` | No | Generated name only | Generated name only | Buttons in your own UI |
+
+Every command attribute can be used more than once on the same method, so one method can have several names.
+
+### Chat commands
+
+Players type them in chat with a `/` in front. The method receives the player, the command name and the arguments.
+
+```csharp
+[ChatCommand("welcome", "Shows the welcome message")]
 private void WelcomeCommand(BasePlayer player, string command, string[] args)
 {
-    player.ChatMessage("Welcome to our server! Type /help for guides.");
+    player.ChatMessage("Welcome! Type /help to get started.");
 }
 ```
 
-### 2. Console Commands
+The second argument (help text) is optional.
 
-Available in F1 console and server terminal or RCon.
+### Console commands
+
+They work in the F1 console, the server console and RCon. The method receives a `ConsoleSystem.Arg`.
 
 ```csharp
-[ConsoleCommand("mycommand2")]
-private void MyCommand2(ConsoleSystem.Arg arg)
+[ConsoleCommand("myplugin.give", "Gives the caller some wood")]
+private void GiveCommand(ConsoleSystem.Arg arg)
 {
-    arg.ReplyWith("Just got called!");
+    var player = arg.Player(); // null when run from the server console or RCon
+    var amount = arg.GetInt(0, 100);
+
+    if (player == null)
+    {
+        arg.ReplyWith("Run this in-game.");
+        return;
+    }
+
+    player.GiveItem(ItemManager.CreateByName("wood", amount));
+    arg.ReplyWith($"Gave {amount} wood.");
 }
 ```
 
-:::tip Reply Context
-`arg.ReplyWith` will print a reply log from the place where it was called, for example calling
-`mycommand` from the client F1 console, it'll print that log only there.
-:::
+`arg.ReplyWith` prints the reply where the command came from. If a player ran it in F1, only that player sees it.
 
-### 3. Universal Commands
+### Universal commands
 
-Accessible through all interfaces (chat, F1, console, RCon).
+`[Command]` registers the same method as both a chat command and a console command.
+It accepts several names at once.
 
 ```csharp
-[Command("myunicommand")]
-private void MyUniversalCommand(BasePlayer player, string command, string[] args)
+[Command("heal", "h")]
+private void HealCommand(BasePlayer player, string command, string[] args)
 {
     if (player == null)
     {
-        Puts("woo Wee!");
+        Puts("This command needs a player.");
+        return;
     }
-    else
-    {
-        player.ChatMessage("Wee woo!");
-    }
+
+    player.Heal(100f);
+    player.ChatMessage("Healed.");
 }
 ```
 
-:::danger Note
-Always check for `null` player when handling universal commands.
+::: warning
+`player` is `null` when the command runs from the server console or RCon. Always check it.
 :::
 
-### 4. Protected Commands
+### RCon commands
 
-Secure commands with randomized identifiers
-
-> This is a special type of command mainly used by Carbon CUI elements
-> (e.g. `ProtectedButton`, `ProtectedInputField`)
-> which randomizes the command in a server-specific way to protect servers from players calling plugin commands that are
-> meant to be called using the authority-based UIs and having the ability to do so if they own the said plugins, and
-> know
-> what the commands of the plugin are.
+`[RConCommand]` runs from RCon and the server console, never from a player's F1 console. The method receives a `ConsoleSystem.Arg`. Permission, group, auth level and cooldown attributes are ignored here.
 
 ```csharp
-[ProtectedCommand("mydopecommand")]
-private void SuperSecret(ConsoleSystem.Arg arg)
+[RConCommand("myplugin.status")]
+private void StatusCommand(ConsoleSystem.Arg arg)
 {
-    Puts("How'd you do that!?");
+    arg.ReplyWith($"{BasePlayer.activePlayerList.Count} players online");
+}
+```
+
+### Protected commands
+
+A protected command gets a random name that changes every time the server restarts.
+Players can't guess it, so they can't run it by hand. Use it for commands that only your UI buttons should call.
+
+Get the real name with `Community.Protect`:
+
+```csharp
+[ProtectedCommand("myplugin.claim")]
+private void ClaimCommand(ConsoleSystem.Arg arg)
+{
+    var player = arg.Player();
+    player?.ChatMessage("Reward claimed.");
 }
 
-// Demonstration
 private void OnServerInitialized()
 {
-    var callableCommand = Community.Protect("mydopecommand");
-    Puts($"{callableCommand}");
-
-    // Command that can be called by the clients:
-    //     carbonprotecc_npomamd1mompd8d2
-
-    ConsoleSystem.Run(ConsoleSystem.Option.Server, callableCommand);
+    // Something like "2839104822" – different after every restart
+    var realName = Community.Protect("myplugin.claim");
+    Puts($"Protected command name: {realName}");
 }
 ```
 
-:::danger Security Note
-It is highly recommended that ALL your plugins that have commands that aren't
-supposed to be manually called (in console/chat by players) should consider using `ProtectedCommand`.
+Put `Community.Protect("myplugin.claim")` in the command of your UI button. Anything after the first space is kept as arguments, so `Community.Protect("myplugin.claim 5")` gives something like `2839104822 5`.
+
+Carbon's UI helpers can do this for you:
+
+- CUI: `CreateProtectedButton` and `CreateProtectedInputField` protect the command you pass.
+- [Lightweight UI](/devs/features/lightweight-ui): `CreateButton` and `CreateInput` protect the command by default (`isProtected = true`).
+
+::: tip
+If a command should only ever be called from your UI, make it a `[ProtectedCommand]`.
 :::
 
-## Authentication Attributes
+## Method signatures
 
-### Permission attribute (multiple allowed)
+Carbon fills in the parameters based on their types.
 
-Will only allow players which are granted the permission(s) (or their groups) to execute the command.
+| Command type | Supported signatures |
+|--------------|----------------------|
+| Chat, `[Command]` | `(BasePlayer player, string command, string[] args)`, `(IPlayer player, string command, string[] args)`, `(ConsoleSystem.Arg arg)` |
+| Console, RCon, protected | `(ConsoleSystem.Arg arg)` |
+
+You can drop trailing parameters you don't need, for example `(BasePlayer player)`.
+With `IPlayer`, `player.IsServer` is `true` when the server ran the command.
+
+## Limiting who can run a command
+
+Add these attributes next to the command attribute. They only apply to players. The server console and RCon always pass.
+
+| Attribute | What it does |
+|-----------|--------------|
+| `[Permission("plugin.use")]` | Player needs this permission (directly or through a group). |
+| `[Group("vip")]` | Player must be in this group. |
+| `[AuthLevel(2)]` | Player needs at least this Rust auth level. |
+| `[Cooldown(5000)]` | Player must wait this many milliseconds between uses. |
+
+### Permission
 
 ```csharp
-[ConsoleCommand("helloworld"), Permission("plugin.use")]
-private void HelloWorld(ConsoleSystem.Arg arg) { }
+[ConsoleCommand("myplugin.reload"), Permission("myplugin.admin")]
+private void ReloadCommand(ConsoleSystem.Arg arg) { }
 ```
 
-### Group attribute (multiple allowed)
+Carbon registers the permission for you if it doesn't exist yet. If you add several `[Permission]` attributes, having **any one** of them is enough.
 
-Will only allow players which are granted the groups(s) to execute the command.
+### Group
 
 ```csharp
-[ChatCommand("helloworld"), Group("admin"), Group("vip")]
-private void HelloWorld(BasePlayer player, string command, string[] args) { }
+[ChatCommand("vipkit"), Group("vip"), Group("admin")]
+private void VipKitCommand(BasePlayer player, string command, string[] args) { }
 ```
 
-### AuthLevel attribute
+Being in **any one** of the listed groups is enough.
 
-Will only allow players which minimally have the auth-level set to execute the command.
+### AuthLevel
 
 ```csharp
-[ConsoleCommand("helloworld"), AuthLevel(2)]
-private void HelloWorld(ConsoleSystem.Arg arg) { }
+[ConsoleCommand("myplugin.wipe"), AuthLevel(2)]
+private void WipeCommand(ConsoleSystem.Arg arg) { }
 ```
 
-| Level | Player type |
-|:-----:|:-----------:|
-|  `0`  |   Player    |
-|  `1`  |  Moderator  |
-|  `2`  |    Owner    |
-|  `3`  |  Developer  |
+| Level | Who |
+|:-----:|-----|
+| `0` | Player |
+| `1` | Moderator (`moderatorid`) |
+| `2` | Owner (`ownerid`) |
+| `3` | Developer |
 
-### Cooldown attribute
-
-This will disallow players from executing a command too fast. It's relative to player calls, meaning others can call the
-command.
+### Cooldown
 
 ```csharp
-// Cools down the command for 5 seconds.
-[ChatCommand("helloworld"), Cooldown(5_000)]
-private void HelloWorld(BasePlayer player, string command, string[] args) { }
+// 5 seconds between uses, per player
+[ChatCommand("daily"), Cooldown(5_000)]
+private void DailyCommand(BasePlayer player, string command, string[] args) { }
+
+// Spamming while on cooldown makes the wait longer
+[ChatCommand("report"), Cooldown(10_000, doCooldownPenalty: true)]
+private void ReportCommand(BasePlayer player, string command, string[] args) { }
 ```
 
-### Multiple authentication levels
+The cooldown is per player and per command. Other players are not affected.
+Admins (auth level 2 or higher) skip cooldowns when the server owner turns on `c.bypassadmincooldowns`.
 
-You may use one (like above) or multiple authentication levels, like the following example:
+### Combining rules
+
+You can stack rules. The player must pass **all** of them.
 
 ```csharp
-// Players must have the 'plugin.use' permission,
-// have assigned owner AuthLevel and will only allow
-// the command to be called every 10 seconds by the same player.
-[ChatCommand("helloworld"),
- Permission("plugin.use"),
+// Needs the permission, owner auth level, and can run it once every 10 seconds
+[ChatCommand("announce"),
+ Permission("myplugin.announce"),
  AuthLevel(2),
  Cooldown(10_000)]
-private void HelloWorld(BasePlayer player, string command, string[] args) { }
+private void AnnounceCommand(BasePlayer player, string command, string[] args) { }
 ```
 
-:::tip Recommendations
+Players who fail a check get a short message in chat (or F1) telling them why.
 
-- Combine multiple authentication layers for sensitive operations
-- Use **Cooldown** to prevent abuse of resource-intensive commands
-  :::
+::: info Carbon 3.0
+`[Permission]` and `[Group]` move to the Oxide compatibility package. Carbon 3.0 adds `[Access("name")]`, which uses Carbon's own access system, and lets you write your own rules by deriving from `CommandRuleAttribute`. [Learn more](/devs/project/carbon-3-migration)
+:::
 
-## Reference Table
+## Console variables
 
-| Command Type         | Chat | F1 Console | Server Terminal & RCon |
-|----------------------|:----:|:----------:|:----------------------:|
-| `[ChatCommand]`      |  ✅   |     ❌      |           ❌            |
-| `[ConsoleCommand]`   |  ❌   |     ✅      |           ✅            |
-| `[RConCommand]`      |  ❌   |     ❌      |           ✅            |
-| `[Command]`          |  ✅   |     ✅      |           ✅            |
-| `[ProtectedCommand]` |  ❌   |     ⚠️     |           ⚠️           |
+Put `[CommandVar]` on a field or property to turn it into a console variable. Typing the name prints the value. Typing the name with a value sets it.
+
+```csharp
+[CommandVar("myplugin.maxhomes", "How many homes a player can set")]
+[AuthLevel(2)]
+private int MaxHomes = 3;
+```
+
+Supported types are `string`, `bool`, `int`, `uint`, `float`, `long` and `ulong`.
+Use `[CommandVar("name", true)]` to hide the value (it prints as asterisks), which is useful for secrets.
+
+## Adding commands at runtime
+
+If you need to create commands from code (for example from config), use the `cmd` library. This is the same API Oxide plugins use.
+
+```csharp
+private void OnServerInitialized()
+{
+    cmd.AddChatCommand("shop", this, nameof(ShopCommand));
+    cmd.AddConsoleCommand("myplugin.shop", this, nameof(ShopConsoleCommand));
+}
+
+private void ShopCommand(BasePlayer player, string command, string[] args) { }
+
+private void ShopConsoleCommand(ConsoleSystem.Arg arg) { }
+```
+
+`AddChatCommand` and `AddConsoleCommand` also take optional `permissions`, `groups`, `authLevel` and `cooldown` arguments.
+
+## Related
+
+- [Permissions](/devs/features/permissions)
+- [Lightweight UI](/devs/features/lightweight-ui)
+- [Commands reference](/references/commands/)
+- [ConVars reference](/references/convars/)

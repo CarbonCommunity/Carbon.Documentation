@@ -1,144 +1,149 @@
 ---
-title: Oxide Porting
-description: An in-depth walkthrough of migrating an Oxide server over to Carbon.
+title: Moving from Oxide
+description: How to switch an existing Oxide server to Carbon, what moves over automatically, and how to switch back.
 ---
 
-# Oxide Porting
+# Moving from Oxide
 ![Oxide Porting](/misc/oxide-to-carbon.webp){width=1640px height=502px}
 
-This is an in-depth walkthrough of migrating an Oxide server over to Carbon.
+This page is for server owners who run Oxide today and want to switch to Carbon. Carbon runs Oxide plugins, so most servers move over without changing any plugin.
 
-After following **Prerequisites** and **Carbon Files Installation** sections below, follow either the **Automatic Migration** or **Manual Migration** section as desired.
+## Quick start
 
-:::danger Prerequisites
-Both migration options require first reverting Oxide-patched Facepunch DLLs to vanilla versions. **Oxide and Carbon can NOT coexist** in the same server install, because they do the same thing (albeit via different approaches). Please carefully read the **Migration Prerequisites** section below.
+1. Stop your server.
+2. Turn off any tool or panel feature that installs or updates Oxide for you.
+3. Verify your Rust files with SteamCMD. This removes Oxide's modified game files.
+4. Extract the Carbon archive into your server's root folder (where `RustDedicated` is). See [Installing Carbon](/owners/installing-carbon).
+5. Start your server. Carbon copies your Oxide plugins, configs, data and lang files over on the first start.
+
+::: danger Oxide and Carbon can't run together
+Both do the same job in different ways. If Oxide gets reinstalled on top of Carbon (for example by a panel's auto-update), your server will break.
 :::
 
-## Migration Prerequisites
+## Before you start
 
-The following operations are required prior to **Carbon Files Installation** and either **Automatic** or **Manual Migration**.
+### Turn off Oxide auto-install
 
-### Shutdown
+Many hosting panels and startup scripts reinstall Oxide on every boot. Turn that off first. Every panel does it differently, so check your host's settings.
 
-You must shut down your server before migrating.
+Carbon updates itself on boot, so you don't need a separate updater. See [Auto updates](/owners/auto-updates).
 
-### Disable Oxide Tooling
+### Verify your Rust files
 
-You **must** ensure that any tooling that automatically installs/updates Oxide is disabled. **Carbon and Oxide can NOT coexist.** Allowing the server to run with both of them installed will break your server!
+Oxide replaces some of Rust's own files in `RustDedicated_Data/Managed`. Carbon needs the original ones, because it patches the game in memory instead of on disk.
 
-Detailed instructions cannot be provided here; there are many different implementations of this, and they are out of scope for this documentation.
+Run a SteamCMD update with `validate`. This is an example; your install path and branch may differ:
 
-:::tip Carbon has Self Updating as a built-in feature. See **Feature Comparison** below.
-:::
-
-### Revert Oxide-patched Facepunch DLLs
-
-Oxide ships pre-patched versions of Facepunch DLLs, but Carbon patches them dynamically. **Your Facepunch DLLs must therefore be reverted to vanilla versions.** The easiest way to revert is to run a `steamcmd` update operation on your server with the `validate` option included.
-
-An example is provided below. **This is just an example.** Your server may differ in install location, beta/branch, etc.
-```
-steamcmd +force_install_dir C:\games\rust +login anonymous +app_update 258550 -beta public validate +quit
+```bash
+steamcmd +force_install_dir /path/to/your/server +login anonymous +app_update 258550 validate +quit
 ```
 
-:::tip If steamcmd fails to validate, delete the `steamapps` directory from the root of the server install and try again.
-
-For a deeper clean, you can completely remove the `Managed` folder under `RustDedicated_Data` before running the validate - but note that **this will also wipe out any extension DLLs**, so be sure to copy those somewhere else first. See the **Extensions** section below.
+::: tip If validate doesn't fix it
+Delete the `steamapps` folder in your server root and run it again. For a full clean, you can also delete `RustDedicated_Data/Managed` before validating. Copy any `Oxide.Ext.*.dll` files out of it first, or you'll lose them.
 :::
 
-:::info Carbon and Facepunch DLLs
-With Carbon, your `RustDedicated_Data/Managed` folder will always be untouched from Facepunch's shipped configuration.
+## What moves over automatically
+
+When Carbon starts, it checks for an `oxide` folder in your server root. If one exists and Carbon's own folders are still empty, it copies:
+
+| From | To |
+| --- | --- |
+| `oxide/plugins` | `carbon/plugins` |
+| `oxide/config` | `carbon/configs` |
+| `oxide/data` | `carbon/data` |
+| `oxide/lang` | `carbon/lang` |
+
+Carbon also does this on every start:
+
+- Moves Oxide extensions (`Oxide.Ext.*.dll`) from `RustDedicated_Data/Managed` to `carbon/extensions`.
+- Deletes Oxide's own DLLs from `RustDedicated_Data/Managed` (such as `Oxide.Core.dll`, `Oxide.Rust.dll` and `Oxide.CSharp.dll`).
+
+The copy only happens once. If any of `carbon/plugins`, `carbon/configs`, `carbon/data` or `carbon/lang` already has files in it, Carbon skips the whole copy so it never overwrites your Carbon setup. Your `oxide` folder is copied, not moved, so it stays as a backup.
+
+### Permissions
+
+Oxide keeps users and groups in `oxide.users.data` and `oxide.groups.data` inside its `data` folder. These get copied to `carbon/data` with everything else, and Carbon reads them under the same names. Your groups and permissions work right away.
+
+::: info Carbon 3.0
+Carbon 3.0 saves permissions to `carbon.users.data` and `carbon.groups.data`. On first start it imports the `oxide.*` files once and leaves them in place. [Learn more](/owners/carbon-3)
 :::
 
-## Carbon Files Installation
+## What doesn't move over
 
-After following the **Prerequisites** section above, unpack Carbon into your server root folder, such that the `carbon` folder becomes a top-level subdirectory of your server install, and the top-level files land in your server root folder.
+| Thing | What to do |
+| --- | --- |
+| Oxide's modified game files | Verify your Rust files (see above). |
+| `oxide.config.json` (Oxide's own settings) | Not copied. Carbon's settings live in `carbon/config.json`. See [Configuring Carbon](/owners/configuring-carbon). |
+| Oxide logs | Not copied. Carbon writes its logs to `carbon/logs`. |
+| `o.` and `oxide.` console commands | Use Carbon's `c.` commands instead (see below). |
 
-## Automatic Migration
+## Doing it by hand
 
-After following the **Prerequisites** and **Carbon Files Installation** sections above, simply **start your server.**
+Use this if the automatic copy was skipped (for example, because you had already started Carbon once).
 
-Carbon will detect the remnants of your previous Oxide installation and do the following for you:
-- Copies all `config`, `data`, `lang`, and user & group data files into the appropriate locations under your Carbon install.
-- Moves all extension DLLs found in `RustDedicated_Data/Managed` into Carbon's dedicated `extensions` subdirectory.
+1. Stop the server.
+2. Copy `oxide/plugins`, `oxide/data` and `oxide/lang` into the matching folders in `carbon`.
+3. Copy the contents of `oxide/config` into `carbon/configs`. Note the different name: `config` becomes `configs`.
+4. Move any `Oxide.Ext.*.dll` files from `RustDedicated_Data/Managed` to `carbon/extensions`.
+5. Start the server.
 
-:::info One-Time Only
-In order to protect your post-migration setup, this process will only run the **first time** you start your server with Carbon installed. If something goes wrong, read the **Manual** migration per the instructions below.
-:::
-
-## Manual Migration
-
-After following the **Prerequisites** and **Carbon Files Installation** sections above, follow each sub-section below.
-
-### Plugin Files
-
-Copy or move everything - **except for your `config` folder** _(see below)_ - from inside of your `oxide` folder to the inside of your `carbon` folder, allowing overwrites.
-
-### Config Folder
-
-:::danger Folder Names
-Carbon uses a **different name** for the subfolder that holds your plugin configuration files.
-:::
-
-Copy or move the contents of your Oxide `config` folder to Carbon's `configs` folder.
-
-Alternatively, just remove Carbon's empty `configs` folder, copy or move your Oxide `config` folder over to your Carbon folder, then rename that to `configs`.
-
-### Extension DLLs
-
-Move all Oxide extension DLLs from `RustDedicated_Data/Managed` into the `extensions` subfolder of your Carbon install.
-
-:::tip Oxide extension DLLs can be identified by their `Oxide.Ext.*.dll` naming format.
-:::
-
-### Start
-
-Start your server and enjoy Carbon.
-
-## Post-Migration
-
-After successfully migrating from Oxide, the following information may help ease your transition to _using_ Carbon.
-
-### Cleanup
-
-After migration is complete, the `oxide` folder under your server install is no longer used/needed. You can remove or leave it as desired.
+## After you switch
 
 ### Commands
 
-Oxide `o.` commands don't work in Carbon. All Carbon commands are prefixed with `c.`.
+Oxide's `o.` commands don't exist in Carbon. Carbon commands start with `c.`, for example:
 
-:::tip If you really want to stick with `o.` for some commands, you can define aliases; look for `alias` in the [Commands](../references/commands/) documentation.
+| Oxide | Carbon |
+| --- | --- |
+| `o.plugins` | `c.plugins` |
+| `o.reload MyPlugin` | `c.reload MyPlugin` |
+| `o.grant user Steam64ID perm.name` | `c.grant user Steam64ID perm.name` |
+| `o.version` | `c.version` |
+
+Carbon ships with a few aliases already: `plugins`, `reload`, `load` and `unload` run the matching `c.` command, and `carbon` runs `c.version`.
+
+You can map other old names to Carbon commands with your own alias, for example `c.assignalias o.plugins c.plugins`. Use `c.aliases` to list them and `c.unassignalias` to remove one. Aliases can't start with `c.` or `carbon.`. See the full [command list](/references/commands/).
+
+### The old oxide folder
+
+Carbon doesn't use the `oxide` folder after the first start. You can keep it as a backup or delete it.
+
+### Plugin authors
+
+Plugins can check for Carbon with `#if CARBON`, which Carbon always defines when compiling plugins.
+
+## Switching back to Oxide
+
+1. Stop the server.
+2. Remove Carbon's loader files from the server root:
+   - Windows: `winhttp.dll` and `doorstop_config.ini`.
+   - Linux: stop sourcing `carbon/tools/environment.sh` (or stop using `carbon.sh`), and delete `libdoorstop.so`.
+3. Verify your Rust files with SteamCMD.
+4. Install Oxide.
+5. Copy your files back: `carbon/plugins`, `carbon/data` and `carbon/lang` to the matching `oxide` folders, and `carbon/configs` to `oxide/config`.
+6. Move any `Oxide.Ext.*.dll` files from `carbon/extensions` back to `RustDedicated_Data/Managed`.
+
+::: warning Using SQLite permissions?
+If you switched Carbon's permissions to SQLite, your changes are in a database, not in `oxide.users.data`. Run `c.migrate_perms_proto` before you leave, so the data files are up to date.
 :::
 
-### Feature Comparison
-<script setup>
-const features = [
-    { name: 'Dynamic Patching', desc: 'With the sheer amount of roughly 800+ Oxide hooks and patches, Carbon only fires and executes them when plugins need them, keeping things fully vanilla otherwise. On Oxide, all of these hooks fire at all times regardless if there are loaded plugins needing them, adding overhead.', link: '/references/hooks', carbon: true, oxide: false },
-    { name: 'Self Updating', desc: 'Carbon automatically updates the edition it\'s running (production, staging, etc.) without requiring any additional work. For example, on Rust wipe day, all you have to do is ensure that your Rust server is validated and updated, then booting it, Carbon will automatically self-patch for that Rust version.', carbon: true, oxide: false },
-    { name: 'Remote Hook Updates', desc: 'On server boot, Carbon is looking to download the most recent updates for Oxide and Community hooks without requiring a full Carbon update. If there are hook failure patches (which usually doesn\'t happen), look for announcements in our Discord server, then just reboot the server to get the hook updates.', carbon: true, oxide: false },
-    { name: 'Profiler', desc: 'Carbon has a built in profiler designed to profile performance of anything you wanna track (Rust, Unity, System, plugins, modules, extensions, you name it).', link: '/devs/features/mono-profiler', carbon: true, oxide: false },
-    { name: 'SQLite Permissions', desc: 'This brand new system is purely designed to increase overall server performance and reduce unnecessary overhead initially caused by Oxide\'s design.', carbon: true, oxide: false, link: '/news/carbon/sql-permissions' },
-    { name: 'Regular Updates', desc: 'Since the birth of Carbon (27th of August 2022), we\'ve consistently released updates addressing issues, compatibility, QoL and implemented great ideas the community has contributed to the project with.', link: '/references/release-notes', carbon: true, oxide: false },
-    { name: 'Harmony 2.0', desc: 'For the longest time, Rust used the outdated Harmony 1.0 which meant that Oxide was also using that outdated version in plugins. Carbon has always ran Harmony 2.0, then only fairly recently Facepunch updated Rust\'s Harmony version to 2.0, by proxy on Oxide also.', carbon: true, oxide: true },
-    { name: 'Regularly Maintained', desc: 'Carbon and Oxide have at least one thing in common; making sure the framework functions when Rust releases updates.', carbon: true, oxide: true }
-]
-</script>
+You can keep the `carbon` folder until you're sure you don't need it.
 
-<table tabindex="0">
-  <thead>
-    <tr>
-      <th>Feature</th>
-      <th style="text-align: center; min-width: 100px">Carbon</th>
-      <th style="text-align: center; min-width: 100px">Oxide</th>
-    </tr>
-  </thead>
-  <tr v-for="feature in features">
-    <td>
-      <strong>{{feature.name}}</strong>
-      <div style="opacity: 50%; font-size: smaller">
-        {{feature.desc}} <a v-if="feature.link != null" :href="feature.link">Learn more.</a>
-      </div>
-    </td>
-    <td><div style="opacity: 50%; font-size: smaller">{{feature.carbon ? "✅ Present" : "🚫 Absent"}}</div></td>
-    <td><div style="opacity: 50%; font-size: smaller">{{feature.oxide ? "✅ Present" : "🚫 Absent"}}</div></td>
-  </tr>
-</table>
+## Why Carbon
+
+| Feature | What it means for you |
+| --- | --- |
+| Hooks on demand | Carbon only patches the Rust methods your plugins actually use. Unused hooks cost nothing. See [Hooks](/references/hooks/). |
+| Self-updating | Carbon updates itself on boot. After a Rust update, verify your files and restart. See [Auto updates](/owners/auto-updates). |
+| Hook updates without a full update | On boot, Carbon downloads the latest hook fixes. A restart picks them up. |
+| Built-in profiler | Find which plugin or module slows your server down. See [Profiler](/owners/features/profiler). |
+| SQLite permissions | Optional. Stores permissions in a database for large servers. [Read more](/news/carbon/sql-permissions). |
+| Admin panel | Manage plugins, players, permissions and configs in game. See [Admin module](/owners/modules/admin-module). |
+
+## Related
+
+- [Installing Carbon](/owners/installing-carbon)
+- [Configuring Carbon](/owners/configuring-carbon)
+- [Troubleshooting](/owners/troubleshooting)
+- [Carbon 3.0](/owners/carbon-3)
+- [Carbon 3.0 migration (developers)](/devs/project/carbon-3-migration)

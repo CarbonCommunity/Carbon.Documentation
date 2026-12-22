@@ -1,54 +1,40 @@
+---
+title: Date Picker Module
+description: A built-in calendar window that the admin panel and plugins use to let players pick a date.
+---
+
 # Date Picker Module
 
-The Date Picker Module is a **core module** included in the Carbon modding framework for Rust. It provides an animated,
-interactive UI component that allows players to select a specific year, month, and day. Plugins can access this module
-directly to allow date-based inputs from players.
-
-> **Note:** This module is **built into Carbon** and does not require installation like traditional plugins. It is
-> always enabled and cannot be disabled.
-
-## Overview
+The Date Picker module is a pop-up calendar where a player picks a year, month and day. The admin panel and plugins open it when they need a date from you. There's nothing for server owners to set up.
 
 ![Date Picker](/misc/datepicker_a.webp){width=1640px height=502px}
 
-- **Class Name:** `DatePickerModule`
-- **Enabled by default:** Yes
-- **Force enabled:** Yes (cannot be disabled)
-- **Supports Configuration:** No
-- **Source:** [`Carbon.Common/DatePickerModule`](https://github.com/CarbonCommunity/Carbon/tree/main/src/Carbon.Components/Carbon.Common/src/Carbon/Modules/DatePickerModule/DatePickerModule.cs)
-- **Forces Modded Tag:** No
+## Overview
 
-This module is intended for use by **other plugins** to enable date selection through a UI interface. It includes a
-calendar layout, year/month input, and selection confirmation.
+| | |
+|---|---|
+| Module ID | `DatePicker` |
+| Enabled by default | Yes |
+| Can be disabled | No (always on) |
+| Settings | None |
+| Commands | None |
+| Permissions | None |
+| Marks server as modded | No |
 
-## Accessing the Module in Plugins
+## What players see
 
-Plugins can access the `DatePicker` module using:
+- A year box with `<` and `>` buttons. You can also type the year.
+- A list of months and a grid of days.
+- **NOW** jumps to today's date.
+- **CONFIRM** sends the date back. **X** closes the window without picking.
 
-```csharp
-var datePicker = Carbon.Base.BaseModule.GetModule<DatePickerModule>();
-```
+In the admin panel, it opens when you set the in-game date on the **Environment** tab, and when you pick an end date for a ban.
 
-## How It Works
+## For developers
 
-### Open the Picker
+To open the date picker from your plugin, see [Date Picker Module (developers)](/devs/modules/date-picker-module).
 
-```csharp
-datePicker.Open(player, (date) => {
-    // Handle date picked by player
-});
-```
+## Related
 
-- `player` – The `BasePlayer` to open the UI for.
-- `onDatePicked` – A callback invoked when the player selects a date. Returns:
-    - `date` – The selected `DateTime` object.
-
-## Example Use in Plugin
-
-```csharp
-datePicker.Open(player, (date) =>
-{
-    Puts($"Player picked date {date.ToShortDateString()}");
-    // Use the selected date in plugin logic
-});
-```
+- [What are Carbon Modules?](/owners/modules/what-are-modules)
+- [Admin Module](/owners/modules/admin-module)

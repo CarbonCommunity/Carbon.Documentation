@@ -1,7 +1,7 @@
 ---
 layout: page
 title: Commands Reference
-description: Up to date list of all pre-built-in Carbon commands
+description: Every console command that comes with Carbon.
 ---
 
 <script setup>

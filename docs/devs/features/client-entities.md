@@ -1,112 +1,140 @@
 ---
-title: ClientEntity
-description: Lightweight networked entities for client-specific visual elements and interactions in Carbon framework
+title: Client Entities
+description: Show fake, client-only entities to chosen players without creating real server entities.
 ---
 
-# ClientEntity (Client-side Networked Entity)
+# Client Entities
 
-`ClientEntity` enables efficient creation and management of networked entities visible **only to specific clients**.
-These entities exist solely on the client-side, making them ideal for visual effects and client-specific interactions
-without server overhead.
+`ClientEntity` lets you show an entity to specific players only. The entity exists on their game client, not on the server, so it costs almost nothing on the server and other players never see it.
+Use it for previews, markers, decorations and other visual-only things.
 
-:::info Note
-This is an internal utility of Carbon (not a plugin) for creating client-visible entities. Always available within
-Carbon.
-:::
-
-## Overview
-
-- **Purpose:** Spawn, update, and destroy entities per client with custom behavior
-- **Net usage:** Efficient per-client entity transmission using `ProtoBuf`
-- **Source**:
-  [`Carbon.Common/ClientEntity.cs`](https://github.com/CarbonCommunity/Carbon/tree/main/src/Carbon.Components/Carbon.Common/src/Carbon/Components/ClientEntity.cs)
-
-## Core API Reference
-
-### Creating a ClientEntity
+## Quick start
 
 ```csharp
-// Basic creation with prefab and transform
-var entity = ClientEntity.Create(
-    "assets/prefabs/deployable/chair/chair.deployed.prefab",
-    position,
-    rotation
-);
+using Carbon.Components;
+using UnityEngine;
+
+namespace Carbon.Plugins;
+
+[Info("ChairPreview", "You", "1.0.0")]
+public class ChairPreview : CarbonPlugin
+{
+    private ClientEntity _chair;
+
+    [ChatCommand("chair")]
+    private void ChairCommand(BasePlayer player, string command, string[] args)
+    {
+        _chair?.Dispose();
+
+        _chair = ClientEntity.Create(
+            "assets/prefabs/deployable/chair/chair.deployed.prefab",
+            player.transform.position + player.eyes.HeadForward() * 2f,
+            Quaternion.identity);
+
+        // Only this player sees the chair
+        _chair?.SpawnFor(player.Connection);
+    }
+
+    private void Unload()
+    {
+        // Client entities are not removed for you. Clean up.
+        _chair?.Dispose();
+    }
+}
 ```
 
-Optional parameters allow you to pass a custom `ProtoBuf.Entity`, a `netId`, and a `group`.
+::: warning Always dispose
+Client entities are not tied to your plugin. Call `Dispose()` on every one you create when your plugin unloads, or players keep seeing them.
+:::
 
-### Setting Properties
+## Creating
+
+```csharp
+var entity = ClientEntity.Create(prefabName, position, rotation);
+```
+
+| Parameter | Type | What it is |
+|-----------|------|------------|
+| `prefabName` | `string` | Full prefab path, or a short name that `spawn` accepts. |
+| `position` | `Vector3` | World position. |
+| `rotation` | `Quaternion` | World rotation. |
+| `proto` | `ProtoBuf.Entity` | Optional. Your own network data to start from. |
+| `netId` | `ulong` | Optional. Network ID. `0` picks a free one. |
+| `group` | `uint` | Optional. Network group. |
+
+`Create` returns `null` and logs a warning if the prefab doesn't exist.
+
+## Showing and hiding
+
+| Method | What it does |
+|--------|--------------|
+| `SpawnFor(Connection connection)` | Shows the entity to one player. |
+| `SpawnAll(IList<Connection> connections)` | Shows it to a list of players. |
+| `KillFor(Connection connection, mode)` | Removes it for one player. |
+| `KillAll(mode)` | Removes it for everyone who can see it. |
+| `Dispose()` | Removes it for everyone and frees it. Don't use it after this. |
+
+`mode` is a `BaseNetworkable.DestroyMode` (`None` or `Gib`) and defaults to `None`.
+
+Players who can currently see the entity are its "watchers". Updates are only sent to watchers.
+
+## Changing it
+
+| Member | Sends an update automatically? |
+|--------|-------------------------------|
+| `Position` (`Vector3`) | No. Call `SendNetworkUpdate_Position()`. |
+| `Rotation` (`Vector3`, Euler angles) | No. Call `SendNetworkUpdate_Position()`. |
+| `Flags` (`BaseEntity.Flags`) | Yes. |
+| `SetFlag(flag, wants, update = true)` | Yes, always. It sets `Flags`, which sends the update even when `update` is `false`. |
+| `ParentID` (`NetworkableId`) | Yes (full update). |
+| `Prefab` (`uint` prefab ID) | Yes. Respawns the entity for all watchers. |
 
 ```csharp
 entity.Position = new Vector3(0, 2, 0);
 entity.Rotation = new Vector3(0, 90, 0);
-entity.Flags = BaseEntity.Flags.OnFire;
-```
+entity.SendNetworkUpdate_Position();
 
-You can also assign `ParentID` and modify the `Prefab` after creation.
+entity.SetFlag(BaseEntity.Flags.On, true);
 
-### Spawning
-
-```csharp
-// Single client
-entity.SpawnFor(clientConnection);
-
-// Multiple clients
-entity.SpawnAll(clientList);
-```
-
-### Destruction
-
-```csharp
-// Targeted removal
-entity.KillFor(clientConnection);
-
-// Global removal
-entity.KillAll();
-```
-
-### Network Updates
-
-```csharp
-entity.SendNetworkUpdate();           // Full update
-entity.SendNetworkUpdate_Flags();     // Just flag update
-entity.SendNetworkUpdate_Position();  // Just position/rotation
-```
-
-### Flags
-
-```csharp
-// Set flags
-entity.SetFlag(BaseEntity.Flags.OnFire, true);
-
-// Check state
-if (entity.HasFlag(BaseEntity.Flags.OnFire))
+if (entity.HasFlag(BaseEntity.Flags.On))
 {
-    // Handle
+    // ...
 }
 ```
 
-### RPC Handling
+| Update method | What it sends |
+|---------------|---------------|
+| `SendNetworkUpdate()` | Everything (full snapshot). |
+| `SendNetworkUpdate_Flags()` | Flags only. |
+| `SendNetworkUpdate_Position()` | Position and rotation only. |
 
-Override this method to implement custom RPC behavior:
+For anything else, change `entity.Proto` (the `ProtoBuf.Entity` data) and call `SendNetworkUpdate()`.
+
+## Reacting to players
+
+When a player interacts with a client entity, Carbon calls `OnRpc`. Make your own class to handle it:
 
 ```csharp
-public override void OnRpc(string rpc, Message message)
+public class PreviewEntity : ClientEntity
 {
-    // Handle client-side interaction
+    public PreviewEntity(uint prefabId) : base(prefabId: prefabId) { }
+
+    public override void OnRpc(string rpc, Network.Message message)
+    {
+        var player = message.connection?.player as BasePlayer;
+        player?.ChatMessage($"You sent '{rpc}' to a client entity.");
+    }
 }
 ```
 
-### Disposal
+Create it with a prefab ID, for example `new PreviewEntity(StringPool.Get("assets/prefabs/deployable/chair/chair.deployed.prefab"))`, then set `Position` and `Rotation` before you spawn it.
 
-```csharp
-entity.Dispose();
-```
+Only RPCs from players who can see the entity reach `OnRpc`.
 
-Disposes all associated network data and removes the entity from tracking.
+You can also send RPCs to all watchers with `ClientRPC(null, "RpcName", arg1, ...)` (up to 5 arguments).
 
-## Summary
+## Related
 
-`ClientEntity` is perfect for implementing **visual-only effects**, **custom client HUD objects**, or **interactive
-client-only actors** without the performance cost of full entities.
+- [Lightweight UI](/devs/features/lightweight-ui)
+- [Entities reference](/references/entities/)
+- [Prefabs reference](/references/prefabs/)

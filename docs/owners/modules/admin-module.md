@@ -1,179 +1,287 @@
+---
+title: Admin Module
+description: The in-game Carbon admin panel for managing players, entities, plugins, modules and server settings.
+---
+
 # Admin Module
 
-The Admin module introduces a new and intuitive way of managing your server in pretty much any way that you'd need. It's
-a modular system that comes with built-in tabs helpful to see server statistics (such as dynamic hook use count), edit,
-teleport or manage entities using the dedicated inspector.
+The Admin module adds an in-game admin panel to your server. Use it to manage players, entities, permissions, plugins, modules and Carbon settings without typing console commands.
 
-:::warning IMPORTANT
-The Admin module is enabled by default and will not enforce the server to be in the modded tab when enabled.
-:::
+## Quick start
+
+1. In the server console (or RCON), make yourself an owner:
+   ```bash
+   ownerid <your-steam-id>
+   server.writecfg
+   ```
+2. Reconnect to the server so your new auth level applies.
+3. Type `/cp` or `/cpanel` in chat (or `cp` in the F1 console).
+
+The first time you open it, a welcome screen appears. After that you land on the first tab you have access to. Run the command again to close the panel.
 
 ## Overview
 
-- **Class Name:** `Multiple Classes, see source`
-- **Enabled by default:** Yes
-- **Force enabled:** Yes (cannot be disabled)
-- **Supports Configuration:** Yes
-- **Source:** [`Carbon.Common/AdminModule`](https://github.com/CarbonCommunity/Carbon/tree/main/src/Carbon.Components/Carbon.Common/src/Carbon/Modules/AdminModule)
-- **Forces Modded Tag:** No
+| | |
+|---|---|
+| Module ID | `Admin` |
+| Enabled by default | Yes |
+| Can be disabled | Yes (`c.setmodule Admin false`) |
+| Marks server as modded | No |
+| Config file | `carbon/modules/Admin/config.json` |
+| Data file | `carbon/modules/Admin/data.json` |
 
-### Initial Access
+::: info Minimal builds
+The admin panel isn't included in the [Minimal](/owners/features/minimal) build of Carbon.
+:::
 
-To gain access to the Admin panel for the first time:
+## Who can open the panel
 
-1. Open RCON/Console
-2. Run `ownerid <steamid>` replacing `<steamid>` with your own
-3. Go in-game and execute `/cpanel` or `/cp` in chat to open up the Admin Panel
+By default only players with auth level 2 (`ownerid`) can open the panel. You can change this with `MinimumAuthLevel` and `MaximumAuthLevel` in the config. For example, set `MinimumAuthLevel` to `1` to let moderators (`moderatorid`) in.
 
-### Configuration
+Anyone inside that auth level range can use **every tab**.
+
+::: danger
+Don't set `MinimumAuthLevel` to `0`. Every player has auth level 0, so every player would get full access to the panel.
+:::
+
+The `adminmodule.*` permissions (listed [below](#permissions)) only matter for players who can already open the panel. Giving a permission to a normal player does not let them open it. Only the auth level check decides that, unless a plugin overrides it with the `CanAccessAdminModule` hook.
+
+## Tabs
+
+### Carbon
+
+![Carbon Tab](/misc/admin_a.webp){width=1640px height=502px}
+
+Live server information and settings:
+
+- **Server settings:** host name, maximum players, map level.
+- **Info:** Carbon version, hook counts, loaded plugins.
+- **Console:** recent log lines and a box to run server commands. Hide it with `HideConsole`.
+- **Quick Actions:** your own buttons that run commands (see [Quick actions](#quick-actions)).
+- **Carbon config:** modded flag, script watchers, logging, language, permission groups, conditionals and more. Changes save to `carbon/config.json` right away.
+
+### Players
+
+![Players Tab](/misc/admin_b.webp){width=1640px height=502px}
+
+Lists online and offline players with a search bar. Select a player to:
+
+- Kick, ban, or mark them hostile.
+- Teleport to them, teleport them to you, or to an item they own.
+- Loot, strip, or respawn them.
+- Lock their main, belt or wear inventory.
+- Blind or unblind them, refill their stats ("Empower Stats").
+- View and edit their crafting queue, player flags and permissions.
+
+### Entities
+
+![Entities Tab](/misc/admin_c.webp){width=1640px height=502px}
+
+Search the world for entities by name or type. Filters include Players, Containers, Deployables, Collectibles, NPCs and I/O. Select an entity to:
+
+- Kill it (normally or gibbed).
+- Teleport to it, or bring it to you.
+- Loot containers and open fuel tanks.
+- Change its owner, flags, and health.
+- Jump to its parent or child entities, or view CCTV cameras.
+
+### Permissions tab
+
+![Permissions Tab](/misc/admin_d.webp){width=1640px height=502px}
+
+Grant or revoke permissions for players and groups. You can also create, edit, duplicate and delete groups, and set parent groups.
+
+::: info Carbon 3.0
+The Permissions tab comes from the Oxide compatibility package. It's missing in the Carbon Vanilla flavor. [Learn more](/owners/carbon-3)
+:::
+
+### Modules
+
+![Modules Tab](/misc/admin_e.webp){width=1640px height=502px}
+
+Lists core and other modules. Toggle a module on or off, or click **Edit Config** to change its settings in the panel. Saving reloads the module. See [What are Carbon Modules?](/owners/modules/what-are-modules).
+
+### Environment
+
+Change the time of day and in-game date, weather presets, wind, rain, thunder, rainbows, ocean level and scale, atmosphere and clouds.
+
+### Plugins
+
+![Plugins Tab](/misc/admin_f.webp){width=1640px height=502px}
+
+Browse, install, update and remove plugins. It has three sources:
+
+- **Installed:** plugins on your server.
+- **Codefling:** free plugins, plus paid plugins you own once you link your Codefling account.
+- **uMod:** free uMod plugins. This source is **off by default**.
+
+To turn on the uMod source, open the panel's **Configuration** page (gear button, top right) and untick **Disable uMod (Plugins tab)**.
+
+::: info Carbon 3.0
+The uMod toggle is renamed to **Disable external vendor**. The Carbon Vanilla flavor has no uMod browser. [Learn more](/owners/carbon-3)
+:::
+
+### Profiler
+
+Open it with the purple graph button at the top right. It shows results from the Carbon profiler and lets you start, stop, import and export recordings. See [Profiler](/owners/features/profiler).
+
+### Configuration page
+
+Open it with the green gear button at the top right. Here you can:
+
+- Show or hide tabs, then click **Apply Changes**.
+- Toggle the uMod source and plugin icons in the Plugins tab.
+- Toggle the two spectating options.
+- Customize the panel: background blur, image and opacity, and colors.
+- Browse Rust convars and [Carbon Auto](/owners/features/carbonauto) variables.
+- Browse items and spawn them into your inventory (amount, skin, custom name, blueprint).
+
+::: tip
+Convar changes made here aren't saved. Put them in `server/<identity>/cfg/server.cfg` to keep them.
+:::
+
+## Configuration
+
+File: `carbon/modules/Admin/config.json`. Edit it in the **Modules** tab, or by hand and then run `c.reloadmodule Admin`.
 
 ```json
 {
   "Enabled": true,
   "Config": {
-    "OpenCommands": [
-      "cp",
-      "cpanel"
-    ],
+    "OpenCommands": ["cp", "cpanel"],
     "MinimumAuthLevel": 2,
-    "DisableEntitiesTab": true,
-    "DisablePluginsTab": false,
-    "DisableConsole": false,
+    "MaximumAuthLevel": 2,
     "SpectatingInfoOverlay": true,
     "SpectatingEndTeleportBack": false,
-    "QuickActions": []
+    "QuickActions": [],
+    "HideConsole": false,
+    "PlayPMSound": true,
+    "PMSound": "assets/prefabs/locks/keypad/effects/lock.code.unlock.prefab"
   },
-  "Version": "3927179163"
+  "Version": "..."
 }
 ```
 
-## Carbon Tab
+| Key | Default | What it does |
+|---|---|---|
+| `OpenCommands` | `["cp", "cpanel"]` | Chat and console commands that open the panel. |
+| `MinimumAuthLevel` | `2` | Lowest auth level that can open the panel (0–3). |
+| `MaximumAuthLevel` | `2` | Highest auth level that can open the panel (0–3). |
+| `SpectatingInfoOverlay` | `true` | Meant to show an info overlay while spectating. Not used by the current panel. |
+| `SpectatingEndTeleportBack` | `false` | Meant to teleport you back after spectating. Not used by the current panel. |
+| `QuickActions` | `[]` | Custom buttons on the Carbon tab. See below. |
+| `HideConsole` | `false` | Hide the console section of the Carbon tab. |
+| `PlayPMSound` | `true` | Play a sound when a player gets a private message from the panel. |
+| `PMSound` | keypad unlock effect | The effect prefab used for that sound. |
 
-![Carbon Tab](/misc/admin_a.webp){width=1640px height=502px}
-
-The Carbon tab comes with a variety of options and information about the live server, as well as Carbon configurations
-that be modified on the fly.
-
-## Players Tab
-
-![Players Tab](/misc/admin_b.webp){width=1640px height=502px}
-
-It's a simplified and straight-forward tab that displays all active and inactive players from the server. You may also
-search them using the search bar. This tab also acts as an interface to do common actions with your players that you
-would expect out of an admin panel like banning, viewing inventories, healing players, and much more.
-
-## Entities Tab
-
-![Entities Tab](/misc/admin_c.webp){width=1640px height=502px}
-
-Comes with a lot of filtering and searching options for specific entity type or names in the world. Inspecting entities
-will allow you to teleport to their positions, or you're teleporting them to yours, spectating or changing flags (doors
-open/close), access and loot any container on the map, modify the health of entities on the fly, and metabolism options
-of players.
-
-## Permissions Tab
-
-![Permissions Tab](/misc/admin_d.webp){width=1640px height=502px}
-
-It's a very straight-forward and similar implementation
-to [Permissions Manager](https://codefling.com/plugins/permissions-manager) from Codefling. It allows you to grant or
-revoke permissions and group from players. As well as the ability to edit or add new groups or parent groups for
-inherited permissions.
-
-## Modules Tab
-
-![Modules Tab](/misc/admin_e.webp){width=1640px height=502px}
-
-A generic and global place where you can modify module configs, save or load, or enable and disable modules on the fly.
-
-## Plugins Tab
-
-![Plugins Tab](/misc/admin_f.webp){width=1640px height=502px}
-
-This tab is disabled by default, but it's a tab that allows you to browse, download and edit configs straight into the
-UI of any free plugin or plugin that you own from Codefling and uMod. It comes with rich filtering features, very fast
-and intuitive searching and tag-based filters.
-
-**To enable it, please do the following:**\
-`Modules` -> `Admin` -> `Edit Config` -> untick `DisablePluginsTab` -> `Save`
-
-## API
-
-The Admin module allows developers to create custom tabs straight in your plugin. The following are general instructions
-how you can get started up to creating your own tabs.
-
-### Referencing
-
-To reference the module in your project, you may do the following in your class constructor:
-
-```csharp
-using Carbon.Modules;
-using Carbon.Base;
-
-public AdminModule Admin = BaseModule.GetModule<AdminModule>();
-```
-
-:::tip
-It can be defined as a field/property initializer or setting the module singleton instance in one of the `Init()` or
-`OnServerInitialized()` hooks.
+::: warning Auth level range
+If your auth level is above `MaximumAuthLevel`, you can't open the panel. Raise `MaximumAuthLevel` if you set it lower than your own level.
 :::
 
-### Player Session
+Panel appearance (background, colors, hidden tabs) is stored in `carbon/modules/Admin/data.json`. Change it from the Configuration page rather than by hand.
 
-A very handy tool that allows you to store dynamically assigned content mapped to players that are interacting with the
-panel.
+### Quick actions
 
-```csharp
-var session = Admin.GetPlayerSession(player);
-var myValue = session.GetStorage<int>(tab, "my_key", @default: defaultValue);
+Quick actions are buttons on the Carbon tab that run commands. Add them in the panel (with `adminmodule.carbon.quickactions.edit`), or in the config:
+
+```json
+"QuickActions": [
+  {
+    "Name": "Save",
+    "Command": "server.save",
+    "User": false,
+    "IncludeUserId": false,
+    "ConfirmDialog": true
+  }
+]
 ```
 
-:::tip
-The `tab` and `@default` value is optional, you may globally store dynamically assigned content mapped to player
-sessions by setting the `tab` to `null`.
+| Field | What it does |
+|---|---|
+| `Name` | Button text. |
+| `Command` | Command to run. Separate several commands with `\|`. |
+| `User` | Run the command from your own client (as you) instead of from the server console. |
+| `IncludeUserId` | Add your Steam ID (the admin who clicked) to the end of the command. |
+| `ConfirmDialog` | Ask for confirmation before running. |
+
+## Commands
+
+| Command | Auth | What it does |
+|---|---|---|
+| `/cp`, `/cpanel` (chat) or `cp`, `cpanel` (console) | See [Who can open the panel](#who-can-open-the-panel) | Opens or closes the panel. Change these with `OpenCommands`. |
+| `c.editconfig <file path>` | 2 | Opens a JSON file in the panel's config editor. Run it from the in-game console. |
+| `adminmodule.downloadplugin <codefling\|umod> <plugin name>` | 2 | Downloads a plugin from Codefling or uMod. |
+| `adminmodule.updatevendor <codefling\|umod>` | 2 | Refreshes the plugin list for Codefling or uMod. |
+
+::: info Carbon 3.0
+The vendor names in these two commands are `codefling` and `external`. [Learn more](/owners/carbon-3)
 :::
 
-The Admin module is enabled by default and will not enforce the server to be in the modded tab when enabled.
+## Permissions
 
-## Module Permissions
+These permissions give access to parts of the panel. See [Who can open the panel](#who-can-open-the-panel) for when they apply. Grant them with `c.grant` or the Permissions tab.
 
-Access to Carbon's Admin panel can be granted to players that do not have ownerid/auth 2. The list of permissions below
-can be used to control exactly what each player has access to.
+### General permissions
 
-### General
+| Permission | Allows |
+|---|---|
+| `adminmodule.greet` | Seeing the welcome screen. |
+| `adminmodule.config.use` | Opening the Configuration page. |
+| `adminmodule.carbon.use` | The Carbon tab. |
+| `adminmodule.carbon.quickactions` | Using quick action buttons. |
+| `adminmodule.carbon.quickactions.edit` | Adding and editing quick actions. |
+| `adminmodule.carbon.server_settings` | Viewing and changing server settings. |
+| `adminmodule.carbon.server_config` | Changing the Carbon config. |
+| `adminmodule.carbon.server_info` | Viewing server information. |
+| `adminmodule.carbon.server_console` | Viewing and using the console. |
+| `adminmodule.environment.use` | The Environment tab. |
+| `adminmodule.modules.use` | The Modules tab. |
+| `adminmodule.modules.config_edit` | Editing module configs. |
+| `adminmodule.permissions.use` | The Permissions tab. |
 
-`adminmodule.wizard` - Access to view the setup wizard.  
-`adminmodule.carbon.use` - Access the Carbon tab.  
-`adminmodule.carbon.server_settings` - Access to update and view server settings in the Carbon tab.  
-`adminmodule.carbon.server_config` - Access to update server config.  
-`adminmodule.carbon.server_info` - Access to view server information.  
-`adminmodule.carbon.server_console` - Access to use and view server console.  
-`adminmodule.environment.use` - Access the Environment tab.  
-`adminmodule.modules.use` - Access the Modules tab.  
-`adminmodule.modules.config_edit` - Access to update module configs.  
-`adminmodule.permissions.use` - Access the Permissions tab.
+### Player permissions
 
-### Entities
+| Permission | Allows |
+|---|---|
+| `adminmodule.players.use` | The Players tab. |
+| `adminmodule.players.inventory_management` | Locking and managing player inventories. |
+| `adminmodule.players.craft_queue` | Viewing and editing crafting queues. |
+| `adminmodule.players.see_ips` | Seeing player IP addresses. |
 
-`adminmodule.entities.use` - Access the Entities tab.  
-`adminmodule.entities.kill_entity` - Access to kill entities through the Entities tab.  
-`adminmodule.entities.tp_entity` - Access to teleport entities to self or to it.  
-`adminmodule.entities.loot_entity` - Access to loot container entities.  
-`adminmodule.entities.loot_players` - Access to loot players.  
-`adminmodule.entities.respawn_players` - Access to respawn players - teleporting them to a random spot, and wiping
-inventory.  
-`adminmodule.entities.blind_players` - Access to blind players.  
-`adminmodule.entities.spectate_players` - Access to spectate players or entities in general.  
-`adminmodule.entities.owner_change` - Access to modify the ownership of entities.
+### Entity permissions
 
-### Players
+| Permission | Allows |
+|---|---|
+| `adminmodule.entities.use` | The Entities tab. |
+| `adminmodule.entities.kill_entity` | Killing entities. |
+| `adminmodule.entities.tp_entity` | Teleporting to entities, or entities to you. |
+| `adminmodule.entities.loot_entity` | Looting containers. |
+| `adminmodule.entities.loot_players` | Looting players. |
+| `adminmodule.entities.respawn_players` | Respawning players. |
+| `adminmodule.entities.blind_players` | Blinding players. |
+| `adminmodule.entities.owner_change` | Changing who owns an entity. |
 
-`adminmodule.players.use` - Access the Players tab.  
-`adminmodule.players.inventory_management` - Access to manage player inventory.  
-`adminmodule.players.craft_queue` - Access to view and update player crafting queue.  
-`adminmodule.players.see_ips` - Access to view player IP address.
+### Plugin permissions
 
-### Plugins
+| Permission | Allows |
+|---|---|
+| `adminmodule.plugins.use` | The Plugins tab. |
+| `adminmodule.plugins.setup` | Installing, updating and removing plugins, and linking vendor accounts. |
 
-`adminmodule.plugins.use` - Access the Plugins tab.  
-`adminmodule.plugins.setup` - Access to add/update or remove plugins from the server (include config).  
+### Profiler permissions
+
+| Permission | Allows |
+|---|---|
+| `adminmodule.profiler.use` | The Profiler tab. |
+| `adminmodule.profiler.startstop` | Starting, stopping and clearing recordings. |
+| `adminmodule.profiler.sourceviewer` | Viewing the source code of profiled methods. |
+
+## For developers
+
+Plugins can add their own tabs to the panel. See [Integrating modules](/devs/modules/integrating-modules).
+
+## Related
+
+- [What are Carbon Modules?](/owners/modules/what-are-modules)
+- [Configuring Carbon](/owners/configuring-carbon)
+- [Profiler](/owners/features/profiler)

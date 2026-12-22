@@ -1,62 +1,83 @@
-# SelectiveEAC Module
+---
+title: Selective EAC Module
+description: Let chosen players join your server without Easy Anti-Cheat checks, using a permission or a group.
+---
 
-The SelectiveEAC Module is an **optional Carbon module** that allows certain users to bypass
-`EAC (Easy Anti-Cheat)` **encryption enforcement**.
-This is done using permission and group-based access control, making it ideal for custom clients, testers, or
-offline developer environments.
+# Selective EAC Module
 
-> **Note:** This module is best used in controlled or private environments. It modifies EAC behavior and may conflict
-> with strict anti-cheat setups.
+Selective EAC lets chosen players join without Easy Anti-Cheat (EAC). Everyone else still goes through EAC as normal.
 
-## Overview
+It is off by default. Use it for test servers, developers running custom or modified clients, or trusted staff tools.
 
-![SelectiveEAC Module](/misc/selectiveeac_a.webp){width=1640px height=502px}
+![Selective EAC Module](/misc/selectiveeac_a.webp){width=1640px height=502px}
 
-- **Class Name:** `SelectiveEACModule`
-- **Enabled by default:** No
-- **Supports Configuration:** Yes
-- **Source:** [`Carbon.Modules/SelectiveEACModule`](https://github.com/CarbonCommunity/Carbon/tree/main/src/Carbon.Components/Carbon.Modules/src/SelectiveEACModule)
-- **Forces Modded Tag:** No
+::: danger Only for trusted players
+Players who bypass EAC are not checked for cheats. Only give access to people you fully trust.
+:::
 
-When enabled, this module patches internal Rust server methods to override how encryption and `EAC` validation work on
-join.
+## Quick start
 
-## Configuration
+1. In the server console, run `c.setmodule SelectiveEAC 1`.
+2. Give a player access, by permission or by group:
 
-The config is defined in `SelectiveEACConfig`:
+```bash
+c.grant user 76561198000000000 selectiveeac.use
+c.usergroup add 76561198000000000 selectiveeac
+```
+
+The player can now connect without EAC.
+
+## What it does
+
+When a player with access connects, the module:
+
+- skips the EAC authentication for that player, and
+- uses network encryption level `1` for that player, instead of your `server.encryption` value.
+
+Players without access are not affected.
+
+## Enable and configure
+
+| What | How |
+| --- | --- |
+| Turn on | `c.setmodule SelectiveEAC 1` |
+| Turn off | `c.setmodule SelectiveEAC 0` |
+| Config file | `carbon/modules/SelectiveEAC/config.json` |
+| Reload config | `c.loadmodule SelectiveEAC` |
+
+You can also turn the module on and edit it from the **Modules** tab of the [Admin Module](/owners/modules/admin-module).
+
+## Config keys
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `UsePermission` | `selectiveeac.use` | Players with this permission bypass EAC. |
+| `UseGroup` | `selectiveeac` | Players in this group bypass EAC. The group is created for you. |
 
 ```json
 {
-  "UsePermission": "selectiveeac.use",
-  "UseGroup": "selectiveeac"
+  "Enabled": true,
+  "Config": {
+    "UsePermission": "selectiveeac.use",
+    "UseGroup": "selectiveeac"
+  }
 }
 ```
 
-- **UsePermission** – Grant this permission to allow EAC bypass.
-- **UseGroup** – Users in this group also bypass EAC.
+## Permissions
 
-You can grant permission like:
+| Permission | What it does |
+| --- | --- |
+| `selectiveeac.use` | Lets the player join without EAC. |
 
-```bash
-c.grant user 7656119XXXXXX selectiveeac.use
-```
+The module has no commands.
 
-Or assign a user to the group:
+::: info Carbon 3.0
+Permission checks go through Carbon's access control. With the Oxide package installed, `c.grant` and `c.usergroup` work as above. Without it, only server owners (`ownerid`) skip EAC. [Learn more](/owners/carbon-3)
+:::
 
-```bash
-c.usergroup add 7656119XXXXXX selectiveeac
-```
+## Related
 
-## Use Cases
-
-- Developer/test servers with custom clients
-- Admins using modified tools or builds
-- Partial `EAC` test environments
-
-> ⚠️ **Warning:** Misuse of this module can compromise server integrity. Use only when necessary and with trusted
-> players.
-
----
-
-This module is a **low-level override** and should be used with care. It provides a unique capability for advanced Rust
-server setups needing more flexibility around client validation.
+- [What are modules?](/owners/modules/what-are-modules)
+- [Whitelist Module](/owners/modules/optional-modules/whitelist-module)
+- [Permissions for developers](/devs/features/permissions)

@@ -1,7 +1,7 @@
 ---
 layout: page
 title: Server Browser
-description: Our Web Server Browser List Implementation v2000 Super Cool
+description: Search and filter the public Rust server list by name, IP, region, tags, Rust version and player count.
 ---
 
 <script setup lang="ts">
