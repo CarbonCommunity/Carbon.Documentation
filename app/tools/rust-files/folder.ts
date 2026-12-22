@@ -1,7 +1,8 @@
-import type { BundleFile } from './protocol'
+import { CONTENT_PACK, KIND_FOLDERS } from './ferrite/pack'
+import type { BundleFile, ContentFolder } from './protocol'
 
 /**
- * Picking the Rust client's "Bundles" folder. Chromium browsers get the File System Access API (the
+ * Picking the Rust client's "Bundles" folder, or a Ferrite client's "data/content". Chromium browsers get the File System Access API (the
  * folder handle is remembered, so the next visit only needs a click to re-grant read access); other
  * browsers fall back to an <input webkitdirectory> picker each visit. Nothing is uploaded anywhere:
  * the files are read locally, on demand, by the asset worker.
@@ -14,6 +15,8 @@ const HANDLE_KEY = 'bundles'
 export interface PickedFolder {
   name: string
   files: BundleFile[]
+  /** Only for a Ferrite client. */
+  store?: ContentFolder
 }
 
 /** Called while a folder is walked: bundle files found so far, and the picked folder's name. */
@@ -35,9 +38,12 @@ function normalize(path: string) {
 }
 
 export function validate(folder: PickedFolder): string | null {
+  if (folder.store) {
+    return null
+  }
   const paths = new Set(folder.files.map((f) => f.path.toLowerCase()))
   if (!paths.has('shared/content.bundle') || ![...paths].some((p) => p.endsWith('assetscenemanifest.json'))) {
-    return `“${folder.name}” isn’t Rust’s Bundles folder. Pick the folder named Bundles inside your Rust installation.`
+    return `“${folder.name}” doesn’t have Rust’s files. Pick the folder Rust is installed in, or the one named Bundles inside it.`
   }
   return null
 }
@@ -57,15 +63,55 @@ async function collect(handle: any, prefix: string, out: BundleFile[], onFile: (
   }
 }
 
+/** The folder a Ferrite client keeps its content in, when that is what was picked or it is inside. */
+async function ferriteContent(picked: FileSystemDirectoryHandle): Promise<{ pack: File; content: FileSystemDirectoryHandle } | null> {
+  for (const path of [[], ['content'], ['data', 'content']]) {
+    try {
+      let content = picked
+      for (const name of path) {
+        content = await content.getDirectoryHandle(name)
+      }
+      const pack = await content.getFileHandle(CONTENT_PACK)
+      await content.getDirectoryHandle('store')
+      return { pack: await pack.getFile(), content }
+    } catch {
+      /* not this one */
+    }
+  }
+  return null
+}
+
+const STORE_FOLDERS = new Set(['blobs', ...Object.values(KIND_FOLDERS)])
+
+/** The same out of a list of files, by their path in the picked folder. */
+function ferriteFiles(list: BundleFile[]): Pick<PickedFolder, 'files' | 'store'> | null {
+  const pack = list.find((x) => x.path.split('/').pop()!.toLowerCase() === CONTENT_PACK)
+  if (!pack) {
+    return null
+  }
+  const prefix = pack.path.slice(0, -CONTENT_PACK.length)
+  const store: BundleFile[] = []
+  for (const { path, file } of list) {
+    if (path.startsWith(`${prefix}store/`) && STORE_FOLDERS.has(path.slice(prefix.length).split('/')[1])) {
+      store.push({ path: path.slice(prefix.length), file })
+    }
+  }
+  return store.length ? { files: [{ path: CONTENT_PACK, file: pack.file }], store } : null
+}
+
 async function folderFromHandle(handle: any, onScan?: ScanProgress): Promise<PickedFolder> {
   const files: BundleFile[] = []
   onScan?.(0, handle.name)
   // Picking the Rust install folder works too: only its Bundles subfolder is walked.
   let root = handle
   if (handle.name.toLowerCase() !== 'bundles') {
-    root = (await handle.getDirectoryHandle('Bundles').catch(() => null)) ?? handle
+    root = await handle.getDirectoryHandle('Bundles').catch(() => null)
+    const ferrite = root ? null : await ferriteContent(handle)
+    if (ferrite) {
+      return { name: handle.name, files: [{ path: CONTENT_PACK, file: ferrite.pack }], store: ferrite.content }
+    }
   }
-  await collect(root, '', files, () => onScan?.(files.length, handle.name))
+  await collect(root ?? handle, '', files, () => onScan?.(files.length, handle.name))
   return { name: handle.name, files }
 }
 
@@ -125,15 +171,17 @@ export async function pickWithDirectoryPicker(onScan?: ScanProgress): Promise<Pi
 /** Files from an <input type="file" webkitdirectory> change event. */
 export function folderFromFileList(list: FileList): PickedFolder {
   const files: BundleFile[] = []
+  const all: BundleFile[] = []
   let name = ''
   for (const file of Array.from(list)) {
     const relative = (file as any).webkitRelativePath || file.name
     name ||= relative.split('/')[0]
+    all.push({ path: relative, file })
     if (isWanted(relative)) {
       files.push({ path: normalize(relative), file })
     }
   }
-  return { name, files }
+  return { name, ...((!files.length && ferriteFiles(all)) || { files }) }
 }
 
 export interface RememberedFolder {

@@ -109,7 +109,7 @@ const metres = (value: number) => (value < 10 ? value.toFixed(1) : Math.round(va
     <p v-else-if="problem" class="note" role="alert">It couldn’t be drawn. {{ problem }} <button type="button" class="link" @click="show">Try again</button></p>
     <p v-else-if="isEmpty" class="note">Your game’s files have no model for this one.</p>
     <div v-else-if="!library" class="pick">
-      <p>Pick Rust’s <code>Bundles</code> folder to see the real thing in 3D. It’s in Steam › steamapps › common › Rust, and nothing is uploaded.</p>
+      <p>Pick the folder Rust is installed in to see the real thing in 3D: Steam › steamapps › common › Rust, or a Ferrite client’s folder. Nothing is uploaded.</p>
       <FolderPicker :files="files" />
       <p v-if="error" class="problem" role="alert">{{ error }}</p>
     </div>

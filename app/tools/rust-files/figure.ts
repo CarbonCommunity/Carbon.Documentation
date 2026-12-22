@@ -1,9 +1,10 @@
+import type { AssetFile, AssetObject } from './asset-source'
 import type { AssetLibrary } from './library'
 import { type AssetKey, assetKey } from './unity/asset-database'
-import { type ClipData, crc32, decodeClip, joinClips } from './unity/clip'
+import { type ClipData, crc32, joinClips } from './unity/clip'
 import type { MaterialData } from './unity/material'
 import { UnityRandom } from './unity/random'
-import type { ObjectInfo, PPtr, SerializedFile } from './unity/serialized-file'
+import type { PPtr } from './unity/serialized-file'
 
 /**
  * Players the way the game puts them together: a skeleton, a body picked by the Steam ID, and the clothes
@@ -52,7 +53,6 @@ export interface FigureData {
 
 const PLAYER = 'assets/prefabs/player/player_model.prefab'
 const CONTENT = 'shared/content.bundle'
-const ITEMS = 'shared/items.preload.bundle'
 /** Standing around in the inventory screen: the file and the clips in it. The game goes through the first four. */
 const IDLE_CLIPS: [path: string, names: string[]][] = [
   ['assets/content/player/animations/playerupdateanims/misc/cinematics/3p_inventory_idle_03.fbx', ['3p_inventory_idle_11_a', '3p_inventory_idle_11_b', '3p_inventory_idle_11_c', '3p_inventory_idle_11_d']],
@@ -62,7 +62,6 @@ const IDLE_CLIPS: [path: string, names: string[]][] = [
 const CLASS_GAMEOBJECT = 1
 const CLASS_MESHRENDERER = 23
 const CLASS_MESHFILTER = 33
-const CLASS_ANIMATIONCLIP = 74
 const CLASS_MONOBEHAVIOUR = 114
 const CLASS_SKINNEDMESHRENDERER = 137
 const CLASS_LODGROUP = 205
@@ -115,7 +114,7 @@ interface Conditional {
 /** A prefab of a body part or of clothing. */
 interface Model {
   path: string
-  file: SerializedFile
+  file: AssetFile
   nodes: ModelNode[]
   /** Transform to node. */
   byTransform: Map<bigint, number>
@@ -278,12 +277,12 @@ export class FigureReader {
 
   // ---------- The body ----------
 
-  private async follow(file: SerializedFile, pointer: PPtr | null | undefined) {
+  private async follow(file: AssetFile, pointer: PPtr | null | undefined) {
     const found = isSet(pointer) ? await this.db.resolve(file, pointer) : null
     return found ? { file: found.file, data: await found.file.read(found.info), key: assetKey(found.file, found.info.pathID) } : null
   }
 
-  private async keyOf(file: SerializedFile, pointer: PPtr | null | undefined): Promise<AssetKey | null> {
+  private async keyOf(file: AssetFile, pointer: PPtr | null | undefined): Promise<AssetKey | null> {
     const found = isSet(pointer) ? await this.db.resolve(file, pointer) : null
     return found ? assetKey(found.file, found.info.pathID) : null
   }
@@ -309,7 +308,7 @@ export class FigureReader {
     throw new Error('The player’s body isn’t where it used to be in Rust’s files')
   }
 
-  private async eyeColour(skinSet: { file: SerializedFile; data: any }, part: number): Promise<[number, number, number, number]> {
+  private async eyeColour(skinSet: { file: AssetFile; data: any }, part: number): Promise<[number, number, number, number]> {
     const colours = await this.follow(skinSet.file, skinSet.data.EyeColours)
     const tint = pickFrom<any>(colours?.data.Colours ?? [], part)?.Tint
     return tint ? [tint.r, tint.g, tint.b, 1] : [1, 1, 1, 1]
@@ -317,7 +316,7 @@ export class FigureReader {
 
   // ---------- Hair ----------
 
-  private async hair(skinSet: { file: SerializedFile; data: any }, look: ReturnType<typeof lookOf>, type: Hair) {
+  private async hair(skinSet: { file: AssetFile; data: any }, look: ReturnType<typeof lookOf>, type: Hair) {
     const collection = await this.follow(skinSet.file, skinSet.data.HairCollection)
     const list: any[] = (collection?.data as any)?.[['Head', 'Eyebrow', 'Facial', 'Armpit'][type]] ?? []
     const entry = pickFrom(list, new UnityRandom(Math.floor(Math.fround(look.hair * 100000)) + type).next())
@@ -339,7 +338,7 @@ export class FigureReader {
   }
 
   /** Short hair and stubble painted on the head, under the hair that is modelled. */
-  private async hairCaps(skinSet: { file: SerializedFile; data: any }, look: ReturnType<typeof lookOf>) {
+  private async hairCaps(skinSet: { file: AssetFile; data: any }, look: ReturnType<typeof lookOf>) {
     const colors: MaterialData['colors'] = {}
     const textures: MaterialData['textures'] = {}
     for (const [type, uv] of [
@@ -361,7 +360,7 @@ export class FigureReader {
   }
 
   /** Hair pressed flat by a hat: each hair comes in a shape per kind of hat. */
-  private async deformedHair(hair: { set: { file: SerializedFile; data: any } | null }, key: AssetKey, deform: number): Promise<AssetKey> {
+  private async deformedHair(hair: { set: { file: AssetFile; data: any } | null }, key: AssetKey, deform: number): Promise<AssetKey> {
     const { set } = hair
     for (const entry of set?.data.MeshReplacements ?? []) {
       if ((await this.keyOf(set!.file, entry.Find)) === key) {
@@ -401,8 +400,8 @@ export class FigureReader {
     return path ? this.model(path) : null
   }
 
-  private async scripts(file: SerializedFile, gameObject: any) {
-    const out: { info: ObjectInfo; script: string }[] = []
+  private async scripts(file: AssetFile, gameObject: any) {
+    const out: { info: AssetObject; script: string }[] = []
     for (const { component } of gameObject.m_Component ?? []) {
       const info = component.m_FileID === 0 ? file.getObject(component.m_PathID) : undefined
       if (info) {
@@ -417,7 +416,7 @@ export class FigureReader {
     this.wearables ??= (async () => {
       const out = new Map<string, { male: string; female: string }>()
       const guids = await this.prefabGuids()
-      for (const key of [...(await this.library.container(ITEMS)).values()].flat()) {
+      for (const key of await this.library.itemAssets()) {
         const found = await this.db.resolveKey(key)
         if (found?.info.classID !== CLASS_GAMEOBJECT) {
           continue
@@ -457,7 +456,7 @@ export class FigureReader {
     const nearest = new Set<bigint>()
     const farther = new Set<bigint>()
 
-    const visit = async (transformInfo: ObjectInfo, parent: number, isActive: boolean) => {
+    const visit = async (transformInfo: AssetObject, parent: number, isActive: boolean) => {
       const transform = await file.read(transformInfo)
       const objectInfo = file.getObject(transform.m_GameObject.m_PathID)
       if (!objectInfo || !transform.m_LocalPosition) {
@@ -551,17 +550,8 @@ export class FigureReader {
   }
 
   private async findIdle(): Promise<ClipData | null> {
-    const assets = await this.library.container(CONTENT)
     for (const [path, names] of IDLE_CLIPS) {
-      const clips = new Map<string, ClipData>()
-      for (const key of assets.get(path) ?? []) {
-        const found = await this.db.resolveKey(key)
-        const name = found?.info.classID === CLASS_ANIMATIONCLIP ? (await found.file.readUntil(found.info, 'm_Name')).m_Name : ''
-        const clip = found && names.includes(name) ? decodeClip(await found.file.read(found.info)) : null
-        if (clip) {
-          clips.set(name, clip)
-        }
-      }
+      const clips = await this.library.clips(path, names)
       if (clips.size) {
         return joinClips(names.flatMap((x) => clips.get(x) ?? []))
       }

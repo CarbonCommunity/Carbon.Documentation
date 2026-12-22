@@ -1,5 +1,5 @@
 import type { FigureRequest } from './figure'
-import type { AssetReply, AssetRequest, AssetResults, BundleFile } from './protocol'
+import type { AssetReply, AssetRequest, AssetResults, BundleFile, ContentFolder } from './protocol'
 import type { MergeRequest } from './render/static-merge'
 import { frameProfiler } from './render/frame-profiler'
 
@@ -57,7 +57,7 @@ class AssetChannel {
 
 /**
  * Main-thread side of the asset workers: every bundle read and decode happens off the render thread.
- * Up to three workers each open the Bundles folder (only bundle headers are read to open): one decodes
+ * Up to three workers each open the game's folder (only the lists of what is in it are read to open): one decodes
  * what makes objects appear (prefabs, meshes, materials), one decodes textures, and for the map one
  * bakes monuments into merged meshes, so neither big merges nor texture queues hold back geometry.
  */
@@ -67,7 +67,7 @@ export class AssetClient {
   private readonly textures = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-textures' }))
   /** Only the map merges, so this one starts with the first request. */
   private merger: { channel: AssetChannel; isOpen: Promise<unknown> } | null = null
-  private files: BundleFile[] = []
+  private source: { files: BundleFile[]; store?: ContentFolder } = { files: [] }
   private isDisposed = false
   private nextId = 1
 
@@ -83,12 +83,12 @@ export class AssetClient {
     })
   }
 
-  async open(files: BundleFile[], onProgress?: (done: number, total: number) => void) {
-    this.files = files
-    // Both read only bundle headers to open; the texture worker reports no progress of its own.
+  async open({ files, store }: { files: BundleFile[]; store?: ContentFolder }, onProgress?: (done: number, total: number) => void) {
+    this.source = { files, store }
+    // Both read only headers to open; the texture worker reports no progress of its own.
     const [info] = await Promise.all([
-      this.request(this.geometry, { type: 'open', files }, onProgress),
-      this.request(this.textures, { type: 'open', files }),
+      this.request(this.geometry, { type: 'open', ...this.source }, onProgress),
+      this.request(this.textures, { type: 'open', ...this.source }),
     ])
     return info
   }
@@ -125,7 +125,7 @@ export class AssetClient {
     }
     if (!this.merger) {
       const channel = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-merge' }))
-      this.merger = { channel, isOpen: this.request(channel, { type: 'open', files: this.files }) }
+      this.merger = { channel, isOpen: this.request(channel, { type: 'open', ...this.source }) }
     }
     const { channel, isOpen } = this.merger
     await isOpen

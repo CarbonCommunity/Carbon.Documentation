@@ -4,7 +4,7 @@ import { useTemplateRef } from 'vue'
 import { supportsDirectoryPicker } from './folder'
 import type { RustFiles } from './use-rust-files'
 
-/** The buttons that open Rust's Bundles folder, in any browser. */
+/** The buttons that open Rust's folder, in any browser. */
 const props = defineProps<{ files: RustFiles }>()
 const { library, remembered, pick, pickFromInput, reopen } = props.files
 const input = useTemplateRef('input')

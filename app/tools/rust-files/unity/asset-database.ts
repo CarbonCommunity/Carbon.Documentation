@@ -15,7 +15,7 @@ export interface ResolvedObject {
 /** A stable, transferable reference to an object: "<serialized file name>:<pathID>". */
 export type AssetKey = string
 
-export function assetKey(file: SerializedFile, pathID: bigint): AssetKey {
+export function assetKey(file: { readonly name: string }, pathID: bigint): AssetKey {
   return `${file.name}:${pathID}`
 }
 

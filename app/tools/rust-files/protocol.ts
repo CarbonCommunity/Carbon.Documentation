@@ -6,14 +6,20 @@ import type { TemplateData } from './unity/scene-extract'
 import type { TextureData } from './unity/texture'
 import type { MergeRequest, MergeResult } from './render/static-merge'
 
-/** A bundle file handed to the worker: its path relative to the Bundles folder, and the File itself. */
+/** A game file handed to the worker: its path relative to the Bundles (or Ferrite's content) folder, and the File itself. */
 export interface BundleFile {
   path: string
   file: File
 }
 
+/**
+ * Where a Ferrite client's many small files are. A folder is only looked into for the files that get used;
+ * browsers without folder access hand over the files themselves.
+ */
+export type ContentFolder = FileSystemDirectoryHandle | BundleFile[]
+
 export type AssetRequest =
-  | { type: 'open'; files: BundleFile[] }
+  | { type: 'open'; files: BundleFile[]; store?: ContentFolder }
   | { type: 'prefab'; path: string; withSkinned?: boolean }
   | { type: 'level'; name: string }
   | { type: 'mesh'; key: string }

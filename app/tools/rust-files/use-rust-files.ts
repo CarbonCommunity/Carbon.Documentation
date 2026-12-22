@@ -4,7 +4,7 @@ import { folderFromFileList, forgetFolder, pickWithDirectoryPicker, rememberedFo
 import type { LibraryInfo } from './library'
 
 /**
- * The Rust client's Bundles folder, picked once for the whole site: every page that draws something out
+ * The Rust client's folder, picked once for the whole site: every page that draws something out
  * of the game shares the folder, the workers that read it and the state shown while it opens.
  */
 
@@ -73,7 +73,7 @@ async function open(picked: PickedFolder) {
   const opened = new AssetClient()
   client.value = opened
   try {
-    const info = await opened.open(picked.files, (done, total) => {
+    const info = await opened.open(picked, (done, total) => {
       if (current !== opening) return
       indexed.value = done
       found.value = total

@@ -121,9 +121,9 @@ function drag(event: PointerEvent) {
       <button type="button" class="button small" @click="show">Try again</button>
     </div>
     <div v-else-if="!library && !step" class="state">
-      <p>Have Rust on this computer? Pick its <code>Bundles</code> folder to see {{ name }} here, with their clothes on. The files are read here and never uploaded.</p>
+      <p>Have Rust on this computer? Pick the folder it’s installed in to see {{ name }} here, with their clothes on. The files are read here and never uploaded.</p>
       <FolderPicker :files="files" class="picker" />
-      <p class="where">Steam › steamapps › common › Rust › Bundles</p>
+      <p class="where">Steam › steamapps › common › Rust, or a Ferrite client’s folder</p>
       <p v-if="error" class="problem" role="alert">{{ error }}</p>
     </div>
     <div v-else-if="!isShown" class="loading">

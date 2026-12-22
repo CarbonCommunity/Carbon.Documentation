@@ -135,7 +135,7 @@ This disconnects everyone for a moment. To remove someone, delete their entry an
 
 `players_view` also opens the **Teams** and **Clans** pages. A clan shows what its members see in the game: message of the day, roles, notes, score and log. Its chat needs `chat_view` too.
 
-The **Entities** page lists everything in the world, on a map with `map_view`. Pick Rust's `Bundles` folder there to see the real models in 3D, and change or remove it under **Settings**. On an older Carbon the page can only search, with 200 results at most.
+The **Entities** page lists everything in the world, on a map with `map_view`. Pick the folder Rust is installed in there to see the real models in 3D (Steam's client and Ferrite clients both work), and change or remove it under **Settings**. On an older Carbon the page can only search, with 200 results at most.
 
 `players_ip` shows the addresses of your players. Give it only to people who need them.
 

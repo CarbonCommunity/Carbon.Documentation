@@ -1,12 +1,10 @@
-import { AssetDatabase, type AssetKey, assetKey } from './unity/asset-database'
-import { decodeMaterial, type MaterialData } from './unity/material'
-import { decodeMesh, type MeshData } from './unity/mesh'
-import type { ObjectInfo, SerializedFile } from './unity/serialized-file'
+import type { AssetFile, AssetObject, AssetSource } from './asset-source'
+import { type AssetKey, assetKey } from './unity/asset-database'
+import type { ClipData } from './unity/clip'
+import type { MaterialData } from './unity/material'
+import type { MeshData } from './unity/mesh'
 import { extractHierarchy, sceneRoots, type TemplateData } from './unity/scene-extract'
-import type { ByteSource } from './unity/source'
-import { decodeTexture, type TextureData } from './unity/texture'
-
-const CLASS_ASSETBUNDLE = 142
+import type { TextureData } from './unity/texture'
 
 /** Level scene roots that the viewer draws itself (terrain, water, sky) or that hold no visuals. */
 const LEVEL_SKIP_ROOTS = new Set(['Main Camera', 'Sky Dome', 'Ocean', 'Water System', 'Terrain', 'Spawn Points', 'Game Setup', 'World Setup', 'Water Bodies'])
@@ -68,87 +66,32 @@ export interface ProceduralAssets {
 }
 
 const CLASS_MONOBEHAVIOUR = 114
-const PROCEDURAL_SCENE = 'BuildPlayer-Procedural Map'
 
 /**
- * Everything the map viewer asks of the Rust client's bundles, on top of the raw Unity readers:
+ * Everything the map viewer asks of the Rust client's files, whichever engine they are made for:
  * prefab → template, level scene → template, and mesh / material / texture decoding by key.
  */
-export class AssetLibrary {
-  private manifest = new Map<string, string>()
-  /** File name → source prefab paths under assets/content (entity visuals live there). */
-  private readonly sourceByName = new Map<string, string[]>()
-  private readonly roots = new Map<string, Promise<Map<string, ObjectInfo> | null>>()
-  private readonly containers = new Map<string, Promise<Map<string, AssetKey[]>>>()
-  private guidPaths: Promise<Map<string, string>> | null = null
+export abstract class AssetLibrary {
+  abstract readonly db: AssetSource
+  abstract readonly info: LibraryInfo
   private readonly templates = new Map<string, Promise<TemplateData | null>>()
 
-  private constructor(readonly db: AssetDatabase) {}
-
-  static async open(sources: ByteSource[], onProgress?: (done: number, total: number) => void): Promise<AssetLibrary> {
-    const library = new AssetLibrary(await AssetDatabase.open(sources, onProgress))
-    const manifestText = await library.db.readText('AssetSceneManifest.json')
-    if (manifestText) {
-      const manifest = JSON.parse(manifestText) as { Scenes?: { Name: string; IncludedAssets: string[] }[] }
-      for (const scene of manifest.Scenes ?? []) {
-        for (const asset of scene.IncludedAssets ?? []) {
-          const lower = asset.toLowerCase()
-          library.manifest.set(lower, scene.Name)
-          if (lower.startsWith('assets/content/')) {
-            const name = lower.slice(lower.lastIndexOf('/') + 1)
-            const list = library.sourceByName.get(name)
-            if (list) {
-              list.push(lower)
-            } else {
-              library.sourceByName.set(name, [lower])
-            }
-          }
-        }
-      }
-    }
-    return library
-  }
-
-  get info(): LibraryInfo {
-    return { ...this.db.stats, hasManifest: this.manifest.size > 0, prefabCount: this.manifest.size }
-  }
-
-  private sceneRootsOf(sceneNode: string): Promise<Map<string, ObjectInfo> | null> {
-    let pending = this.roots.get(sceneNode)
-    if (!pending) {
-      pending = (async () => {
-        const file = await this.db.getFile(sceneNode)
-        if (!file) {
-          return null
-        }
-        const roots = await sceneRoots(file)
-        const lower = new Map<string, ObjectInfo>()
-        for (const [name, info] of roots) {
-          lower.set(name.toLowerCase(), info)
-        }
-        return lower
-      })()
-      this.roots.set(sceneNode, pending)
-    }
-    return pending
-  }
-
-  /** Rust's GameManifest GUID → prefab path table, for GameObjectRef fields. */
-  private guidMap(): Promise<Map<string, string>> {
-    this.guidPaths ??= (async () => {
-      const out = new Map<string, string>()
-      const key = await this.containerAsset('shared/content.bundle', 'assets/manifest.asset')
-      const resolved = key ? await this.db.resolveKey(key) : null
-      if (resolved) {
-        const manifest = await resolved.file.read(resolved.info)
-        for (const entry of manifest.guidPaths ?? []) {
-          out.set(entry.guid, String(entry.name).toLowerCase())
-        }
-      }
-      return out
-    })().catch(() => new Map())
-    return this.guidPaths
-  }
+  /** The root Transform of a prefab and the file it is stored in. */
+  abstract prefabRoot(path: string): Promise<{ file: AssetFile; root: AssetObject } | null>
+  abstract mesh(key: AssetKey): Promise<MeshData | null>
+  abstract material(key: AssetKey): Promise<MaterialData | null>
+  abstract texture(key: AssetKey, maxSize: number): Promise<TextureData | null>
+  /** "Assets/…/x.asset" → key. Only Unity needs to be told which bundle holds it. */
+  abstract containerAsset(bundleName: string, assetPath: string): Promise<AssetKey | null>
+  /** The GameObjects of the game's items, and maybe other assets among them. */
+  abstract itemAssets(): Promise<AssetKey[]>
+  /** The clips of these names in an animation file, by name. */
+  abstract clips(path: string, names: string[]): Promise<Map<string, ClipData>>
+  protected abstract levelFile(name: string): Promise<AssetFile | null>
+  /** The prefab a GameObjectRef leads to. `from` is the prefab that has it. */
+  protected abstract prefabOfGuid(guid: string, from: string): Promise<string | undefined>
+  /** The files with the procedural map's mesh generators and with its FoliageSpawn components. */
+  protected abstract proceduralFiles(): Promise<{ scene: AssetFile | null; foliage: AssetFile | null }>
 
   /**
    * A prefab's render items, relative to its root, with GUID-referenced visual prefabs merged in.
@@ -170,13 +113,12 @@ export class AssetLibrary {
     if (!template || template.refs.length === 0 || depth >= 2) {
       return template
     }
-    const guids = await this.guidMap()
     const items = [...template.items]
     const colliders = [...template.colliders]
     // Each extraction numbers its LOD chains from 0: move nested ones past what is already here.
     let chainBase = items.reduce((m, i) => Math.max(m, i.lodChain ?? -1), -1) + 1
     for (const ref of template.refs) {
-      const path = guids.get(ref.guid) ?? this.sourcePrefabFor(lower)
+      const path = await this.prefabOfGuid(ref.guid, lower)
       const nested = path && path !== lower ? await this.prefab(path, withSkinned, depth + 1) : null
       if (!nested) {
         continue
@@ -200,113 +142,19 @@ export class AssetLibrary {
     return { name: template.name, items, refs: [], colliders }
   }
 
-  /**
-   * The client's GameManifest only lists some GUIDs; entity prefabs (".../v3_temp_forest/american_beech_a.prefab")
-   * share their file name with the visual prefab under assets/content, which is the fallback.
-   */
-  private sourcePrefabFor(lower: string): string | undefined {
-    const name = lower.slice(lower.lastIndexOf('/') + 1)
-    return this.sourceByName.get(name)?.[0] ?? this.sourceByName.get(name.replace(/_entity\.prefab$/, '.prefab'))?.[0]
-  }
-
   private async extractPrefab(lower: string, withSkinned: boolean): Promise<TemplateData | null> {
     const found = await this.prefabRoot(lower)
     return found ? extractHierarchy(this.db, found.file, [found.root], lower, { keepRootTransform: false, withSkinned }) : null
   }
 
-  /** The root Transform of a prefab and the scene file it is stored in. */
-  async prefabRoot(path: string): Promise<{ file: SerializedFile; root: ObjectInfo } | null> {
-    const lower = path.toLowerCase()
-    const scene = this.manifest.get(lower)
-    if (!scene) {
-      return null
-    }
-    const sceneNode = `BuildPlayer-${scene}`
-    const root = (await this.sceneRootsOf(sceneNode))?.get(lower)
-    const file = root && (await this.db.getFile(sceneNode))
-    return root && file ? { file, root } : null
-  }
-
   /** A hand-built level (e.g. a test island), already in world space. */
   async level(name: string): Promise<TemplateData | null> {
-    const sceneNode = `BuildPlayer-${name}`
-    const file = await this.db.getFile(sceneNode)
+    const file = await this.levelFile(name)
     if (!file) {
       return null
     }
     const roots = await sceneRoots(file)
     return extractHierarchy(this.db, file, [...roots.values()], name, { keepRootTransform: true, skipRootNames: LEVEL_SKIP_ROOTS })
-  }
-
-  async mesh(key: AssetKey): Promise<MeshData | null> {
-    const resolved = await this.db.resolveKey(key)
-    return resolved ? decodeMesh(await resolved.file.read(resolved.info), this.db) : null
-  }
-
-  async material(key: AssetKey): Promise<MaterialData | null> {
-    const resolved = await this.db.resolveKey(key)
-    if (!resolved) {
-      return null
-    }
-    return decodeMaterial(await resolved.file.read(resolved.info), resolved.file, this.db, (file, pptr) => this.db.shaderName(file, pptr))
-  }
-
-  async texture(key: AssetKey, maxSize: number): Promise<TextureData | null> {
-    const resolved = await this.db.resolveKey(key)
-    return resolved ? decodeTexture(await resolved.file.read(resolved.info), this.db, maxSize) : null
-  }
-
-  /** "Assets/…/x.asset" → key, through the AssetBundle container of the bundle that holds it. */
-  async containerAsset(bundleName: string, assetPath: string): Promise<AssetKey | null> {
-    return (await this.container(bundleName)).get(assetPath.toLowerCase())?.at(-1) ?? null
-  }
-
-  /** Every asset path of a bundle and what it leads to: a model file holds many assets. */
-  container(bundleName: string): Promise<Map<string, AssetKey[]>> {
-    let pending = this.containers.get(bundleName)
-    if (!pending) {
-      pending = this.readContainer(bundleName)
-      this.containers.set(bundleName, pending)
-    }
-    return pending
-  }
-
-  private async readContainer(bundleName: string): Promise<Map<string, AssetKey[]>> {
-    const out = new Map<string, AssetKey[]>()
-    const wanted = bundleName.toLowerCase().replace(/\\/g, '/')
-    const bundle = this.db.bundles.find((b) => {
-      const name = b.source.name.toLowerCase()
-      return name === wanted || name.endsWith('/' + wanted) || wanted.endsWith('/' + name)
-    })
-    if (!bundle) {
-      return out
-    }
-    for (const node of bundle.nodes) {
-      if ((node.flags & 4) === 0) {
-        continue
-      }
-      const file = await this.db.getFile(node.path)
-      if (!file) {
-        continue
-      }
-      for (const info of file.objectsOfClass(CLASS_ASSETBUNDLE)) {
-        const ab = await file.read(info)
-        for (const entry of ab.m_Container ?? []) {
-          const resolved = await this.db.resolve(file, entry.second?.asset)
-          if (resolved) {
-            const path = String(entry.first).toLowerCase()
-            const key = assetKey(resolved.file, resolved.info.pathID)
-            const keys = out.get(path)
-            if (keys) {
-              keys.push(key)
-            } else {
-              out.set(path, [key])
-            }
-          }
-        }
-      }
-    }
-    return out
   }
 
   /** The procedural map scene's road / rail mesh generators, foliage grid and foliage placements. */
@@ -319,12 +167,12 @@ export class AssetLibrary {
 
   private async readProcedural(): Promise<ProceduralAssets> {
     const out: ProceduralAssets = { roads: null, rails: null, foliage: [], foliageCellSize: 20 }
-    const key = async (file: SerializedFile, pptr: any) => {
+    const key = async (file: AssetFile, pptr: any) => {
       const resolved = await this.db.resolve(file, pptr)
       return resolved ? assetKey(resolved.file, resolved.info.pathID) : null
     }
-    const keys = async (file: SerializedFile, list: any[] | undefined) => (await Promise.all((list ?? []).map((p) => key(file, p)))).filter((k): k is string => !!k)
-    const scene = await this.db.getFile(PROCEDURAL_SCENE)
+    const keys = async (file: AssetFile, list: any[] | undefined) => (await Promise.all((list ?? []).map((p) => key(file, p)))).filter((k): k is string => !!k)
+    const { scene, foliage } = await this.proceduralFiles()
     if (scene) {
       for (const info of scene.objectsOfClass(CLASS_MONOBEHAVIOUR)) {
         const script = await this.db.scriptName(scene, info)
@@ -344,14 +192,13 @@ export class AssetLibrary {
         }
       }
     }
-    const shared = await this.db.getFile(`${PROCEDURAL_SCENE}.sharedAssets`)
-    if (shared) {
-      for (const info of shared.objectsOfClass(CLASS_MONOBEHAVIOUR)) {
-        if ((await this.db.scriptName(shared, info)) !== 'FoliageSpawn') {
+    if (foliage) {
+      for (const info of foliage.objectsOfClass(CLASS_MONOBEHAVIOUR)) {
+        if ((await this.db.scriptName(foliage, info)) !== 'FoliageSpawn') {
           continue
         }
-        const spawn = await shared.read(info)
-        const resolved = await this.db.resolve(shared, spawn.Placement)
+        const spawn = await foliage.read(info)
+        const resolved = await this.db.resolve(foliage, spawn.Placement)
         if (!resolved) {
           continue
         }
@@ -415,4 +262,4 @@ function transformPoint(m: number[], p: [number, number, number]): [number, numb
   return [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]]
 }
 
-export type { MaterialData, MeshData, TemplateData, TextureData, SerializedFile }
+export type { MaterialData, MeshData, TemplateData, TextureData }

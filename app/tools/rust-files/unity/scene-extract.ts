@@ -1,5 +1,6 @@
-import { type AssetDatabase, type AssetKey, assetKey } from './asset-database'
-import type { ObjectInfo, PPtr, SerializedFile } from './serialized-file'
+import type { AssetFile, AssetObject, AssetSource } from '../asset-source'
+import { type AssetKey, assetKey } from './asset-database'
+import type { PPtr } from './serialized-file'
 
 /** One drawable: a mesh + materials at a transform, visible for a camera-distance band. */
 export interface RenderItem {
@@ -153,7 +154,8 @@ interface NodeInfo {
   biomeCenter: [number, number, number]
   meshFilter: PPtr | null
   renderer: { pathID: bigint; data: any; isSkinned: boolean } | null
-  meshLOD: { distance: number; mesh: PPtr }[] | null
+  /** Without materials of its own a level has the renderer's. */
+  meshLOD: { distance: number; mesh: PPtr; materials?: PPtr[] }[] | null
   cullDistance: number
   isDecal: boolean
   isImpostor: boolean
@@ -193,7 +195,7 @@ export interface ExtractOptions {
  * Walks a GameObject hierarchy in a scene file and produces render items, resolving Rust's own LOD
  * components (RendererLOD, MeshLOD, TreeLOD, MeshCull), Unity LODGroups and BiomeVisuals variants.
  */
-export async function extractHierarchy(db: AssetDatabase, file: SerializedFile, roots: ObjectInfo[], name: string, options: ExtractOptions): Promise<TemplateData> {
+export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: AssetObject[], name: string, options: ExtractOptions): Promise<TemplateData> {
   const nodes: NodeInfo[] = []
   const rendererRanges = new Map<bigint, LodRange>()
   const biomeVariants = new Map<bigint, { biome: number; center: [number, number, number] }>()
@@ -216,7 +218,7 @@ export async function extractHierarchy(db: AssetDatabase, file: SerializedFile, 
     return info ? { info, data: await file.read(info) } : null
   }
 
-  const visit = async (transformInfo: ObjectInfo, parent: Mat4, biome: number, biomeCenter: [number, number, number], isRoot: boolean, dormant: boolean) => {
+  const visit = async (transformInfo: AssetObject, parent: Mat4, biome: number, biomeCenter: [number, number, number], isRoot: boolean, dormant: boolean) => {
     if (transformInfo.classID === CLASS_RECTTRANSFORM) {
       return // UI
     }
@@ -324,6 +326,11 @@ export async function extractHierarchy(db: AssetDatabase, file: SerializedFile, 
             case 'TreeLOD':
             case 'MeshTreeLOD': {
               const mb = await file.read(info)
+              // Folded into one object: the levels have no renderers, but a mesh and materials for this one.
+              if ((mb.States ?? []).some((state: any) => isFolded(file, state))) {
+                node.meshLOD = mb.States.map((state: any) => ({ distance: state.distance, mesh: state.stateMesh, materials: state.stateMaterials }))
+                break
+              }
               applyStates(mb.States ?? [], (state) => state.renderer, rendererRanges, position, nextGroup++)
               const switched: bigint[] = []
               for (const state of mb.States ?? []) {
@@ -491,14 +498,18 @@ export async function extractHierarchy(db: AssetDatabase, file: SerializedFile, 
     if (!renderer.data.m_Enabled && !range) {
       continue
     }
-    const materials: (AssetKey | null)[] = []
-    for (const m of renderer.data.m_Materials ?? []) {
-      // DeferredMeshDecal renderers are meshes laid on the surface below (monument roads and paving,
-      // oil rig deck markings), often mixed with ordinary submeshes: MaterialFactory draws their decal
-      // submeshes as depth-offset overlays. Dropping them loses the roads, which only the far LOD bakes in.
-      const resolved = await db.resolve(file, m)
-      materials.push(resolved ? assetKey(resolved.file, resolved.info.pathID) : null)
+    const materialsOf = async (pointers: PPtr[] | undefined) => {
+      const keys: (AssetKey | null)[] = []
+      for (const m of pointers ?? []) {
+        const resolved = await db.resolve(file, m)
+        keys.push(resolved ? assetKey(resolved.file, resolved.info.pathID) : null)
+      }
+      return keys
     }
+    // DeferredMeshDecal renderers are meshes laid on the surface below (monument roads and paving,
+    // oil rig deck markings), often mixed with ordinary submeshes: MaterialFactory draws their decal
+    // submeshes as depth-offset overlays. Dropping them loses the roads, which only the far LOD bakes in.
+    const materials = await materialsOf(renderer.data.m_Materials)
     if (materials.every((m) => m === null)) {
       continue
     }
@@ -526,7 +537,8 @@ export async function extractHierarchy(db: AssetDatabase, file: SerializedFile, 
           continue
         }
         const max = Math.min(i + 1 < states.length ? states[i + 1].distance : Infinity, node.cullDistance)
-        items.push({ ...base, mesh: assetKey(resolved.file, resolved.info.pathID), lodMin: states[i].distance, lodMax: max, lodLevel: i, lodChain: chain, lodCenter: position })
+        const own = await materialsOf(states[i].materials)
+        items.push({ ...base, ...(own.length ? { materials: own } : {}), mesh: assetKey(resolved.file, resolved.info.pathID), lodMin: states[i].distance, lodMax: max, lodLevel: i, lodChain: chain, lodCenter: position })
       }
       if (hlod) {
         for (let i = itemsBefore; i < items.length; i++) {
@@ -585,6 +597,12 @@ export async function extractHierarchy(db: AssetDatabase, file: SerializedFile, 
   return { name, items, refs, colliders }
 }
 
+const isSet = (pptr: PPtr | null | undefined): pptr is PPtr => !!pptr && pptr.m_PathID !== 0n
+
+function isFolded(file: AssetFile, state: any) {
+  return isSet(state.stateMesh) && !(isSet(state.renderer) && file.getObject(state.renderer.m_PathID))
+}
+
 function applyStates(states: any[], rendererOf: (state: any) => PPtr | undefined, ranges: Map<bigint, LodRange>, center: [number, number, number], group: number) {
   const sorted = [...states].sort((a, b) => a.distance - b.distance)
   for (let i = 0; i < sorted.length; i++) {
@@ -607,9 +625,9 @@ function applyStates(states: any[], rendererOf: (state: any) => PPtr | undefined
 const CLASS_SCENEROOTS = 1660057539
 
 /** Root Transforms of a scene file, keyed by their GameObject's name. */
-export async function sceneRoots(file: SerializedFile): Promise<Map<string, ObjectInfo>> {
-  const roots = new Map<string, ObjectInfo>()
-  const add = async (transformInfo: ObjectInfo) => {
+export async function sceneRoots(file: AssetFile): Promise<Map<string, AssetObject>> {
+  const roots = new Map<string, AssetObject>()
+  const add = async (transformInfo: AssetObject) => {
     const transform = await file.readUntil(transformInfo, 'm_GameObject')
     const goInfo = file.getObject(transform.m_GameObject.m_PathID)
     if (goInfo) {

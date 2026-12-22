@@ -1,6 +1,8 @@
 /// <reference lib="webworker" />
 import { FigureReader } from './figure'
-import { AssetLibrary } from './library'
+import { storeOf } from './content-store'
+import type { AssetLibrary } from './library'
+import { openLibrary } from './open-library'
 import type { AssetMessage, AssetReply } from './protocol'
 import { BlobSource } from './unity/source'
 import { type MeshData, packColors } from './unity/mesh'
@@ -68,12 +70,12 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
   const transfer: Transferable[] = []
   if (message.type === 'open') {
     const sources = message.files.map((f) => new BlobSource(f.path, f.file))
-    library = await AssetLibrary.open(sources, (done, total) => reply({ id: message.id, kind: 'progress', done, total }))
+    library = await openLibrary(sources, storeOf(message.store), (done, total) => reply({ id: message.id, kind: 'progress', done, total }))
     figures = null
     return { result: library.info, transfer }
   }
   if (!library) {
-    throw new Error('No Bundles folder is open')
+    throw new Error('No game folder is open')
   }
   switch (message.type) {
     case 'prefab':

@@ -22,9 +22,9 @@ const { folder, library, forget } = files
       <FolderPicker :files="files"><button type="button" class="button small quiet" @click="forget"><X :size="15" /> Remove</button></FolderPicker>
     </template>
     <template v-else-if="!step">
-      <p>Have Rust on this computer? Pick its <code>Bundles</code> folder to see buildings, rocks, trees and real ground. The files are read here and never uploaded.</p>
+      <p>Have Rust on this computer? Pick the folder it’s installed in to see buildings, rocks, trees and real ground. The files are read here and never uploaded.</p>
       <FolderPicker :files="files" />
-      <p class="where">Steam › steamapps › common › Rust › Bundles</p>
+      <p class="where">Steam › steamapps › common › Rust, or a Ferrite client’s folder</p>
     </template>
     <p v-else>Reading {{ folder }}</p>
     <p v-if="error" class="problem" role="alert">{{ error }}</p>
