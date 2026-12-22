@@ -44,7 +44,7 @@ public partial class Run
 		Console.WriteLine($"Carbon {run._compiler.CarbonProtocol} on {(server.IsFerrite ? "Ferrite" : "Unity")}, {server.Managed}\n");
 
 		var pages = Directory.GetFiles(Path.Combine(root, "site"), "*.md", SearchOption.AllDirectories)
-			.Where(x => !x.Contains(".vitepress") && !x.Contains("node_modules"))
+			.Where(x => !x.Contains("node_modules"))
 			.Where(x => filters.Length == 0 || filters.Any(filter => x.Replace('\\', '/').Contains(filter.Replace('\\', '/'))))
 			.Order(StringComparer.Ordinal);
 

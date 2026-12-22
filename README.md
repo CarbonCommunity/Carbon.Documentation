@@ -6,24 +6,30 @@ The website and documentation of [Carbon](https://github.com/CarbonCommunity/Car
 npm install
 npm run dev      # http://localhost:5173
 npm run check    # types
-npm run build    # site/.vitepress/dist
+npm run build    # .output
+npm run preview  # the build in a local Cloudflare Worker, http://localhost:4173
 ```
+
+It runs on [Nuxt](https://nuxt.com). `npm run host` is `dev` for other devices in your network. Both take the next free port when 5173 is in use, and say which.
 
 ## Where things are
 
 | Folder | What is in it |
 | --- | --- |
 | `site/` | The pages, in Markdown. The folder is the URL. |
-| `site/.vitepress/theme/shell` | Top bar, sidebar, search and page layouts |
-| `site/.vitepress/theme/content` | Components for pages. Each one works in any Markdown file by its file name. |
-| `site/.vitepress/theme/reference` | Pages made from data: modules, API, hooks, commands |
-| `site/.vitepress/theme/tools` | Control Panel, Layout Designer, Profiler and the others |
-| `site/.vitepress/theme/nav.ts` | Sidebars, menus and which pages belong together |
-| `site/.vitepress/redirects.ts` | Old addresses and where they lead |
+| `app/shell` | Top bar, sidebar, search and page layouts |
+| `app/content` | Components for pages. Each one works in any Markdown file by its file name. |
+| `app/reference` | Pages made from data: modules, API, hooks, commands |
+| `app/tools` | Control Panel, Layout Designer, Profiler and the others |
+| `app/nav.ts` | Sidebars, menus and which pages belong together |
+| `app/styles` | Colors, sizes and what all pages share |
+| `build/` | Turns the Markdown into pages, and makes the search, redirects, feed and sitemap |
+| `build/redirects.ts` | Old addresses and where they lead |
+| `server/` | Code that runs on the server. So far only the data of API and module pages while you develop. |
 | `data/` | What the pages are made from. Written by the two scripts below, never by hand. |
 | `generator/` | Plugin that runs on a Rust server and writes the public metadata at api.carbonmod.gg |
 | `examples/` | Compiles every C# example on the site against a real server |
-| `site/.vitepress/theme/three` | The Carbon 3.0 page. Its text and code start in `site/carbon-3.md`. |
+| `app/three` | The Carbon 3.0 page. Its text and code start in `site/carbon-3.md`. |
 | `relay/` | Cloudflare Worker that connects the Control Panel to servers without an open port. Has its own README. |
 | `sync/` | Reads modules, commands, config, events and the API out of Carbon's source |
 
@@ -74,6 +80,29 @@ Start the server with `carbon.sh`.
 | `<CarbonFolder />` | What's in the `carbon` folder |
 | `<TroubleFinder />` | Finds the entry for a pasted console line. Reads the `###` headings around it. |
 
+Components from `app/content` need no import. Code marks lines with `cs{3,5-7}` and `// [!code highlight]`, and a group of tabs is `::: code-group`.
+
+The build fails when a link on a page leads nowhere.
+
+## Tailwind
+
+Tailwind 4 is there for new parts, next to the styles in `app/styles`. Its classes start with `tw:` so they never meet a class of ours, as in `tw:flex tw:mt-4 tw:text-ember`. Colors, fonts and corners come from `app/styles/tokens.css`. Existing components keep their own styles.
+
+## Hosting
+
+`npm run build` writes two things:
+
+| Folder | What is in it |
+| --- | --- |
+| `.output/public` | The whole site as files. Every page is made in advance, so any host for files can serve it. |
+| `.output/server` | A Cloudflare Worker with its `wrangler.json`. It serves those files and is the place for accounts and an API later. |
+
+GitHub Pages still hosts the site. The workflow uploads `.output/public` instead of `site/.vitepress/dist`, and nothing else changes there. GitHub Pages never runs the Worker, so anything in `server/` that isn't made in advance only works after a move to Cloudflare.
+
+For that move, `npx wrangler deploy -c .output/server/wrangler.json` publishes the build as the Worker `carbonmod-site`. The domain then has to point to it. The relay is a Worker of its own and stays as it is.
+
+Pages about Carbon's code live under `/api/`, so an API for accounts needs another address, such as `/_api/`.
+
 ## Checking the examples
 
 Point it at a Rust server with Carbon 3.0 in it. It compiles every `cs` block for Carbon and for Vanilla and lists the ones that fail:
@@ -86,7 +115,7 @@ A comment above a block says what the code alone doesn't. `examples/Blocks.cs` l
 
 ## Pictures behind pages and panels
 
-Every page has a blurred picture from Rust at the top, and its panels show the same one faintly. `site/.vitepress/theme/lib/scenes.ts` says which page gets which. A page that isn't listed uses the picture of its folder.
+Every page has a blurred picture from Rust at the top, and its panels show the same one faintly. `app/lib/scenes.ts` says which page gets which. A page that isn't listed uses the picture of its folder.
 
 - New panels use `background: var(--panel)` and `box-shadow: var(--lift)`.
 - `scene-link` is a link with a picture of where it leads, `scene-band` a picture behind a whole section. Both are in `styles/depth.css`.

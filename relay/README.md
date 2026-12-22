@@ -18,7 +18,7 @@ It doesn’t protect against a changed panel page. Whoever controls carbonmod.gg
 | --- | --- |
 | Relay | `src/room.ts`, which also describes the frames |
 | Server | `Components/BridgeRelay.cs` in the Carbon repository |
-| Panel | `site/.vitepress/theme/tools/server/relay.ts` |
+| Panel | `app/tools/server/relay.ts` |
 
 All three have to agree. A change that breaks older servers needs a new version byte at the start of the panel’s first message.
 

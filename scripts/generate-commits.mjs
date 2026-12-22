@@ -8,9 +8,9 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const cache = join(root, 'site/.vitepress/cache/commit-repos')
+const cache = join(root, 'node_modules/.cache/commit-repos')
 const output = join(root, 'site/public/data/commits.json')
-const repositories = JSON.parse(await readFile(join(root, 'site/.vitepress/theme/reference/commits/repositories.json'), 'utf8'))
+const repositories = JSON.parse(await readFile(join(root, 'app/reference/commits/repositories.json'), 'utf8'))
 
 const OWNER = 'CarbonCommunity'
 const MAX_BODY = 2000
