@@ -6,7 +6,7 @@ import { usePanel, usePoll } from '../panel'
 import { messageOf } from '../toasts'
 import Notice from '../ui/Notice.vue'
 import VirtualList from '../ui/VirtualList.vue'
-import PlayerPanel from './PlayerPanel.vue'
+import PlayerWindow from './PlayerWindow.vue'
 
 const SORTS = {
   time: ['Longest here', (a: Player, b: Player) => b.connectedSeconds - a.connectedSeconds],
@@ -82,7 +82,7 @@ const shown = computed(() => {
     <Notice v-else-if="search.trim()" title="Nobody matches" :text="`Searched ${plural(everyone.length, 'player')} by name and Steam ID. Someone who isn’t on the map anymore isn’t in here.`" />
     <Notice v-else :title="isSleeping ? 'Nobody is sleeping' : 'Nobody is online'" text="The list updates by itself." />
 
-    <PlayerPanel v-if="picked" :key="picked.steamId" :player="picked" :everyone="everyone" @close="pick('')" />
+    <PlayerWindow v-if="picked" :key="picked.steamId" :player="picked" :everyone="everyone" @close="pick('')" />
   </div>
 </template>
 

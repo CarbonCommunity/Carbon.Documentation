@@ -1,14 +1,16 @@
 /// <reference lib="webworker" />
+import { FigureReader } from './figure'
 import { AssetLibrary } from './library'
 import type { AssetMessage, AssetReply } from './protocol'
-import { BlobSource } from '../unity/source'
-import { type MeshData, packColors } from '../unity/mesh'
-import { expandToRgba, type TextureData } from '../unity/texture'
-import { mergeStatic, mergeTransferables } from '../render/static-merge'
+import { BlobSource } from './unity/source'
+import { type MeshData, packColors } from './unity/mesh'
+import { expandToRgba, type TextureData } from './unity/texture'
+import { mergeStatic, mergeTransferables } from './render/static-merge'
 
 declare const self: DedicatedWorkerGlobalScope
 
 let library: AssetLibrary | null = null
+let figures: FigureReader | null = null
 
 /** Typed arrays that view a bigger buffer (e.g. a preloaded file) are copied, so transferring never detaches shared data. */
 function owned<T extends ArrayBufferView>(array: T): T {
@@ -36,6 +38,12 @@ function prepareMesh(mesh: MeshData | null, transfer: Transferable[]) {
       transfer.push(own.buffer as ArrayBuffer)
     }
   }
+  if (mesh.skin) {
+    transfer.push(mesh.skin.bindPoses.buffer as ArrayBuffer, mesh.skin.indices.buffer as ArrayBuffer, mesh.skin.weights.buffer as ArrayBuffer)
+    if (mesh.skin.uv2) {
+      transfer.push(mesh.skin.uv2.buffer as ArrayBuffer)
+    }
+  }
 }
 
 function prepareTexture(texture: TextureData | null, transfer: Transferable[]) {
@@ -61,6 +69,7 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
   if (message.type === 'open') {
     const sources = message.files.map((f) => new BlobSource(f.path, f.file))
     library = await AssetLibrary.open(sources, (done, total) => reply({ id: message.id, kind: 'progress', done, total }))
+    figures = null
     return { result: library.info, transfer }
   }
   if (!library) {
@@ -91,6 +100,9 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
     }
     case 'procedural':
       return { result: await library.procedural(), transfer }
+    case 'figure':
+      figures ??= new FigureReader(library)
+      return { result: await figures.read(message.request), transfer }
     case 'merge': {
       // Monument content is decoded and baked here, so its meshes never pass through the render thread.
       const { meshKeys, ...rest } = message.request

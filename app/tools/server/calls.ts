@@ -12,7 +12,7 @@ const strings = (reader: Reader) => list(reader, (r) => r.string())
 
 // ---------- Account ----------
 
-/** The order they arrive in. */
+/** The order they arrive in. Older servers send fewer, so new ones go last. */
 export const PERMISSIONS = [
   'console_view',
   'console_input',
@@ -35,13 +35,15 @@ export const PERMISSIONS = [
   'map_terrain',
   'map_data',
   'draw_ui',
+  'content_view',
+  'content_edit',
 ] as const
 
 export type Permission = (typeof PERMISSIONS)[number]
 export type AccountPermissions = Record<Permission, boolean>
 
 export const accountPermissions = (server: ServerConnection) =>
-  server.call('AccountPermissions', (r) => Object.fromEntries(PERMISSIONS.map((name) => [name, r.bool()])) as AccountPermissions)
+  server.call('AccountPermissions', (r) => Object.fromEntries(PERMISSIONS.map((name) => [name, r.remaining > 0 && r.bool()])) as AccountPermissions)
 
 // ---------- Server ----------
 
@@ -207,6 +209,27 @@ export interface Item {
   /** 0 to 1. */
   conditionLeft: number
   hasCondition: boolean
+  /** Missing when the server runs a Carbon that doesn't send it. */
+  details?: ItemDetails
+}
+
+export interface ItemDetails {
+  id: string
+  /** 0 for none. */
+  skin: string
+  /** The name it was given. */
+  name: string
+  /** What is written on it. */
+  text: string
+  /** The short name of what a blueprint teaches. */
+  blueprint: string
+  ammo: { loaded: number; capacity: number; shortName: string } | null
+  /** Attachments, water and the like. */
+  contents: Item[]
+  /** Who made or found it, and how many. */
+  ownership: { name: string; reason: string; amount: number }[]
+  /** The net ID of its photo, painting or recording. 0 for none. */
+  content: string
 }
 
 const readItem = (r: Reader): Item => ({
@@ -220,29 +243,81 @@ const readItem = (r: Reader): Item => ({
   hasCondition: r.bool(),
 })
 
+const readItemDetails = (r: Reader): ItemDetails => ({
+  id: id(r),
+  skin: id(r),
+  name: r.string(),
+  text: r.string(),
+  blueprint: r.string(),
+  ammo: r.bool() ? { loaded: r.int32(), capacity: r.int32(), shortName: r.string() } : null,
+  contents: list(r, readItem),
+  ownership: list(r, (x) => ({ name: x.string(), reason: x.string(), amount: x.int32() })),
+  content: id(r),
+})
+
+/** They come after the items, one for each. */
+function addDetails(r: Reader, items: Item[]) {
+  for (const item of items) item.details = readItemDetails(r)
+}
+
 export interface Inventory {
   /** The belt slot in hand, -1 for none. */
   activeSlot: number
   main: Item[]
   belt: Item[]
   wear: Item[]
-  looting: { panel: string; items: Item[] } | null
+  looting: { panel: string; items: Item[]; netId?: string; capacity?: number } | null
+  /** What is in the backpack they wear, null without one. Missing when the server runs a Carbon that doesn't send it. */
+  backpack?: { capacity: number; items: Item[] } | null
 }
 
 export const inventory = (server: ServerConnection, steamId: string) =>
   server.call(
     'SendPlayerInventory',
-    (r): Inventory => ({
-      activeSlot: r.int32(),
-      main: list(r, readItem),
-      belt: list(r, readItem),
-      wear: list(r, readItem),
-      looting: r.bool() ? { panel: r.string(), items: list(r, readItem) } : null,
-    }),
+    (r): Inventory => {
+      const inventory: Inventory = {
+        activeSlot: r.int32(),
+        main: list(r, readItem),
+        belt: list(r, readItem),
+        wear: list(r, readItem),
+        looting: r.bool() ? { panel: r.string(), items: list(r, readItem) } : null,
+      }
+      // Older servers stop here.
+      if (r.remaining === 0) return inventory
+      const { main, belt, wear, looting } = inventory
+      const backpack = r.bool() ? { capacity: r.int32(), items: list(r, readItem) } : null
+      for (const items of [main, belt, wear]) addDetails(r, items)
+      if (looting) {
+        addDetails(r, looting.items)
+        looting.netId = id(r)
+        looting.capacity = r.int32()
+      }
+      if (backpack) addDetails(r, backpack.items)
+      return { ...inventory, backpack }
+    },
     (w) => w.uint64(BigInt(steamId))
   )
 
-export const CONTAINERS = { main: 0, belt: 1, wear: 2, drop: 10, delete: 11 } as const
+export interface ItemContainer {
+  capacity: number
+  items: Item[]
+}
+
+/** What is in a box, a corpse or a dropped bag. Older servers never answer. */
+export const entityContainers = (server: ServerConnection, netId: string) =>
+  server.call(
+    'EntityContainers',
+    (r) =>
+      list(r, (x): ItemContainer => {
+        const container = { capacity: x.int32(), items: list(x, readItem) }
+        addDetails(x, container.items)
+        return container
+      }),
+    (w) => w.uint64(BigInt(netId)),
+    4000
+  )
+
+export const CONTAINERS = { main: 0, belt: 1, wear: 2, backpack: 3, drop: 10, delete: 11 } as const
 export type Container = keyof typeof CONTAINERS
 
 export interface Slot {
@@ -258,6 +333,82 @@ export const moveItem = (server: ServerConnection, steamId: string, from: Slot, 
     w.int32(CONTAINERS[to.container])
     w.int32(to.position)
   })
+
+// ---------- What players made ----------
+
+/** The order the game numbers them in. */
+export const CONTENT_KINDS = ['photo', 'sign', 'recording', 'sculpture', 'firework', 'shop'] as const
+export type ContentKind = (typeof CONTENT_KINDS)[number]
+
+export interface Content {
+  netId: string
+  kind: ContentKind
+  shortName: string
+  /** Steam ID of who placed it, 0 for nobody. */
+  owner: string
+  position: { x: number; y: number; z: number }
+  /** The name of a shop. */
+  text: string
+  /** Checksums of its files. Signs with several pictures leave out the empty ones. */
+  files: number[]
+  /** Who worked on it, the last one first. */
+  authors: { steamId: string; name: string }[]
+}
+
+const readContent = (r: Reader): Content => ({
+  netId: id(r),
+  kind: CONTENT_KINDS[r.int32()],
+  shortName: r.string(),
+  owner: id(r),
+  position: r.vec3(),
+  text: r.string(),
+  files: list(r, (x) => x.uint32()).filter((x) => x !== 0),
+  authors: list(r, (x) => ({ steamId: id(x), name: x.string() })).filter((x) => x.steamId !== '0'),
+})
+
+/** Newest first. `filter` is a player, a prefab, a net ID or a part of a shop's name. */
+export const searchContent = (server: ServerConnection, kinds: readonly ContentKind[], filter: string, offset: number, count: number) =>
+  server.call(
+    'SearchContent',
+    (r) => ({ total: r.int32(), items: list(r, readContent) }),
+    (w) => {
+      w.int32(kinds.reduce((mask, x) => mask | (1 << CONTENT_KINDS.indexOf(x)), 0))
+      w.string(filter)
+      w.int32(offset)
+      w.int32(count)
+    }
+  )
+
+/** Null when it's gone by now. */
+export const loadContent = (server: ServerConnection, netId: string, file: number) =>
+  server.call(
+    'LoadContent',
+    (r) => {
+      const size = r.int32()
+      return size > 0 ? r.bytes(size).slice() : null
+    },
+    (w) => {
+      w.uint64(BigInt(netId))
+      w.uint32(file)
+    },
+    30_000
+  )
+
+export interface Star {
+  x: number
+  y: number
+  /** 0 to 1 each. */
+  color: [red: number, green: number, blue: number]
+}
+
+export const loadFireworkPattern = (server: ServerConnection, netId: string) =>
+  server.call('LoadFireworkPattern', (r) => list(r, (x): Star => ({ x: x.float(), y: x.float(), color: triple(x) })), (w) => w.uint64(BigInt(netId)))
+
+/** Says whether it was still there to clear. */
+export const clearContent = (server: ServerConnection, netId: string) => server.call('ClearContent', (r) => r.bool(), (w) => w.uint64(BigInt(netId)))
+
+/** Says how many things that were. */
+export const clearPlayerContent = (server: ServerConnection, steamId: string) => server.call('ClearPlayerContent', (r) => r.int32(), (w) => w.uint64(BigInt(steamId)), 30_000)
 
 // ---------- Entities ----------
 

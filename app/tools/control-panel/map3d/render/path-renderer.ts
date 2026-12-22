@@ -1,9 +1,9 @@
 import * as THREE from 'three'
-import type { PathMeshSet, ProceduralAssets } from '../bundles/library'
+import type { PathMeshSet, ProceduralAssets } from '../../../rust-files/library'
 import { type MapPath, PathKind } from '../world/map-data'
-import { type MeshData, packColors } from '../unity/mesh'
+import { type MeshData, packColors } from '../../../rust-files/unity/mesh'
 import { STARVE_FRAMES } from './frame-budget'
-import type { MaterialEntry } from './material-factory'
+import type { MaterialEntry } from '../../../rust-files/render/material-factory'
 import type { TerrainField } from './terrain-field'
 
 /** PathList.CreateMeshTemplates: one mesh object per this many segments. */

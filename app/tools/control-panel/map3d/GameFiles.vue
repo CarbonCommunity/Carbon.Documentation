@@ -1,24 +1,12 @@
 <script setup lang="ts">
-import { FolderOpen, X } from '@lucide/vue'
-import { useTemplateRef } from 'vue'
-import { supportsDirectoryPicker } from './bundles/folder'
-import type { useBundles } from './bundles/use-bundles'
+import { X } from '@lucide/vue'
+import FolderPicker from '../../rust-files/FolderPicker.vue'
+import type { useBundles } from './use-bundles'
 
 const props = defineProps<{ bundles: ReturnType<typeof useBundles> }>()
 
-const { folder, step, library, missing, error, problems, remembered, pick, pickFromInput, reopen, forget } = props.bundles
-const input = useTemplateRef('input')
-
-function choose() {
-  if (supportsDirectoryPicker) pick()
-  else input.value?.click()
-}
-
-function takeFiles() {
-  const files = input.value?.files
-  if (files?.length) pickFromInput(files)
-  if (input.value) input.value.value = ''
-}
+const { files, step, missing, error, problems } = props.bundles
+const { folder, library, forget } = files
 </script>
 
 <template>
@@ -31,22 +19,15 @@ function takeFiles() {
       </p>
       <p v-if="missing" class="problem">{{ missing.toLocaleString('en') }} {{ missing === 1 ? 'kind' : 'kinds' }} of objects on this map couldn’t be loaded. Your game may be older or newer than the server.</p>
       <p v-for="problem in problems" :key="problem" class="problem">{{ problem }}</p>
-      <div class="actions">
-        <button type="button" class="button small" @click="choose"><FolderOpen :size="15" /> Change</button>
-        <button type="button" class="button small quiet" @click="forget"><X :size="15" /> Remove</button>
-      </div>
+      <FolderPicker :files="files"><button type="button" class="button small quiet" @click="forget"><X :size="15" /> Remove</button></FolderPicker>
     </template>
     <template v-else-if="!step">
       <p>Have Rust on this computer? Pick its <code>Bundles</code> folder to see buildings, rocks, trees and real ground. The files are read here and never uploaded.</p>
-      <div class="actions">
-        <button v-if="remembered" type="button" class="button small" @click="reopen"><FolderOpen :size="15" /> Open {{ remembered.name }} again</button>
-        <button type="button" class="button small" :class="{ quiet: remembered }" @click="choose"><FolderOpen v-if="!remembered" :size="15" /> {{ remembered ? 'Another folder' : 'Choose folder' }}</button>
-      </div>
+      <FolderPicker :files="files" />
       <p class="where">Steam › steamapps › common › Rust › Bundles</p>
     </template>
     <p v-else>Reading {{ folder }}</p>
     <p v-if="error" class="problem" role="alert">{{ error }}</p>
-    <input ref="input" type="file" webkitdirectory multiple hidden @change="takeFiles" />
   </section>
 </template>
 
@@ -77,12 +58,6 @@ strong {
 code {
   color: var(--text);
   font-size: 0.92em;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 .where {

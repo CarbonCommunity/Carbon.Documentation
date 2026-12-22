@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, toRaw } from 'vue'
 import CopyButton from '../../../content/CopyButton.vue'
-import { entityDetails, killEntity, saveEntity, type Entity, type PlayerVitals } from '../../server/calls'
+import { entityContainers, entityDetails, killEntity, saveEntity, type Entity, type ItemContainer, type PlayerVitals } from '../../server/calls'
 import { ask } from '../ask'
 import { usePanel } from '../panel'
 import { change, messageOf } from '../toasts'
+import ItemPicture from '../ui/ItemPicture.vue'
 import SidePanel from '../ui/SidePanel.vue'
+import { describeItem } from '../use-inventory'
+import { number } from '../format'
+import { loadItems } from '../items'
 
 const props = defineProps<{ netId: string }>()
 const emit = defineEmits<{ close: []; killed: [] }>()
@@ -43,11 +47,21 @@ async function refresh() {
     if (next.netId !== props.netId) return
     entity.value = next
     draft.value = structuredClone(next)
+    void lookInside()
   } catch (error) {
     problem.value = messageOf(error)
   }
 }
 onMounted(refresh)
+
+/** What is in a box, a corpse or a dropped bag. */
+const containers = shallowRef<ItemContainer[]>([])
+async function lookInside() {
+  if (!can('players_inventory') || entity.value?.player) return
+  // Older servers don't answer this.
+  containers.value = await entityContainers(session.link, props.netId).catch(() => [])
+  if (containers.value.length) loadItems()
+}
 
 const undo = () => (draft.value = structuredClone(entity.value))
 
@@ -224,6 +238,19 @@ async function kill() {
         <button v-if="entity.owner !== '0' && can('players_view')" type="button" class="button small quiet" @click="open('players', entity.owner)">Go to owner</button>
       </div>
 
+      <section v-for="(container, i) in containers" :key="i">
+        <h3>
+          Inside <span class="small-text numbers">{{ container.items.length }} of {{ container.capacity }}</span>
+        </h3>
+        <ul v-if="container.items.length" class="items">
+          <li v-for="item in [...container.items].sort((a, b) => a.position - b.position)" :key="item.position" :title="describeItem(item)">
+            <ItemPicture :short-name="item.shortName" /><span class="sr-only">{{ describeItem(item) }}</span
+            ><span v-if="item.amount > 1" class="amount numbers" aria-hidden="true">x{{ number(item.amount) }}</span>
+          </li>
+        </ul>
+        <p v-else class="small-text">Nothing</p>
+      </section>
+
       <section v-if="entity.parent || entity.children.length">
         <h3>Attached</h3>
         <ul>
@@ -312,5 +339,28 @@ ul {
   margin-top: 6px;
   padding: 0;
   list-style: none;
+}
+
+.items {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+}
+
+.items li {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  background: rgb(236 232 226 / 0.075);
+}
+
+.amount {
+  position: absolute;
+  right: 4px;
+  bottom: 1px;
+  font-size: 12px;
+  text-shadow: 0 0 3px #000, 0 1px 2px #000;
 }
 </style>

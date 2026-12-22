@@ -1,9 +1,10 @@
+import type { FigureData, FigureRequest } from './figure'
 import type { LibraryInfo, ProceduralAssets, TerrainTextureSet } from './library'
-import type { MaterialData } from '../unity/material'
-import type { MeshData } from '../unity/mesh'
-import type { TemplateData } from '../unity/scene-extract'
-import type { TextureData } from '../unity/texture'
-import type { MergeRequest, MergeResult } from '../render/static-merge'
+import type { MaterialData } from './unity/material'
+import type { MeshData } from './unity/mesh'
+import type { TemplateData } from './unity/scene-extract'
+import type { TextureData } from './unity/texture'
+import type { MergeRequest, MergeResult } from './render/static-merge'
 
 /** A bundle file handed to the worker: its path relative to the Bundles folder, and the File itself. */
 export interface BundleFile {
@@ -20,6 +21,7 @@ export type AssetRequest =
   | { type: 'texture'; key: string; maxSize: number }
   | { type: 'terrainTextures'; bundle: string; albedo: string[]; normal: string[]; maxSize: number }
   | { type: 'procedural' }
+  | { type: 'figure'; request: FigureRequest }
   | { type: 'merge'; request: MergeRequest }
 
 export interface AssetResults {
@@ -31,6 +33,7 @@ export interface AssetResults {
   texture: TextureData | null
   terrainTextures: TerrainTextureSet
   procedural: ProceduralAssets
+  figure: FigureData
   merge: MergeResult
 }
 

@@ -1,6 +1,7 @@
+import type { FigureRequest } from './figure'
 import type { AssetReply, AssetRequest, AssetResults, BundleFile } from './protocol'
-import type { MergeRequest } from '../render/static-merge'
-import { frameProfiler } from '../render/frame-profiler'
+import type { MergeRequest } from './render/static-merge'
+import { frameProfiler } from './render/frame-profiler'
 
 type Pending = {
   resolve: (value: any) => void
@@ -56,15 +57,18 @@ class AssetChannel {
 
 /**
  * Main-thread side of the asset workers: every bundle read and decode happens off the render thread.
- * Three workers each open the Bundles folder (only bundle headers are read to open): one decodes
- * what makes objects appear (prefabs, meshes, materials), one bakes monuments into merged meshes,
- * one decodes textures, so neither big merges nor texture queues hold back geometry.
+ * Up to three workers each open the Bundles folder (only bundle headers are read to open): one decodes
+ * what makes objects appear (prefabs, meshes, materials), one decodes textures, and for the map one
+ * bakes monuments into merged meshes, so neither big merges nor texture queues hold back geometry.
  */
 export class AssetClient {
   // Vite needs each Worker constructor's options to be literal.
   private readonly geometry = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-assets' }))
   private readonly textures = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-textures' }))
-  private readonly merger = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-merge' }))
+  /** Only the map merges, so this one starts with the first request. */
+  private merger: { channel: AssetChannel; isOpen: Promise<unknown> } | null = null
+  private files: BundleFile[] = []
+  private isDisposed = false
   private nextId = 1
 
   private request<K extends AssetRequest['type']>(
@@ -80,11 +84,11 @@ export class AssetClient {
   }
 
   async open(files: BundleFile[], onProgress?: (done: number, total: number) => void) {
+    this.files = files
     // Both read only bundle headers to open; the texture worker reports no progress of its own.
     const [info] = await Promise.all([
       this.request(this.geometry, { type: 'open', files }, onProgress),
       this.request(this.textures, { type: 'open', files }),
-      this.request(this.merger, { type: 'open', files }),
     ])
     return info
   }
@@ -114,8 +118,22 @@ export class AssetClient {
   }
 
   /** Bakes one-off content into merged world-space buffers (see StaticMerge). */
-  merge(request: MergeRequest) {
-    return this.request(this.merger, { type: 'merge', request })
+  async merge(request: MergeRequest) {
+    if (this.isDisposed) {
+      throw new Error('Asset worker stopped')
+    }
+    if (!this.merger) {
+      const channel = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-merge' }))
+      this.merger = { channel, isOpen: this.request(channel, { type: 'open', files: this.files }) }
+    }
+    const { channel, isOpen } = this.merger
+    await isOpen
+    return this.request(channel, { type: 'merge', request })
+  }
+
+  /** A player as the game would draw them: skeleton, body, clothes and the idle animation. */
+  figure(request: FigureRequest) {
+    return this.request(this.geometry, { type: 'figure', request })
   }
 
   /** Road / rail mesh generators and grass rules from the procedural map scene. */
@@ -124,8 +142,9 @@ export class AssetClient {
   }
 
   dispose() {
+    this.isDisposed = true
     this.geometry.dispose()
     this.textures.dispose()
-    this.merger.dispose()
+    this.merger?.channel.dispose()
   }
 }

@@ -141,6 +141,9 @@ varying vec4 vRustColor;
 varying vec3 vUnityWorld;
 varying vec3 vUnityNormal;
 varying vec2 vRustExtra;   // x: per-instance random, y: height above the terrain
+#ifdef RUST_UV2
+varying vec2 vRustUv2;
+#endif
 `
 
 const VERTEX_DECLS = /* glsl */ `
@@ -149,6 +152,9 @@ attribute vec2 uv1;
 #endif
 #if !defined( USE_COLOR ) && !defined( USE_COLOR_ALPHA )
 attribute vec4 color;
+#endif
+#if defined( RUST_UV2 ) && !defined( USE_UV2 )
+attribute vec2 uv2;
 #endif
 ${VARYINGS_GLSL}
 ${TERRAIN_HEIGHT_GLSL}
@@ -169,6 +175,9 @@ const VERTEX_BODY = /* glsl */ `
   vec3 rustN = normalize( mat3( rustModel ) * objectNormal );
   vUnityNormal = vec3( rustN.x, rustN.y, -rustN.z );
   vRustUv = vec4( uv, uv1 );
+  #ifdef RUST_UV2
+    vRustUv2 = uv2;
+  #endif
   vRustColor = color;
   vRustExtra = vec2( 0.5, 0.0 );
   #ifdef USE_INSTANCING
@@ -447,6 +456,7 @@ class Builder {
   terrainNormal: 'none' | 'terrain' | 'geometry' = 'none'
   backFace: BackFaceNormal = 'flip'
   terrainDelta = false
+  usesUv2 = false
   usesBiome = false
   usesTerrainAlbedo = false
   private readonly declared = new Set<string>()
@@ -715,8 +725,21 @@ function terrainLayer(b: Builder) {
   )
 }
 
+/** Clothes that come in many colours: light cloth, with a mask that says where each of four tints goes. */
+function colorizeLayer(b: Builder, mainSt: string) {
+  b.line('{', b.has('_ColorizeMask', 2) ? `  vec4 cmask = ${b.tex('_ColorizeMask', 'uvMain', { st: mainSt })};` : '  vec4 cmask = vec4(1.0);')
+  for (const channel of ['R', 'G', 'B', 'A']) {
+    const color = b.color(`_ColorizeColor${channel}`, [1, 1, 1, 0])
+    b.line(`  s.albedo *= mix(vec3(1.0), ${color}.rgb, cmask.${channel.toLowerCase()} * ${color}.a);`)
+  }
+  b.line('}')
+}
+
 function standardFamily(b: Builder) {
   const st = standardBase(b)
+  if (b.hasKeyword('_COLORIZELAYER_ON')) {
+    colorizeLayer(b, st)
+  }
   if (b.hasKeyword('_DETAILLAYER_ON')) {
     detailLayer(b, DETAIL, st, 5, true)
   }
@@ -989,11 +1012,59 @@ function cliffLodFamily(b: Builder) {
   }
 }
 
-type Family = 'standard' | 'blendLayer' | 'fourWay' | 'foliage' | 'cliff' | 'cliffLod'
+/** Core/Skin (bodies, faces and eyes): coloured skin with pores up close, and short hair painted on. */
+function skinFamily(b: Builder) {
+  const { textures } = b.data
+  b.specular = true
+  if (b.has('_BaseColorMap', 0)) {
+    b.albedoProp = '_BaseColorMap'
+    b.line(`vec4 base = ${b.tex('_BaseColorMap', 'vRustUv.xy')};`)
+  } else {
+    b.line('vec4 base = vec4(0.5, 0.35, 0.28, 1.0);')
+  }
+  // The alpha says where the tint goes: only the iris, on eyes.
+  b.line(`s.albedo = base.rgb * mix(vec3(1.0), ${b.color('_BaseColorTint', [1, 1, 1, 1])}.rgb, base.a) * ${b.float('_BaseColorBrightness', 1)};`)
+  b.line(b.has('_SpecularMap', 2) ? `vec4 spec = ${b.tex('_SpecularMap', 'vRustUv.xy')};` : `vec4 spec = vec4(0.5, 0.5, 0.5, ${b.float('_Glossiness', 0.5)});`)
+  b.line(`float roughness = saturate((1.0 - spec.a) * ${b.float('_Roughness', 1)});`, `s.specular = vec3(clamp(0.08 * mix(${b.float('_SpecularMin', 0)}, ${b.float('_SpecularMax', 1)}, spec.g), 0.0, 0.12));`)
+  if (b.has('_NormalMap', 1)) {
+    b.line(`s.normal = rustNormal(${b.tex('_NormalMap', 'vRustUv.xy', { normal: true })}, 1.0);`)
+  }
+  if (b.has('_ScatterMap', 3)) {
+    b.line(`s.occlusion = mix(1.0, ${b.tex('_ScatterMap', 'vRustUv.xy')}.b, ${b.float('_OcclusionStrength', 1)});`)
+  }
+  if (b.has('_DetailNormalMap', 6)) {
+    b.line(`s.normal = rustBlendNormals(s.normal, rustNormal(${b.tex('_DetailNormalMap', `vRustUv.xy * ${b.float('_DetailScale', 15)}`, { normal: true })}, ${b.float('_DetailAmount', 0.3)}));`)
+  }
+  for (const [map, color, uv] of [
+    ['_HairPackedMapUV1', '_HairBaseColorUV1', 'vRustUv.zw'],
+    ['_HairPackedMapUV2', '_HairBaseColorUV2', 'vRustUv2'],
+  ] as const) {
+    if (!textures[map] || !b.has(map, 4)) {
+      continue
+    }
+    b.usesUv2 ||= uv === 'vRustUv2'
+    // R how much hair, G and A its normal, B its roughness.
+    b.line(
+      '{',
+      `  vec4 hair = ${b.tex(map, uv)};`,
+      `  float amount = hair.r * ${b.color(color, [0, 0, 0, 1])}.a;`,
+      `  s.albedo = mix(s.albedo, ${b.color(color, [0, 0, 0, 1])}.rgb, amount);`,
+      `  s.specular = mix(s.specular, vec3(0.08 * ${b.float('_HairSpecular', 0.05)}), amount);`,
+      `  roughness = mix(roughness, ${b.float('_HairRoughness', 0.9)}, amount);`,
+      '}'
+    )
+  }
+  b.line('s.smoothness = 1.0 - roughness;')
+}
+
+type Family = 'skin' | 'standard' | 'blendLayer' | 'fourWay' | 'foliage' | 'cliff' | 'cliffLod'
 
 function familyOf(data: MaterialData, kind: MaterialKind): Family {
   if (kind === 'cliffLod' || kind === 'cliff' || kind === 'foliage') {
     return kind
+  }
+  if (data.shader === 'Core/Skin') {
+    return 'skin'
   }
   if (data.shader.includes('Blend 4-Way')) {
     return 'fourWay'
@@ -1008,6 +1079,9 @@ function generate(data: MaterialData, family: Family, granted: Set<string> | nul
   const b = new Builder(data, granted)
   b.specular = family !== 'foliage' && family !== 'cliff' && family !== 'cliffLod' && data.shader.includes('Specular')
   switch (family) {
+    case 'skin':
+      skinFamily(b)
+      break
     case 'foliage':
       foliageFamily(b)
       break
@@ -1059,7 +1133,7 @@ function surfaceFunction(b: Builder) {
 /**
  * Turns Unity materials into three.js materials running ports of Rust's own shaders: Rust/Standard
  * (metallic / specular setup, detail, Blend Layer, Blend 4-Way, Terrain Blend, biome tint, shore
- * wetness), Core/Foliage and the Nature/Cliff family. The client's compiled shaders are Direct3D
+ * wetness), Core/Foliage, Core/Skin and the Nature/Cliff family. The client's compiled shaders are Direct3D
  * bytecode, so each family is re-expressed from its real properties, keywords and maps, as GLSL patched
  * into MeshStandardMaterial's lighting. Textures arrive asynchronously and are slotted in as they load.
  */
@@ -1089,6 +1163,11 @@ export class MaterialFactory {
       this.cache.set(key, entry)
     }
     return entry
+  }
+
+  /** Keys of the materials there are now. */
+  keys() {
+    return [...this.cache.keys()]
   }
 
   /**
@@ -1154,7 +1233,8 @@ export class MaterialFactory {
           material.side = THREE.BackSide
         }
         if (data.keywords.includes('_ALPHATEST_ON')) {
-          material.alphaTest = f._Cutoff ?? f._AlphaCutoff ?? 0.5
+          // Some materials cut at 1, which keeps what is fully solid. Smoothed edges would leave nothing there.
+          material.alphaTest = Math.min(f._Cutoff ?? f._AlphaCutoff ?? 0.5, 0.95)
           material.alphaToCoverage = this.alphaToCoverage
         }
         if (kind === 'transparent' || kind === 'decal') {
@@ -1195,6 +1275,9 @@ export class MaterialFactory {
     const defines: Record<string, string> = {}
     if (b.terrainDelta) {
       defines.RUST_TERRAIN_DELTA = ''
+    }
+    if (b.usesUv2) {
+      defines.RUST_UV2 = ''
     }
     if (kind === 'decal') {
       defines.RUST_DECAL = ''

@@ -1,5 +1,6 @@
-import { PERMISSIONS, type ChatMessage, type LogLine, type LogType } from './calls'
+import { CONTENT_KINDS, PERMISSIONS, type ChatMessage, type LogLine, type LogType } from './calls'
 import { CHATTER, DEMO_MODULES, DEMO_PLUGINS, LOADOUTS, LOGS, NAMES, PREFABS, type DemoItem } from './demo/content'
+import { CREATIONS } from './demo/creations'
 import { PROTOCOL, recordingFile } from './demo/recording'
 import { FLOOR, HEIGHT, IMAGE_SIZE, MONUMENTS, RESOLUTION, WORLD_SIZE, heightAt, mapImage, terrainBytes } from './demo/world'
 import { CallError, Link } from './link'
@@ -52,8 +53,10 @@ const plain = (name: string) => name.replace(/\.[^.]+$/, '')
 
 const FOLDER = '/home/rust/server/carbon/profiles'
 const BOOTED = now() - 3 * 86400 - 4210
-const [MAIN, BELT, WEAR, DROP, DELETE] = [0, 1, 2, 10, 11]
-const SLOTS: Record<number, number> = { [MAIN]: 24, [BELT]: 6, [WEAR]: 8 }
+const [MAIN, BELT, WEAR, BACKPACK, DROP, DELETE] = [0, 1, 2, 3, 10, 11]
+/** The clothing slot for backpacks. */
+const BACKPACK_SLOT = 7
+const SLOTS: Record<number, number> = { [MAIN]: 24, [BELT]: 6, [WEAR]: 8, [BACKPACK]: 28 }
 
 /** Somewhere on land. */
 function spot() {
@@ -83,6 +86,7 @@ export class DemoConnection extends Link {
     ['vip', new Set(['homes.vip', 'raidalarm.use'])],
   ])
   private readonly users = new Map<string, { name: string; permissions: Set<string>; groups: Set<string> }>()
+  private creations = CREATIONS.map((x, i) => ({ ...x, netId: BigInt(70_900 - i * 41), files: x.files ?? [], ...spot() }))
   private recordings = [
     { name: 'profile-2026_12_21_204114', size: 84_113, time: now() - 61_200, duration: 30 },
     { name: 'profile-2026_12_19_181502', size: 212_874, time: now() - 240_500, duration: 120 },
@@ -109,7 +113,7 @@ export class DemoConnection extends Link {
         ...spot(),
         heading: between(0, Math.PI * 2),
         team: [],
-        inventory: [...slots(MAIN, loadout.main), ...slots(BELT, loadout.belt), ...slots(WEAR, loadout.wear)],
+        inventory: [...slots(MAIN, loadout.main), ...slots(BELT, loadout.belt), ...slots(WEAR, loadout.wear), ...(loadout.backpack ? [{ container: WEAR, position: BACKPACK_SLOT, shortName: 'largebackpack', id: -907422733, amount: 1 }, ...slots(BACKPACK, loadout.backpack)] : [])],
       }
     })
     const team = this.players.slice(0, 4).map((x) => x.steamId)
@@ -359,6 +363,13 @@ export class DemoConnection extends Link {
     return entity
   }
 
+  /** Says how many there were. */
+  private clearCreations(isGone: (creation: (typeof this.creations)[number]) => boolean) {
+    const before = this.creations.length
+    this.creations = this.creations.filter((x) => !isGone(x))
+    return before - this.creations.length
+  }
+
   private writeEntity(writer: BinaryWriter, entity: DemoEntity) {
     this.position(entity)
     writer.uint64(entity.netId)
@@ -450,19 +461,21 @@ export class DemoConnection extends Link {
       const player = this.find(r.uint64().toString())
       if (!player) return false
       w.int32(player.isOnline && player.inventory.some((x) => x.container === BELT && x.position === 0) ? 0 : -1)
-      for (const container of [MAIN, BELT, WEAR]) {
-        writeList(w, player.inventory.filter((x) => x.container === container), (_, item) => {
-          w.int32(item.id)
-          w.string(item.shortName)
-          w.int32(item.amount)
-          w.int32(item.position)
-          w.float(100)
-          w.float((item.condition ?? 1) * 100)
-          w.float(item.condition ?? 1)
-          w.bool(item.condition !== undefined)
-        })
+      const writeItems = (container: number) => writeList(w, player.inventory.filter((x) => x.container === container), writeItem)
+      const photo = this.creations.find((x) => x.kind === 'photo')
+      const writeDetails = (container: number) => {
+        for (const item of player.inventory.filter((x) => x.container === container)) writeItemDetails(w, item, photo?.netId ?? 0n)
       }
+      for (const container of [MAIN, BELT, WEAR]) writeItems(container)
       w.bool(false)
+      const hasBackpack = player.inventory.some((x) => x.container === WEAR && x.position === BACKPACK_SLOT)
+      w.bool(hasBackpack)
+      if (hasBackpack) {
+        w.int32(SLOTS[BACKPACK])
+        writeItems(BACKPACK)
+      }
+      for (const container of [MAIN, BELT, WEAR]) writeDetails(container)
+      if (hasBackpack) writeDetails(BACKPACK)
     },
     MoveInventoryItem: (_, r) => {
       const player = this.find(r.uint64().toString())
@@ -481,6 +494,58 @@ export class DemoConnection extends Link {
         }
       }
       return false
+    },
+    SearchContent: (w, r) => {
+      const [kinds, filter, offset, count] = [r.int32(), r.string().toLowerCase(), r.int32(), r.int32()]
+      const found = this.creations.filter((x) => {
+        const authors = x.authors.map((i) => this.players[i])
+        return kinds & (1 << CONTENT_KINDS.indexOf(x.kind)) && (!filter || x.netId.toString() === filter || `${x.shortName} ${x.text ?? ''}`.toLowerCase().includes(filter) || authors.some((a) => a.steamId.toString() === filter || a.name.toLowerCase().includes(filter)))
+      })
+      w.int32(found.length)
+      writeList(w, found.slice(offset, offset + count), (_, x) => {
+        w.uint64(x.netId)
+        w.int32(CONTENT_KINDS.indexOf(x.kind))
+        w.string(x.shortName)
+        w.uint64(x.kind === 'photo' ? 0n : this.players[x.authors.at(-1)!].steamId)
+        for (const value of x.kind === 'photo' ? [0, 0, 0] : [(x.x - 0.5) * WORLD_SIZE, heightAt(x.x, x.y), (x.y - 0.5) * WORLD_SIZE]) w.float(value)
+        w.string(x.text ?? '')
+        writeList(w, x.files, (_, file) => w.uint32(x.files.indexOf(file) + 1))
+        writeList(w, x.authors, (_, i) => {
+          w.uint64(this.players[i].steamId)
+          w.string(this.players[i].name)
+        })
+      })
+    },
+    LoadContent: (w, r) => {
+      const [netId, file] = [r.uint64(), r.uint32()]
+      const data = this.creations.find((x) => x.netId === netId)?.files[file - 1]?.() ?? new Uint8Array()
+      w.int32(data.length)
+      w.bytes(data)
+    },
+    LoadFireworkPattern: (w, r) => {
+      const netId = r.uint64()
+      writeList(w, this.creations.find((x) => x.netId === netId)?.stars ?? [], (_, star) => {
+        for (const value of [star.x, star.y, ...star.color]) w.float(value)
+      })
+    },
+    ClearContent: (w, r) => {
+      const netId = r.uint64()
+      w.bool(this.clearCreations((x) => x.netId === netId) > 0)
+    },
+    ClearPlayerContent: (w, r) => {
+      const steamId = r.uint64()
+      w.int32(this.clearCreations((x) => x.authors.some((i) => this.players[i].steamId === steamId)))
+    },
+    EntityContainers: (w, r) => {
+      const entity = r.uint64()
+      const { shortName, type } = this.entities.find((x) => x.netId === entity) ?? {}
+      const isBox = /box|storage|crate|loot/i.test(`${shortName} ${type}`)
+      writeList(w, isBox ? [LOADOUTS[Number(entity % 2n)].main] : [], (_, items) => {
+        const inside = items.slice(0, 5).map(([shortName, id, amount, condition], position) => ({ shortName, id, amount, condition, position }))
+        w.int32(12)
+        writeList(w, inside, writeItem)
+        for (const item of inside) writeItemDetails(w, item, 0n)
+      })
     },
     SearchEntities: (w, r) => {
       const [count, filter] = [r.int32(), r.string().toLowerCase()]
@@ -725,6 +790,37 @@ export class DemoConnection extends Link {
       return false
     },
   }
+}
+
+type AnyItem = Omit<DemoPlayer['inventory'][number], 'container'>
+
+function writeItem(w: BinaryWriter, item: AnyItem) {
+  w.int32(item.id)
+  w.string(item.shortName)
+  w.int32(item.amount)
+  w.int32(item.position)
+  w.float(100)
+  w.float((item.condition ?? 1) * 100)
+  w.float(item.condition ?? 1)
+  w.bool(item.condition !== undefined)
+}
+
+function writeItemDetails(w: BinaryWriter, item: AnyItem, photo: bigint) {
+  const isRifle = item.shortName === 'rifle.ak'
+  w.uint64(0n)
+  w.uint64(0n)
+  w.string(isRifle ? 'Old Faithful' : '')
+  w.string(item.shortName === 'note' ? 'Meet at the dome, bring the diesel' : '')
+  w.string('')
+  w.bool(isRifle)
+  if (isRifle) {
+    w.int32(21)
+    w.int32(30)
+    w.string('ammo.rifle')
+  }
+  writeList(w, isRifle ? [{ id: 442289265, shortName: 'weapon.mod.holosight', amount: 1, position: 0, condition: 0.8 }] : [], writeItem)
+  w.int32(0)
+  w.uint64(item.shortName === 'photo' ? photo : 0n)
 }
 
 function writeList<T>(writer: BinaryWriter, items: readonly T[], write: (writer: BinaryWriter, item: T) => void) {

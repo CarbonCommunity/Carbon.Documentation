@@ -30,6 +30,8 @@ const WHAT: Record<Permission, string> = {
   map_terrain: 'See the 3D terrain',
   map_data: 'See what stands on the 3D map',
   draw_ui: 'Show interfaces from the Layout Designer',
+  content_view: 'See signs, photos and more that players made',
+  content_edit: 'Remove what players made',
 }
 
 /** The game takes any color its text tags know. The picker only does six digits. */

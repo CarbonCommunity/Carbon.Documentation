@@ -1,4 +1,4 @@
-import { frameProfiler } from './frame-profiler'
+import { frameProfiler } from '../../../rust-files/render/frame-profiler'
 
 /**
  * Frames a queue may wait with work while the budget is spent before it gets one job anyway, so

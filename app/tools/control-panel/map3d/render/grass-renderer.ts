@@ -1,8 +1,8 @@
 import * as THREE from 'three'
-import type { FoliageRule } from '../bundles/library'
-import { type MeshData, packColors } from '../unity/mesh'
+import type { FoliageRule } from '../../../rust-files/library'
+import { type MeshData, packColors } from '../../../rust-files/unity/mesh'
 import { STARVE_FRAMES } from './frame-budget'
-import type { MaterialEntry } from './material-factory'
+import type { MaterialEntry } from '../../../rust-files/render/material-factory'
 import type { PathResources } from './path-renderer'
 import type { TerrainField } from './terrain-field'
 

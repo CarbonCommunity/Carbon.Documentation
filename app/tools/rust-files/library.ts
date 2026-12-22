@@ -1,10 +1,10 @@
-import { AssetDatabase, type AssetKey, assetKey } from '../unity/asset-database'
-import { decodeMaterial, type MaterialData } from '../unity/material'
-import { decodeMesh, type MeshData } from '../unity/mesh'
-import type { ObjectInfo, SerializedFile } from '../unity/serialized-file'
-import { extractHierarchy, sceneRoots, type TemplateData } from '../unity/scene-extract'
-import type { ByteSource } from '../unity/source'
-import { decodeTexture, type TextureData } from '../unity/texture'
+import { AssetDatabase, type AssetKey, assetKey } from './unity/asset-database'
+import { decodeMaterial, type MaterialData } from './unity/material'
+import { decodeMesh, type MeshData } from './unity/mesh'
+import type { ObjectInfo, SerializedFile } from './unity/serialized-file'
+import { extractHierarchy, sceneRoots, type TemplateData } from './unity/scene-extract'
+import type { ByteSource } from './unity/source'
+import { decodeTexture, type TextureData } from './unity/texture'
 
 const CLASS_ASSETBUNDLE = 142
 
@@ -79,7 +79,7 @@ export class AssetLibrary {
   /** File name → source prefab paths under assets/content (entity visuals live there). */
   private readonly sourceByName = new Map<string, string[]>()
   private readonly roots = new Map<string, Promise<Map<string, ObjectInfo> | null>>()
-  private readonly containers = new Map<string, Promise<Map<string, AssetKey>>>()
+  private readonly containers = new Map<string, Promise<Map<string, AssetKey[]>>>()
   private guidPaths: Promise<Map<string, string>> | null = null
   private readonly templates = new Map<string, Promise<TemplateData | null>>()
 
@@ -208,18 +208,21 @@ export class AssetLibrary {
   }
 
   private async extractPrefab(lower: string): Promise<TemplateData | null> {
+    const found = await this.prefabRoot(lower)
+    return found ? extractHierarchy(this.db, found.file, [found.root], lower, { keepRootTransform: false }) : null
+  }
+
+  /** The root Transform of a prefab and the scene file it is stored in. */
+  async prefabRoot(path: string): Promise<{ file: SerializedFile; root: ObjectInfo } | null> {
+    const lower = path.toLowerCase()
     const scene = this.manifest.get(lower)
     if (!scene) {
       return null
     }
     const sceneNode = `BuildPlayer-${scene}`
-    const roots = await this.sceneRootsOf(sceneNode)
-    const root = roots?.get(lower)
+    const root = (await this.sceneRootsOf(sceneNode))?.get(lower)
     const file = root && (await this.db.getFile(sceneNode))
-    if (!root || !file) {
-      return null
-    }
-    return extractHierarchy(this.db, file, [root], lower, { keepRootTransform: false })
+    return root && file ? { file, root } : null
   }
 
   /** A hand-built level (e.g. a test island), already in world space. */
@@ -253,16 +256,21 @@ export class AssetLibrary {
 
   /** "Assets/…/x.asset" → key, through the AssetBundle container of the bundle that holds it. */
   async containerAsset(bundleName: string, assetPath: string): Promise<AssetKey | null> {
+    return (await this.container(bundleName)).get(assetPath.toLowerCase())?.at(-1) ?? null
+  }
+
+  /** Every asset path of a bundle and what it leads to: a model file holds many assets. */
+  container(bundleName: string): Promise<Map<string, AssetKey[]>> {
     let pending = this.containers.get(bundleName)
     if (!pending) {
       pending = this.readContainer(bundleName)
       this.containers.set(bundleName, pending)
     }
-    return (await pending).get(assetPath.toLowerCase()) ?? null
+    return pending
   }
 
-  private async readContainer(bundleName: string): Promise<Map<string, AssetKey>> {
-    const out = new Map<string, AssetKey>()
+  private async readContainer(bundleName: string): Promise<Map<string, AssetKey[]>> {
+    const out = new Map<string, AssetKey[]>()
     const wanted = bundleName.toLowerCase().replace(/\\/g, '/')
     const bundle = this.db.bundles.find((b) => {
       const name = b.source.name.toLowerCase()
@@ -284,7 +292,14 @@ export class AssetLibrary {
         for (const entry of ab.m_Container ?? []) {
           const resolved = await this.db.resolve(file, entry.second?.asset)
           if (resolved) {
-            out.set(String(entry.first).toLowerCase(), assetKey(resolved.file, resolved.info.pathID))
+            const path = String(entry.first).toLowerCase()
+            const key = assetKey(resolved.file, resolved.info.pathID)
+            const keys = out.get(path)
+            if (keys) {
+              keys.push(key)
+            } else {
+              out.set(path, [key])
+            }
           }
         }
       }

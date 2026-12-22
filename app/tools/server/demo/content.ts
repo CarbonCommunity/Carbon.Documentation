@@ -64,11 +64,13 @@ export const PREFABS = [
 /** Item, ID, amount, how worn it is. */
 export type DemoItem = [shortName: string, id: number, amount: number, condition?: number]
 
-export const LOADOUTS: { main: DemoItem[]; belt: DemoItem[]; wear: DemoItem[] }[] = [
+/** `backpack` is what is in the large backpack they wear. */
+export const LOADOUTS: { main: DemoItem[]; belt: DemoItem[]; wear: DemoItem[]; backpack?: DemoItem[] }[] = [
   {
-    main: [['wood', -151838493, 4200], ['stones', -2099697608, 2870], ['metal.fragments', 69511070, 1340], ['lowgradefuel', -946369541, 188], ['scrap', -932201673, 412], ['ammo.rifle', -1211166256, 128], ['cloth', -858312878, 260]],
+    main: [['wood', -151838493, 4200], ['stones', -2099697608, 2870], ['metal.fragments', 69511070, 1340], ['lowgradefuel', -946369541, 188], ['scrap', -932201673, 412], ['ammo.rifle', -1211166256, 128], ['cloth', -858312878, 260], ['photo', 62577426, 1], ['note', 1414245162, 1]],
     belt: [['rifle.ak', 1545779598, 1, 0.74], ['syringe.medical', 1079279582, 6], ['building.planner', 1525520776, 1], ['hammer', 200773292, 1, 0.9]],
     wear: [['metal.facemask', -194953424, 1, 0.66], ['metal.plate.torso', 1110385766, 1, 0.81], ['hoodie', 1751045826, 1, 0.95], ['pants', 237239288, 1, 0.92], ['shoes.boots', -1549739227, 1, 0.88]],
+    backpack: [['metal.refined', 317398316, 85], ['ammo.pistol', 785728077, 96], ['corn', 1367190888, 12], ['sunglasses', 352321488, 1, 0.6]],
   },
   {
     main: [['wood', -151838493, 830], ['stones', -2099697608, 440], ['mushroom', -1962971928, 9], ['cloth', -858312878, 74]],

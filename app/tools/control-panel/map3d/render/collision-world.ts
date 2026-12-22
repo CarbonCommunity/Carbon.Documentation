@@ -1,5 +1,5 @@
-import type { MeshData } from '../unity/mesh'
-import type { ColliderData } from '../unity/scene-extract'
+import type { MeshData } from '../../../rust-files/unity/mesh'
+import type { ColliderData } from '../../../rust-files/unity/scene-extract'
 
 /** Prefab colliders around a point, each with the placement matrix that takes it to world space. */
 export interface CollisionSource {

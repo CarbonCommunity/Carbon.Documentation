@@ -1,8 +1,8 @@
 import * as THREE from 'three'
-import { type MeshData, packColors } from '../unity/mesh'
-import { HLOD_LEVEL, type RenderItem, type TemplateData } from '../unity/scene-extract'
-import type { MaterialEntry } from './material-factory'
-import type { MergedGroup } from './static-merge'
+import { type MeshData, packColors } from '../../../rust-files/unity/mesh'
+import { HLOD_LEVEL, type RenderItem, type TemplateData } from '../../../rust-files/unity/scene-extract'
+import type { MaterialEntry } from '../../../rust-files/render/material-factory'
+import type { MergedGroup } from '../../../rust-files/render/static-merge'
 /**
  * Merged geometry is uploaded to the GPU at most this many bytes per frame, ahead of being shown:
  * a big monument's buffers otherwise all upload in the frame it first appears.

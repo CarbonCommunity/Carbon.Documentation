@@ -17,6 +17,18 @@ export interface MeshData {
   submeshes: { start: number; count: number }[]
   boundsCenter: [number, number, number]
   boundsExtent: [number, number, number]
+  /** Only for meshes made to follow a skeleton. */
+  skin?: MeshSkin
+}
+
+export interface MeshSkin {
+  /** A third UV set. Heads have one for beards. */
+  uv2: Float32Array | null
+  /** One column-major 4x4 per bone: mesh space to the bone's own space, in the pose the mesh was made in. */
+  bindPoses: Float32Array
+  /** Four bones per vertex, and how much each one pulls. */
+  indices: Uint16Array
+  weights: Float32Array
 }
 
 const enum VertexFormat {
@@ -42,6 +54,9 @@ const CHANNEL_TANGENT = 2
 const CHANNEL_COLOR = 3
 const CHANNEL_UV0 = 4
 const CHANNEL_UV1 = 5
+const CHANNEL_UV2 = 6
+const CHANNEL_BLEND_WEIGHT = 12
+const CHANNEL_BLEND_INDICES = 13
 
 interface Channel {
   stream: number
@@ -168,7 +183,7 @@ export async function decodeMesh(mesh: any, db: AssetDatabase): Promise<MeshData
               break
           }
           p += size
-        } else if (d === 3) {
+        } else if (d === 3 && index < CHANNEL_BLEND_WEIGHT) {
           value = 1
         }
         out[v * outDimension + d] = value
@@ -206,7 +221,12 @@ export async function decodeMesh(mesh: any, db: AssetDatabase): Promise<MeshData
   }
 
   const aabb = mesh.m_LocalAABB
+  const skin = readSkin(mesh.m_BindPose ?? [], readChannel(CHANNEL_BLEND_INDICES, 4), readChannel(CHANNEL_BLEND_WEIGHT, 4), vertexCount)
+  if (skin) {
+    skin.uv2 = readChannel(CHANNEL_UV2, 2)
+  }
   return {
+    ...(skin ? { skin } : {}),
     name: mesh.m_Name,
     vertexCount,
     positions,
@@ -220,6 +240,28 @@ export async function decodeMesh(mesh: any, db: AssetDatabase): Promise<MeshData
     boundsCenter: [aabb.m_Center.x, aabb.m_Center.y, aabb.m_Center.z],
     boundsExtent: [aabb.m_Extent.x, aabb.m_Extent.y, aabb.m_Extent.z],
   }
+}
+
+function readSkin(poses: any[], indices: Float32Array | null, weights: Float32Array | null, vertexCount: number): MeshSkin | null {
+  if (poses.length === 0 || !indices) {
+    return null
+  }
+  const bindPoses = new Float32Array(poses.length * 16)
+  poses.forEach((pose, i) => {
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < 4; r++) {
+        bindPoses[i * 16 + c * 4 + r] = pose[`e${r}${c}`]
+      }
+    }
+  })
+  if (!weights) {
+    // Meshes where every vertex follows a single bone don't store that it does so fully.
+    weights = new Float32Array(vertexCount * 4)
+    for (let v = 0; v < vertexCount; v++) {
+      weights[v * 4] = 1
+    }
+  }
+  return { uv2: null, bindPoses, indices: Uint16Array.from(indices), weights }
 }
 
 /** Vertex colours as normalized RGBA bytes, white when the mesh has none. */

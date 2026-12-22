@@ -1,0 +1,146 @@
+import { onScopeDispose, ref, shallowRef } from 'vue'
+import { AssetClient } from './client'
+import { folderFromFileList, forgetFolder, pickWithDirectoryPicker, rememberedFolder, validate, type PickedFolder, type RememberedFolder } from './folder'
+import type { LibraryInfo } from './library'
+
+/**
+ * The Rust client's Bundles folder, picked once for the whole site: every page that draws something out
+ * of the game shares the folder, the workers that read it and the state shown while it opens.
+ */
+
+const folder = ref('')
+/** What is happening to the folder right now, null when nothing is. */
+const step = ref<'scan' | 'index' | null>(null)
+const found = ref(0)
+const indexed = ref(0)
+const library = shallowRef<LibraryInfo | null>(null)
+const error = ref('')
+/** A folder from an earlier visit that the browser wants a click for. */
+const remembered = shallowRef<RememberedFolder | null>(null)
+/** Reads the folder. There as soon as it starts to open, ready once `library` is set. */
+const client = shallowRef<AssetClient | null>(null)
+
+/** Files picked in a browser that can't remember folders: they last until the page is reloaded. */
+let held: PickedFolder | null = null
+/** Goes up whenever a folder is opened or closed, so a slower one before it can't win. */
+let opening = 0
+let openName = ''
+let users = 0
+let resting: ReturnType<typeof setTimeout> | undefined
+
+const messageOf = (ex: unknown) => (ex instanceof Error ? ex.message : String(ex))
+
+const onScan = (count: number, name: string) => {
+  if (count === 0) begin(name)
+  found.value = count
+}
+
+function begin(name: string) {
+  step.value = 'scan'
+  folder.value = name
+  found.value = 0
+  indexed.value = 0
+  error.value = ''
+}
+
+function fail(ex: unknown) {
+  step.value = null
+  folder.value = openName
+  error.value = messageOf(ex)
+}
+
+/** Stops the workers. The folder stays known, so it opens again without asking. */
+function close() {
+  opening++
+  client.value?.dispose()
+  client.value = null
+  library.value = null
+  folder.value = openName = ''
+  error.value = ''
+  step.value = null
+}
+
+async function open(picked: PickedFolder) {
+  const problem = validate(picked)
+  if (problem) return fail(problem)
+  close()
+  const current = opening
+  begin(picked.name)
+  found.value = picked.files.length
+  step.value = 'index'
+  const opened = new AssetClient()
+  client.value = opened
+  try {
+    const info = await opened.open(picked.files, (done, total) => {
+      if (current !== opening) return
+      indexed.value = done
+      found.value = total
+    })
+    if (current !== opening) return
+    openName = picked.name
+    remembered.value = null
+    held = picked
+    step.value = null
+    library.value = info
+  } catch (ex) {
+    if (current !== opening) return
+    close()
+    fail(ex)
+  }
+}
+
+async function pick() {
+  try {
+    await open(await pickWithDirectoryPicker(onScan))
+  } catch (ex) {
+    if (!(ex instanceof DOMException && ex.name === 'AbortError')) fail(ex)
+  }
+}
+
+const pickFromInput = (files: FileList) => open(folderFromFileList(files))
+
+async function reopen() {
+  const current = opening
+  const picked = await remembered.value?.open(onScan)
+  if (current !== opening) return
+  if (picked) await open(picked)
+  else fail('The browser wasn’t allowed to read the folder.')
+}
+
+async function forget() {
+  close()
+  remembered.value = null
+  held = null
+  await forgetFolder()
+}
+
+/** Opens the folder of last time, when that needs no click. */
+async function wake() {
+  const current = opening
+  const value = await rememberedFolder()
+  if (current !== opening || users === 0 || client.value || step.value) return
+  if (value) {
+    remembered.value = value
+    if (value.granted) await reopen()
+  } else if (held) {
+    await open(held)
+  }
+}
+
+/**
+ * Uses the folder for as long as the calling component lives. The workers hold on to a lot of memory, so
+ * they stop when nothing uses them anymore, `linger` milliseconds later.
+ */
+export function useRustFiles(linger = 0) {
+  users++
+  clearTimeout(resting)
+  if (!client.value && !step.value) void wake()
+  onScopeDispose(() => {
+    if (--users > 0) return
+    if (linger) resting = setTimeout(close, linger)
+    else close()
+  })
+  return { folder, step, found, indexed, library, error, remembered, client, pick, pickFromInput, reopen, forget }
+}
+
+export type RustFiles = ReturnType<typeof useRustFiles>

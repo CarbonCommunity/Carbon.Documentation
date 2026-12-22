@@ -1,4 +1,4 @@
-import { Blocks, Gauge, KeyRound, LayoutDashboard, Map, MessageSquare, Package, Settings, SquareTerminal, Users } from '@lucide/vue'
+import { Blocks, Gauge, Images, KeyRound, LayoutDashboard, Map, MessageSquare, Package, Settings, SquareTerminal, Users } from '@lucide/vue'
 import type { Component } from 'vue'
 import { lazy } from '../../lib/lazy'
 import type { Permission } from '../server/calls'
@@ -24,6 +24,7 @@ export const SECTIONS: Section[] = [
   { id: 'plugins', label: 'Plugins', icon: Package, needs: ['plugins_view'], component: lazy(() => import('./sections/Plugins.vue')), oldTab: 7 },
   { id: 'permissions', label: 'Permissions', icon: KeyRound, needs: ['permissions_view'], component: lazy(() => import('./sections/Permissions.vue')), oldTab: 4 },
   { id: 'entities', label: 'Entities', icon: Blocks, needs: ['entities_view'], component: lazy(() => import('./sections/Entities.vue')), oldTab: 5, needsServer: true },
+  { id: 'creations', label: 'Creations', icon: Images, needs: ['content_view'], component: lazy(() => import('./sections/Creations.vue')), oldTab: 10, needsServer: true },
   { id: 'profiler', label: 'Profiler', icon: Gauge, needs: ['profiler_view'], component: lazy(() => import('./sections/Profiler.vue')), oldTab: 6 },
   { id: 'map', label: 'Map', icon: Map, needs: ['map_view', 'map_terrain'], component: lazy(() => import('./sections/MapSection.vue')), oldTab: 9, needsServer: true },
   { id: 'settings', label: 'Settings', icon: Settings, needs: [], component: lazy(() => import('./sections/Settings.vue')), oldTab: 8 },

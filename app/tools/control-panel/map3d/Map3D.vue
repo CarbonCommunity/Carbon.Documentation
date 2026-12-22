@@ -7,7 +7,7 @@ import LoadSteps, { type LoadStep } from './LoadSteps.vue'
 import MapKeys from './MapKeys.vue'
 import MonumentList from './MonumentList.vue'
 import ViewSettings from './ViewSettings.vue'
-import { useBundles } from './bundles/use-bundles'
+import { useBundles } from './use-bundles'
 import type { FrameStats, MapScene } from './render/map-scene'
 import { closeMemory, openMemory } from './render/memory-budget'
 import { loadSettings, saveSettings, viewerSettings } from './settings'
@@ -193,7 +193,7 @@ const steps = computed<LoadStep[]>(() => {
   const current = bundleStep.value
   if (!current || current === 'ready') return list
   const ofBundles = ['scan', 'index', 'scene'].indexOf(current)
-  const { found, indexed } = bundles
+  const { found, indexed } = bundles.files
   const work: Partial<LoadStep>[] = [
     { text: 'Look through the folder', detail: `${found.value} files` },
     { text: 'Open Rust’s files', detail: `${indexed.value} of ${found.value}`, part: found.value ? indexed.value / found.value : undefined },
