@@ -4,7 +4,7 @@ import EditionLayers from '../content/EditionLayers.vue'
 
 const about: Record<Edition, { fits: string; plugins: string }> = {
   carbon: { fits: 'Most servers. Every Oxide plugin you already have keeps working, next to plugins written for Carbon.', plugins: 'Carbon and Oxide plugins' },
-  vanilla: { fits: 'Servers that only run plugins written for Carbon and want none of the Oxide code underneath.', plugins: 'Carbon plugins' },
+  vanilla: { fits: 'Servers that only run plugins written for Carbon and want none of the Oxide code underneath.', plugins: 'Plugins written for Vanilla' },
   minimal: { fits: 'Servers that bring their own tools. No admin panel and no optional modules.', plugins: 'Carbon and Oxide plugins' },
 }
 
@@ -29,6 +29,13 @@ const editions = Object.entries(EDITIONS) as [Edition, (typeof EDITIONS)[Edition
 </template>
 
 <style scoped>
+h2 {
+  font-size: clamp(27px, 3.4vw, 38px);
+  font-stretch: 114%;
+  font-weight: 680;
+  letter-spacing: -0.025em;
+}
+
 .editions {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

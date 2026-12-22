@@ -20,6 +20,7 @@ const route = useRoute()
  * doc:  sidebar, text and outline. The default.
  * wide: sidebar and a wide column, for reference lists.
  * page: one centered column without a sidebar.
+ * landing: the whole width, the page lays itself out.
  * app:  a tool that fills the window.
  */
 const layout = computed(() => (page.value.isNotFound ? 'missing' : ((frontmatter.value.layout as string | undefined) ?? 'doc')))
@@ -41,6 +42,7 @@ onMounted(() => {
   <main v-if="layout === 'app'" id="content" class="app"><Content /></main>
   <main v-else-if="layout === 'missing'" id="content"><NotFound /></main>
   <main v-else-if="layout === 'home'" id="content"><Home /></main>
+  <main v-else-if="layout === 'landing'" id="content"><Content /></main>
   <main v-else-if="layout === 'page'" id="content" class="page prose"><Content /></main>
 
   <div v-else class="frame" :class="layout">
@@ -77,7 +79,7 @@ onMounted(() => {
   display: grid;
   grid-template-columns: var(--sidebar) minmax(0, 1fr) var(--outline);
   gap: 56px;
-  max-width: 1400px;
+  max-width: var(--frame);
   margin: 0 auto;
   padding: 0 24px;
 }
@@ -103,16 +105,12 @@ onMounted(() => {
 }
 
 .middle {
-  max-width: var(--measure);
+  min-width: 0;
   padding: 44px 0 0;
 }
 
-.wide .middle {
-  max-width: none;
-}
-
 .page {
-  max-width: 1160px;
+  max-width: var(--page);
   margin: 0 auto;
   padding: 56px 24px 0;
 }
@@ -122,7 +120,7 @@ onMounted(() => {
   overflow: auto;
 }
 
-@media (max-width: 1200px) {
+@media (max-width: 1360px) {
   .frame {
     grid-template-columns: var(--sidebar) minmax(0, 1fr);
     gap: 44px;
@@ -145,7 +143,6 @@ onMounted(() => {
   }
 
   .middle {
-    max-width: none;
     padding-top: 28px;
   }
 }

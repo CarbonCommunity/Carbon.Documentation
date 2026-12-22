@@ -14,10 +14,13 @@ export interface HomeFacts {
 declare const data: HomeFacts
 export { data }
 
+/** Entries like "OnBonusItemDropped [patch 1]" only help another hook. The hook reference leaves them out too. */
+const names = new Set(hooks.map((x) => x.name).filter((x) => !x.includes('[')))
+
 export default {
   load(): HomeFacts {
     return {
-      hooks: hooks.length,
+      hooks: names.size,
       types: api.length,
       commands: commands.length,
       modules: modules.map((module) => ({ name: moduleTitle(module.name), slug: module.slug, summary: module.summary, on: module.enabledByDefault || module.forceEnabled })),

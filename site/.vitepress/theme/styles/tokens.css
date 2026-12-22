@@ -36,7 +36,10 @@
   --bar: 60px;
   --sidebar: 272px;
   --outline: 216px;
-  --measure: 46rem;
+  /* The widest a page gets, the widest a landing page gets, and the widest a line of text gets. */
+  --frame: 1840px;
+  --page: 1440px;
+  --measure: 54rem;
 
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 }

@@ -30,10 +30,18 @@ div[class*='language-'] > span.lang {
   position: absolute;
   top: 6px;
   right: 12px;
+  padding-left: 12px;
+  background: var(--bg-sunken);
   color: var(--faint);
   font-size: 12px;
   pointer-events: none;
   transition: opacity 0.15s;
+}
+
+/* Says nothing the text doesn't, and these are often one long line. */
+.language-console > span.lang,
+.language-text > span.lang {
+  display: none;
 }
 
 div[class*='language-']:hover > span.lang {

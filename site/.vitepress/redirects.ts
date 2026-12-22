@@ -23,12 +23,13 @@ export const redirects: Record<string, string> = {
   '/references/convars/': '/references/commands/',
 
   // Server owners.
+  '/news/legend': '/news/',
   '/owners/getting-started': '/owners/',
   '/owners/installing-carbon': '/owners/install',
   '/owners/configuring-carbon': '/owners/config',
   '/owners/auto-updates': '/owners/updates',
   '/owners/oxide-porting': '/owners/from-oxide',
-  '/owners/carbon-3': '/owners/editions',
+  '/owners/carbon-3': '/carbon-3',
   '/owners/linux-gsm': '/owners/hosting',
   '/owners/features/minimal': '/owners/editions',
   '/owners/features/carbonauto': '/owners/gameplay',

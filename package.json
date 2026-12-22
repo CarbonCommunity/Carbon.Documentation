@@ -10,10 +10,12 @@
     "build": "vitepress build site",
     "preview": "vitepress preview site",
     "check": "vue-tsc --noEmit",
-    "sync": "dotnet run --project sync --"
+    "sync": "dotnet run --project sync --",
+    "commits": "node scripts/generate-commits.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@types/three": "^0.185.4",
     "typescript": "^5.9.0",
     "vitepress": "^1.6.4",
     "vue-tsc": "^3.0.0"
@@ -23,6 +25,7 @@
     "@fontsource-variable/jetbrains-mono": "^5.0.0",
     "@lucide/vue": "^1.0.0",
     "minisearch": "^7.2.0",
+    "three": "^0.185.1",
     "vue": "^3.5.0"
   }
 }

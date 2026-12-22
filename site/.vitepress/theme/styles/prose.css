@@ -35,6 +35,12 @@
   font-size: 16.5px;
 }
 
+/* Tables, code and tools use the full column. Lines of text stop where they are still easy to follow. */
+.prose > div > p,
+.frame .prose > div > :is(ul, ol, dl) {
+  max-width: var(--measure);
+}
+
 .prose :is(h1, h2, h3, h4) .header-anchor {
   float: left;
   margin-left: -0.85em;

@@ -15,6 +15,7 @@ const owners: NavGroup[] = [
     text: 'Start here',
     items: [
       { text: 'What is Carbon?', link: '/owners/' },
+      { text: 'What’s new in 3.0', link: '/carbon-3' },
       { text: 'Install Carbon', link: '/owners/install' },
       { text: 'Pick an edition', link: '/owners/editions' },
       { text: 'Move from Oxide', link: '/owners/from-oxide' },

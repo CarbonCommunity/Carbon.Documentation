@@ -92,7 +92,7 @@ const shownTools = tools.filter((tool) => tool.text !== 'Changelog Generator')
 .home {
   display: grid;
   gap: clamp(88px, 12vw, 152px);
-  max-width: 1240px;
+  max-width: var(--page);
   margin: 0 auto;
   padding: clamp(40px, 6vw, 84px) 24px 24px;
 }

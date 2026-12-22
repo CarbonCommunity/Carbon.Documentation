@@ -4,7 +4,7 @@ import meta from '../../../../data/meta.json'
 const columns = [
   { title: 'Server owners', links: [['Install Carbon', '/owners/install'], ['Move from Oxide', '/owners/from-oxide'], ['Fix a problem', '/owners/troubleshooting']] },
   { title: 'Developers', links: [['First plugin', '/devs/first-plugin'], ['API reference', '/api/'], ['Hook list', '/references/hooks/']] },
-  { title: 'Project', links: [['Release notes', '/references/release-notes/'], ['Commits', '/references/commits/'], ['News', '/news/'], ['Team', '/team']] },
+  { title: 'Project', links: [['Carbon 3.0', '/carbon-3'], ['Release notes', '/references/release-notes/'], ['Commits', '/references/commits/'], ['News', '/news/'], ['Team', '/team']] },
   { title: 'Community', links: [['Discord', 'https://discord.gg/carbonmod'], ['GitHub', 'https://github.com/CarbonCommunity'], ['YouTube', 'https://www.youtube.com/@carbonmodgg'], ['Codefling', 'https://codefling.com']] },
 ] as const
 
@@ -37,7 +37,7 @@ footer {
 
 .inner,
 p {
-  max-width: 1160px;
+  max-width: calc(var(--page) - 48px);
   margin-inline: auto;
 }
 

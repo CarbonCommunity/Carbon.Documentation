@@ -9,7 +9,7 @@ export function openPalette(query = '') {
 }
 
 export function listenForPalette() {
-  addEventListener('keydown', (event) => {
+  window.addEventListener('keydown', (event) => {
     const target = event.target as HTMLElement
     const isTyping = target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
 

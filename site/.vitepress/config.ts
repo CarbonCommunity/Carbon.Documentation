@@ -15,11 +15,16 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: false,
   appearance: 'force-dark',
+  // Shown inside the page of their module.
+  srcExclude: ['modules/guides/**'],
+  // The API has 700 pages. Without this each of them lists all the others.
+  metaChunk: true,
   sitemap: { hostname },
   head: [
     ['script', {}, headScript],
     ['link', { rel: 'icon', href: '/icon.svg', type: 'image/svg+xml' }],
     ['link', { rel: 'icon', href: '/favicon.ico', sizes: '32x32' }],
+    ['link', { rel: 'alternate', type: 'application/rss+xml', title: 'Carbon news', href: '/rss.xml' }],
     ['meta', { name: 'theme-color', content: '#141312' }],
     ['meta', { property: 'og:site_name', content: 'Carbon' }],
     ['meta', { property: 'og:type', content: 'website' }],

@@ -22,6 +22,8 @@ npm run build    # site/.vitepress/dist
 | `site/.vitepress/redirects.ts` | Old addresses and where they lead |
 | `data/` | What the pages are made from. Written by the two scripts below, never by hand. |
 | `generator/` | Plugin that runs on a Rust server and writes the public metadata at api.carbonmod.gg |
+| `examples/` | Compiles every C# example on the site against a real server |
+| `site/.vitepress/theme/three` | The Carbon 3.0 page. Its text and code start in `site/carbon-3.md`. |
 | `sync/` | Reads modules, commands, config, events and the API out of Carbon's source |
 
 ## Updating the data
@@ -29,6 +31,7 @@ npm run build    # site/.vitepress/dist
 ```bash
 npm run sync -- ../Carbon data     # from a Carbon checkout, needs the .NET 11 SDK
 node scripts/sync-live.mjs         # hooks, releases and release notes from api.carbonmod.gg
+npm run commits                    # history of Carbon's repositories, for the commits page
 ```
 
 Descriptions of modules, settings and API members come from the `/// <summary>` comments in Carbon. To change one, change it there.
@@ -60,7 +63,22 @@ Start the server with `carbon.sh`.
 | Component | Use |
 | --- | --- |
 | `<For os="linux" edition="carbon minimal" audience="developer">` | Content for some readers only. Leave a blank line inside the tags. |
-| `<Steps>` | Numbered steps. Each `###` inside is one. |
+| `<Steps>` | Numbered steps. Each `###` directly inside is one. A `###` inside `<For>` gets no number. |
 | `<Downloads />` | Picks the archive from the live releases |
 | `<EditionLayers />` | What an edition is made of |
 | `<ReleaseLine />` | The current stable version |
+| `<EditionPicker />`, `<EditionTable />` | Questions that end in an edition, and the full comparison |
+| `<StartScript />` | Fills in a start script |
+| `<GrantBuilder />` | Turns choices into permission commands |
+| `<CarbonFolder />` | What's in the `carbon` folder |
+| `<TroubleFinder />` | Finds the entry for a pasted console line. Reads the `###` headings around it. |
+
+## Checking the examples
+
+Point it at a Rust server with Carbon 3.0 in it. It compiles every `cs` block for Carbon and for Vanilla and lists the ones that fail:
+
+```
+dotnet run --project examples -- C:\rustserver
+```
+
+A comment above a block says what the code alone doesn't. `examples/Blocks.cs` lists them all.

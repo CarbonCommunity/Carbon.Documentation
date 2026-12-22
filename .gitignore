@@ -5,6 +5,7 @@ obj
 site/.vitepress/cache
 site/.vitepress/dist
 site/.vitepress/.temp
+site/public/data/commits.json
 .vs
 generator/DepotDownloader
 generator/server/*

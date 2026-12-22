@@ -6,7 +6,8 @@ import DemoConsole, { type Line } from './DemoConsole.vue'
 let id = 0
 const message = ref('Hey, welcome in!')
 const hasSemicolon = ref(true)
-const running = ref(message.value)
+/** What the loaded plugin answers. Nothing while its file doesn't compile. */
+const running = ref<string | null>(message.value)
 const lines = ref<Line[]>([{ id: id++, text: 'Loaded plugin Hello v1.0.0 by You [198ms]' }])
 const turns = ref(0)
 const saved = ref(message.value + hasSemicolon.value)
@@ -16,14 +17,15 @@ const print = (text: string, kind?: Line['kind']) => lines.value.push({ id: id++
 
 function save() {
   saved.value = message.value + hasSemicolon.value
+  if (running.value !== null) print('Unloaded plugin Hello v1.0.0 by You')
   if (!hasSemicolon.value) {
     print("Failed compiling 'Hello.cs':\n  1. ; expected [CS1002]", 'error')
-    print('Nothing broke. The version that worked is still running.', 'note')
+    print('The plugin is off until the file compiles again.', 'note')
+    running.value = null
     return
   }
   turns.value++
   running.value = message.value
-  print('Unloaded plugin Hello v1.0.0 by You')
   print(`Loaded plugin Hello v1.0.0 by You [${180 + ((id * 37) % 60)}ms]`)
 }
 </script>
@@ -54,7 +56,7 @@ function save() {
 <span><i>}</i></span></pre>
     <div class="chat" aria-label="In-game chat">
       <p><strong>You</strong> /hello</p>
-      <p>{{ running }}</p>
+      <p>{{ running ?? 'No answer' }}</p>
     </div>
     <DemoConsole :lines="lines" />
   </form>
