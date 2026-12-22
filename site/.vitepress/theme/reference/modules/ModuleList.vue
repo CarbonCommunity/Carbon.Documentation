@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { data } from './modules.data'
+import { sceneStyle } from '../../lib/scenes'
 import InlineText from '../api/InlineText.vue'
 
 const props = defineProps<{ for: 'server' | 'plugins' }>()
@@ -11,7 +12,7 @@ const modules = data.filter((x) => (x.state === 'always') === (props.for === 'pl
 <template>
   <ul class="module-list">
     <li v-for="module in modules" :key="module.slug">
-      <a class="plain" :href="`/modules/${module.slug}`">
+      <a class="plain scene-link" :href="`/modules/${module.slug}`" :style="sceneStyle(`/modules/${module.slug}`)">
         <strong>{{ module.title }}</strong>
         <span v-if="module.state !== 'off'" class="tag good">{{ module.state === 'on' ? 'On' : 'Always on' }}</span>
         <span v-if="module.marksModded" class="tag warn">Marks server as modded</span>
@@ -25,13 +26,14 @@ const modules = data.filter((x) => (x.state === 'always') === (props.for === 'pl
 
 <style scoped>
 .module-list {
+  display: grid;
+  gap: 10px;
   padding: 0;
   list-style: none;
 }
 
 .module-list li {
   margin: 0;
-  border-top: 1px solid var(--line);
 }
 
 .module-list a {
@@ -39,7 +41,7 @@ const modules = data.filter((x) => (x.state === 'always') === (props.for === 'pl
   flex-wrap: wrap;
   gap: 4px 8px;
   align-items: center;
-  padding: 14px 0;
+  padding: 15px 20px;
 }
 
 strong {

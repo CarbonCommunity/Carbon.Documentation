@@ -65,7 +65,7 @@ onBeforeUnmount(() => {
 
 p {
   margin-bottom: 8px;
-  color: var(--faint);
+  color: var(--muted);
   font-size: 13px;
 }
 

@@ -178,7 +178,8 @@ function move(event: KeyboardEvent) {
   margin: 24px 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-large);
-  background: var(--surface);
+  background: var(--panel);
+  box-shadow: var(--lift);
   overflow: hidden;
 }
 

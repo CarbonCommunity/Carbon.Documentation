@@ -57,7 +57,8 @@ const command = computed(() => (kind.value ? `c.changeversion ${picked.value.rep
   margin-top: 24px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-large);
-  background: var(--surface);
+  background: var(--panel);
+  box-shadow: var(--lift);
 }
 
 fieldset {

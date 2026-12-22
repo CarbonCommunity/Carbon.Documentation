@@ -174,7 +174,8 @@ kbd {
   border: 1px solid var(--line);
   border-left: 3px solid var(--tone, var(--line-strong));
   border-radius: 0 var(--radius) var(--radius) 0;
-  background: var(--surface);
+  background: var(--panel);
+  box-shadow: var(--lift);
   font-size: 15.5px;
   line-height: 1.6;
 }

@@ -4,6 +4,7 @@ div[class*='language-'] {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg-sunken);
+  box-shadow: var(--lift);
 }
 
 div[class*='language-'] pre {

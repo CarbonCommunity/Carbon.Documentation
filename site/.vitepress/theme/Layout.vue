@@ -3,10 +3,12 @@ import { Content, useData, useRoute } from 'vitepress'
 import { computed, defineAsyncComponent, onMounted, watch } from 'vue'
 import { audienceOf, prefs, startPrefs } from './lib/prefs'
 import { listenForPalette, palette } from './lib/palette'
+import { sceneOf } from './lib/scenes'
 import Home from './home/Home.vue'
 import NotFound from './shell/NotFound.vue'
 import Outline from './shell/Outline.vue'
 import PageFoot from './shell/PageFoot.vue'
+import PageScene from './shell/PageScene.vue'
 import Sidebar from './shell/Sidebar.vue'
 import SiteFoot from './shell/SiteFoot.vue'
 import TopBar from './shell/TopBar.vue'
@@ -25,6 +27,9 @@ const route = useRoute()
  */
 const layout = computed(() => (page.value.isNotFound ? 'missing' : ((frontmatter.value.layout as string | undefined) ?? 'doc')))
 
+/** Landing pages bring their own pictures. */
+const scene = computed(() => (layout.value === 'landing' ? undefined : layout.value === 'missing' ? 'jungle' : sceneOf(page.value.relativePath)))
+
 onMounted(() => {
   startPrefs()
   listenForPalette()
@@ -36,26 +41,29 @@ onMounted(() => {
 </script>
 
 <template>
-  <a class="skip" href="#content">Skip to content</a>
-  <TopBar />
+  <div class="scenes" :style="scene && { '--scene': `url(/scenes/${scene}.webp)` }">
+    <a class="skip" href="#content">Skip to content</a>
+    <PageScene v-if="scene" :name="scene" />
+    <TopBar />
 
-  <main v-if="layout === 'app'" id="content" class="app"><Content /></main>
-  <main v-else-if="layout === 'missing'" id="content"><NotFound /></main>
-  <main v-else-if="layout === 'home'" id="content"><Home /></main>
-  <main v-else-if="layout === 'landing'" id="content"><Content /></main>
-  <main v-else-if="layout === 'page'" id="content" class="page prose"><Content /></main>
+    <main v-if="layout === 'app'" id="content" class="app"><Content /></main>
+    <main v-else-if="layout === 'missing'" id="content"><NotFound /></main>
+    <main v-else-if="layout === 'home'" id="content"><Home /></main>
+    <main v-else-if="layout === 'landing'" id="content"><Content /></main>
+    <main v-else-if="layout === 'page'" id="content" class="page prose"><Content /></main>
 
-  <div v-else class="frame" :class="layout">
-    <aside class="left"><Sidebar /></aside>
-    <main id="content" class="middle">
-      <Content class="prose" />
-      <PageFoot />
-    </main>
-    <aside v-if="layout === 'doc'" class="right"><Outline :key="route.path" /></aside>
+    <div v-else class="frame" :class="layout">
+      <aside class="left"><Sidebar /></aside>
+      <main id="content" class="middle">
+        <Content class="prose" />
+        <PageFoot />
+      </main>
+      <aside v-if="layout === 'doc'" class="right"><Outline :key="route.path" /></aside>
+    </div>
+
+    <SiteFoot v-if="layout !== 'app'" />
+    <Palette v-if="palette.isLoaded" />
   </div>
-
-  <SiteFoot v-if="layout !== 'app'" />
-  <Palette v-if="palette.isLoaded" />
 </template>
 
 <style scoped>

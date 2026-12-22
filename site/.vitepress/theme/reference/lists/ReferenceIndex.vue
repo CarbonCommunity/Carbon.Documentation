@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ArrowRight, ArrowUpRight } from '@lucide/vue'
+import { sceneStyle } from '../../lib/scenes'
 import { rustlas } from '../../nav'
 
 const carbon = [
@@ -15,9 +16,9 @@ const carbon = [
 </script>
 
 <template>
-  <ul>
+  <ul class="pictured">
     <li v-for="x in carbon" :key="x.link">
-      <a class="plain" :href="x.link"
+      <a class="plain scene-link" :href="x.link" :style="sceneStyle(x.link)"
         ><strong>{{ x.text }}</strong
         ><span>{{ x.summary }}</span
         ><ArrowRight :size="17"
@@ -57,6 +58,21 @@ li a {
   align-items: baseline;
   padding: 14px 0;
   border-bottom: 1px solid var(--line);
+}
+
+.pictured {
+  display: grid;
+  gap: 10px;
+  border: 0;
+}
+
+.pictured a {
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+}
+
+.pictured a:hover {
+  border-color: var(--line-strong);
 }
 
 strong {

@@ -4,6 +4,7 @@ import './styles/tokens.css'
 import './styles/base.css'
 import './styles/prose.css'
 import './styles/code.css'
+import './styles/depth.css'
 
 import type { Theme } from 'vitepress'
 import type { Component } from 'vue'

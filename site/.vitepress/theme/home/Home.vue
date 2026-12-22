@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ArrowRight, ArrowUpRight } from '@lucide/vue'
 import { rustlas, tools } from '../nav'
+import { sceneStyle } from '../lib/scenes'
 import { prefs } from '../lib/prefs'
 import { data as facts } from './home.data'
 import DeveloperDemo from './DeveloperDemo.vue'
@@ -45,7 +46,7 @@ const shownTools = tools.filter((tool) => tool.text !== 'Changelog Generator')
       </div>
       <ul>
         <li v-for="module in facts.modules" :key="module.slug">
-          <a :href="`/modules/${module.slug}`">
+          <a class="scene-link" :href="`/modules/${module.slug}`" :style="sceneStyle(`/modules/${module.slug}`)">
             <strong>{{ module.name }} <span v-if="module.on" class="tag good">on</span></strong>
             <span>{{ module.summary }}</span>
           </a>
@@ -53,7 +54,7 @@ const shownTools = tools.filter((tool) => tool.text !== 'Changelog Generator')
       </ul>
     </section>
 
-    <section class="developers">
+    <section class="developers scene-band" style="--scene: url(/scenes/blueprint.webp)">
       <div class="heading">
         <h2>All of Carbon, written down</h2>
         <p>Every guide starts with code you can paste into a file and run. The reference is read straight from Carbon’s source, so it can’t fall behind.</p>
@@ -69,12 +70,12 @@ const shownTools = tools.filter((tool) => tool.text !== 'Changelog Generator')
       <h2>Tools that run in your browser</h2>
       <ul>
         <li v-for="tool in shownTools" :key="tool.link">
-          <a :href="tool.link"><strong>{{ tool.text }}</strong><span>{{ tool.summary }}</span><ArrowRight :size="18" /></a>
+          <a class="scene-link" :href="tool.link" :style="sceneStyle(tool.link)"><strong>{{ tool.text }}</strong><span>{{ tool.summary }}</span><ArrowRight :size="18" /></a>
         </li>
       </ul>
     </section>
 
-    <section class="rust">
+    <section class="rust scenic" style="--scene: url(/scenes/loot.webp)">
       <div>
         <h2>Looking for an item, a prefab or a convar?</h2>
         <p>Rust’s own data lives on Rustlas now, updated with every game build.</p>
@@ -221,20 +222,15 @@ html[data-audience='developer'] .path.developer svg {
 .modules ul {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0 40px;
+  gap: 12px;
   padding: 0;
-  border-top: 1px solid var(--line);
   list-style: none;
-}
-
-.modules li {
-  border-bottom: 1px solid var(--line);
 }
 
 .modules li a {
   display: block;
   height: 100%;
-  padding: 16px 0;
+  padding: 16px 20px;
 }
 
 .modules li strong {
@@ -290,19 +286,22 @@ dd {
 /* ---------- Tools ---------- */
 
 .tools ul {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
   padding: 0;
   margin-top: 28px;
-  border-top: 1px solid var(--line);
   list-style: none;
 }
 
 .tools li a {
   display: grid;
-  grid-template-columns: minmax(180px, 0.42fr) 1fr auto;
-  gap: 24px;
-  align-items: baseline;
-  padding: 20px 0;
-  border-bottom: 1px solid var(--line);
+  grid-template-columns: 1fr auto;
+  gap: 4px 20px;
+  align-content: end;
+  height: 100%;
+  min-height: 176px;
+  padding: 22px 24px;
 }
 
 .tools strong {
@@ -312,11 +311,17 @@ dd {
 }
 
 .tools span {
+  grid-row: 2;
+  max-width: 36ch;
   color: var(--muted);
+  line-height: 1.5;
 }
 
 .tools svg {
-  align-self: center;
+  grid-row: 1 / 3;
+  grid-column: 2;
+  align-self: end;
+  margin-bottom: 3px;
   color: var(--faint);
   transition: transform 0.2s var(--ease);
 }
@@ -339,7 +344,8 @@ dd {
   align-items: center;
   padding: clamp(28px, 4vw, 52px);
   border-radius: var(--radius-large);
-  background: var(--surface);
+  background: var(--panel);
+  box-shadow: var(--lift);
 }
 
 .rust h2 {
@@ -401,6 +407,7 @@ dd {
   }
 
   .modules ul,
+  .tools ul,
   .developers dl {
     grid-template-columns: 1fr;
   }
@@ -410,17 +417,7 @@ dd {
   }
 
   .tools li a {
-    grid-template-columns: 1fr auto;
-    gap: 2px 16px;
-  }
-
-  .tools span {
-    grid-row: 2;
-  }
-
-  .tools svg {
-    grid-row: 1 / 3;
-    grid-column: 2;
+    min-height: 132px;
   }
 }
 </style>

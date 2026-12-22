@@ -115,7 +115,8 @@ const relation = (name: string) => (project.value.uses?.includes(name) ? 'uses' 
   margin: 24px 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-large);
-  background: var(--surface);
+  background: var(--panel);
+  box-shadow: var(--lift);
 }
 
 .groups {

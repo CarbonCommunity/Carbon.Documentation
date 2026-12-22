@@ -12,7 +12,7 @@ const editions = Object.entries(EDITIONS) as [Edition, (typeof EDITIONS)[Edition
 </script>
 
 <template>
-  <section class="editions">
+  <section class="editions scene-band" style="--scene: url(/scenes/workbenches.webp)">
     <div>
       <h2>One framework, three editions</h2>
       <p class="intro">Pick by the plugins you want to run.</p>

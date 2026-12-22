@@ -78,7 +78,8 @@ const warning = computed(
   padding: 20px;
   border: 1px solid var(--line);
   border-radius: var(--radius-large);
-  background: var(--surface);
+  background: var(--panel);
+  box-shadow: var(--lift);
 }
 
 .segments {

@@ -44,6 +44,7 @@ li {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--surface);
+  box-shadow: var(--lift);
   transition:
     opacity 0.25s,
     background 0.25s,

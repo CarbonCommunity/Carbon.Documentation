@@ -57,7 +57,8 @@ const line = computed(() => `HookCaller.CallStaticHook(${id.value}, __instance)`
   padding: 20px;
   border: 1px solid var(--line);
   border-radius: var(--radius-large);
-  background: var(--surface);
+  background: var(--panel);
+  box-shadow: var(--lift);
 }
 
 label {

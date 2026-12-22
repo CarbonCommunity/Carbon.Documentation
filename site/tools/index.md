@@ -5,6 +5,7 @@ description: Free tools for Rust servers in your browser. Run a server, draw int
 ---
 
 <script setup>
+import { sceneStyle } from '@/lib/scenes'
 import { tools } from '@/nav'
 </script>
 
@@ -14,8 +15,7 @@ They run in your browser. Nothing to install, no account to make.
 
 <ul class="tools">
   <li v-for="tool in tools" :key="tool.link">
-    <a class="plain" :href="tool.link">{{ tool.text }}</a>
-    <span>{{ tool.summary }}</span>
+    <a class="plain scene-link" :href="tool.link" :style="sceneStyle(tool.link)"><strong>{{ tool.text }}</strong><span>{{ tool.summary }}</span></a>
   </li>
 </ul>
 
@@ -23,35 +23,64 @@ Looking for item names, prefabs or the game’s own commands? Those are on [Rust
 
 <style scoped>
 .tools {
-  margin-top: 32px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin: 32px 0;
   padding: 0;
-  border-top: 1px solid var(--line);
   list-style: none;
 }
 
 .tools li {
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 4px 24px;
   margin: 0;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
+}
+
+/* Five tools fill two rows. */
+.tools li:first-child {
+  grid-column: span 2;
 }
 
 .tools a {
-  color: var(--text);
-  font-size: 18px;
-  font-weight: 620;
+  display: grid;
+  align-content: end;
+  height: 100%;
+  min-height: 190px;
+  padding: 22px 24px;
 }
 
-.tools a:hover {
+.tools strong {
+  font-size: 22px;
+  font-stretch: 110%;
+  font-weight: 640;
+}
+
+.tools a:hover strong {
   color: var(--ember-hover);
 }
 
+.tools span {
+  max-width: 34ch;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+@media (max-width: 900px) {
+  .tools {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
 @media (max-width: 600px) {
-  .tools li {
+  .tools {
     grid-template-columns: 1fr;
+  }
+
+  .tools li:first-child {
+    grid-column: auto;
+  }
+
+  .tools a {
+    min-height: 140px;
   }
 }
 </style>

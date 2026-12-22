@@ -83,6 +83,14 @@ dotnet run --project examples -- C:\rustserver
 
 A comment above a block says what the code alone doesn't. `examples/Blocks.cs` lists them all.
 
+## Pictures behind pages and panels
+
+Every page has a blurred picture from Rust at the top, and its panels show the same one faintly. `site/.vitepress/theme/lib/scenes.ts` says which page gets which. A page that isn't listed uses the picture of its folder.
+
+- New panels use `background: var(--panel)` and `box-shadow: var(--lift)`.
+- `scene-link` is a link with a picture of where it leads, `scene-band` a picture behind a whole section. Both are in `styles/depth.css`.
+- New pictures go in `site/public/scenes` as WebP, 960 by 540, already blurred, with nothing brighter than 165 of 255. That keeps text readable.
+
 ## Writing a news post
 
 Add a file to `site/news/carbon/` or `site/news/docs/`, with the same frontmatter as [hammer.md](site/news/carbon/hammer.md): `layout: landing`, `title`, `description`, `date`, `author`, `cover` (artwork with a transparent background), `scene` (a screenshot from `site/public/news/scenes`, without `.webp`) and `tags`. The top of the post, the news page and the RSS feed are made from it.
