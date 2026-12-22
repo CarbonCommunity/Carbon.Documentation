@@ -1,0 +1,175 @@
+<script setup lang="ts">
+import { Check, Copy } from '@lucide/vue'
+import { onScopeDispose, ref } from 'vue'
+import type { FrameStats } from './render/map-scene'
+import { isQuality, QUALITY, type MapSettings } from './settings'
+
+const props = defineProps<{ settings: MapSettings; stats: FrameStats | null; history: FrameStats[] }>()
+
+const hasCopied = ref(false)
+let timer: ReturnType<typeof setTimeout> | undefined
+
+/** What someone needs to see to find out why the map is slow for somebody else. */
+async function copyTimings() {
+  const report = { userAgent: navigator.userAgent, settings: props.settings, windows: props.history }
+  await navigator.clipboard.writeText(JSON.stringify(report, (_, value) => (typeof value === 'number' ? Math.round(value * 10) / 10 : value), 1))
+  hasCopied.value = true
+  clearTimeout(timer)
+  timer = setTimeout(() => (hasCopied.value = false), 2000)
+}
+
+onScopeDispose(() => clearTimeout(timer))
+</script>
+
+<template>
+  <section class="settings" aria-label="View">
+    <div class="quality">
+      <h3 id="map3d-quality">Quality</h3>
+      <div class="segments" role="group" aria-labelledby="map3d-quality">
+        <button v-for="{ name, values } in QUALITY" :key="name" type="button" :aria-pressed="isQuality(settings, values)" @click="Object.assign(settings, values)">{{ name }}</button>
+      </div>
+      <p>Lower it if the map stutters.</p>
+    </div>
+
+    <div class="group">
+      <label class="check"><input v-model="settings.labels" type="checkbox" /> Monument names</label>
+      <label class="check"><input v-model="settings.shadows" type="checkbox" /> Shadows</label>
+      <label class="check"><input v-model="settings.grass" type="checkbox" /> Grass</label>
+      <label class="check"><input v-model="settings.postProcessing" type="checkbox" /> Glow and color grading</label>
+      <label class="check"><input v-model="settings.volumetricFog" type="checkbox" /> Light through fog</label>
+    </div>
+
+    <div class="group">
+      <label class="range">
+        <span>Fog</span><output>{{ Math.round(settings.fog * 100) }}%</output>
+        <input v-model.number="settings.fog" type="range" min="0" max="2" step="0.05" />
+      </label>
+      <label class="range">
+        <span>Object detail</span><output>{{ Math.round(settings.detail * 100) }}%</output>
+        <input v-model.number="settings.detail" type="range" min="0.4" max="2.5" step="0.1" />
+      </label>
+      <label class="range">
+        <span>Objects up to</span><output>{{ (settings.viewDistance / 1000).toFixed(2) }} km</output>
+        <input v-model.number="settings.viewDistance" type="range" min="500" max="8000" step="250" />
+      </label>
+      <label class="range">
+        <span>Texture size</span>
+        <select v-model.number="settings.textureSize" class="field">
+          <option v-for="size in [256, 512, 1024, 2048]" :key="size" :value="size">{{ size }} px</option>
+        </select>
+      </label>
+    </div>
+
+    <div v-if="stats" class="group">
+      <h3>Speed</h3>
+      <dl>
+        <div><dt>Frames per second</dt><dd>{{ stats.fps }}</dd></div>
+        <div><dt>Slowest frame</dt><dd>{{ stats.worstFrame }} ms</dd></div>
+        <div><dt>Draw calls</dt><dd>{{ stats.calls.toLocaleString('en') }}</dd></div>
+        <div><dt>Triangles</dt><dd>{{ (stats.triangles / 1e6).toFixed(2) }} million</dd></div>
+      </dl>
+      <button type="button" class="button small" title="The last 20 seconds, for a bug report" @click="copyTimings">
+        <component :is="hasCopied ? Check : Copy" :size="15" /> {{ hasCopied ? 'Copied' : 'Copy frame timings' }}
+      </button>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.settings {
+  overflow-y: auto;
+  font-size: 14px;
+  scrollbar-width: thin;
+}
+
+.quality,
+.group {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+}
+
+.group {
+  border-top: 1px solid var(--line);
+}
+
+h3 {
+  font-size: 14.5px;
+}
+
+p {
+  color: var(--faint);
+  font-size: 13px;
+}
+
+.segments {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+}
+
+.segments > button {
+  padding-inline: 4px;
+}
+
+.check {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  cursor: pointer;
+}
+
+input {
+  accent-color: var(--ember);
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.range {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  align-items: center;
+}
+
+.range input {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+}
+
+output,
+dd {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+select {
+  width: auto;
+  min-height: 32px;
+  padding: 3px 8px;
+  font-size: 13.5px;
+}
+
+dl > div {
+  display: flex;
+  justify-content: space-between;
+}
+
+dt {
+  color: var(--muted);
+}
+
+dd {
+  margin: 0;
+  color: var(--text);
+}
+
+.button {
+  justify-self: start;
+}
+</style>

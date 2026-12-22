@@ -1,0 +1,33 @@
+import { Blocks, Gauge, KeyRound, LayoutDashboard, Map, MessageSquare, Package, Settings, SquareTerminal, Users } from '@lucide/vue'
+import { defineAsyncComponent, type Component } from 'vue'
+import type { Permission } from '../server/calls'
+
+export interface Section {
+  id: string
+  label: string
+  icon: Component
+  /** Shown when the account has one of these. */
+  needs: Permission[]
+  component: Component
+  /** The tab number the first Control Panel remembered. */
+  oldTab: number
+}
+
+export const SECTIONS: Section[] = [
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard, needs: [], component: defineAsyncComponent(() => import('./sections/Overview.vue')), oldTab: 2 },
+  { id: 'console', label: 'Console', icon: SquareTerminal, needs: ['console_view', 'console_input'], component: defineAsyncComponent(() => import('./sections/Console.vue')), oldTab: 0 },
+  { id: 'chat', label: 'Chat', icon: MessageSquare, needs: ['chat_view', 'chat_input'], component: defineAsyncComponent(() => import('./sections/Chat.vue')), oldTab: 1 },
+  { id: 'players', label: 'Players', icon: Users, needs: ['players_view'], component: defineAsyncComponent(() => import('./sections/Players.vue')), oldTab: 3 },
+  { id: 'plugins', label: 'Plugins', icon: Package, needs: ['plugins_view'], component: defineAsyncComponent(() => import('./sections/Plugins.vue')), oldTab: 7 },
+  { id: 'permissions', label: 'Permissions', icon: KeyRound, needs: ['permissions_view'], component: defineAsyncComponent(() => import('./sections/Permissions.vue')), oldTab: 4 },
+  { id: 'entities', label: 'Entities', icon: Blocks, needs: ['entities_view'], component: defineAsyncComponent(() => import('./sections/Entities.vue')), oldTab: 5 },
+  { id: 'profiler', label: 'Profiler', icon: Gauge, needs: ['profiler_view'], component: defineAsyncComponent(() => import('./sections/Profiler.vue')), oldTab: 6 },
+  { id: 'map', label: 'Map', icon: Map, needs: ['map_view', 'map_terrain'], component: defineAsyncComponent(() => import('./sections/MapSection.vue')), oldTab: 9 },
+  { id: 'settings', label: 'Settings', icon: Settings, needs: [], component: defineAsyncComponent(() => import('./sections/Settings.vue')), oldTab: 8 },
+]
+
+const KEY = 'rcon-subtab'
+
+/** The section that was open last, on any server. */
+export const lastSection = () => SECTIONS.find((x) => String(x.oldTab) === localStorage.getItem(KEY))?.id ?? 'overview'
+export const rememberSection = (section: Section) => localStorage.setItem(KEY, String(section.oldTab))

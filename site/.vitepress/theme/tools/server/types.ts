@@ -44,3 +44,21 @@ export interface ServerConnection {
   on(name: string, handler: (reader: Reader) => void): () => void
   close(): void
 }
+
+export type ConnectionKind = 'bridge' | 'rcon' | 'demo'
+
+/** Bytes and messages since the page was opened. */
+export interface Traffic {
+  sent: number
+  received: number
+  messagesSent: number
+  messagesReceived: number
+}
+
+/** A connection as the server list hands it out. */
+export interface ServerLink extends ServerConnection {
+  readonly kind: ConnectionKind
+  readonly traffic: Readonly<Traffic>
+  /** Skips the wait before the next attempt, or starts over after a failure. */
+  retry(): void
+}

@@ -1,0 +1,270 @@
+import { computed, effectScope, reactive, ref, shallowReactive, watch, type ComputedRef } from 'vue'
+import { BridgeConnection } from './bridge'
+import { readServerInfo, type ProfileFlags } from './calls'
+import { RconConnection } from './rcon'
+import type { ConnectionState, ServerLink } from './types'
+
+const KEY = 'rcon-servers'
+const LAST_KEY = 'rcon-lastserver'
+
+/** One saved server, in the shape the first Control Panel wrote. Older saves can miss fields. */
+export interface SavedServer {
+  Address: string
+  Password: string
+  LogsFilter: string | null
+  /** Newest first. */
+  CommandHistory: string[]
+  AutoConnect: boolean
+  WideScreen: boolean
+  Secure: boolean
+  /** Carbon's panel when true, RCON when false. */
+  Bridge: boolean
+  CachedHostname: string
+  IsConnecting: boolean
+  MapSettings: { trackedTypes: number[]; showMarkers: boolean; nightMode: boolean }
+  ProfileFlags: ProfileFlags
+  ChatUsername: string
+  ChatUserId: string
+  ChatColor: string
+  LastGlobalCommand: string
+}
+
+export interface ServerEntry {
+  /** Lasts until the page is reloaded. */
+  readonly key: number
+  readonly isDemo: boolean
+  readonly saved: SavedServer
+  connection: ServerLink | null
+}
+
+export interface Servers {
+  list: ServerEntry[]
+  selected: ComputedRef<ServerEntry | null>
+  select(entry: ServerEntry | null): void
+  connect(entry: ServerEntry): void
+  disconnect(entry: ServerEntry): void
+  /** Adds a server at the end, or takes the one that is there already. A connection that is already open can come along. */
+  add(saved: Partial<SavedServer>, connection?: ServerLink): ServerEntry
+  /** Adds the demo server and connects to it. Nothing about it is saved. */
+  addDemo(): Promise<ServerEntry>
+  remove(entry: ServerEntry): void
+  move(entry: ServerEntry, by: -1 | 1): void
+  /** Takes the text `exportText` gives, skips servers already in the list and returns how many came in. */
+  importText(text: string): number
+  exportText(hasPasswords: boolean): string
+}
+
+const FLAGS: ProfileFlags = { CallMemory: true, AdvancedMemory: true, Timings: true, Calls: true, GCEvents: true, StackWalkAllocations: true }
+
+/** Fills in what an old save doesn't have and keeps fields it has that aren't known here. */
+function complete(saved: Partial<SavedServer>): SavedServer {
+  return {
+    ...saved,
+    Address: saved.Address ?? '',
+    Password: saved.Password ?? '',
+    LogsFilter: saved.LogsFilter ?? null,
+    CommandHistory: saved.CommandHistory ?? [],
+    AutoConnect: saved.AutoConnect ?? false,
+    WideScreen: saved.WideScreen ?? false,
+    Secure: saved.Secure ?? false,
+    Bridge: saved.Bridge ?? true,
+    CachedHostname: saved.CachedHostname ?? '',
+    IsConnecting: false,
+    MapSettings: { trackedTypes: [0, 1], showMarkers: true, nightMode: false, ...saved.MapSettings },
+    ProfileFlags: { ...FLAGS, ...saved.ProfileFlags },
+    ChatUsername: saved.ChatUsername ?? 'SERVER',
+    ChatUserId: saved.ChatUserId ?? '0',
+    ChatColor: saved.ChatColor ?? '#af5',
+    LastGlobalCommand: saved.LastGlobalCommand ?? '',
+  }
+}
+
+const list = reactive([]) as unknown as ServerEntry[]
+const selectedKey = ref<number | null>(null)
+const selected = computed(() => list.find((x) => x.key === selectedKey.value) ?? null)
+/** Saving goes on when the component that asked for the list first is gone. */
+const scope = effectScope(true)
+let nextKey = 0
+let isLoaded = false
+let timer: ReturnType<typeof setTimeout> | undefined
+
+function parse(text: string | null): Partial<SavedServer>[] {
+  if (!text) return []
+  const servers: unknown = JSON.parse(text)
+  if (!Array.isArray(servers)) throw new TypeError('This isn’t a list of servers.')
+  return servers.filter((x): x is Partial<SavedServer> => typeof x === 'object' && x !== null && typeof (x as SavedServer).Address === 'string')
+}
+
+const isSame = (a: Partial<SavedServer>, b: Partial<SavedServer>) => a.Address === b.Address && (a.Password ?? '') === (b.Password ?? '') && (a.Bridge ?? true) === (b.Bridge ?? true)
+
+function exportText(hasPasswords: boolean) {
+  const saved = list.filter((x) => !x.isDemo).map((x) => x.saved)
+  return JSON.stringify(hasPasswords ? saved : saved.map((x) => ({ ...x, Password: '' })))
+}
+
+function save() {
+  clearTimeout(timer)
+  timer = undefined
+  try {
+    localStorage.setItem(KEY, exportText(true))
+  } catch {
+    // Private windows can refuse storage. The list then lasts until the page closes.
+  }
+}
+
+function saveSoon() {
+  clearTimeout(timer)
+  timer = setTimeout(save, 300)
+}
+
+function create(saved: Partial<SavedServer>, isDemo = false): ServerEntry {
+  // Shallow, so the connection keeps its own refs.
+  const entry: ServerEntry = shallowReactive({ key: nextKey++, isDemo, saved: reactive(complete(saved)), connection: null })
+  if (!isDemo) scope.run(() => watch(entry.saved, saveSoon, { deep: true }))
+  return entry
+}
+
+/** Another tab changed the list. Servers that are still in it keep their connection. */
+function takeOver(text: string | null) {
+  let incoming: Partial<SavedServer>[]
+  try {
+    incoming = parse(text)
+  } catch {
+    return
+  }
+  const known = list.filter((x) => !x.isDemo)
+  const next = incoming.map((saved) => {
+    const index = known.findIndex((x) => isSame(x.saved, saved))
+    if (index < 0) return create(saved)
+    const [entry] = known.splice(index, 1)
+    Object.assign(entry.saved, complete(saved))
+    return entry
+  })
+  for (const entry of known) entry.connection?.close()
+  list.splice(0, list.length, ...next, ...list.filter((x) => x.isDemo))
+  clearTimeout(timer)
+}
+
+function attach(entry: ServerEntry, connection: ServerLink) {
+  entry.connection = connection
+  connection.on('ServerInfo', (reader) => {
+    const { hostname } = readServerInfo(reader)
+    if (hostname) entry.saved.CachedHostname = hostname
+  })
+}
+
+/** Opens a connection without putting the server in the list. */
+export function openConnection(saved: Pick<SavedServer, 'Address' | 'Password' | 'Secure' | 'Bridge'>): ServerLink {
+  const target = { address: saved.Address, password: saved.Password, secure: saved.Secure }
+  const connection = saved.Bridge ? new BridgeConnection(target) : new RconConnection(target)
+  connection.open()
+  return connection
+}
+
+function connect(entry: ServerEntry) {
+  if (entry.connection) entry.connection.retry()
+  else if (!entry.isDemo) attach(entry, openConnection(entry.saved))
+}
+
+function disconnect(entry: ServerEntry) {
+  entry.connection?.close()
+  entry.connection = null
+}
+
+function insert(entry: ServerEntry) {
+  list.push(entry)
+  return entry
+}
+
+async function addDemo() {
+  const existing = list.find((x) => x.isDemo)
+  if (existing) return existing
+  const { DemoConnection } = await import('./demo')
+  const added = list.find((x) => x.isDemo)
+  if (added) return added
+  const entry = insert(create({ Address: 'demo', CachedHostname: 'Carbon demo server' }, true))
+  const connection = new DemoConnection()
+  attach(entry, connection)
+  connection.open()
+  return entry
+}
+
+const servers: Servers = {
+  list,
+  selected,
+  select(entry) {
+    selectedKey.value = entry?.key ?? null
+    if (entry && !entry.isDemo) localStorage.setItem(LAST_KEY, entry.saved.Address)
+  },
+  connect,
+  disconnect,
+  add(saved, connection) {
+    const known = list.find((x) => !x.isDemo && isSame(x.saved, saved))
+    if (known) Object.assign(known.saved, saved)
+    const entry = known ?? insert(create(saved))
+    if (connection) {
+      disconnect(entry)
+      attach(entry, connection)
+    }
+    save()
+    return entry
+  },
+  addDemo,
+  remove(entry) {
+    disconnect(entry)
+    const index = list.findIndex((x) => x.key === entry.key)
+    if (index >= 0) list.splice(index, 1)
+    save()
+  },
+  move(entry, by) {
+    const index = list.findIndex((x) => x.key === entry.key)
+    const other = index + by
+    if (index < 0 || other < 0 || other >= list.length) return
+    ;[list[index], list[other]] = [list[other], list[index]]
+    save()
+  },
+  importText(text) {
+    let count = 0
+    for (const saved of parse(text)) {
+      // Exported without passwords, it is still the same server.
+      if (list.some((x) => !x.isDemo && isSame(x.saved, saved.Password ? saved : { ...saved, Password: x.saved.Password }))) continue
+      insert(create(saved))
+      count++
+    }
+    save()
+    return count
+  },
+  exportText,
+}
+
+function load() {
+  isLoaded = true
+  try {
+    for (const saved of parse(localStorage.getItem(KEY))) insert(create(saved))
+  } catch {
+    // Something else wrote to the key. Leaving it alone until the list changes keeps it recoverable.
+  }
+
+  const last = localStorage.getItem(LAST_KEY)
+  selectedKey.value = list.find((x) => x.saved.Address === last)?.key ?? null
+  for (const entry of list) if (entry.saved.AutoConnect) connect(entry)
+
+  window.addEventListener('storage', (event) => {
+    if (event.key === KEY) takeOver(event.newValue)
+  })
+  window.addEventListener('pagehide', () => {
+    if (timer) save()
+  })
+}
+
+/** The saved servers and their connections, shared by every tool on the page. Only for the browser. */
+export function useServers(): Servers {
+  if (!isLoaded && typeof window !== 'undefined') load()
+  return servers
+}
+
+const IDLE: ConnectionState = { status: 'idle' }
+
+export const stateOf = (entry: ServerEntry): ConnectionState => entry.connection?.state.value ?? IDLE
+export const isOnline = (entry: ServerEntry) => stateOf(entry).status === 'online'
+export const nameOf = (entry: ServerEntry) => entry.saved.CachedHostname || entry.saved.Address || 'Unnamed server'

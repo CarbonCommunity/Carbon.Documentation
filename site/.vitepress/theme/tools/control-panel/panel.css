@@ -1,0 +1,184 @@
+/* What the sections of the Control Panel share. */
+
+.panel {
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+/* A section: a bar on top, the list below, details beside it. */
+.panel .section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+  min-height: 0;
+}
+
+.panel .section > * {
+  grid-column: 1;
+  min-width: 0;
+}
+
+.panel .section > dialog {
+  grid-area: 1 / 2 / -1 / 3;
+}
+
+.panel .toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.panel .toolbar .field {
+  flex: 1 1 200px;
+  width: auto;
+  max-width: 320px;
+}
+
+.panel .toolbar .end {
+  margin-left: auto;
+}
+
+.panel .field {
+  min-height: 34px;
+  padding: 5px 10px;
+  font-size: 14px;
+}
+
+.panel select.field {
+  width: auto;
+}
+
+.panel .scroll {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.panel .block {
+  padding: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.panel .block > h3,
+.panel .group-title {
+  margin-bottom: 10px;
+  font-size: 15px;
+}
+
+.panel .muted {
+  color: var(--muted);
+}
+
+.panel .small-text {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.panel .mono {
+  font: 13px/1.5 var(--mono);
+}
+
+.panel .numbers {
+  font-variant-numeric: tabular-nums;
+}
+
+.panel .ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel .check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14.5px;
+}
+
+.panel .check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+  accent-color: var(--ember-deep);
+}
+
+.panel .labeled {
+  display: grid;
+  gap: 5px;
+  font-size: 13.5px;
+  font-weight: 540;
+}
+
+.panel .labeled .field {
+  max-width: none;
+  font-weight: 400;
+}
+
+/* Names on the left, values on the right. */
+.panel dl.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 20px;
+  font-size: 14.5px;
+}
+
+.panel dl.facts dt {
+  color: var(--muted);
+}
+
+.panel dl.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.panel .link {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--ember);
+  text-underline-offset: 3px;
+}
+
+.panel .link:hover {
+  color: var(--ember-hover);
+}
+
+.panel .row-button {
+  display: block;
+  width: 100%;
+  padding: 9px 20px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+.panel .row-button:hover {
+  background: var(--surface);
+}
+
+.panel .row-button[aria-pressed='true'] {
+  background: var(--raised);
+  box-shadow: inset 2px 0 var(--ember);
+}
+
+.panel .row-button:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (max-width: 700px) {
+  .panel .toolbar,
+  .panel .block,
+  .panel .row-button {
+    padding-inline: 14px;
+  }
+
+  .panel .toolbar .field {
+    max-width: none;
+  }
+
+  .panel .field {
+    font-size: 16px;
+  }
+}

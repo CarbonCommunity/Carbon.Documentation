@@ -1,0 +1,1239 @@
+import * as THREE from 'three'
+import type { MaterialData, MaterialTexture } from '../unity/material'
+
+export type MaterialKind = 'skip' | 'standard' | 'foliage' | 'cliff' | 'cliffLod' | 'transparent' | 'decal'
+
+export interface MaterialEntry {
+  material: THREE.MeshStandardMaterial
+  kind: MaterialKind
+  /** The generated shader reads vertex colours. */
+  vertexColors: boolean
+}
+
+/** Loads (and caches) a texture by asset key; `linear` forces non-sRGB sampling. */
+export type TextureLoader = (key: string, linear: boolean) => Promise<THREE.Texture | null>
+
+/**
+ * Terrain data shared with prop shaders: "biome layer" materials take their tint from the splat colour
+ * of the biome they stand in, and terrain-blended materials (cliffs, rocks, shore ice) fade into the
+ * terrain's own albedo where they meet it.
+ */
+export interface TerrainSharedUniforms {
+  tTerrainMacro: THREE.IUniform<THREE.Texture | null>
+  tTerrainBiome: THREE.IUniform<THREE.Texture | null>
+  tTerrainHeightShared: THREE.IUniform<THREE.Texture | null>
+  tSplat0Shared: THREE.IUniform<THREE.Texture | null>
+  tSplat1Shared: THREE.IUniform<THREE.Texture | null>
+  tAlbedoArrayShared: THREE.IUniform<THREE.Texture | null>
+  terrainRectShared: THREE.IUniform<THREE.Vector4>
+  /** x: splat maps present, y: terrain albedo arrays present, z: ocean level, w: heightmap resolution. */
+  terrainInfoShared: THREE.IUniform<THREE.Vector4>
+  splatTintShared: THREE.IUniform<THREE.Vector3[]>
+  /** Linear overlay colour (rgb) and opacity (a). */
+  splatOverlayShared: THREE.IUniform<THREE.Vector4[]>
+  /** Overlay smoothness, normal intensity, blend factor, blend falloff. */
+  splatOverlayParamsShared: THREE.IUniform<THREE.Vector4[]>
+  splatTilingShared: THREE.IUniform<number[]>
+}
+
+export function createTerrainSharedUniforms(): TerrainSharedUniforms {
+  return {
+    tTerrainMacro: { value: null },
+    tTerrainBiome: { value: null },
+    tTerrainHeightShared: { value: null },
+    tSplat0Shared: { value: null },
+    tSplat1Shared: { value: null },
+    tAlbedoArrayShared: { value: null },
+    terrainRectShared: { value: new THREE.Vector4(0, 0, 1, 1) },
+    terrainInfoShared: { value: new THREE.Vector4(0, 0, 0, 1) },
+    splatTintShared: { value: Array.from({ length: 40 }, () => new THREE.Vector3(1, 1, 1)) },
+    splatOverlayShared: { value: Array.from({ length: 40 }, () => new THREE.Vector4(1, 1, 1, 0)) },
+    splatOverlayParamsShared: { value: Array.from({ length: 40 }, () => new THREE.Vector4(0, 1, 0, 1)) },
+    splatTilingShared: { value: new Array(8).fill(5) },
+  }
+}
+
+const SKIP_SHADER = /^(Hidden\/|Particles\/|UI\/|Sprites\/|Skybox\/|TextMeshPro)|Decal|Water|Billboard|Impostor|Glass Refraction|Fog|Volumetric|Lightshaft/i
+
+export function classifyMaterial(data: MaterialData): MaterialKind {
+  const shader = data.shader
+  // Mesh decals (DeferredMeshDecal): geometry laid just above a surface, e.g. monument roads and paving.
+  if (shader?.startsWith('Rust/Standard Decal')) {
+    return 'decal'
+  }
+  if (!shader || SKIP_SHADER.test(shader)) {
+    return 'skip'
+  }
+  if (shader.startsWith('Nature/Cliff_LOD')) {
+    return 'cliffLod'
+  }
+  if (shader.startsWith('Nature/Cliff')) {
+    return 'cliff'
+  }
+  if (/Foliage|Grass|Leaves|\bTree\b|Bark Branch|Vegetation/i.test(shader) || data.renderType === 'TreeLeaf') {
+    return 'foliage'
+  }
+  if (data.keywords.includes('_ALPHABLEND_ON') || data.keywords.includes('_ALPHAPREMULTIPLY_ON') || data.renderType === 'Transparent' || data.renderQueue >= 3000) {
+    return 'transparent'
+  }
+  return 'standard'
+}
+
+const srgbToLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))
+
+function solidTexture(rgba: [number, number, number, number], srgb: boolean) {
+  const texture = new THREE.DataTexture(new Uint8Array(rgba), 1, 1, THREE.RGBAFormat)
+  texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace
+  texture.needsUpdate = true
+  return texture
+}
+
+/** Stand-ins while a texture loads (or if it can't be decoded). */
+const PLACEHOLDER = {
+  white: solidTexture([255, 255, 255, 255], true),
+  // Unity's "grey": neutral for ×2 detail blending.
+  grey: solidTexture([128, 128, 128, 255], true),
+  normal: solidTexture([128, 128, 255, 255], false),
+}
+type Placeholder = keyof typeof PLACEHOLDER
+
+/**
+ * The white albedo placeholder per UV channel: the program variant depends on the map's channel,
+ * so a material starts on the channel its real map will use and swapping the map in never recompiles.
+ */
+const WHITE_ON_UV1 = (() => {
+  const t = PLACEHOLDER.white.clone()
+  t.channel = 1
+  return t
+})()
+
+/** Texture units every prop program needs besides its own maps: sun shadow map, environment map, three.js's DFG LUT. */
+const RESERVED_UNITS = 3
+
+// ---------------------------------------------------------------------------------------------------
+// GLSL shared by every generated program
+// ---------------------------------------------------------------------------------------------------
+
+const TERRAIN_HEIGHT_GLSL = /* glsl */ `
+uniform sampler2D tTerrainHeightShared;
+uniform vec4 terrainRectShared;
+uniform vec4 terrainInfoShared;
+vec2 rustTerrainUv(vec2 xz) { return clamp((xz - terrainRectShared.xy) / terrainRectShared.zw, 0.0, 1.0); }
+float rustTerrainHeight(vec2 xz) {
+  float res = max(terrainInfoShared.w, 2.0);
+  vec2 n = rustTerrainUv(xz) * (res - 1.0);
+  ivec2 i0 = ivec2(floor(n));
+  ivec2 maxIndex = ivec2(int(res) - 1);
+  ivec2 i1 = min(i0 + 1, maxIndex);
+  vec2 f = n - vec2(i0);
+  float h00 = texelFetch(tTerrainHeightShared, i0, 0).r;
+  float h10 = texelFetch(tTerrainHeightShared, ivec2(i1.x, i0.y), 0).r;
+  float h01 = texelFetch(tTerrainHeightShared, ivec2(i0.x, i1.y), 0).r;
+  float h11 = texelFetch(tTerrainHeightShared, i1, 0).r;
+  return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
+}
+`
+
+const VARYINGS_GLSL = /* glsl */ `
+varying vec4 vRustUv;      // xy: uv0, zw: uv1
+varying vec4 vRustColor;
+varying vec3 vUnityWorld;
+varying vec3 vUnityNormal;
+varying vec2 vRustExtra;   // x: per-instance random, y: height above the terrain
+`
+
+const VERTEX_DECLS = /* glsl */ `
+#ifndef USE_UV1
+attribute vec2 uv1;
+#endif
+#if !defined( USE_COLOR ) && !defined( USE_COLOR_ALPHA )
+attribute vec4 color;
+#endif
+${VARYINGS_GLSL}
+${TERRAIN_HEIGHT_GLSL}
+`
+
+const VERTEX_BODY = /* glsl */ `
+{
+  mat4 rustModel = modelMatrix;
+  #ifdef USE_BATCHING
+    rustModel = rustModel * batchingMatrix;
+  #endif
+  #ifdef USE_INSTANCING
+    rustModel = rustModel * instanceMatrix;
+  #endif
+  vec4 rustWorld = rustModel * vec4( transformed, 1.0 );
+  // The scene root mirrors Z (Unity is left-handed); undo it for Unity-space lookups.
+  vUnityWorld = vec3( rustWorld.x, rustWorld.y, -rustWorld.z );
+  vec3 rustN = normalize( mat3( rustModel ) * objectNormal );
+  vUnityNormal = vec3( rustN.x, rustN.y, -rustN.z );
+  vRustUv = vec4( uv, uv1 );
+  vRustColor = color;
+  vRustExtra = vec2( 0.5, 0.0 );
+  #ifdef USE_INSTANCING
+    vec3 rustOrigin = ( rustModel * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz;
+    vRustExtra.x = fract( sin( dot( mod( floor( rustOrigin * 2.0 ), 4096.0 ), vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 );
+  #endif
+  #ifdef RUST_TERRAIN_DELTA
+    vRustExtra.y = vUnityWorld.y - rustTerrainHeight( vUnityWorld.xz );
+  #endif
+  #ifdef RUST_DECAL
+    // Rust offsets mesh decals in depth; pulling them 0.1% towards the camera keeps them on top of the
+    // surface they lie on at any distance, whatever the depth buffer's layout.
+    gl_Position = projectionMatrix * vec4( mvPosition.xyz * 0.999, 1.0 );
+  #endif
+}
+`
+
+const FRAGMENT_LIB = /* glsl */ `
+${VARYINGS_GLSL}
+${TERRAIN_HEIGHT_GLSL}
+uniform sampler2D tTerrainMacro;
+uniform sampler2D tTerrainBiome;
+uniform sampler2D tSplat0Shared;
+uniform sampler2D tSplat1Shared;
+uniform sampler2DArray tAlbedoArrayShared;
+uniform vec3 splatTintShared[40];
+uniform vec4 splatOverlayShared[40];
+uniform vec4 splatOverlayParamsShared[40];
+uniform float splatTilingShared[8];
+
+struct RustSurface {
+  vec3 albedo;
+  float alpha;
+  vec3 normal;        // tangent space
+  float metallic;
+  float smoothness;
+  vec3 specular;      // specular-setup F0
+  float occlusion;
+  vec3 emission;
+  vec3 translucency;
+  float terrain;      // blend toward the terrain surface
+};
+
+float rustMax3(vec3 v) { return max(v.x, max(v.y, v.z)); }
+
+vec2 rustUvSet(float set) { return set > 0.5 ? vRustUv.zw : vRustUv.xy; }
+
+// Unity packs normals as RG (BC5), AG (DXT5nm) or RGB (BC7): x = r * a covers all three.
+vec3 rustNormal(vec4 p, float scale) {
+  p.x *= p.w;
+  vec3 n;
+  n.xy = (p.xy * 2.0 - 1.0) * scale;
+  n.z = sqrt(saturate(1.0 - dot(n.xy, n.xy)));
+  return n;
+}
+
+vec3 rustBlendNormals(vec3 a, vec3 b) { return normalize(vec3(a.xy + b.xy, a.z * b.z)); }
+
+// Rust's BlendFactor / BlendFalloff pair: falloff shapes the mask, factor scales it.
+float rustBlendWeight(float mask, float factor, float falloff) {
+  return saturate(pow(max(mask, 0.0), max(falloff, 1e-3)) * factor);
+}
+
+mat3 rustTangentFrame(vec3 eyePos, vec3 surfNormal, vec2 uv) {
+  vec3 q0 = dFdx(eyePos);
+  vec3 q1 = dFdy(eyePos);
+  vec2 st0 = dFdx(uv);
+  vec2 st1 = dFdy(uv);
+  vec3 q1perp = cross(q1, surfNormal);
+  vec3 q0perp = cross(surfNormal, q0);
+  vec3 T = q1perp * st0.x + q0perp * st1.x;
+  vec3 B = q1perp * st0.y + q0perp * st1.y;
+  float det = max(dot(T, T), dot(B, B));
+  float scale = (det == 0.0) ? 0.0 : inversesqrt(det);
+  return mat3(T * scale, B * scale, surfNormal);
+}
+
+vec4 rustBiomeWeights(vec2 xz, out float jungle) {
+  vec4 b = texture2D(tTerrainBiome, rustTerrainUv(xz));
+  float sum = dot(b, vec4(1.0));
+  jungle = max(0.0, 1.0 - sum);
+  float norm = 1.0 / max(sum + jungle, 1e-4);
+  jungle *= norm;
+  return b * norm;
+}
+
+vec3 rustSplatTint(int layer, vec4 b, float jungle) {
+  int base = clamp(layer, 0, 7) * 5;
+  return splatTintShared[base] * b.r + splatTintShared[base + 1] * b.g + splatTintShared[base + 2] * b.b + splatTintShared[base + 3] * b.a + splatTintShared[base + 4] * jungle;
+}
+
+// Splat tints are authored around ~0.65; normalised so the average biome keeps the texture's brightness.
+vec3 rustBiomeTint(float layer, vec2 xz) {
+  if (terrainInfoShared.x < 0.5) return vec3(1.0);
+  float jungle;
+  vec4 b = rustBiomeWeights(xz, jungle);
+  return rustSplatTint(int(layer + 0.5), b, jungle) * 1.55;
+}
+
+// The terrain's albedo at a point: the same height-blended splat layers the terrain draws. up is the
+// world-space up component of the surface taking it on, which decides how much overlay coat settles.
+vec3 rustTerrainAlbedo(vec2 xz, float up) {
+  vec2 uv = rustTerrainUv(xz);
+  vec3 macro = texture2D(tTerrainMacro, uv).rgb;
+  if (terrainInfoShared.y < 0.5) return macro;
+  vec4 s0 = texture2D(tSplat0Shared, uv);
+  vec4 s1 = texture2D(tSplat1Shared, uv);
+  float weights[8] = float[8](s0.r, s0.g, s0.b, s0.a, s1.r, s1.g, s1.b, s1.a);
+  float jungle;
+  vec4 b = rustBiomeWeights(xz, jungle);
+  vec4 albedos[8];
+  float heights[8];
+  float maxHeight = 0.0;
+  for (int i = 0; i < 8; i++) {
+    heights[i] = 0.0;
+    albedos[i] = vec4(0.0);
+    if (weights[i] < 0.004) continue;
+    albedos[i] = texture(tAlbedoArrayShared, vec3(xz / splatTilingShared[i], float(i)));
+    heights[i] = weights[i] + albedos[i].a * 0.5;
+    maxHeight = max(maxHeight, heights[i]);
+  }
+  vec3 sum = vec3(0.0);
+  float total = 0.0;
+  for (int i = 0; i < 8; i++) {
+    if (weights[i] < 0.004) continue;
+    float w = max(heights[i] - (maxHeight - 0.25), 0.0) * weights[i];
+    if (w <= 0.0) continue;
+    int base = i * 5;
+    vec4 ov = splatOverlayShared[base] * b.r + splatOverlayShared[base + 1] * b.g + splatOverlayShared[base + 2] * b.b + splatOverlayShared[base + 3] * b.a + splatOverlayShared[base + 4] * jungle;
+    vec4 ovp = splatOverlayParamsShared[base] * b.r + splatOverlayParamsShared[base + 1] * b.g + splatOverlayParamsShared[base + 2] * b.b + splatOverlayParamsShared[base + 3] * b.a + splatOverlayParamsShared[base + 4] * jungle;
+    vec3 c = albedos[i].rgb * rustSplatTint(i, b, jungle);
+    if (ov.a > 0.0 && ovp.z > 0.0) {
+      c = mix(c, ov.rgb, ov.a * saturate(pow(saturate(up), max(ovp.w, 1e-3)) * ovp.z));
+    }
+    sum += c * w;
+    total += w;
+  }
+  return total > 0.0 ? sum / total : macro;
+}
+
+vec3 rustTerrainNormal(vec2 xz) {
+  float e = terrainRectShared.z / max(terrainInfoShared.w - 1.0, 1.0);
+  float hl = rustTerrainHeight(xz - vec2(e, 0.0));
+  float hr = rustTerrainHeight(xz + vec2(e, 0.0));
+  float hd = rustTerrainHeight(xz - vec2(0.0, e));
+  float hu = rustTerrainHeight(xz + vec2(0.0, e));
+  return normalize(vec3(hl - hr, 2.0 * e, hd - hu));
+}
+
+// Unity world space (left-handed) → three.js view space.
+vec3 rustUnityToView(vec3 n) { return normalize((viewMatrix * vec4(n.x, n.y, -n.z, 0.0)).xyz); }
+vec3 rustViewToUnity(vec3 n) { vec3 w = (vec4(n, 0.0) * viewMatrix).xyz; return vec3(w.x, w.y, -w.z); }
+`
+
+/** Replaces <map_fragment>: evaluates the material, then hands albedo / alpha to three.js. */
+/**
+ * How a double-sided material's normal behaves on back faces (HDRP _DoubleSidedNormalMode): flip it
+ * (0), mirror it across the face's plane (1), or keep it (2). Grass and foliage cards carry custom
+ * upward normals for soft lighting: flipping those points them into the ground and the back of
+ * every blade goes black, while mirroring keeps them pointing up.
+ */
+export type BackFaceNormal = 'flip' | 'mirror' | 'none'
+
+function backFaceCode(mode: BackFaceNormal) {
+  if (mode === 'none') {
+    return ''
+  }
+  if (mode === 'mirror') {
+    return /* glsl */ `
+#ifdef DOUBLE_SIDED
+  if (!gl_FrontFacing) {
+    vec3 rustFace = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+    rustGeoNormal = normalize(rustGeoNormal - 2.0 * dot(rustGeoNormal, rustFace) * rustFace);
+  }
+#endif`
+  }
+  return /* glsl */ `
+#ifdef DOUBLE_SIDED
+  rustGeoNormal *= gl_FrontFacing ? 1.0 : -1.0;
+#endif`
+}
+
+function surfaceCall(terrainNormal: 'none' | 'terrain' | 'geometry', backFace: BackFaceNormal) {
+  const blend =
+    terrainNormal === 'none'
+      ? ''
+      : /* glsl */ `
+if (rustSurf.terrain > 0.0) {
+  vec3 rustTn = ${terrainNormal === 'terrain' ? 'rustUnityToView(rustTerrainNormal(vUnityWorld.xz))' : 'rustGeoNormal'};
+  rustNormalView = normalize(mix(rustNormalView, rustTn, rustSurf.terrain));
+}`
+  return /* glsl */ `
+vec3 rustGeoNormal = normalize( vNormal );${backFaceCode(backFace)}
+mat3 rustTBN = rustTangentFrame( - vViewPosition, rustGeoNormal, vRustUv.xy );
+#ifdef DOUBLE_SIDED
+  rustTBN[0] *= gl_FrontFacing ? 1.0 : -1.0;
+  rustTBN[1] *= gl_FrontFacing ? 1.0 : -1.0;
+#endif
+RustSurface rustSurf = rustSurface( rustTBN, rustGeoNormal );
+vec3 rustNormalView = rustTBN * rustSurf.normal;
+rustNormalView = dot( rustNormalView, rustNormalView ) > 1e-8 ? normalize( rustNormalView ) : rustGeoNormal;${blend}
+// HDRP saturates albedo; some materials carry HDR tints (Icicles_SSS: _BaseColor ≈ 5.5) that would glow.
+diffuseColor.rgb = clamp( rustSurf.albedo, 0.0, 1.0 );
+diffuseColor.a *= rustSurf.alpha;
+`
+}
+
+const SPECULAR_SETUP = /* glsl */ `
+material.metalness = 0.0;
+material.specularColor = rustSurf.specular;
+material.specularColorBlended = rustSurf.specular;
+material.diffuseContribution = diffuseColor.rgb * ( 1.0 - rustMax3( rustSurf.specular ) );
+`
+
+// Unity applies occlusion to indirect light only.
+const OCCLUSION = /* glsl */ `
+reflectedLight.indirectDiffuse *= rustSurf.occlusion;
+#if defined( USE_ENVMAP ) && defined( STANDARD )
+  reflectedLight.indirectSpecular *= computeSpecularOcclusion( saturate( dot( geometryNormal, geometryViewDir ) ), rustSurf.occlusion, material.roughness );
+#else
+  reflectedLight.indirectSpecular *= rustSurf.occlusion;
+#endif
+`
+
+// Sunlight passing through leaves: lit from behind, strongest looking towards the sun.
+const TRANSLUCENCY = /* glsl */ `
+#if NUM_DIR_LIGHTS > 0
+{
+  vec3 rustL = directionalLights[ 0 ].direction;
+  float rustShadow = 1.0;
+  #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+    DirectionalLightShadow rustDls = directionalLightShadows[ 0 ];
+    rustShadow = receiveShadow ? getShadow( directionalShadowMap[ 0 ], rustDls.shadowMapSize, rustDls.shadowIntensity, rustDls.shadowBias, rustDls.shadowRadius, vDirectionalShadowCoord[ 0 ] ) : 1.0;
+  #endif
+  float rustBack = saturate( dot( -normal, rustL ) );
+  float rustThrough = pow( saturate( dot( -geometryViewDir, rustL ) ), 6.0 );
+  // Saturated like albedo: Icicles_SSS carries an HDR _Translucency (≈ 6) that would glow.
+  reflectedLight.directDiffuse += saturate( rustSurf.translucency ) * directionalLights[ 0 ].color * rustShadow * ( rustBack + rustThrough ) * RECIPROCAL_PI;
+}
+#endif
+`
+
+// ---------------------------------------------------------------------------------------------------
+// Program builder
+// ---------------------------------------------------------------------------------------------------
+
+interface TexOptions {
+  normal?: boolean
+  /** Texture whose tiling / offset this map uses (Unity Standard maps share _MainTex_ST). */
+  st?: string
+  placeholder?: Placeholder
+}
+
+interface Slot {
+  prop: string
+  normal: boolean
+  placeholder: Placeholder
+}
+
+const glslName = (prop: string) => prop.replace(/^_+/, '').replace(/[^A-Za-z0-9_]/g, '_').replace(/__+/g, '_')
+
+/**
+ * Collects one material's generated GLSL. The code depends only on the material's features (keywords,
+ * which maps it has), never on its values, which become uniforms: materials with the same feature set
+ * share one compiled program.
+ */
+class Builder {
+  readonly decls: string[] = []
+  readonly lines: string[] = []
+  readonly uniforms: Record<string, THREE.IUniform> = {}
+  readonly slots = new Map<string, Slot>()
+  readonly requests: { prop: string; priority: number }[] = []
+  albedoProp: string | null = null
+  specular = false
+  translucency = false
+  terrainNormal: 'none' | 'terrain' | 'geometry' = 'none'
+  backFace: BackFaceNormal = 'flip'
+  terrainDelta = false
+  usesBiome = false
+  usesTerrainAlbedo = false
+  private readonly declared = new Set<string>()
+
+  constructor(
+    readonly data: MaterialData,
+    private readonly granted: Set<string> | null
+  ) {}
+
+  /** Whether the material has (and the texture budget allows) a map; lower priority wins units first. */
+  has(prop: string | null, priority: number): prop is string {
+    if (!prop || !this.data.textures[prop]) {
+      return false
+    }
+    if (!this.granted) {
+      if (!this.requests.some((r) => r.prop === prop)) {
+        this.requests.push({ prop, priority })
+      }
+      return true
+    }
+    return this.granted.has(prop)
+  }
+
+  hasKeyword(keyword: string) {
+    return this.data.keywords.includes(keyword)
+  }
+
+  private declare(name: string, glsl: string, value: unknown) {
+    if (!this.declared.has(name)) {
+      this.declared.add(name)
+      this.decls.push(glsl)
+      this.uniforms[name] = { value }
+    }
+    return name
+  }
+
+  float(prop: string, fallback: number) {
+    const value = prop in this.data.floats ? this.data.floats[prop] : fallback
+    return this.declare(`rp_${glslName(prop)}`, `uniform float rp_${glslName(prop)};`, value)
+  }
+
+  /** A colour property, converted from Unity's stored sRGB to linear (alpha untouched). */
+  color(prop: string, fallback: [number, number, number, number], linear = false) {
+    const c = this.data.colors[prop] ?? fallback
+    const value = linear ? new THREE.Vector4(c[0], c[1], c[2], c[3]) : new THREE.Vector4(srgbToLinear(c[0]), srgbToLinear(c[1]), srgbToLinear(c[2]), c[3])
+    return this.declare(`rp_${glslName(prop)}`, `uniform vec4 rp_${glslName(prop)};`, value)
+  }
+
+  /** GLSL sampling a granted map at `uv` with its tiling / offset. */
+  tex(prop: string, uv: string, options: TexOptions = {}) {
+    const name = glslName(prop)
+    const stTexture: MaterialTexture | undefined = (options.st && this.data.textures[options.st]) || this.data.textures[prop]
+    const st = this.declare(`rt_${name}_ST`, `uniform vec4 rt_${name}_ST;`, new THREE.Vector4(stTexture?.scale[0] ?? 1, stTexture?.scale[1] ?? 1, stTexture?.offset[0] ?? 0, stTexture?.offset[1] ?? 0))
+    let sampler = 'map'
+    if (prop !== this.albedoProp) {
+      sampler = `rt_${name}`
+      const placeholder = options.placeholder ?? (options.normal ? 'normal' : 'white')
+      this.declare(sampler, `uniform sampler2D ${sampler};`, PLACEHOLDER[placeholder])
+      if (!this.slots.has(prop)) {
+        this.slots.set(prop, { prop, normal: !!options.normal, placeholder })
+      }
+    }
+    return `texture2D(${sampler}, (${uv}) * ${st}.xy + ${st}.zw)`
+  }
+
+  line(...code: string[]) {
+    this.lines.push(...code)
+  }
+}
+
+function firstTexture(data: MaterialData, ...names: string[]) {
+  return names.find((n) => data.textures[n]) ?? null
+}
+
+function firstColor(data: MaterialData, ...names: string[]) {
+  return names.find((n) => data.colors[n]) ?? names[0]
+}
+
+function firstFloat(data: MaterialData, ...names: string[]) {
+  return names.find((n) => n in data.floats) ?? names[0]
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Rust shader families
+// ---------------------------------------------------------------------------------------------------
+
+/** Base layer of Rust/Standard (metallic or specular setup), shared by its Blend / Terrain variants. */
+function standardBase(b: Builder) {
+  const d = b.data
+  const albedo = firstTexture(d, '_MainTex', '_BaseColorMap', '_Albedo', '_BaseMap')
+  const st = albedo ?? '_MainTex'
+  b.line(`vec2 uvMain = rustUvSet(${b.float('_MainTexUVSet', 0)});`)
+  if (b.has(albedo, 0)) {
+    b.albedoProp = albedo
+    b.line(`vec4 albedoTex = ${b.tex(albedo, 'uvMain')};`)
+  } else {
+    b.line('vec4 albedoTex = vec4(1.0);')
+  }
+  const tint = b.color(firstColor(d, '_Color', '_BaseColor'), [1, 1, 1, 1])
+  // _AlbedoTintMask: White (tint everywhere) or Albedo Alpha (alpha masks the tint, no transparency).
+  const tintMask = b.float('_AlbedoTintMask', 0)
+  b.line(
+    `float tintMask = mix(1.0, albedoTex.a, ${tintMask});`,
+    `s.albedo = albedoTex.rgb * mix(vec3(1.0), ${tint}.rgb, tintMask);`,
+    `s.alpha = mix(albedoTex.a, 1.0, ${tintMask}) * ${tint}.a;`
+  )
+
+  // Metallic / specular and smoothness; with a map the sliders scale it.
+  const glossiness = b.float('_Glossiness', 0.5)
+  if (b.specular) {
+    const specColor = b.color('_SpecColor', [0.2, 0.2, 0.2, 1])
+    if (b.has('_SpecGlossMap', 4)) {
+      b.line(`vec4 specGloss = ${b.tex('_SpecGlossMap', 'uvMain', { st })};`, `s.specular = specGloss.rgb * ${specColor}.rgb;`, `s.smoothness = specGloss.a * ${glossiness};`)
+    } else {
+      b.line(`s.specular = ${specColor}.rgb;`, `s.smoothness = ${glossiness};`)
+    }
+  } else {
+    const metallic = b.float('_Metallic', 0)
+    if (b.has('_MetallicGlossMap', 4)) {
+      b.line(`vec4 metalGloss = ${b.tex('_MetallicGlossMap', 'uvMain', { st })};`, `s.metallic = metalGloss.r * ${metallic};`, `s.smoothness = metalGloss.a * ${glossiness};`)
+    } else {
+      b.line(`s.metallic = ${metallic};`, `s.smoothness = ${glossiness};`)
+    }
+  }
+
+  const normal = firstTexture(d, '_BumpMap', '_NormalMap', '_Normal')
+  if (b.has(normal, 1)) {
+    b.line(`s.normal = rustNormal(${b.tex(normal, 'uvMain', { normal: true, st })}, ${b.float(firstFloat(d, '_BumpScale', '_NormalScale'), 1)});`)
+  }
+
+  if (b.has('_OcclusionMap', 6)) {
+    b.line(`s.occlusion = mix(1.0, ${b.tex('_OcclusionMap', `rustUvSet(${b.float('_OcclusionUVSet', 0)})`, { st })}.g, ${b.float('_OcclusionStrength', 1)});`)
+  }
+
+  // _ApplyVertexColor: Off / Albedo / AO; _ApplyVertexAlpha: Off / Alpha / AO.
+  if ((d.floats._ApplyVertexColor ?? 0) > 0.5) {
+    const mode = b.float('_ApplyVertexColor', 0)
+    const strength = b.float('_ApplyVertexColorStrength', 1)
+    b.line(
+      `s.albedo *= mix(vec3(1.0), vRustColor.rgb, ${strength} * step(abs(${mode} - 1.0), 0.5));`,
+      `s.occlusion *= mix(1.0, dot(vRustColor.rgb, vec3(1.0 / 3.0)), ${strength} * step(abs(${mode} - 2.0), 0.5));`
+    )
+  }
+  if ((d.floats._ApplyVertexAlpha ?? 0) > 0.5) {
+    const mode = b.float('_ApplyVertexAlpha', 0)
+    const strength = b.float('_ApplyVertexAlphaStrength', 1)
+    b.line(`s.alpha *= mix(1.0, vRustColor.a, ${strength} * step(abs(${mode} - 1.0), 0.5));`, `s.occlusion *= mix(1.0, vRustColor.a, ${strength} * step(abs(${mode} - 2.0), 0.5));`)
+  }
+
+  if (b.hasKeyword('_EMISSION')) {
+    const emission = d.colors._EmissionColor
+    if (emission && emission[0] + emission[1] + emission[2] > 0.01) {
+      const color = b.color('_EmissionColor', [0, 0, 0, 1])
+      b.line(b.has('_EmissionMap', 8) ? `s.emission = ${color}.rgb * ${b.tex('_EmissionMap', 'uvMain', { st })}.rgb;` : `s.emission = ${color}.rgb;`)
+    }
+  }
+  return st
+}
+
+interface DetailProps {
+  mask: string
+  color: string
+  albedo: string
+  normal: string
+  normalScale: string
+  blendType: string
+  uvSet: string
+  overlaySmoothness: string
+  overlaySpecular: string
+}
+
+const DETAIL: DetailProps = {
+  mask: '_DetailMask',
+  color: '_DetailColor',
+  albedo: '_DetailAlbedoMap',
+  normal: '_DetailNormalMap',
+  normalScale: '_DetailNormalMapScale',
+  blendType: '_DetailBlendType',
+  uvSet: '_UVSec',
+  overlaySmoothness: '_DetailOverlaySmoothness',
+  overlaySpecular: '_DetailOverlaySpecular',
+}
+
+const SECONDARY_DETAIL: DetailProps = {
+  mask: '_SecondaryDetail_Mask',
+  color: '_SecondaryDetail_Color',
+  albedo: '_SecondaryDetail_AlbedoMap',
+  normal: '_SecondaryDetail_NormalMap',
+  normalScale: '_SecondaryDetail_NormalMapScale',
+  blendType: '_SecondaryDetail_BlendType',
+  uvSet: '_SecondaryDetail_UVSet',
+  overlaySmoothness: '_SecondaryDetail_OverlaySmoothness',
+  overlaySpecular: '_SecondaryDetail_OverlaySpecular',
+}
+
+/** Unity-style detail layer: ×2 (in linear space, unity_ColorSpaceDouble) or lerp, masked. */
+function detailLayer(b: Builder, p: DetailProps, mainSt: string, priority: number, vertexAlphaMask: boolean) {
+  const color = b.color(p.color, [1, 1, 1, 1])
+  b.line('{', `  vec2 duv = rustUvSet(${b.float(p.uvSet, 0)});`, `  float dmask = ${color}.a;`)
+  if (b.has(p.mask, priority + 2)) {
+    b.line(`  dmask *= ${b.tex(p.mask, 'uvMain', { st: mainSt })}.r;`)
+  }
+  if (vertexAlphaMask && (b.data.floats._DetailApplyVertexAlphaToMask ?? 0) > 0.5) {
+    b.line('  dmask *= vRustColor.a;')
+  }
+  b.line(
+    b.has(p.albedo, priority) ? `  vec3 dcol = ${color}.rgb * ${b.tex(p.albedo, 'duv', { placeholder: 'grey' })}.rgb;` : `  vec3 dcol = ${color}.rgb * 0.2158605;`,
+    `  float dlerp = step(0.5, ${b.float(p.blendType, 0)});`,
+    '  s.albedo = mix(s.albedo * mix(vec3(1.0), dcol * 4.59479380, dmask), mix(s.albedo, dcol, dmask), dlerp);',
+    `  s.smoothness = mix(s.smoothness, ${b.float(p.overlaySmoothness, 0)}, dmask * ${b.float(p.overlaySpecular, 0)} * dlerp);`
+  )
+  if (b.has(p.normal, priority + 1)) {
+    b.line(`  vec3 dn = rustNormal(${b.tex(p.normal, 'duv', { normal: true, st: p.albedo })}, ${b.float(p.normalScale, 1)});`, '  s.normal = normalize(mix(s.normal, mix(rustBlendNormals(s.normal, dn), dn, dlerp), dmask));')
+  }
+  b.line('}')
+}
+
+function biomeLayer(b: Builder, mainSt: string, layerProp = '_BiomeLayer_TintSplatIndex', fallbackLayer = 0) {
+  b.usesBiome = true
+  const layer = b.float(layerProp, fallbackLayer)
+  const mask = b.has('_BiomeLayer_TintMask', 7) ? `${b.tex('_BiomeLayer_TintMask', 'vRustUv.xy', { st: mainSt })}.r` : '1.0'
+  b.line(`s.albedo *= mix(vec3(1.0), rustBiomeTint(${layer}, vUnityWorld.xz), ${mask});`)
+}
+
+function shoreWetness(b: Builder) {
+  const range = b.float('_ShoreWetnessLayer_Range', 5)
+  b.line(
+    '{',
+    `  float shore = saturate(1.0 - (vUnityWorld.y - terrainInfoShared.z) / max(${range}, 1e-3));`,
+    `  float wet = rustBlendWeight(shore, ${b.float('_ShoreWetnessLayer_BlendFactor', 2)}, ${b.float('_ShoreWetnessLayer_BlendFalloff', 2)});`,
+    `  s.albedo *= mix(1.0, ${b.float('_ShoreWetnessLayer_WetAlbedoScale', 0.8)}, wet);`,
+    `  s.smoothness = mix(s.smoothness, ${b.float('_ShoreWetnessLayer_WetSmoothness', 0.85)}, wet);`,
+    '}'
+  )
+}
+
+/** Terrain Blend: fades into the terrain surface near the ground (height / steepness / mask / vertex). */
+function terrainLayer(b: Builder) {
+  b.usesTerrainAlbedo = true
+  b.terrainDelta = true
+  b.terrainNormal = 'terrain'
+  const type = b.float('_TerrainLayer_BlendType', 0)
+  b.line('{', '  float tsrc = 1.0;')
+  if (b.has('_TerrainLayer_BlendMask', 2)) {
+    b.line(
+      `  float tmask = ${b.tex('_TerrainLayer_BlendMask', `rustUvSet(${b.float('_TerrainLayer_BlendMaskUVSet', 0)})`)}.r;`,
+      `  tmask = mix(tmask, 1.0 - tmask, ${b.float('_TerrainLayer_BlendMaskInvert', 0)});`,
+      `  tsrc = mix(tsrc, tmask, step(abs(${type} - 3.0), 0.5));`
+    )
+  }
+  b.line(
+    `  tsrc = mix(tsrc, vRustColor.a, step(abs(${type} - 1.0), 0.5));`,
+    `  tsrc = mix(tsrc, vRustColor.r, step(abs(${type} - 2.0), 0.5));`,
+    `  float tw = rustBlendWeight(tsrc, ${b.float('_TerrainLayer_BlendFactor', 1)}, ${b.float('_TerrainLayer_BlendFalloff', 1)});`,
+    `  tw *= 1.0 - saturate((vRustExtra.y - ${b.float('_TerrainLayer_HeightFadeStart', 2)}) / max(${b.float('_TerrainLayer_HeightFadeRange', 10)}, 1e-3));`,
+    `  float steep = 1.0 - saturate(normalize(vUnityNormal).y);`,
+    `  tw *= 1.0 - saturate((steep - ${b.float('_TerrainLayer_SteepnessFadeStart', 1)}) / max(${b.float('_TerrainLayer_SteepnessFadeRange', 1)}, 1e-3));`,
+    '  tw *= terrainInfoShared.x;',
+    '  s.terrain = tw;',
+    '  s.albedo = mix(s.albedo, rustTerrainAlbedo(vUnityWorld.xz, 1.0 - steep), tw);',
+    '  s.smoothness = mix(s.smoothness, 0.1, tw);',
+    '  s.metallic = mix(s.metallic, 0.0, tw);',
+    '  s.specular = mix(s.specular, vec3(0.04), tw);',
+    '  s.occlusion = mix(s.occlusion, 1.0, tw);',
+    '}'
+  )
+}
+
+function standardFamily(b: Builder) {
+  const st = standardBase(b)
+  if (b.hasKeyword('_DETAILLAYER_ON')) {
+    detailLayer(b, DETAIL, st, 5, true)
+  }
+  if (b.hasKeyword('_SECONDARYDETAILLAYER_ON')) {
+    detailLayer(b, SECONDARY_DETAIL, st, 9, false)
+  }
+  if (b.hasKeyword('_BIOMELAYER_ON')) {
+    biomeLayer(b, st)
+  }
+  if (b.hasKeyword('_TERRAINLAYER_ON')) {
+    terrainLayer(b)
+  }
+  if (b.hasKeyword('_SHOREWETNESSLAYER_ON')) {
+    shoreWetness(b)
+  }
+}
+
+/** Rust/Standard Blend Layer: a second full material (the "detail" maps) blended over the base. */
+function blendLayerFamily(b: Builder) {
+  const st = standardBase(b)
+  const color = b.color('_DetailColor', [1, 1, 1, 1])
+  b.line('{', `  vec2 luv = rustUvSet(${b.float('_UVSec', 0)});`)
+  b.line(b.has('_DetailAlbedoMap', 3) ? `  vec3 lalb = ${b.tex('_DetailAlbedoMap', 'luv')}.rgb * ${color}.rgb;` : `  vec3 lalb = ${color}.rgb;`)
+  b.line(b.has('_DetailNormalMap', 5) ? `  vec3 ln = rustNormal(${b.tex('_DetailNormalMap', 'luv', { normal: true, st: '_DetailAlbedoMap' })}, ${b.float('_DetailNormalMapScale', 1)});` : '  vec3 ln = vec3(0.0, 0.0, 1.0);')
+  const glossiness = b.float('_DetailGlossiness', 0.5)
+  if (b.specular) {
+    const spec = b.color('_DetailSpecColor', [0.2, 0.2, 0.2, 1])
+    if (b.hasKeyword('_DETAIL_SPECGLOSSMAP') && b.has('_DetailSpecGlossMap', 4)) {
+      b.line(`  vec4 lsg = ${b.tex('_DetailSpecGlossMap', 'luv', { st: '_DetailAlbedoMap' })};`, `  vec3 lspec = lsg.rgb * ${spec}.rgb;`, `  float lsmooth = lsg.a * ${glossiness};`)
+    } else {
+      b.line(`  vec3 lspec = ${spec}.rgb;`, `  float lsmooth = ${glossiness};`)
+    }
+    b.line('  float lmetal = 0.0;')
+  } else {
+    const metallic = b.float('_DetailMetallic', 0)
+    if (b.hasKeyword('_DETAIL_METALLICGLOSSMAP') && b.has('_DetailMetallicGlossMap', 4)) {
+      b.line(`  vec4 lmg = ${b.tex('_DetailMetallicGlossMap', 'luv', { st: '_DetailAlbedoMap' })};`, `  float lmetal = lmg.r * ${metallic};`, `  float lsmooth = lmg.a * ${glossiness};`)
+    } else {
+      b.line(`  float lmetal = ${metallic};`, `  float lsmooth = ${glossiness};`)
+    }
+    b.line('  vec3 lspec = vec3(0.04);')
+  }
+  // Mask: vertex alpha (or colour) painted by the artist, modulated by the blend mask map.
+  b.line(`  float lmask = mix(vRustColor.a, vRustColor.r, ${b.float('_DetailBlendMaskVertexSource', 0)});`)
+  if (b.has('_DetailBlendMaskMap', 2)) {
+    b.line(
+      `  float lm = ${b.tex('_DetailBlendMaskMap', `rustUvSet(${b.float('_DetailBlendMaskUVSet', 0)})`)}.r;`,
+      `  lmask *= mix(lm, 1.0 - lm, ${b.float('_DetailBlendMaskMapInvert', 0)});`
+    )
+  }
+  b.line(
+    `  float lw = rustBlendWeight(lmask, ${b.float('_DetailBlendFactor', 1)}, ${b.float('_DetailBlendFalloff', 1)});`,
+    '  s.albedo = mix(s.albedo, lalb, lw);',
+    '  s.normal = normalize(mix(s.normal, ln, lw));',
+    '  s.metallic = mix(s.metallic, lmetal, lw);',
+    '  s.smoothness = mix(s.smoothness, lsmooth, lw);',
+    '  s.specular = mix(s.specular, lspec, lw);',
+    `  s.occlusion = mix(s.occlusion, 1.0, lw * ${b.float('_DetailBlendOverrideBaseOcclusion', 0)});`,
+    '}'
+  )
+  if (b.hasKeyword('_BIOMELAYER_ON')) {
+    biomeLayer(b, st)
+  }
+  if (b.hasKeyword('_SHOREWETNESSLAYER_ON')) {
+    shoreWetness(b)
+  }
+}
+
+/** Rust/Standard Blend 4-Way: up to three extra layers, each masked by a vertex colour channel. */
+function fourWayFamily(b: Builder) {
+  const st = standardBase(b)
+  const detailFirst = b.hasKeyword('_DETAILLAYER_ON') && (b.data.floats._DetailApplyBeforeBlendLayers ?? 0) > 0.5
+  if (detailFirst) {
+    detailLayer(b, DETAIL, st, 8, false)
+  }
+  for (const n of [1, 2, 3]) {
+    if (!b.hasKeyword(`_BLENDLAYER${n}_ON`)) {
+      continue
+    }
+    const p = `_BlendLayer${n}_`
+    const priority = 1 + n
+    const color = b.color(`${p}Color`, [1, 1, 1, 1])
+    b.line('{', `  vec2 luv = rustUvSet(${b.float(`${p}UVSet`, 0)});`)
+    b.line(b.has(`${p}AlbedoMap`, priority) ? `  vec4 la = ${b.tex(`${p}AlbedoMap`, 'luv')};` : '  vec4 la = vec4(1.0);')
+    b.line(`  vec3 lalb = la.rgb * mix(vec3(1.0), ${color}.rgb, mix(1.0, la.a, ${b.float(`${p}AlbedoTintMask`, 0)}));`)
+    b.line(
+      b.has(`${p}NormalMap`, priority + 4) ? `  vec3 ln = rustNormal(${b.tex(`${p}NormalMap`, 'luv', { normal: true, st: `${p}AlbedoMap` })}, ${b.float(`${p}NormalMapScale`, 1)});` : '  vec3 ln = vec3(0.0, 0.0, 1.0);'
+    )
+    const glossiness = b.float(`${p}Glossiness`, 0.5)
+    if (b.specular) {
+      const spec = b.color(`${p}SpecColor`, [0.2, 0.2, 0.2, 1])
+      if (b.hasKeyword(`_LAYER${n}_SPECGLOSSMAP`) && b.has(`${p}SpecGlossMap`, priority + 7)) {
+        b.line(`  vec4 lsg = ${b.tex(`${p}SpecGlossMap`, 'luv', { st: `${p}AlbedoMap` })};`, `  vec3 lspec = lsg.rgb * ${spec}.rgb;`, `  float lsmooth = lsg.a * ${glossiness};`)
+      } else {
+        b.line(`  vec3 lspec = ${spec}.rgb;`, `  float lsmooth = ${glossiness};`)
+      }
+      b.line('  float lmetal = 0.0;')
+    } else {
+      const metallic = b.float(`${p}Metallic`, 0)
+      if (b.hasKeyword(`_LAYER${n}_METALLICGLOSSMAP`) && b.has(`${p}MetallicGlossMap`, priority + 7)) {
+        b.line(`  vec4 lmg = ${b.tex(`${p}MetallicGlossMap`, 'luv', { st: `${p}AlbedoMap` })};`, `  float lmetal = lmg.r * ${metallic};`, `  float lsmooth = lmg.a * ${glossiness};`)
+      } else {
+        b.line(`  float lmetal = ${metallic};`, `  float lsmooth = ${glossiness};`)
+      }
+      b.line('  vec3 lspec = vec3(0.04);')
+    }
+    b.line(`  float lmask = vRustColor.${'rgb'[n - 1]};`)
+    if (b.has(`${p}BlendMaskMap`, priority)) {
+      b.line(`  float lm = ${b.tex(`${p}BlendMaskMap`, `rustUvSet(${b.float(`${p}BlendMaskUVSet`, 0)})`)}.r;`, `  lmask *= mix(lm, 1.0 - lm, ${b.float(`${p}BlendMaskMapInvert`, 0)});`)
+    }
+    b.line(
+      `  float lw = rustBlendWeight(lmask, ${b.float(`${p}BlendFactor`, 1)}, ${b.float(`${p}BlendFalloff`, 1)});`,
+      '  s.albedo = mix(s.albedo, lalb, lw);',
+      '  s.normal = normalize(mix(s.normal, ln, lw));',
+      '  s.metallic = mix(s.metallic, lmetal, lw);',
+      '  s.smoothness = mix(s.smoothness, lsmooth, lw);',
+      '  s.specular = mix(s.specular, lspec, lw);',
+      '}'
+    )
+  }
+  if (b.hasKeyword('_DETAILLAYER_ON') && !detailFirst) {
+    detailLayer(b, DETAIL, st, 8, false)
+  }
+  if (b.hasKeyword('_DETAILLAYER_ON') && b.has('_DetailOcclusionMap', 10)) {
+    b.line(`s.occlusion *= mix(1.0, ${b.tex('_DetailOcclusionMap', `rustUvSet(${b.float('_UVSec', 0)})`, { st: '_DetailAlbedoMap' })}.g, ${b.float('_DetailOcclusionStrength', 1)});`)
+  }
+  if (b.hasKeyword('_BIOMELAYER_ON')) {
+    biomeLayer(b, st)
+  }
+  if (b.hasKeyword('_TERRAINLAYER_ON')) {
+    terrainLayer(b)
+  }
+  if (b.hasKeyword('_SHOREWETNESSLAYER_ON')) {
+    shoreWetness(b)
+  }
+}
+
+/** Core/Foliage (leaves, bushes, palms): translucent, two-sided, near-diffuse. */
+function foliageFamily(b: Builder) {
+  const d = b.data
+  b.specular = true
+  b.translucency = true
+  const normalMode = d.floats._DoubleSidedNormalMode
+  b.backFace = normalMode === 1 ? 'mirror' : normalMode === 2 ? 'none' : 'flip'
+  const albedo = firstTexture(d, '_BaseColorMap', '_MainTex', '_Albedo')
+  const st = albedo ?? '_BaseColorMap'
+  if (b.has(albedo, 0)) {
+    b.albedoProp = albedo
+    b.line(`vec4 base = ${b.tex(albedo, 'vRustUv.xy')};`)
+  } else {
+    b.line('vec4 base = vec4(1.0);')
+  }
+  // FoliageGrid's instanced grass materials (_FOLIAGE_INSTANCING_ON) carry a dark _BaseColor (~0.1) that isn't a
+  // tint: their atlas already holds the plants' colours, and multiplying by it turns the grass black. The same
+  // ground_plants materials placed by clutter prefabs (road/monument grass) lack that keyword but fade with distance.
+  const ignoreBase = b.hasKeyword('_FOLIAGE_INSTANCING_ON') || b.hasKeyword('_DISTANCEFADEENABLED_ON')
+  // Core/Foliage's colours are HDR properties, used as stored (linear): decoding them as sRGB turns the swamp
+  // trees' 0.33 grey into 0.09, near black, and the icicles' 5.5 into 40.
+  const linear = d.shader === 'Core/Foliage'
+  const color = ignoreBase ? 'vec4(1.0)' : b.color(firstColor(d, '_BaseColor', '_Color'), [1, 1, 1, 1], linear)
+  b.line(`s.albedo = base.rgb * ${color}.rgb;`, 's.alpha = base.a;')
+  // Translucency map: RGB the colour light picks up passing through, A the leaf's thickness.
+  b.line(b.has('_TranslucencyMap', 2) ? `vec4 trans = ${b.tex('_TranslucencyMap', 'vRustUv.xy', { st })};` : 'vec4 trans = vec4(0.5, 0.5, 0.5, 0.5);')
+  b.line(`s.translucency = trans.rgb * ${b.color('_Translucency', [0.5, 0.5, 0.5, 1], linear)}.rgb;`)
+  const normal = firstTexture(d, '_NormalMap', '_BumpMap')
+  if (b.has(normal, 1)) {
+    const scale = b.float(firstFloat(d, '_NormalScale', '_BumpScale'), 1)
+    const fromThickness = b.hasKeyword('_NORMALSCALEFROMTHICKNESSENABLED_ON') ? ' * (1.0 - trans.a)' : ''
+    b.line(`s.normal = rustNormal(${b.tex(normal, 'vRustUv.xy', { normal: true, st })}, ${scale}${fromThickness});`)
+  }
+  // HDRP / Unreal-style inputs: perceptual roughness and a 0..1 specular level (F0 = 0.08 × level).
+  b.line(`s.smoothness = 1.0 - ${b.float('_Roughness', 0.8)};`, `s.specular = vec3(0.08 * ${b.float('_Specular', 0.5)});`)
+  b.line(`s.occlusion = mix(1.0, vRustColor.a, ${b.float('_VertexOcclusionStrength', 0)});`)
+
+  if (b.hasKeyword('_TINTENABLED_ON')) {
+    let mask = '1.0'
+    if (b.hasKeyword('_TINTMASKSOURCE_BLACK')) {
+      mask = '0.0'
+    } else if (b.hasKeyword('_TINTMASKSOURCE_TEXTURE')) {
+      mask = b.has('_TintMask', 3) ? `${b.tex('_TintMask', 'vRustUv.xy', { st })}.r` : '1.0'
+    }
+    b.line(
+      '{',
+      '  float r = vRustExtra.x;',
+      `  vec3 tbase = mix(${b.color('_TintBase1', [1, 1, 1, 1])}.rgb, ${b.color('_TintBase2', [1, 1, 1, 1])}.rgb, r);`,
+      `  vec3 tcol = mix(${b.color('_TintColor1', [1, 1, 1, 1])}.rgb, ${b.color('_TintColor2', [1, 1, 1, 1])}.rgb, r);`
+    )
+    if ((d.floats._TintBiome ?? -1) >= 0) {
+      b.usesBiome = true
+      b.line(`  tcol *= rustBiomeTint(${b.float('_TintBiome', 4)}, vUnityWorld.xz);`)
+    }
+    b.line(`  s.albedo *= mix(tbase, tcol, ${mask});`, '}')
+  }
+}
+
+/** Nature/Cliff (rock formations): tiled rock detail over a baked global normal / cavity / AO map. */
+function cliffFamily(b: Builder) {
+  const d = b.data
+  b.terrainNormal = 'geometry'
+  const rock = firstTexture(d, '_RockAlbedo', '_Albedo', '_MainTex')
+  if (b.has(rock, 0)) {
+    b.albedoProp = rock
+    b.line(`s.albedo = ${b.tex(rock, 'vRustUv.xy')}.rgb;`)
+  } else {
+    b.line('s.albedo = vec3(0.3);')
+  }
+  // Cliff data: R ambient occlusion, G cavities, B peaks.
+  b.line(b.has('_CliffDataMap', 2) ? `vec4 cliff = ${b.tex('_CliffDataMap', 'vRustUv.xy')};` : 'vec4 cliff = vec4(1.0, 0.0, 0.0, 1.0);')
+  // Packed spec: G smoothness, B occlusion.
+  b.line(b.has('_RockPackedSpec', 4) ? `vec4 rockSpec = ${b.tex('_RockPackedSpec', 'vRustUv.xy')};` : 'vec4 rockSpec = vec4(0.0, 0.3, 1.0, 1.0);')
+  if (b.hasKeyword('_BIOMELAYER_ON')) {
+    biomeLayer(b, '_GlobalNormal', '_BiomeLayer_TintSplatIndex', 3)
+  }
+  b.line(
+    `float cavity = saturate(pow(cliff.g, ${b.float('_CavityMaskPower', 8)}) * ${b.float('_CavityMaskBrightness', 1)});`,
+    `float peaks = saturate(pow(cliff.b, ${b.float('_PeaksMaskPower', 8)}) * ${b.float('_PeaksMaskBrightness', 1)});`,
+    `s.albedo *= mix(vec3(1.0), ${b.color('_CavityTinting', [1, 1, 1, 1])}.rgb, cavity);`,
+    `s.albedo *= mix(1.0, ${b.float('_PeaksBrightness', 1)}, peaks);`,
+    `s.occlusion = mix(1.0, cliff.r, ${b.float('_AOIntensity', 1)}) * rockSpec.b;`,
+    's.smoothness = rockSpec.g * 0.5;'
+  )
+  const global = b.has('_GlobalNormal', 1) ? `rustNormal(${b.tex('_GlobalNormal', 'vRustUv.xy', { normal: true })}, 1.0)` : 'vec3(0.0, 0.0, 1.0)'
+  const detail = b.has('_RockNormal', 3) ? `rustNormal(${b.tex('_RockNormal', 'vRustUv.xy', { normal: true })}, 1.0)` : 'vec3(0.0, 0.0, 1.0)'
+  b.line(`s.normal = rustBlendNormals(${global}, ${detail});`)
+  // Upward-facing rock takes on the terrain surface around it.
+  if ('_TerrainBlendFactor' in d.floats) {
+    b.usesTerrainAlbedo = true
+    b.line(
+      '{',
+      '  vec3 up = rustViewToUnity(normalize(tbn * s.normal));',
+      `  float tw = saturate((up.y - ${b.float('_TerrainBlendOffset', 0.5)}) * ${b.float('_TerrainBlendFactor', 4)}) * terrainInfoShared.x;`,
+      '  s.terrain = tw;',
+      '  s.albedo = mix(s.albedo, rustTerrainAlbedo(vUnityWorld.xz, up.y), tw);',
+      '  s.smoothness = mix(s.smoothness, 0.1, tw);',
+      '  s.occlusion = mix(s.occlusion, 1.0, tw * 0.5);',
+      '}'
+    )
+  }
+  if (b.hasKeyword('_SHOREWETNESSLAYER_ON')) {
+    shoreWetness(b)
+  }
+}
+
+/** Nature/Cliff_LOD: baked albedo / normal, with a baked mask of where the terrain shows through. */
+function cliffLodFamily(b: Builder) {
+  const d = b.data
+  b.terrainNormal = 'geometry'
+  const albedo = firstTexture(d, '_Albedo', '_MainTex')
+  if (b.has(albedo, 0)) {
+    b.albedoProp = albedo
+    b.line(`s.albedo = ${b.tex(albedo, 'vRustUv.xy')}.rgb;`)
+  } else {
+    b.line('s.albedo = vec3(0.3);')
+  }
+  if (b.hasKeyword('_BIOMELAYER_ON')) {
+    biomeLayer(b, albedo ?? '_Albedo', '_BiomeLayer_TintSplatIndex', 3)
+  }
+  if (b.has('_Normal', 1)) {
+    b.line(`s.normal = rustNormal(${b.tex('_Normal', 'vRustUv.xy', { normal: true })}, 1.0);`)
+  }
+  b.line('s.smoothness = 0.15;')
+  if (b.has('_TerrainMask', 2)) {
+    b.usesTerrainAlbedo = true
+    b.line(
+      `float tw = ${b.tex('_TerrainMask', 'vRustUv.xy')}.r * terrainInfoShared.x;`,
+      's.terrain = tw;',
+      's.albedo = mix(s.albedo, rustTerrainAlbedo(vUnityWorld.xz, normalize(vUnityNormal).y), tw);',
+      's.smoothness = mix(s.smoothness, 0.1, tw);'
+    )
+  }
+}
+
+type Family = 'standard' | 'blendLayer' | 'fourWay' | 'foliage' | 'cliff' | 'cliffLod'
+
+function familyOf(data: MaterialData, kind: MaterialKind): Family {
+  if (kind === 'cliffLod' || kind === 'cliff' || kind === 'foliage') {
+    return kind
+  }
+  if (data.shader.includes('Blend 4-Way')) {
+    return 'fourWay'
+  }
+  if (data.shader.includes('Blend Layer') || data.keywords.includes('_DETAILBLENDLAYER_ON')) {
+    return 'blendLayer'
+  }
+  return 'standard'
+}
+
+function generate(data: MaterialData, family: Family, granted: Set<string> | null) {
+  const b = new Builder(data, granted)
+  b.specular = family !== 'foliage' && family !== 'cliff' && family !== 'cliffLod' && data.shader.includes('Specular')
+  switch (family) {
+    case 'foliage':
+      foliageFamily(b)
+      break
+    case 'cliff':
+      cliffFamily(b)
+      break
+    case 'cliffLod':
+      cliffLodFamily(b)
+      break
+    case 'fourWay':
+      fourWayFamily(b)
+      break
+    case 'blendLayer':
+      blendLayerFamily(b)
+      break
+    default:
+      standardFamily(b)
+  }
+  return b
+}
+
+/** Texture units the shared terrain data takes in a program. */
+function sharedUnits(b: Builder) {
+  // Biome map; terrain albedo adds splat 0/1, the albedo array and the macro colour; height adds one more.
+  return (b.usesBiome || b.usesTerrainAlbedo ? 1 : 0) + (b.usesTerrainAlbedo ? 4 : 0) + (b.terrainDelta || b.terrainNormal === 'terrain' ? 1 : 0)
+}
+
+function surfaceFunction(b: Builder) {
+  return [
+    ...b.decls,
+    'RustSurface rustSurface(mat3 tbn, vec3 geoNormal) {',
+    '  RustSurface s;',
+    '  s.albedo = vec3(1.0);',
+    '  s.alpha = 1.0;',
+    '  s.normal = vec3(0.0, 0.0, 1.0);',
+    '  s.metallic = 0.0;',
+    '  s.smoothness = 0.5;',
+    '  s.specular = vec3(0.04);',
+    '  s.occlusion = 1.0;',
+    '  s.emission = vec3(0.0);',
+    '  s.translucency = vec3(0.0);',
+    '  s.terrain = 0.0;',
+    ...b.lines.map((l) => `  ${l}`),
+    '  return s;',
+    '}',
+  ].join('\n')
+}
+
+/**
+ * Turns Unity materials into three.js materials running ports of Rust's own shaders: Rust/Standard
+ * (metallic / specular setup, detail, Blend Layer, Blend 4-Way, Terrain Blend, biome tint, shore
+ * wetness), Core/Foliage and the Nature/Cliff family. The client's compiled shaders are Direct3D
+ * bytecode, so each family is re-expressed from its real properties, keywords and maps, as GLSL patched
+ * into MeshStandardMaterial's lighting. Textures arrive asynchronously and are slotted in as they load.
+ */
+/** What a created material holds on to besides itself: the textures it asked for, and its albedo map's copy. */
+interface MaterialHolds {
+  textures: [key: string, linear: boolean][]
+  map: THREE.Texture | null
+  released: boolean
+}
+
+export class MaterialFactory {
+  private readonly cache = new Map<string, MaterialEntry | null>()
+  private readonly holds = new Map<string, MaterialHolds>()
+  private readonly programIds = new Map<string, number>()
+
+  constructor(
+    private readonly loadTexture: TextureLoader,
+    private readonly shared: TerrainSharedUniforms,
+    private readonly alphaToCoverage: boolean,
+    private readonly maxTextures = 16
+  ) {}
+
+  get(key: string, data: MaterialData | null): MaterialEntry | null {
+    let entry = this.cache.get(key)
+    if (entry === undefined) {
+      entry = data ? this.create(key, data) : null
+      this.cache.set(key, entry)
+    }
+    return entry
+  }
+
+  /**
+   * Disposes a material nothing draws with any more. Returns the textures it asked for, which the
+   * caller hands back to whoever loaded them. A later get() creates it afresh.
+   */
+  release(key: string): [key: string, linear: boolean][] {
+    const entry = this.cache.get(key)
+    this.cache.delete(key)
+    entry?.material.dispose()
+    const holds = this.holds.get(key)
+    this.holds.delete(key)
+    if (!holds) {
+      return []
+    }
+    holds.released = true
+    holds.map?.dispose()
+    return holds.textures
+  }
+
+  private create(key: string, data: MaterialData): MaterialEntry | null {
+    const kind = classifyMaterial(data)
+    if (kind === 'skip') {
+      return null
+    }
+    const holds: MaterialHolds = { textures: [], map: null, released: false }
+    this.holds.set(key, holds)
+    const load = (textureKey: string, linear: boolean) => {
+      holds.textures.push([textureKey, linear])
+      return this.loadTexture(textureKey, linear)
+    }
+    const family = familyOf(data, kind)
+
+    // Two passes: the first lists the maps the material would sample, by priority; the second
+    // generates code for those that fit in the GPU's texture units.
+    const plan = generate(data, family, null)
+    const budget = Math.max(4, this.maxTextures - RESERVED_UNITS - sharedUnits(plan))
+    const granted = new Set(
+      [...plan.requests]
+        .sort((a, b) => a.priority - b.priority)
+        .slice(0, budget)
+        .map((r) => r.prop)
+    )
+    const b = generate(data, family, granted)
+
+    const material = new THREE.MeshStandardMaterial({ name: `${data.name} (${data.shader})`, roughness: 1, metalness: 0 })
+    ;(material as THREE.MeshStandardMaterial & { defaultAttributeValues: Record<string, number[]> }).defaultAttributeValues = { color: [1, 1, 1, 1], uv1: [0, 0] }
+    const f = data.floats
+
+    switch (family) {
+      case 'foliage':
+        material.side = (f._FaceCulling ?? 0) === 1 ? THREE.BackSide : (f._FaceCulling ?? 0) === 0 || (f._TwoSided ?? 1) > 0.5 ? THREE.DoubleSide : THREE.FrontSide
+        material.alphaTest = f._OpacityMaskClip ?? f._Cutoff ?? f._AlphaCutoff ?? 0.5
+        material.alphaToCoverage = this.alphaToCoverage
+        break
+      case 'cliff':
+      case 'cliffLod':
+        break
+      default:
+        if ((f._DoubleSided ?? 0) > 0.5 || f._Cull === 0) {
+          material.side = THREE.DoubleSide
+        } else if (f._Cull === 1) {
+          material.side = THREE.BackSide
+        }
+        if (data.keywords.includes('_ALPHATEST_ON')) {
+          material.alphaTest = f._Cutoff ?? f._AlphaCutoff ?? 0.5
+          material.alphaToCoverage = this.alphaToCoverage
+        }
+        if (kind === 'transparent' || kind === 'decal') {
+          material.transparent = true
+          material.depthWrite = false
+        }
+    }
+
+    // The albedo map rides in three.js's own `map` slot, so shadow casting picks up its alpha cut-out.
+    if (b.albedoProp) {
+      const albedo = data.textures[b.albedoProp]
+      const channel = (f._MainTexUVSet ?? 0) === 1 ? 1 : 0
+      // Objects draw with the placeholder straight away; the texture swaps in once uploaded, into
+      // the same program (same channel, map already present), so no recompile.
+      material.map = channel === 1 ? WHITE_ON_UV1 : PLACEHOLDER.white
+      load(albedo.key, false).then((loaded) => {
+        if (!loaded || holds.released) {
+          return
+        }
+        const instance = loaded.clone()
+        holds.map = instance
+        instance.repeat.set(albedo.scale[0], albedo.scale[1])
+        instance.offset.set(albedo.offset[0], albedo.offset[1])
+        instance.channel = channel
+        instance.needsUpdate = false
+        material.map = instance
+      })
+    }
+    for (const slot of b.slots.values()) {
+      const uniform = b.uniforms[`rt_${glslName(slot.prop)}`]
+      load(data.textures[slot.prop].key, slot.normal).then((loaded) => {
+        if (loaded && !holds.released) {
+          uniform.value = loaded
+        }
+      })
+    }
+
+    const surface = surfaceFunction(b)
+    const defines: Record<string, string> = {}
+    if (b.terrainDelta) {
+      defines.RUST_TERRAIN_DELTA = ''
+    }
+    if (kind === 'decal') {
+      defines.RUST_DECAL = ''
+    }
+    material.defines = defines
+    const signature = [surface, b.terrainNormal, b.backFace, b.specular, b.translucency, b.terrainDelta, kind === 'decal'].join('|')
+    let programId = this.programIds.get(signature)
+    if (programId === undefined) {
+      programId = this.programIds.size
+      this.programIds.set(signature, programId)
+    }
+    material.customProgramCacheKey = () => `rust:${programId}`
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.shared, b.uniforms)
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${VERTEX_DECLS}`).replace('#include <fog_vertex>', `#include <fog_vertex>\n${VERTEX_BODY}`)
+      shader.fragmentShader = shader.fragmentShader
+        // After every *_pars_fragment chunk, so three.js's own uniforms (map, lights) are declared.
+        .replace('void main() {', `${FRAGMENT_LIB}\n${surface}\nvoid main() {`)
+        .replace('#include <map_fragment>', surfaceCall(b.terrainNormal, b.backFace))
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp( 1.0 - rustSurf.smoothness, 0.0, 1.0 );')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = rustSurf.metallic;')
+        .replace('#include <normal_fragment_maps>', 'normal = rustNormalView;')
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = rustSurf.emission;')
+        .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${b.specular ? SPECULAR_SETUP : ''}`)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${b.translucency ? TRANSLUCENCY : ''}`)
+        .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${OCCLUSION}`)
+    }
+    return { material, kind, vertexColors: surface.includes('vRustColor') }
+  }
+
+  dispose() {
+    for (const entry of this.cache.values()) {
+      entry?.material.dispose()
+    }
+    for (const holds of this.holds.values()) {
+      holds.released = true
+      holds.map?.dispose()
+    }
+    this.cache.clear()
+    this.holds.clear()
+  }
+}

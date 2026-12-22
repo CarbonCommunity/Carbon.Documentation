@@ -1,0 +1,633 @@
+import type { Reader, ServerConnection } from './types'
+
+/** Every call Carbon's panel answers, with the shape of what comes back. */
+
+function list<T>(reader: Reader, read: (reader: Reader) => T): T[] {
+  const length = reader.int32()
+  if (length < 0 || length > reader.remaining) throw new RangeError('The message has a list that can’t be right')
+  return Array.from({ length }, () => read(reader))
+}
+
+const strings = (reader: Reader) => list(reader, (r) => r.string())
+
+// ---------- Account ----------
+
+/** The order they arrive in. */
+export const PERMISSIONS = [
+  'console_view',
+  'console_input',
+  'chat_view',
+  'chat_input',
+  'players_view',
+  'players_ip',
+  'players_inventory',
+  'entities_view',
+  'entities_edit',
+  'permissions_view',
+  'permissions_edit',
+  'profiler_view',
+  'profiler_load',
+  'profiler_edit',
+  'plugins_view',
+  'plugins_edit',
+  'map_view',
+  'map_entities',
+  'map_terrain',
+  'map_data',
+  'draw_ui',
+] as const
+
+export type Permission = (typeof PERMISSIONS)[number]
+export type AccountPermissions = Record<Permission, boolean>
+
+export const accountPermissions = (server: ServerConnection) =>
+  server.call('AccountPermissions', (r) => Object.fromEntries(PERMISSIONS.map((name) => [name, r.bool()])) as AccountPermissions)
+
+// ---------- Server ----------
+
+export interface ServerInfo {
+  hostname: string
+  maxPlayers: number
+  players: number
+  queued: number
+  joining: number
+  reservedSlots: number
+  entities: number
+  /** Written in the server's own language settings, so only for showing. */
+  gameTime: string
+  uptime: number
+  map: string
+  framerate: number
+  /** Megabytes. */
+  memory: number
+  memorySystem: number
+  collections: number
+  /** Bytes in the last second. */
+  networkIn: number
+  networkOut: number
+  isRestarting: boolean
+  saveCreated: string
+  version: number
+  protocol: string
+}
+
+export const readServerInfo = (r: Reader): ServerInfo => ({
+  hostname: r.string(),
+  maxPlayers: r.int32(),
+  players: r.int32(),
+  queued: r.int32(),
+  joining: r.int32(),
+  reservedSlots: r.int32(),
+  entities: r.int32(),
+  gameTime: r.string(),
+  uptime: r.int32(),
+  map: r.string(),
+  framerate: r.float(),
+  memory: r.int32(),
+  memorySystem: r.int32(),
+  collections: r.int32(),
+  networkIn: r.int32(),
+  networkOut: r.int32(),
+  isRestarting: r.bool(),
+  saveCreated: r.string(),
+  version: r.int32(),
+  protocol: r.string(),
+})
+
+export const serverInfo = (server: ServerConnection) => server.call('ServerInfo', readServerInfo)
+export const carbonInfo = (server: ServerConnection) => server.call('CarbonInfo', (r) => r.string())
+export const serverDescription = (server: ServerConnection) => server.call('ServerDescription', (r) => r.string())
+export const serverHeaderImage = (server: ServerConnection) => server.call('ServerHeaderImage', (r) => r.string())
+
+// ---------- Console and chat ----------
+
+export type LogType = 'Log' | 'Warning' | 'Error' | 'Exception' | 'Assert'
+
+export interface LogLine {
+  message: string
+  type: LogType
+  /** Unix seconds. */
+  time: number
+}
+
+export const readLog = (r: Reader): LogLine => ({ message: r.string(), type: r.string() as LogType, time: r.int32() })
+
+export const consoleTail = (server: ServerConnection, count: number) => server.call('ConsoleTail', (r) => list(r, readLog), (w) => w.int32(count))
+export const consoleInput = (server: ServerConnection, command: string) => server.send('ConsoleInput', (w) => w.string(command))
+
+export const CHAT_CHANNELS = ['Global', 'Team', 'Server', 'Cards', 'Local', 'Clan', 'External']
+
+export interface ChatMessage {
+  channel: number
+  message: string
+  userId: string
+  username: string
+  color: string
+  time: number
+}
+
+export const readChat = (r: Reader): ChatMessage => ({ channel: r.int32(), message: r.string(), userId: r.string(), username: r.string(), color: r.string(), time: r.int32() })
+
+export const chatTail = (server: ServerConnection, count: number) => server.call('ChatTail', (r) => list(r, readChat), (w) => w.int32(count))
+
+export const chatInput = (server: ServerConnection, message: { username: string; message: string; color: string; userId: string }) =>
+  server.send('ChatInput', (w) => {
+    w.string(message.username)
+    w.string(message.message)
+    w.string(message.color)
+    w.string(message.userId || '0')
+  })
+
+// ---------- Players ----------
+
+export interface Player {
+  steamId: string
+  /** The account that owns the game, when it is borrowed through family sharing. */
+  ownerSteamId: string
+  name: string
+  /** -1 for sleepers. */
+  ping: number
+  /** With the port. Empty for sleepers, "hidden" when the account may not see addresses. */
+  address: string
+  entityId: string
+  connectedSeconds: number
+  violationLevel: number
+  health: number
+  team: { leader: string; members: string[] } | null
+}
+
+const id = (r: Reader) => r.uint64().toString()
+
+function readPlayer(r: Reader): Player {
+  const player: Player = {
+    steamId: id(r),
+    ownerSteamId: id(r),
+    name: r.string(),
+    ping: r.int32(),
+    address: r.string(),
+    entityId: id(r),
+    connectedSeconds: r.int32(),
+    violationLevel: r.float(),
+    health: 0,
+    team: null,
+  }
+  // Two numbers for levels and points that Rust no longer has.
+  r.int32()
+  r.int32()
+  player.health = r.float()
+  if (r.bool()) player.team = { leader: id(r), members: list(r, id) }
+  return player
+}
+
+export const players = (server: ServerConnection) =>
+  server.call('Players', (r) => ({
+    // Someone who just joined can have no ping yet, which reads like a sleeper.
+    online: list(r, readPlayer).map((x) => ({ ...x, ping: Math.max(0, x.ping) })),
+    sleeping: list(r, readPlayer),
+  }))
+
+export interface Item {
+  id: number
+  shortName: string
+  amount: number
+  position: number
+  maxCondition: number
+  condition: number
+  /** 0 to 1. */
+  conditionLeft: number
+  hasCondition: boolean
+}
+
+const readItem = (r: Reader): Item => ({
+  id: r.int32(),
+  shortName: r.string(),
+  amount: r.int32(),
+  position: r.int32(),
+  maxCondition: r.float(),
+  condition: r.float(),
+  conditionLeft: r.float(),
+  hasCondition: r.bool(),
+})
+
+export interface Inventory {
+  /** The belt slot in hand, -1 for none. */
+  activeSlot: number
+  main: Item[]
+  belt: Item[]
+  wear: Item[]
+  looting: { panel: string; items: Item[] } | null
+}
+
+export const inventory = (server: ServerConnection, steamId: string) =>
+  server.call(
+    'SendPlayerInventory',
+    (r): Inventory => ({
+      activeSlot: r.int32(),
+      main: list(r, readItem),
+      belt: list(r, readItem),
+      wear: list(r, readItem),
+      looting: r.bool() ? { panel: r.string(), items: list(r, readItem) } : null,
+    }),
+    (w) => w.uint64(BigInt(steamId))
+  )
+
+export const CONTAINERS = { main: 0, belt: 1, wear: 2, drop: 10, delete: 11 } as const
+export type Container = keyof typeof CONTAINERS
+
+export interface Slot {
+  container: Container
+  position: number
+}
+
+export const moveItem = (server: ServerConnection, steamId: string, from: Slot, to: Slot) =>
+  server.send('MoveInventoryItem', (w) => {
+    w.uint64(BigInt(steamId))
+    w.int32(CONTAINERS[from.container])
+    w.int32(from.position)
+    w.int32(CONTAINERS[to.container])
+    w.int32(to.position)
+  })
+
+// ---------- Entities ----------
+
+export interface EntitySummary {
+  netId: string
+  name: string
+  shortName: string
+  prefabId: number
+  flags: number
+  position: [number, number, number]
+  rotation: [number, number, number]
+}
+
+const triple = (r: Reader): [number, number, number] => [r.float(), r.float(), r.float()]
+
+export const searchEntities = (server: ServerConnection, count: number, filter: string) =>
+  server.call(
+    'SearchEntities',
+    (r) =>
+      list(
+        r,
+        (x): EntitySummary => ({ netId: id(x), name: x.string(), shortName: x.string(), prefabId: x.uint32(), flags: x.int32(), position: triple(x), rotation: triple(x) })
+      ),
+    (w) => {
+      w.int32(count)
+      w.string(filter)
+    }
+  )
+
+export interface PlayerVitals {
+  displayName: string
+  userId: string
+  thirst: number
+  maxThirst: number
+  hunger: number
+  maxHunger: number
+  rads: number
+  maxRads: number
+  bleed: number
+  maxBleed: number
+}
+
+export interface Entity {
+  netId: string
+  name: string
+  shortName: string
+  prefabId: number
+  flags: string[]
+  type: string
+  position: [number, number, number]
+  rotation: [number, number, number]
+  owner: string
+  skin: string
+  parent: Entity | null
+  children: Entity[]
+  combat: { health: number; maxHealth: number } | null
+  player: PlayerVitals | null
+}
+
+const readEntity = (r: Reader): Entity => ({
+  netId: id(r),
+  name: r.string(),
+  shortName: r.string(),
+  prefabId: r.uint32(),
+  flags: strings(r)
+    .map((x) => x.trim())
+    .filter((x) => x && x !== '0'),
+  type: r.string(),
+  position: triple(r),
+  rotation: triple(r),
+  owner: id(r),
+  skin: id(r),
+  parent: r.bool() ? readEntity(r) : null,
+  children: list(r, readEntity),
+  combat: r.bool() ? { health: r.float(), maxHealth: r.float() } : null,
+  player: r.bool()
+    ? {
+        displayName: r.string(),
+        userId: id(r),
+        thirst: r.float(),
+        maxThirst: r.float(),
+        hunger: r.float(),
+        maxHunger: r.float(),
+        rads: r.float(),
+        maxRads: r.float(),
+        bleed: r.float(),
+        maxBleed: r.float(),
+      }
+    : null,
+})
+
+export const entityDetails = (server: ServerConnection, netId: string) => server.call('EntityDetails', readEntity, (w) => w.uint64(BigInt(netId)))
+
+export type EntityEdit = Pick<Entity, 'netId' | 'owner' | 'skin' | 'position' | 'rotation' | 'combat' | 'player'>
+
+export const saveEntity = (server: ServerConnection, entity: EntityEdit) => {
+  const [PosX, PosY, PosZ] = entity.position
+  const [RotX, RotY, RotZ] = entity.rotation
+  const json = JSON.stringify({
+    NetId: entity.netId,
+    Owner: entity.owner,
+    Skin: entity.skin,
+    PosX,
+    PosY,
+    PosZ,
+    RotX,
+    RotY,
+    RotZ,
+    CombatEntity: entity.combat && { MaxHealth: entity.combat.maxHealth, Health: entity.combat.health },
+    PlayerEntity: entity.player && {
+      MaxThirst: entity.player.maxThirst,
+      Thirst: entity.player.thirst,
+      MaxHunger: entity.player.maxHunger,
+      Hunger: entity.player.hunger,
+      MaxRads: entity.player.maxRads,
+      Rads: entity.player.rads,
+      MaxBleed: entity.player.maxBleed,
+      Bleed: entity.player.bleed,
+    },
+  })
+  server.send('EntitySave', (w) => {
+    w.int32(json.length)
+    w.string(json)
+  })
+}
+
+export const killEntity = (server: ServerConnection, netId: string) => server.send('EntityKill', (w) => w.uint64(BigInt(netId)))
+
+// ---------- Plugins ----------
+
+export interface Plugin {
+  /** The title in [Info]. This is what unloading and details go by. */
+  name: string
+  /** With the extension. */
+  file: string
+  version: string
+  author: string
+  description: string
+}
+
+export interface CompileError {
+  message: string
+  code: string
+  column: number
+  line: number
+}
+
+export interface PluginList {
+  loaded: Plugin[]
+  /** File names without the extension. This is what loading goes by. */
+  unloaded: string[]
+  failed: { file: string; errors: CompileError[] }[]
+}
+
+export const readPlugins = (r: Reader): PluginList => ({
+  loaded: list(r, (x) => ({ name: x.string(), file: x.string(), version: x.string(), author: x.string(), description: x.string() })),
+  unloaded: strings(r),
+  failed: list(r, (x) => ({ file: x.string(), errors: list(x, (e) => ({ message: e.string(), code: e.string(), column: e.int32(), line: e.int32() })) })),
+})
+
+export const plugins = (server: ServerConnection) => server.call('Plugins', readPlugins)
+/** The server cuts off what is after the last dot, which can be part of the title. */
+export const unloadPlugin = (server: ServerConnection, name: string) => server.send('PluginsUnload', (w) => w.string(`${name}.cs`))
+export const loadPlugin = (server: ServerConnection, file: string) => server.send('PluginsLoad', (w) => w.string(file))
+
+export interface PluginHook {
+  name: string
+  id: number
+  time: number
+  fires: number
+  memory: number
+  lagSpikes: number
+  asyncOverloads: number
+  debuggedOverloads: number
+}
+
+export interface PluginDetails {
+  compileTime: number
+  hookGenerationTime: number
+  uptime: number
+  memory: number
+  hasHookOverride: boolean
+  hasConditionals: boolean
+  permissions: string[]
+  hooks: PluginHook[]
+}
+
+export const pluginDetails = (server: ServerConnection, name: string) =>
+  server.call(
+    'PluginDetails',
+    (r): PluginDetails => ({
+      compileTime: r.int32(),
+      hookGenerationTime: r.int32(),
+      uptime: r.int32(),
+      memory: r.int32(),
+      hasHookOverride: r.bool(),
+      hasConditionals: r.bool(),
+      permissions: strings(r),
+      hooks: list(r, (x) => ({
+        name: x.string(),
+        id: x.uint32(),
+        time: x.float(),
+        fires: x.int32(),
+        memory: x.int32(),
+        lagSpikes: x.int32(),
+        asyncOverloads: x.int32(),
+        debuggedOverloads: x.int32(),
+      })),
+    }),
+    (w) => w.string(name)
+  )
+
+// ---------- Profiler ----------
+
+export interface Recording {
+  path: string
+  name: string
+  size: number
+  time: number
+  isValid: boolean
+  protocol: number
+  duration: number
+  isCompared: boolean
+}
+
+export const recordings = (server: ServerConnection) =>
+  server.call('ProfilesList', (r) =>
+    list(
+      r,
+      (x): Recording => ({ path: x.string(), name: x.string(), size: Number(x.int64()), time: x.int32(), isValid: x.bool(), protocol: x.int32(), duration: x.float(), isCompared: x.bool() })
+    )
+  )
+
+/** The answer holds the whole file, so it gets a long time to arrive. */
+export const loadRecording = (server: ServerConnection, path: string) =>
+  server.call('ProfilesLoad', (r) => ({ name: r.string(), bytes: r.bytes(r.int32()).slice() }), (w) => w.string(path), 120_000)
+
+export const deleteRecording = (server: ServerConnection, path: string) => server.send('ProfilesDelete', (w) => w.string(path))
+
+export interface ProfilerState {
+  isRecording: boolean
+  isEnabled: boolean
+  hasCrashed: boolean
+  duration: number
+}
+
+export const profilerState = (server: ServerConnection) =>
+  server.call('ProfilesState', (r): ProfilerState => ({ isRecording: r.bool(), isEnabled: r.bool(), hasCrashed: r.bool(), duration: r.float() }))
+
+export interface ProfileFlags {
+  CallMemory: boolean
+  AdvancedMemory: boolean
+  Timings: boolean
+  Calls: boolean
+  GCEvents: boolean
+  StackWalkAllocations: boolean
+}
+
+export const toggleProfiler = (server: ServerConnection, isCancel: boolean, flags: ProfileFlags) =>
+  server.send('ProfilesToggle', (w) => {
+    w.bool(isCancel)
+    w.bool(flags.CallMemory)
+    w.bool(flags.AdvancedMemory)
+    w.bool(flags.Timings)
+    w.bool(flags.Calls)
+    w.bool(flags.GCEvents)
+    w.bool(flags.StackWalkAllocations)
+  })
+
+// ---------- Map ----------
+
+export interface MapInfo {
+  width: number
+  height: number
+  image: Uint8Array<ArrayBuffer>
+  worldSize: number
+  /** 0 to 1 from the south-west corner. */
+  monuments: { label: string; x: number; y: number }[]
+}
+
+export const mapInfo = (server: ServerConnection) =>
+  server.call(
+    'LoadMapInfo',
+    (r): MapInfo => ({
+      width: r.int32(),
+      height: r.int32(),
+      image: r.bytes(r.int32()).slice(),
+      worldSize: r.uint32(),
+      monuments: list(r, (x) => ({ label: x.string(), x: x.float(), y: x.float() })),
+    }),
+    undefined,
+    60_000
+  )
+
+export const MAP_ENTITY = { online: 0, sleeping: 1 } as const
+
+export interface MapEntity {
+  type: number
+  netId: string
+  label: string
+  x: number
+  y: number
+}
+
+export const mapEntities = (server: ServerConnection, types: number[]) =>
+  server.call(
+    'RequestMapEntities',
+    (r) => ({
+      entities: list(r, (x): MapEntity => ({ type: x.int32(), netId: id(x), label: x.bool() ? x.string() : '', x: x.float(), y: x.float() })),
+      hour: r.float(),
+    }),
+    (w) => {
+      w.int32(types.length)
+      for (const type of types) w.int32(type)
+    }
+  )
+
+// ---------- Interfaces ----------
+
+export const addUi = (server: ServerConnection, steamId: string, json: string) =>
+  server.send('AddUi', (w) => {
+    w.uint64(BigInt(steamId))
+    w.string(json)
+  })
+
+export const destroyUi = (server: ServerConnection, steamId: string, name: string) =>
+  server.send('DestroyUi', (w) => {
+    w.uint64(BigInt(steamId))
+    w.string(name)
+  })
+
+// ---------- Permissions, only where the Oxide package is ----------
+
+export interface PermissionOwner {
+  name: string
+  author: string
+  permissions: string[]
+}
+
+export interface PermissionsMetadata {
+  groups: string[]
+  permissions: string[]
+  plugins: PermissionOwner[]
+  modules: PermissionOwner[]
+}
+
+const readOwner = (r: Reader): PermissionOwner => ({ name: r.string(), author: r.string(), permissions: strings(r) })
+
+export const permissionsMetadata = (server: ServerConnection) =>
+  server.call('GetPermissionsMetadata', (r): PermissionsMetadata => ({ groups: strings(r), permissions: strings(r), plugins: list(r, readOwner), modules: list(r, readOwner) }))
+
+/** Includes what the group gets from its parents, with nothing to tell them apart. */
+export const groupPermissions = (server: ServerConnection, group: string) => server.call('GetGroupPermissions', strings, (w) => w.string(group))
+
+export const togglePermission = (server: ServerConnection, group: string, permission: string, owner: string) =>
+  server.send('TogglePermission', (w) => {
+    w.string(group)
+    w.string(permission)
+    w.string(owner)
+  })
+
+export interface PermissionUser {
+  steamId: string
+  permissions: string[]
+  groups: string[]
+}
+
+export const userPermissions = (server: ServerConnection, steamId: string) =>
+  server.call('GetUserMetadata', (r): PermissionUser => ({ steamId: r.string(), permissions: strings(r), groups: strings(r) }), (w) => w.string(steamId))
+
+export const searchUsers = (server: ServerConnection, search: string) =>
+  server.call('SearchUsers', (r) => list(r, (x) => ({ name: x.string(), steamId: x.string() })), (w) => w.string(search))
+
+export const toggleUserGroup = (server: ServerConnection, steamId: string, group: string) =>
+  server.send('ToggleUserGroup', (w) => {
+    w.string(steamId)
+    w.string(group)
+  })
+
+export const toggleUserPermission = (server: ServerConnection, steamId: string, permission: string) =>
+  server.send('ToggleUserPermission', (w) => {
+    w.string(steamId)
+    w.string(permission)
+  })
