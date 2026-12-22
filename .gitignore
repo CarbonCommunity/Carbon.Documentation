@@ -15,3 +15,4 @@ generator/server/carbon/*
 !generator/server/carbon/plugins
 generator/server/carbon/plugins/*
 !generator/server/carbon/plugins/CodeGen.cs
+.wrangler

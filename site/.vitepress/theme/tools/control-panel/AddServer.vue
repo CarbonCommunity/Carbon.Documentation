@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import { ChevronLeft } from '@lucide/vue'
-import { nextTick, onUnmounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onUnmounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import CopyButton from '../../content/CopyButton.vue'
 import { openConnection, useServers } from '../server/servers'
 import type { ServerLink } from '../server/types'
 import ConnectionHelp from './ConnectionHelp.vue'
 import ServerForm from './ServerForm.vue'
-import { cleanAddress } from './address'
+import { cleanAddress, usesRelay } from './address'
 import { go, hashOf, slugOf } from './route'
 
 const PORT = 28507
-const COMMANDS = [`c.webpanel.setport ${PORT}`, 'c.webpanel.setenabled true']
 
 const { list, add } = useServers()
-const target = reactive({ Address: '', Password: '', Secure: false, Bridge: true, AutoConnect: false })
+const target = reactive({ Address: '', Password: '', Secure: false, Bridge: true, Relay: true, AutoConnect: false })
+const commands = computed(() => [target.Relay ? 'c.webpanel.setrelay true' : `c.webpanel.setport ${PORT}`, 'c.webpanel.setenabled true'])
 const connection = shallowRef<ServerLink | null>(null)
 const failure = ref('')
 const help = useTemplateRef('help')
@@ -70,18 +70,25 @@ onUnmounted(cancel)
 
     <section v-if="target.Bridge" aria-labelledby="setup">
       <h2 id="setup">Turn the panel on</h2>
-      <p>Run these two in the server console. Any free port works.</p>
-      <div v-for="command in COMMANDS" :key="command" class="command">
+      <div class="segments" role="group" aria-label="How to reach it">
+        <button type="button" :aria-pressed="target.Relay" @click="target.Relay = true">Through the relay</button>
+        <button type="button" :aria-pressed="!target.Relay" @click="target.Relay = false">Directly</button>
+      </div>
+      <p v-if="target.Relay">The server connects out to carbonmod.gg and so does this page. You don’t need an open port or a certificate. What they send each other is encrypted, and the relay can’t read it.</p>
+      <p v-else>This page connects to a port on your server. The port has to be open, and a page on https can only do it when the server has a certificate.</p>
+      <p>Run these two in the server console.<template v-if="!target.Relay"> Any free port works.</template></p>
+      <div v-for="command in commands" :key="command" class="command">
         <code>{{ command }}</code><CopyButton :text="command" />
       </div>
-      <p>The console then prints <code>Started Carbon.Bridge on port {{ PORT }} (WebControlPanel)</code>.</p>
+      <p v-if="target.Relay">The console then prints <code>Connected to the relay</code> and the ID of your server.</p>
+      <p v-else>The console then prints <code>Started Carbon.Bridge on port {{ PORT }} (WebControlPanel)</code>.</p>
       <p>Your password is in <code>carbon/config.webpanel.json</code>, under <code>WebAccounts</code>, next to <code>Password</code>. Carbon makes a random one the first time it starts.</p>
     </section>
 
     <form @submit.prevent="connect">
       <h2>Connect to it</h2>
-      <ServerForm v-model="target" />
-      <p class="small-text">Both are saved in this browser only. Your browser talks to the server directly, nothing goes through carbonmod.gg.</p>
+      <ServerForm v-model="target" is-reach-picked />
+      <p class="small-text">Both are saved in this browser only. <template v-if="!usesRelay(target)">Your browser talks to the server directly, nothing goes through carbonmod.gg.</template></p>
       <div class="actions">
         <button v-if="connection" type="button" class="button" @click="cancel">Cancel</button>
         <button v-else type="submit" class="button primary">Connect</button>

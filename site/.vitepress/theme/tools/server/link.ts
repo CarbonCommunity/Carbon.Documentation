@@ -148,6 +148,16 @@ export interface Target {
   secure: boolean
 }
 
+/** The part of a WebSocket a connection uses, so something else can take its place. */
+export interface SocketLike {
+  onopen: (() => void) | null
+  onmessage: ((event: { data: ArrayBuffer | string }) => void) | null
+  onclose: ((event: { code: number }) => void) | null
+  readonly readyState: number
+  send(data: Uint8Array<ArrayBuffer> | string): void
+  close(): void
+}
+
 export const NO_ANSWER = 'The server didn’t answer, or it refused the password.'
 const OPEN_TIMEOUT = 10_000
 const GREETING_TIMEOUT = 20_000
@@ -156,7 +166,7 @@ const RETRY_DELAYS = [2, 5, 10, 20, 30]
 
 /** A connection over a WebSocket that comes back by itself after it was up once. */
 export abstract class SocketLink extends Link {
-  private socket: WebSocket | null = null
+  private socket: SocketLike | null = null
   private timer: ReturnType<typeof setTimeout> | undefined
   private attempt = 0
   private wasOnline = false
@@ -169,6 +179,17 @@ export abstract class SocketLink extends Link {
   protected abstract greet(): void
   protected abstract handle(data: ArrayBuffer | string): boolean
   protected abstract readonly noGreeting: string
+
+  protected createSocket(): SocketLike {
+    const socket = new WebSocket(`${this.target.secure ? 'wss' : 'ws'}://${this.target.address}/${this.target.password}`)
+    socket.binaryType = 'arraybuffer'
+    return socket as SocketLike
+  }
+
+  /** What a closed connection means. After a final one it doesn't try again by itself. */
+  protected explain(_code: number): { reason: string; isFinal: boolean } {
+    return { reason: NO_ANSWER, isFinal: false }
+  }
 
   open() {
     this.state.value = { status: 'connecting' }
@@ -205,15 +226,14 @@ export abstract class SocketLink extends Link {
 
   private connect() {
     this.drop()
-    let socket: WebSocket
+    let socket: SocketLike
     try {
-      socket = new WebSocket(`${this.target.secure ? 'wss' : 'ws'}://${this.target.address}/${this.target.password}`)
+      socket = this.createSocket()
     } catch (error) {
       const isBlocked = error instanceof DOMException && error.name === 'SecurityError'
       this.state.value = { status: 'failed', reason: isBlocked ? 'The browser blocked it: a page on https can’t open an unencrypted connection.' : 'That address isn’t valid.' }
       return
     }
-    socket.binaryType = 'arraybuffer'
     this.socket = socket
     this.timer = setTimeout(() => this.lost(socket, 'Nothing answered within 10 seconds.'), OPEN_TIMEOUT)
 
@@ -223,7 +243,7 @@ export abstract class SocketLink extends Link {
       this.timer = setTimeout(() => this.lost(socket, this.noGreeting), GREETING_TIMEOUT)
       this.greet()
     }
-    socket.onmessage = (event: MessageEvent<ArrayBuffer | string>) => {
+    socket.onmessage = (event) => {
       if (socket !== this.socket) return
       this.traffic.received += typeof event.data === 'string' ? event.data.length : event.data.byteLength
       this.traffic.messagesReceived++
@@ -233,14 +253,17 @@ export abstract class SocketLink extends Link {
       this.wasOnline = true
       this.state.value = { status: 'online' }
     }
-    socket.onclose = () => this.lost(socket, NO_ANSWER)
+    socket.onclose = ({ code }) => {
+      const { reason, isFinal } = this.explain(code)
+      this.lost(socket, reason, isFinal)
+    }
   }
 
-  private lost(socket: WebSocket, reason: string) {
+  private lost(socket: SocketLike, reason: string, isFinal = false) {
     if (socket !== this.socket) return
     this.drop()
     this.rejectAll()
-    if (!this.wasOnline) {
+    if (!this.wasOnline || isFinal) {
       this.state.value = { status: 'failed', reason }
       return
     }

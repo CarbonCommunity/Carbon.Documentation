@@ -2,7 +2,7 @@
 	{
 		"key": "Enabled",
 		"type": "bool",
-		"summary": "Turns the web control panel on. It also needs a port.",
+		"summary": "Turns the web control panel on. It also needs a port or the relay.",
 		"default": false
 	},
 	{
@@ -56,6 +56,36 @@
 			"Port": 0,
 			"MaxConnections": 500,
 			"MaxConnectionsPerIp": 5
+		}
+	},
+	{
+		"key": "Relay",
+		"type": "RelayConfig",
+		"summary": "Reaching the panel through carbonmod.gg instead of a port.",
+		"fields": [
+			{
+				"key": "Enabled",
+				"type": "bool",
+				"summary": "Connects out to the relay, so the panel works without an open port. What goes through it is encrypted, the relay can't read it.",
+				"default": false
+			},
+			{
+				"key": "Address",
+				"type": "string",
+				"summary": "Address of the relay.",
+				"default": "wss://relay.carbonmod.gg"
+			},
+			{
+				"key": "Key",
+				"type": "string",
+				"summary": "Secret key the server's ID is made from. Carbon fills it in. Empty it to get a new ID.",
+				"default": ""
+			}
+		],
+		"default": {
+			"Enabled": false,
+			"Address": "wss://relay.carbonmod.gg",
+			"Key": ""
 		}
 	},
 	{

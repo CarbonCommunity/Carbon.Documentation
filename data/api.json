@@ -3769,56 +3769,56 @@
 		"declaration": "public sealed class BridgeClient",
 		"summary": "A simple client websocket connector. Designed to connect to BridgeServer infrastructure and easily understand/communicate Bridge messages back and forth.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-		"line": 324,
+		"line": 360,
 		"members": [
 			{
 				"kind": "field",
 				"name": "Socket",
 				"signature": "public ClientWebSocket Socket",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 326
+				"line": 362
 			},
 			{
 				"kind": "field",
 				"name": "CancellationToken",
 				"signature": "public CancellationTokenSource CancellationToken",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 327
+				"line": 363
 			},
 			{
 				"kind": "field",
 				"name": "Messages",
 				"signature": "public BridgeMessages Messages",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 328
+				"line": 364
 			},
 			{
 				"kind": "field",
 				"name": "MaxBufferSize",
 				"signature": "public int MaxBufferSize",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 329
+				"line": 365
 			},
 			{
 				"kind": "method",
 				"name": "Connect",
 				"signature": "public async ValueTask<BridgeClient> Connect(string ip, int port, string password, BridgeMessages messages, int maxBufferSize = 8192)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 331
+				"line": 367
 			},
 			{
 				"kind": "method",
 				"name": "Send",
 				"signature": "public async ValueTask Send(BridgeWrite write)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 352
+				"line": 388
 			},
 			{
 				"kind": "method",
 				"name": "Disconnect",
 				"signature": "public async ValueTask Disconnect()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 357
+				"line": 393
 			}
 		]
 	},
@@ -3834,63 +3834,63 @@
 		],
 		"summary": "Base Bridge.Server connection. It uses pooling as connections can turn on and off frequently so we're reusing memory up in here. Use BridgeConnection.Send to respond back to the other Bridge server.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-		"line": 425,
+		"line": 461,
 		"members": [
 			{
 				"kind": "field",
 				"name": "Id",
 				"signature": "public int Id",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 427
+				"line": 463
 			},
 			{
 				"kind": "field",
 				"name": "Socket",
 				"signature": "public IWebSocketConnection Socket",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 428
+				"line": 464
 			},
 			{
 				"kind": "field",
 				"name": "Messages",
 				"signature": "public BridgeMessages Messages",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 429
+				"line": 465
 			},
 			{
 				"kind": "field",
 				"name": "Reference",
 				"signature": "public object Reference",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 430
+				"line": 466
 			},
 			{
 				"kind": "method",
 				"name": "Init",
 				"signature": "public BridgeConnection Init(int id, IWebSocketConnection connection, BridgeMessages messages)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 432
+				"line": 468
 			},
 			{
 				"kind": "method",
 				"name": "Send",
 				"signature": "public void Send(BridgeWrite write)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 440
+				"line": 476
 			},
 			{
 				"kind": "method",
 				"name": "EnterPool",
 				"signature": "public void EnterPool()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 456
+				"line": 492
 			},
 			{
 				"kind": "method",
 				"name": "LeavePool",
 				"signature": "public void LeavePool()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 463
+				"line": 499
 			}
 		]
 	},
@@ -3994,56 +3994,156 @@
 		],
 		"summary": "A small wrapper of Rust's NetRead. Use BridgeRead.Rent and BridgeRead.Return to properly initialize it.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-		"line": 472,
+		"line": 508,
 		"members": [
 			{
 				"kind": "field",
 				"name": "Connection",
 				"signature": "public BridgeConnection Connection",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 474
+				"line": 510
 			},
 			{
 				"kind": "method",
 				"name": "Rent",
 				"signature": "public static BridgeRead Rent(BufferStream stream, BridgeConnection conn = null)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 476
+				"line": 512
 			},
 			{
 				"kind": "method",
 				"name": "Return",
 				"signature": "public static void Return(ref BridgeRead read)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 483
+				"line": 519
 			},
 			{
 				"kind": "method",
 				"name": "Init",
 				"signature": "public void Init(BufferStream stream, BridgeConnection conn = null)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 494
+				"line": 530
 			},
 			{
 				"kind": "method",
 				"name": "PeekBridgeMessage",
 				"signature": "public BridgeMessages.Channels PeekBridgeMessage()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 500
+				"line": 536
 			},
 			{
 				"kind": "method",
 				"name": "BridgeMessage",
 				"signature": "public BridgeMessages.Channels BridgeMessage()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 502
+				"line": 538
 			},
 			{
 				"kind": "method",
 				"name": "EnterPool",
 				"signature": "public new void EnterPool()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 504
+				"line": 540
+			}
+		]
+	},
+	{
+		"slug": "carbon-components-bridgerelay",
+		"name": "BridgeRelay",
+		"namespace": "Carbon.Components",
+		"assembly": "Carbon.Common",
+		"kind": "class",
+		"declaration": "public sealed class BridgeRelay : IDisposable",
+		"bases": [
+			"IDisposable"
+		],
+		"summary": "Connects a `BridgeServer` out to a relay, so panels can reach it without an open port or a certificate. Each panel becomes a socket on the server like any other. What goes through is encrypted between this and the panel, the relay can't read it. The other two parts are in the Carbon.Documentation repository: relay/ and tools/server/relay.ts.",
+		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
+		"line": 121,
+		"members": [
+			{
+				"kind": "property",
+				"name": "Id",
+				"signature": "public string Id { get; }",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
+				"line": 154
+			},
+			{
+				"kind": "property",
+				"name": "IsConnected",
+				"signature": "public bool IsConnected { get; }",
+				"summary": "If the relay knows this server right now.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
+				"line": 157
+			},
+			{
+				"kind": "constructor",
+				"name": "BridgeRelay",
+				"signature": "public BridgeRelay(string address, BridgeRelayKey key, Func<IWebSocketConnection, bool> accept)",
+				"params": [
+					{
+						"name": "accept",
+						"summary": "Gets a socket for every panel, with the password as its path. False refuses it."
+					}
+				],
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
+				"line": 160
+			},
+			{
+				"kind": "method",
+				"name": "Start",
+				"signature": "public void Start()",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
+				"line": 167
+			},
+			{
+				"kind": "method",
+				"name": "Dispose",
+				"signature": "public void Dispose()",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
+				"line": 172
+			}
+		]
+	},
+	{
+		"slug": "carbon-components-bridgerelaykey",
+		"name": "BridgeRelayKey",
+		"namespace": "Carbon.Components",
+		"assembly": "Carbon.Common",
+		"kind": "class",
+		"declaration": "public sealed class BridgeRelayKey",
+		"summary": "The key a server proves itself with. Its ID is made from the public half, so nobody else can take the ID and a panel can tell it reached the right server.",
+		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
+		"line": 26,
+		"members": [
+			{
+				"kind": "property",
+				"name": "Id",
+				"signature": "public string Id { get; }",
+				"summary": "What the panel asks for: 32 letters and digits.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
+				"line": 39
+			},
+			{
+				"kind": "constructor",
+				"name": "BridgeRelayKey",
+				"signature": "public BridgeRelayKey(string key)",
+				"params": [
+					{
+						"name": "key",
+						"summary": "The text `Create` gave."
+					}
+				],
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
+				"line": 44
+			},
+			{
+				"kind": "method",
+				"name": "Create",
+				"signature": "public static string Create()",
+				"summary": "Makes a new key, as text to save.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
+				"line": 52
 			}
 		]
 	},
@@ -4056,119 +4156,128 @@
 		"declaration": "public abstract class BridgeServer",
 		"summary": "At its core, it uses Fleck (AKA Facepunch RCon's listener). It's entirely independent to Rust's RCon system, it just uses the core components at base (connection and memory management, etc.).",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-		"line": 106,
+		"line": 109,
 		"members": [
 			{
 				"kind": "field",
 				"name": "Listener",
 				"signature": "public Listener Listener",
+				"summary": "Null when it runs without a port of its own.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 108
+				"line": 112
+			},
+			{
+				"kind": "field",
+				"name": "Relay",
+				"signature": "public BridgeRelay Relay",
+				"summary": "Null when it doesn't use a relay.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
+				"line": 114
 			},
 			{
 				"kind": "field",
 				"name": "OnNewConnection",
 				"signature": "public Action<BridgeConnection> OnNewConnection",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 109
+				"line": 115
 			},
 			{
 				"kind": "field",
 				"name": "OnClosedConnection",
 				"signature": "public Action<BridgeConnection> OnClosedConnection",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 110
+				"line": 116
 			},
 			{
 				"kind": "field",
 				"name": "Messages",
 				"signature": "public BridgeMessages Messages",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 111
+				"line": 117
 			},
 			{
 				"kind": "field",
 				"name": "Connections",
 				"signature": "public readonly Dictionary<int, BridgeConnection> Connections",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 112
+				"line": 118
 			},
 			{
 				"kind": "field",
 				"name": "ConnectionsList",
 				"signature": "public readonly ListHashSet<BridgeConnection> ConnectionsList",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 113
+				"line": 119
 			},
 			{
 				"kind": "method",
 				"name": "Start",
 				"signature": "public void Start(BridgeServerInfo serverInfo)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 122
+				"line": 130
 			},
 			{
 				"kind": "method",
 				"name": "Shutdown",
 				"signature": "public void Shutdown()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 193
+				"line": 226
 			},
 			{
 				"kind": "method",
 				"name": "IsConnected",
 				"signature": "public bool IsConnected()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 224
+				"line": 260
 			},
 			{
 				"kind": "method",
 				"name": "OnServerConnected",
 				"signature": "public virtual void OnServerConnected()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 229
+				"line": 265
 			},
 			{
 				"kind": "method",
 				"name": "OnServerDisconnected",
 				"signature": "public virtual void OnServerDisconnected()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 233
+				"line": 269
 			},
 			{
 				"kind": "method",
 				"name": "OnPasswordValidate",
 				"signature": "public virtual bool OnPasswordValidate(string password)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 241
+				"line": 277
 			},
 			{
 				"kind": "method",
 				"name": "OnSocketValidate",
 				"signature": "public virtual bool OnSocketValidate(IWebSocketConnection socket)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 245
+				"line": 281
 			},
 			{
 				"kind": "method",
 				"name": "OnBridgeConnection",
 				"signature": "public abstract void OnBridgeConnection(BridgeConnection connection)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 249
+				"line": 285
 			},
 			{
 				"kind": "method",
 				"name": "OnBridgeDisconnection",
 				"signature": "public abstract void OnBridgeDisconnection(BridgeConnection connection)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 250
+				"line": 286
 			},
 			{
 				"kind": "method",
 				"name": "SetMessages",
 				"signature": "public void SetMessages(BridgeMessages messages)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 311
+				"line": 347
 			}
 		]
 	},
@@ -4230,6 +4339,21 @@
 				"signature": "public int maxConnectionsPerIp",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
 				"line": 100
+			},
+			{
+				"kind": "field",
+				"name": "relay",
+				"signature": "public BridgeRelayKey relay",
+				"summary": "Connects out to a relay with this key, next to the port or instead of it when the port is 0.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
+				"line": 102
+			},
+			{
+				"kind": "field",
+				"name": "relayAddress",
+				"signature": "public string relayAddress",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
+				"line": 103
 			}
 		]
 	},
@@ -4245,35 +4369,35 @@
 		],
 		"summary": "A small wrapper of Rust's NetWrite. Use BridgeWrite.Rent and BridgeWrite.Return to properly initialize it.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-		"line": 514,
+		"line": 550,
 		"members": [
 			{
 				"kind": "method",
 				"name": "Rent",
 				"signature": "public static BridgeWrite Rent()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 516
+				"line": 552
 			},
 			{
 				"kind": "method",
 				"name": "Return",
 				"signature": "public static void Return(ref BridgeWrite write)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 523
+				"line": 559
 			},
 			{
 				"kind": "method",
 				"name": "GetMemory",
 				"signature": "public MemoryBuffer GetMemory(bool fromPool = false)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 528
+				"line": 564
 			},
 			{
 				"kind": "method",
 				"name": "BridgeMessage",
 				"signature": "public void BridgeMessage(BridgeMessages.Channels message)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 534
+				"line": 570
 			}
 		]
 	},
@@ -4288,28 +4412,28 @@
 			"IDisposable"
 		],
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-		"line": 540,
+		"line": 576,
 		"members": [
 			{
 				"kind": "field",
 				"name": "write",
 				"signature": "public BridgeWrite write",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 542
+				"line": 578
 			},
 			{
 				"kind": "method",
 				"name": "Begin",
 				"signature": "public static BridgeWriter Begin()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 544
+				"line": 580
 			},
 			{
 				"kind": "method",
 				"name": "Dispose",
 				"signature": "public void Dispose()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 551
+				"line": 587
 			}
 		]
 	},
@@ -34552,6 +34676,14 @@
 				"line": 28
 			},
 			{
+				"kind": "method",
+				"name": "GetRelayKey",
+				"signature": "public static BridgeRelayKey GetRelayKey()",
+				"summary": "The key of this server for the relay, made the first time it's needed. Null when the relay is off or can't be used.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
+				"line": 57
+			},
+			{
 				"kind": "field",
 				"name": "CHAT_LOG",
 				"signature": "public static readonly uint CHAT_LOG",
@@ -34801,15 +34933,15 @@
 		"kind": "class",
 		"declaration": "public class Config",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-		"line": 52,
+		"line": 84,
 		"members": [
 			{
 				"kind": "field",
 				"name": "Enabled",
 				"signature": "public bool Enabled",
-				"summary": "Turns the web control panel on. It also needs a port.",
+				"summary": "Turns the web control panel on. It also needs a port or the relay.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 55
+				"line": 87
 			},
 			{
 				"kind": "field",
@@ -34817,7 +34949,7 @@
 				"signature": "public PanelConfig Panel",
 				"summary": "What the panel shows.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 57
+				"line": 89
 			},
 			{
 				"kind": "field",
@@ -34825,7 +34957,15 @@
 				"signature": "public ServerConfig BridgeServer",
 				"summary": "Where the panel listens and how many can connect.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 59
+				"line": 91
+			},
+			{
+				"kind": "field",
+				"name": "Relay",
+				"signature": "public RelayConfig Relay",
+				"summary": "Reaching the panel through carbonmod.gg instead of a port.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
+				"line": 93
 			},
 			{
 				"kind": "field",
@@ -34833,14 +34973,14 @@
 				"signature": "public Account[] WebAccounts",
 				"summary": "Who can connect. The password alone decides which account you get, so give each one its own.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 61
+				"line": 95
 			},
 			{
 				"kind": "method",
 				"name": "ShouldStartServer",
 				"signature": "public bool ShouldStartServer(out string reason)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 68
+				"line": 102
 			}
 		]
 	},
@@ -35183,7 +35323,7 @@
 		"kind": "class",
 		"declaration": "public class PanelConfig",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-		"line": 120,
+		"line": 130,
 		"members": [
 			{
 				"kind": "field",
@@ -35191,7 +35331,7 @@
 				"signature": "public float MapImageScale",
 				"summary": "Resolution of the map image, 0.1 to 1. Lower is smaller and loads faster.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 123
+				"line": 133
 			}
 		]
 	},
@@ -35613,6 +35753,42 @@
 		]
 	},
 	{
+		"slug": "carbon-webcontrolpanel-relayconfig",
+		"name": "WebControlPanel.RelayConfig",
+		"namespace": "Carbon",
+		"assembly": "Carbon.Common",
+		"kind": "class",
+		"declaration": "public class RelayConfig",
+		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
+		"line": 120,
+		"members": [
+			{
+				"kind": "field",
+				"name": "Enabled",
+				"signature": "public bool Enabled",
+				"summary": "Connects out to the relay, so the panel works without an open port. What goes through it is encrypted, the relay can't read it.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
+				"line": 123
+			},
+			{
+				"kind": "field",
+				"name": "Address",
+				"signature": "public string Address",
+				"summary": "Address of the relay.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
+				"line": 125
+			},
+			{
+				"kind": "field",
+				"name": "Key",
+				"signature": "public string Key",
+				"summary": "Secret key the server's ID is made from. Carbon fills it in. Empty it to get a new ID.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
+				"line": 127
+			}
+		]
+	},
+	{
 		"slug": "carbon-webcontrolpanel-server",
 		"name": "WebControlPanel.Server",
 		"namespace": "Carbon",
@@ -35623,42 +35799,42 @@
 			"BridgeServer"
 		],
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-		"line": 126,
+		"line": 136,
 		"members": [
 			{
 				"kind": "method",
 				"name": "OnServerConnected",
 				"signature": "public override void OnServerConnected()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 128
+				"line": 138
 			},
 			{
 				"kind": "method",
 				"name": "OnPasswordValidate",
 				"signature": "public override bool OnPasswordValidate(string password)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 134
+				"line": 144
 			},
 			{
 				"kind": "method",
 				"name": "OnSocketValidate",
 				"signature": "public override bool OnSocketValidate(IWebSocketConnection socket)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 139
+				"line": 149
 			},
 			{
 				"kind": "method",
 				"name": "OnBridgeConnection",
 				"signature": "public override void OnBridgeConnection(BridgeConnection connection)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 144
+				"line": 154
 			},
 			{
 				"kind": "method",
 				"name": "OnBridgeDisconnection",
 				"signature": "public override void OnBridgeDisconnection(BridgeConnection connection)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 153
+				"line": 163
 			}
 		]
 	},
@@ -35743,42 +35919,42 @@
 			"BridgeMessages"
 		],
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-		"line": 158,
+		"line": 168,
 		"members": [
 			{
 				"kind": "property",
 				"name": "ShouldPool",
 				"signature": "public override bool ShouldPool { get; }",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 160
+				"line": 170
 			},
 			{
 				"kind": "method",
 				"name": "OnCommand",
 				"signature": "protected override void OnCommand(BridgeRead read)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 162
+				"line": 172
 			},
 			{
 				"kind": "method",
 				"name": "OnCustom",
 				"signature": "protected override void OnCustom(BridgeRead read)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 167
+				"line": 177
 			},
 			{
 				"kind": "method",
 				"name": "OnRpc",
 				"signature": "protected override void OnRpc(BridgeRead read)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 172
+				"line": 182
 			},
 			{
 				"kind": "method",
 				"name": "OnUnhandled",
 				"signature": "protected override void OnUnhandled(BridgeRead read)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 177
+				"line": 187
 			}
 		]
 	},

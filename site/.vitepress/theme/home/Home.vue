@@ -59,11 +59,11 @@ const shownTools = tools.filter((tool) => tool.text !== 'Changelog Generator')
         <h2>All of Carbon, written down</h2>
         <p>Every guide starts with code you can paste into a file and run. The reference is read straight from Carbon’s source, so it can’t fall behind.</p>
       </div>
-      <dl>
-        <a href="/references/hooks/"><dt>{{ facts.hooks }}</dt><dd>hooks to react to the game</dd></a>
-        <a href="/api/"><dt>{{ facts.types }}</dt><dd>types you can use from a plugin</dd></a>
-        <a href="/references/commands/"><dt>{{ facts.commands }}</dt><dd>console commands and settings</dd></a>
-      </dl>
+      <ul>
+        <li><a href="/references/hooks/"><strong>{{ facts.hooks }}</strong><span>hooks to react to the game</span></a></li>
+        <li><a href="/api/"><strong>{{ facts.types }}</strong><span>types you can use from a plugin</span></a></li>
+        <li><a href="/references/commands/"><strong>{{ facts.commands }}</strong><span>console commands and settings</span></a></li>
+      </ul>
     </section>
 
     <section class="tools">
@@ -252,24 +252,27 @@ html[data-audience='developer'] .path.developer svg {
 
 /* ---------- Developers ---------- */
 
-.developers dl {
+.developers ul {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 32px;
+  padding: 0;
   margin-top: 40px;
+  list-style: none;
 }
 
-.developers dl a {
+.developers ul a {
+  display: grid;
   padding-top: 18px;
   border-top: 2px solid var(--line-strong);
   transition: border-color 0.2s;
 }
 
-.developers dl a:hover {
+.developers ul a:hover {
   border-color: var(--ember);
 }
 
-dt {
+.developers strong {
   font-size: clamp(38px, 5.4vw, 64px);
   font-stretch: 116%;
   font-weight: 700;
@@ -278,8 +281,8 @@ dt {
   letter-spacing: -0.03em;
 }
 
-dd {
-  margin: 4px 0 0;
+.developers a span {
+  margin-top: 4px;
   color: var(--muted);
 }
 
@@ -408,11 +411,11 @@ dd {
 
   .modules ul,
   .tools ul,
-  .developers dl {
+  .developers ul {
     grid-template-columns: 1fr;
   }
 
-  .developers dl {
+  .developers ul {
     gap: 24px;
   }
 

@@ -10,10 +10,10 @@ import { toast } from './toasts'
 const props = defineProps<{ entry: ServerEntry }>()
 const { list, connect, disconnect, remove } = useServers()
 
-const FIELDS = ['Address', 'Password', 'Secure', 'Bridge', 'AutoConnect'] as const
+const FIELDS = ['Address', 'Password', 'Secure', 'Bridge', 'Relay', 'AutoConnect'] as const
 const read = () => {
-  const { Address, Password, Secure, Bridge, AutoConnect } = props.entry.saved
-  return { Address, Password, Secure, Bridge, AutoConnect }
+  const { Address, Password, Secure, Bridge, Relay, AutoConnect } = props.entry.saved
+  return { Address, Password, Secure, Bridge, Relay, AutoConnect }
 }
 const draft = reactive(read())
 watch(read, (saved) => Object.assign(draft, saved))

@@ -24,6 +24,7 @@ npm run build    # site/.vitepress/dist
 | `generator/` | Plugin that runs on a Rust server and writes the public metadata at api.carbonmod.gg |
 | `examples/` | Compiles every C# example on the site against a real server |
 | `site/.vitepress/theme/three` | The Carbon 3.0 page. Its text and code start in `site/carbon-3.md`. |
+| `relay/` | Cloudflare Worker that connects the Control Panel to servers without an open port. Has its own README. |
 | `sync/` | Reads modules, commands, config, events and the API out of Carbon's source |
 
 ## Updating the data

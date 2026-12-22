@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { httpVersion, isBlocked, warningsFor, type Target } from './address'
+import { httpVersion, isBlocked, usesRelay, warningsFor, type Target } from './address'
 import CopyButton from '../../content/CopyButton.vue'
 
 /** What to look at when a server can't be reached. The browser doesn't say why, so this lists what it can be. */
@@ -19,7 +19,17 @@ const warnings = computed(() => warningsFor(props.saved))
     <p v-if="isBlocked(saved)"><a class="link" :href="httpVersion()">Open this page on http</a></p>
 
     <h3>Check these on the server</h3>
-    <ol v-if="saved.Bridge">
+    <ol v-if="usesRelay(saved)">
+      <li>
+        The panel is on, and the relay is too. This prints the server’s ID and whether it is connected:
+        <span class="command"><code>c.webpanel.setrelay</code><CopyButton text="c.webpanel.setrelay" /></span>
+      </li>
+      <li>The ID is the same as the one you typed.</li>
+      <li>The password is the one in <code>carbon/config.webpanel.json</code>. Upper and lower case count.</li>
+      <li>The server can open connections to <code>relay.carbonmod.gg</code> on port 443.</li>
+      <li>Carbon is new enough to have the relay. If it doesn’t know the command above, update it.</li>
+    </ol>
+    <ol v-else-if="saved.Bridge">
       <li>
         The panel is running. This prints <code>True</code> in the server console:
         <span class="command"><code>c.webpanel.connected</code><CopyButton text="c.webpanel.connected" /></span>

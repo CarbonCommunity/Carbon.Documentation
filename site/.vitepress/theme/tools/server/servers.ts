@@ -2,6 +2,7 @@ import { computed, effectScope, reactive, ref, shallowReactive, watch, type Comp
 import { BridgeConnection } from './bridge'
 import { readServerInfo, type ProfileFlags } from './calls'
 import { RconConnection } from './rcon'
+import { RelayConnection } from './relay'
 import type { ConnectionState, ServerLink } from './types'
 
 const KEY = 'rcon-servers'
@@ -9,6 +10,7 @@ const LAST_KEY = 'rcon-lastserver'
 
 /** One saved server, in the shape the first Control Panel wrote. Older saves can miss fields. */
 export interface SavedServer {
+  /** Its ID when it goes through the relay. */
   Address: string
   Password: string
   LogsFilter: string | null
@@ -19,6 +21,8 @@ export interface SavedServer {
   Secure: boolean
   /** Carbon's panel when true, RCON when false. */
   Bridge: boolean
+  /** Bridge through the relay. */
+  Relay: boolean
   CachedHostname: string
   IsConnecting: boolean
   MapSettings: { trackedTypes: number[]; showMarkers: boolean; nightMode: boolean }
@@ -68,6 +72,7 @@ function complete(saved: Partial<SavedServer>): SavedServer {
     WideScreen: saved.WideScreen ?? false,
     Secure: saved.Secure ?? false,
     Bridge: saved.Bridge ?? true,
+    Relay: saved.Relay ?? false,
     CachedHostname: saved.CachedHostname ?? '',
     IsConnecting: false,
     MapSettings: { trackedTypes: [0, 1], showMarkers: true, nightMode: false, ...saved.MapSettings },
@@ -154,9 +159,9 @@ function attach(entry: ServerEntry, connection: ServerLink) {
 }
 
 /** Opens a connection without putting the server in the list. */
-export function openConnection(saved: Pick<SavedServer, 'Address' | 'Password' | 'Secure' | 'Bridge'>): ServerLink {
+export function openConnection(saved: Pick<SavedServer, 'Address' | 'Password' | 'Secure' | 'Bridge' | 'Relay'>): ServerLink {
   const target = { address: saved.Address, password: saved.Password, secure: saved.Secure }
-  const connection = saved.Bridge ? new BridgeConnection(target) : new RconConnection(target)
+  const connection = !saved.Bridge ? new RconConnection(target) : saved.Relay ? new RelayConnection(target) : new BridgeConnection(target)
   connection.open()
   return connection
 }

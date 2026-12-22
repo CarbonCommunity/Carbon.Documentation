@@ -9,7 +9,41 @@ Console, chat, players, plugins and a map of your server, from any browser. The 
 
 ## Turn it on
 
-In the server console, with any free port:
+In the server console:
+
+```console
+c.webpanel.setrelay true
+c.webpanel.setenabled true
+```
+
+You should see the ID of your server:
+
+```console
+Connected to the relay. ID for the Control Panel: jzw253uuo3lcnehkxh5jg32d4domst7q
+```
+
+`c.webpanel.setrelay` without anything after it prints the ID again.
+
+Now open `carbon/config.webpanel.json` and copy the `Password` of the account called `owner`. Carbon made it up for you.
+
+## Connect
+
+Open the [Control Panel](/tools/control-panel/), add a server, and enter the ID and that password. There is no user name.
+
+You don't need an open port, a domain or a certificate. Your server and your browser both connect out to `relay.carbonmod.gg`, and it passes on what they send each other.
+
+### What the relay can see
+
+- It can't read your password, the console or anything else you do. Your server and your browser encrypt all of it with keys the relay never gets.
+- It can't pretend to be your server. The ID is made from your server's own key, and the panel checks it before it sends the password.
+- It does see the IP address of your server and of everyone who opens the panel, when they are connected and how much they send. It stores none of that. Cloudflare runs the machines it is on.
+- The panel itself is a page from carbonmod.gg, so you trust this site with your password, with or without the relay.
+
+The code of all three parts is public: [the relay](https://github.com/CarbonCommunity/Carbon.Documentation/tree/main/relay), the panel next to it, and [Carbon](https://github.com/CarbonCommunity/Carbon). Turn the relay off with `c.webpanel.setrelay false`.
+
+## Connect without the relay
+
+Give the panel a port of its own instead. Any free one works:
 
 ```console
 c.webpanel.setport 28507
@@ -22,13 +56,9 @@ You should see:
 Started Carbon.Bridge on port 28507 (WebControlPanel)
 ```
 
-Now open `carbon/config.webpanel.json` and copy the `Password` of the account called `owner`. Carbon made it up for you.
+In the Control Panel, choose **Directly**. What the address is depends on where your server runs. The port and the relay can both be on.
 
-## Connect
-
-Open the [Control Panel](/tools/control-panel/), add a server, and enter the address and that password. There is no user name. What the address is depends on where your server runs.
-
-::: warning The connection is not encrypted
+::: warning This connection is not encrypted
 Carbon's side of it is plain `ws://`. Whoever can listen in between can read your password and everything you do. That is also why a browser refuses to connect a page on `https://` to a server elsewhere. The ways below avoid both.
 :::
 
@@ -62,7 +92,7 @@ Then connect to `panel.example.com` with the secure option on. Raise `MaxConnect
 
 ### You only have a hosting panel
 
-Ask your host for an extra TCP port and use it in `c.webpanel.setport`. The connection to it is plain, so your browser blocks it from this site.
+Use the relay if you can. Without it, ask your host for an extra TCP port and use it in `c.webpanel.setport`. The connection to it is plain, so your browser blocks it from this site.
 
 It does work from a page on `http://`. This site is [open source](https://github.com/CarbonCommunity/Carbon.Documentation): with [Node.js](https://nodejs.org) installed, download it, run `npm install` and `npm run dev`, and open the Control Panel at the address it prints. Your password then crosses the internet unencrypted, so use one you use nowhere else and give that account only the rights it needs.
 
@@ -117,9 +147,15 @@ The file is `carbon/config.webpanel.json`. After a change, run `c.webpanel.loadc
 
 ## When it doesn't connect
 
-A wrong password and a closed port look the same in the browser. Check in this order:
+Through the relay, the panel says what is wrong. If it says the server isn't connected, run `c.webpanel.setrelay` in the server console. It prints `Connected` when everything is fine. The server has to be able to reach `relay.carbonmod.gg` on port 443.
 
-1. `c.webpanel.connected` in the server console prints `True`. If not, look for `WebControlPanel couldn't start:` in the log. The reason follows it, most often `The server port isn't set in the config`.
+After 10 wrong passwords, your address has to wait 10 minutes.
+
+If you copied a server together with its config file, both have the same ID and only one can be connected. Empty `Key` under `Relay` in one of them and run `c.webpanel.loadcfg`. That server then gets a new ID.
+
+Without the relay, a wrong password and a closed port look the same in the browser. Check in this order:
+
+1. `c.webpanel.connected` in the server console prints `True`. If not, look for `WebControlPanel couldn't start:` in the log. The reason follows it, most often `The server port isn't set in the config and the relay is off`.
 2. The port is open in the firewall, for TCP. With SSH it doesn't need to be.
 3. You used this port and not the one for WebRCON.
 4. After many quick attempts, wait a few seconds. More than five in five seconds from one address are dropped.
