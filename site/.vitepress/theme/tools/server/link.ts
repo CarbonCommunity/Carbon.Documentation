@@ -33,7 +33,7 @@ export abstract class Link implements ServerLink {
   readonly state = shallowRef<ConnectionState>({ status: 'idle' })
   readonly traffic: Traffic = reactive({ sent: 0, received: 0, messagesSent: 0, messagesReceived: 0 })
 
-  private readonly listeners = new Map<number, Set<(reader: Reader) => void>>()
+  private readonly listeners = new Map<number, Set<(reader: Reader, isNews: boolean) => void>>()
   private readonly running = new Map<number, { call: Pending; isSent: boolean; timer?: ReturnType<typeof setTimeout> }>()
   private readonly waiting = new Map<number, Pending[]>()
   /** Calls that ran out of time. Their answer can still come, and must not go to the next call with that name. */
@@ -61,7 +61,7 @@ export abstract class Link implements ServerLink {
     this.transmit(name, write)
   }
 
-  on(name: string, handler: (reader: Reader) => void) {
+  on(name: string, handler: (reader: Reader, isNews: boolean) => void) {
     const id = rpcId(name)
     let handlers = this.listeners.get(id)
     if (!handlers) this.listeners.set(id, (handlers = new Set()))
@@ -114,6 +114,7 @@ export abstract class Link implements ServerLink {
 
   protected receive(id: number, body: Uint8Array) {
     const running = this.running.get(id)
+    const isNews = !running?.isSent
     if (running?.isSent) {
       try {
         running.call.resolve(running.call.read(new BinaryReader(body)) as never)
@@ -124,7 +125,7 @@ export abstract class Link implements ServerLink {
     }
     for (const handler of this.listeners.get(id) ?? []) {
       try {
-        handler(new BinaryReader(body))
+        handler(new BinaryReader(body), isNews)
       } catch (error) {
         console.error(`Couldn’t read a message from the server (${id})`, error)
       }

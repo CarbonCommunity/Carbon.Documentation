@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import ServerMap from '../ServerMap.vue'
 import { bytes, duration, number } from '../format'
 import { useNow, usePanel } from '../panel'
+import Booting from '../ui/Booting.vue'
 import LiveChart from '../ui/LiveChart.vue'
 import Notice from '../ui/Notice.vue'
 import RustText from '../ui/RustText.vue'
@@ -17,12 +18,15 @@ const perSecond = (value: number) => `${bytes(value)}/s`
 /** The host writes line breaks as \n in server.description. */
 const description = computed(() => session.data.description.replaceAll('\\n', '\n').trim())
 const hasMap = computed(() => can('map_view'))
-/** "Carbon Minimal 3.0.0/linux/…": the name and version before the first slash. */
-const carbon = computed(() => session.data.carbon.split('/')[0])
+/** "Carbon Minimal 3.0.0/linux/…" to "Minimal 3.0.0". */
+const carbon = computed(() => session.data.carbon.split('/')[0].replace(/^Carbon /, ''))
+const isBooting = computed(() => session.isBooting)
 
 const facts = computed(() => {
   const x = info.value
   if (!x) return []
+  // Only Carbon's version is known this early. The rest stands in for what comes, and is blurred.
+  if (isBooting.value) return ['Waiting to join', 'Reserved slots', 'Uptime', 'In-game time', 'World', 'Map made', 'Entities', 'Memory of the machine', 'Garbage collections', 'Carbon', 'Rust protocol'].map((name, i) => [name, name === 'Carbon' ? carbon.value || 'Unknown' : '0'.repeat(4 + ((i * 5) % 7))])
   return [
     ['Waiting to join', x.queued + x.joining === 0 ? 'Nobody' : `${number(x.queued)} in the queue, ${number(x.joining)} joining`],
     ['Reserved slots', x.reservedSlots ? number(x.reservedSlots) : 'None'],
@@ -44,12 +48,12 @@ const facts = computed(() => {
     <Notice v-if="!info" title="Loading the server’s numbers" is-loading />
     <template v-else>
       <div class="main">
-        <section v-if="description" class="block about">
+        <section v-if="description && !isBooting" class="block about">
           <img v-if="session.data.headerImage.startsWith('https://')" :src="session.data.headerImage" alt="" referrerpolicy="no-referrer" />
           <p><RustText :text="description" /></p>
         </section>
         <p v-if="info.isRestarting" class="block restart" role="status">The server is counting down to a restart.</p>
-        <section class="charts" aria-label="Live numbers">
+        <section class="charts" :class="{ blurred: isBooting }" :inert="isBooting" aria-label="Live numbers">
           <LiveChart label="Players" :samples="samples" :of="(x) => x.players" :format="number" :max="info.maxPlayers" />
           <LiveChart label="Frames per second" :samples="samples" :of="(x) => x.framerate" :format="number" :max="60" color="var(--good)" />
           <LiveChart label="Memory" :samples="samples" :of="(x) => x.memory" :format="megabytes" color="var(--info)" />
@@ -60,17 +64,19 @@ const facts = computed(() => {
           <dl class="facts numbers">
             <template v-for="[name, value] in facts" :key="name">
               <dt>{{ name }}</dt>
-              <dd>{{ value }}</dd>
+              <dd v-if="isBooting && name !== 'Carbon'"><span class="blurred" aria-hidden="true">{{ value }}</span></dd>
+              <dd v-else>{{ value }}</dd>
             </template>
           </dl>
-          <p class="small-text updated">Updated {{ duration(Math.max(0, Math.round((now - session.data.infoAt) / 1000))) }} ago</p>
+          <p v-if="!isBooting" class="small-text updated">Updated {{ duration(Math.max(0, Math.round((now - session.data.infoAt) / 1000))) }} ago</p>
         </section>
         <p v-if="!entry.saved.Bridge" class="block muted">
           RCON gives you the console, chat and players. For the rest, turn on Carbon’s panel on the server and switch to it in <button type="button" class="link" @click="open('settings')">Settings</button>.
         </p>
       </div>
       <section v-if="hasMap" class="map" aria-label="Map">
-        <ServerMap />
+        <Booting v-if="isBooting" section="map" />
+        <ServerMap v-else />
       </section>
     </template>
   </div>
@@ -94,6 +100,12 @@ const facts = computed(() => {
 .map {
   min-height: 0;
   border-left: 1px solid var(--line);
+}
+
+.blurred {
+  filter: blur(5px);
+  opacity: 0.6;
+  user-select: none;
 }
 
 .about {

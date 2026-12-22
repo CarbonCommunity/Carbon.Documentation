@@ -6,10 +6,11 @@ import ConnectionHelp from './ConnectionHelp.vue'
 import ServerSettings from './ServerSettings.vue'
 import SessionView from './SessionView.vue'
 import { number } from './format'
-import { useNow } from './panel'
+import { useNow, usePoll } from './panel'
 import { go, hashOf, place, slugOf } from './route'
 import { SECTIONS, lastSection, rememberSection, type Section } from './sections'
 import { sessionOf } from './session'
+import Booting from './ui/Booting.vue'
 import Notice from './ui/Notice.vue'
 
 const props = defineProps<{ entry: ServerEntry }>()
@@ -20,6 +21,7 @@ const tabs = useTemplateRef('tabs')
 const state = computed(() => stateOf(props.entry))
 const session = computed(() => sessionOf(props.entry))
 const info = computed(() => session.value?.data.info)
+const isBooting = computed(() => session.value?.isBooting ?? false)
 const slug = computed(() => slugOf(props.entry, list))
 
 /** Known data stays on screen while the connection comes back. */
@@ -41,6 +43,11 @@ watch(
     void nextTick(() => tabs.value?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' }))
   },
   { immediate: true }
+)
+
+usePoll(
+  () => (state.value.status === 'online' ? session.value?.refreshInfo().then(() => {}) : undefined),
+  () => (isBooting.value ? 2000 : 5000)
 )
 
 /** Alt with the number of a section opens it. */
@@ -70,11 +77,12 @@ onUnmounted(() => removeEventListener('keydown', onKey))
       <div class="who">
         <h1 class="ellipsis" :title="nameOf(entry)">{{ nameOf(entry) }}</h1>
         <span v-if="entry.isDemo" class="tag ember">Demo</span>
+        <span v-else-if="state.status === 'online' && isBooting" class="tag warn">Starting</span>
         <span v-else-if="state.status === 'online'" class="tag good">Online</span>
         <span v-else-if="state.status === 'reconnecting'" class="tag warn">Reconnecting</span>
         <span v-if="!entry.saved.Bridge" class="tag" title="Only the console, chat and players">RCON</span>
       </div>
-      <p v-if="isShown && info" class="live numbers">
+      <p v-if="isShown && info && !isBooting" class="live numbers">
         <span
           ><b>{{ number(info.players) }}</b> / {{ number(info.maxPlayers) }} players</span
         >
@@ -95,11 +103,11 @@ onUnmounted(() => removeEventListener('keydown', onKey))
       <button type="button" class="button small" @click="connect(entry)">Try now</button>
       <button type="button" class="button small quiet" @click="disconnect(entry)">Stop</button>
     </p>
-    <p v-else-if="info && info.maxPlayers === 0 && isShown" class="banner" role="status">The server is still starting. Numbers and players show up once it’s ready.</p>
+    <p v-else-if="isBooting && isShown" class="banner" role="status">The server is still starting. What’s blurred opens by itself once it’s ready.</p>
 
     <template v-if="isShown && session">
       <nav ref="tabs" aria-label="Server">
-        <a v-for="(section, i) in sections" :key="section.id" :href="hashOf(slug, section.id)" target="_self" :aria-current="place.section === section.id ? 'page' : undefined" :title="i < 10 ? `Alt + ${(i + 1) % 10}` : undefined">
+        <a v-for="(section, i) in sections" :key="section.id" :href="hashOf(slug, section.id)" target="_self" :class="{ closed: isBooting && section.needsServer }" :aria-current="place.section === section.id ? 'page' : undefined" :title="isBooting && section.needsServer ? 'Opens once the server has started' : i < 10 ? `Alt + ${(i + 1) % 10}` : undefined">
           <component :is="section.icon" :size="17" />{{ section.label }}
         </a>
       </nav>
@@ -108,6 +116,7 @@ onUnmounted(() => removeEventListener('keydown', onKey))
           <button type="button" class="button" @click="session.start()">Try again</button>
         </Notice>
         <Notice v-else-if="!permissions" title="Signing in" is-loading />
+        <Booting v-else-if="isBooting && current?.needsServer" :key="current.id" :section="current.id" />
         <SessionView v-else-if="current" :key="keyOf(current)" :entry="entry" :session="session" :section="current" />
       </main>
     </template>
@@ -226,6 +235,16 @@ nav a {
 
 nav a:hover {
   color: var(--text);
+}
+
+nav a.closed {
+  filter: blur(1.4px);
+  opacity: 0.55;
+}
+
+nav a.closed:is(:hover, :focus-visible, [aria-current]) {
+  filter: none;
+  opacity: 0.8;
 }
 
 nav a[aria-current] {

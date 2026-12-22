@@ -15,7 +15,7 @@ const search = ref('')
 const canEdit = computed(() => can('plugins_edit'))
 const plugins = computed(() => session.data.plugins)
 
-// Failed ones aren't announced, so the list is asked for now and then.
+// Older versions of Carbon don't announce failed ones, so the list is asked for now and then.
 usePoll(() => (busy.size ? undefined : session.refreshPlugins()), 15_000)
 
 const fits = (...texts: string[]) => {

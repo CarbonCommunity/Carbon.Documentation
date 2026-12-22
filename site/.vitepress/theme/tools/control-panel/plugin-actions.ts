@@ -1,11 +1,10 @@
-import { reactive } from 'vue'
 import { loadPlugin, pluginDetails, unloadPlugin, type Plugin, type PluginList } from '../server/calls'
 import { quote, withoutExtension } from './format'
 import type { Session } from './session'
 import { change, messageOf, toast } from './toasts'
 
 const COMPILE_TIMEOUT = 25_000
-/** After this long with the same errors as before, it failed the same way again. */
+/** Older versions of Carbon don't announce a failure. After this long with the same errors, it failed the same way again. */
 const SAME_ERRORS = 8000
 const CHECK_EVERY = 700
 
@@ -13,8 +12,7 @@ const wait = (time: number) => new Promise((resolve) => setTimeout(resolve, time
 
 /** Loading, unloading and reloading, with what happened told at the end. */
 export function usePluginActions(session: Session, canReload: () => boolean) {
-  /** File names, without the extension, that something is happening to. */
-  const busy = reactive(new Set<string>())
+  const busy = session.busyPlugins
 
   const errorsOf = (list: PluginList, file: string) => list.failed.find((x) => x.file === file)?.errors ?? []
 
@@ -30,16 +28,17 @@ export function usePluginActions(session: Session, canReload: () => boolean) {
     }
   }
 
-  /** Compiling takes seconds and a failed one is never announced, so this looks until it is over. */
+  /** Compiling takes seconds, so this looks until it is over. */
   async function follow(file: string, before: PluginList, isDone: (list: PluginList) => Promise<boolean>) {
     const start = Date.now()
     const known = JSON.stringify(errorsOf(before, file))
+    const failures = session.pluginFailures.get(file)
     while (Date.now() - start < COMPILE_TIMEOUT) {
       await wait(CHECK_EVERY)
       const list = await session.refreshPlugins()
       if (await isDone(list)) return 'loaded'
       const errors = errorsOf(list, file)
-      if (errors.length && (JSON.stringify(errors) !== known || Date.now() - start > SAME_ERRORS)) return 'failed'
+      if (errors.length && (session.pluginFailures.get(file) !== failures || JSON.stringify(errors) !== known || Date.now() - start > SAME_ERRORS)) return 'failed'
     }
     return errorsOf(await session.refreshPlugins(), file).length ? 'failed' : 'unknown'
   }

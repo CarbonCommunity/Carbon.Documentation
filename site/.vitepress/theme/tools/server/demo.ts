@@ -405,6 +405,15 @@ export class DemoConnection extends Link {
     ServerDescription: (w) => w.string('A made-up server to look around on.\\nEverything here runs in your browser.'),
     ServerHeaderImage: (w) => w.string(''),
     ConsoleTail: (w, r) => writeList(w, this.logs.slice(-r.int32()), writeLog),
+    ConsoleCommands: (w, r) => {
+      const needle = r.string().toLowerCase()
+      const names = Object.keys(this.commands).filter((x) => x.toLowerCase().includes(needle))
+      writeList(w, names.sort((a, b) => a.toLowerCase().indexOf(needle) - b.toLowerCase().indexOf(needle) || a.localeCompare(b)).slice(0, r.int32()), (_, name) => {
+        w.string(name)
+        w.string('')
+        w.bool(false)
+      })
+    },
     ConsoleInput: (_, r) => {
       this.run(r.string())
       return false
@@ -552,7 +561,10 @@ export class DemoConnection extends Link {
       const name = r.string().toLowerCase()
       const plugin = DEMO_PLUGINS.find((x) => plain(x.file).toLowerCase() === name)
       if (plugin) this.after(700, () => this.load(plugin.file))
-      else if (name === 'teleporter') this.after(500, () => this.log('Error', "Failed compiling 'Teleporter.cs':\n  1. 'BasePlayer' does not contain a definition for 'Telport' [CS1061]"))
+      else if (name === 'teleporter') this.after(500, () => {
+          this.log('Error', "Failed compiling 'Teleporter.cs':\n  1. 'BasePlayer' does not contain a definition for 'Telport' [CS1061]")
+          this.pushPlugins()
+        })
       return false
     },
     PluginDetails: (w, r) => {

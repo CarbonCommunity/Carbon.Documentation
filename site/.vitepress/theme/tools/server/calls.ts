@@ -113,6 +113,17 @@ export interface LogLine {
 export const readLog = (r: Reader): LogLine => ({ message: r.string(), type: r.string() as LogType, time: r.int32() })
 
 export const consoleTail = (server: ServerConnection, count: number) => server.call('ConsoleTail', (r) => list(r, readLog), (w) => w.int32(count))
+/** Commands whose name has the text in it, best match first. Older servers don't have this and never answer. */
+export const consoleCommands = (server: ServerConnection, text: string, max: number, timeout: number) =>
+  server.call(
+    'ConsoleCommands',
+    (r) => list(r, () => ({ name: r.string(), help: r.string(), isVariable: r.bool() })),
+    (w) => {
+      w.string(text)
+      w.int32(max)
+    },
+    timeout
+  )
 export const consoleInput = (server: ServerConnection, command: string) => server.send('ConsoleInput', (w) => w.string(command))
 
 export const CHAT_CHANNELS = ['Global', 'Team', 'Server', 'Cards', 'Local', 'Clan', 'External']

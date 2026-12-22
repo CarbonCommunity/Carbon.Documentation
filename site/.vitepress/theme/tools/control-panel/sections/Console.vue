@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { ArrowDown, Download, Eraser } from '@lucide/vue'
-import { computed, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { clock, number } from '../format'
 import { usePanel } from '../panel'
 import type { LogEntry } from '../session'
 import { messageOf, toast } from '../toasts'
+import CommandInput from '../ui/CommandInput.vue'
 import Notice from '../ui/Notice.vue'
 import VirtualList from '../ui/VirtualList.vue'
 
@@ -14,7 +15,6 @@ const SAFE_LENGTH = 256
 
 const { entry, session, can } = usePanel()
 const list = useTemplateRef('list')
-const input = useTemplateRef('input')
 
 const search = ref('')
 const level = ref<'all' | 'warnings' | 'errors'>('all')
@@ -34,21 +34,6 @@ const lines = computed(() => {
 })
 const isFiltered = computed(() => level.value !== 'all' || search.value.trim() !== '')
 
-// ---------- Typing ----------
-
-/** Where Up and Down are in the history. -1 is the line being written. */
-let position = -1
-let draft = ''
-
-function browse(by: number) {
-  const history = entry.saved.CommandHistory
-  const next = Math.min(history.length - 1, Math.max(-1, position + by))
-  if (next === position) return
-  if (position === -1) draft = command.value
-  position = next
-  command.value = next === -1 ? draft : history[next]
-}
-
 function run() {
   const text = command.value.trim()
   if (!text) return
@@ -60,7 +45,6 @@ function run() {
   }
   entry.saved.CommandHistory = [text, ...entry.saved.CommandHistory.filter((x) => x !== text)].slice(0, HISTORY)
   command.value = ''
-  position = -1
   list.value?.toEnd()
 }
 
@@ -73,9 +57,6 @@ function save() {
   URL.revokeObjectURL(link.href)
 }
 
-onMounted(() => {
-  if (matchMedia('(hover: hover)').matches) input.value?.focus({ preventScroll: true })
-})
 </script>
 
 <template>
@@ -109,17 +90,7 @@ onMounted(() => {
 
     <form v-if="can('console_input')" class="entry" @submit.prevent="run">
       <label for="command" aria-label="Command">&gt;</label>
-      <input
-        id="command"
-        ref="input"
-        v-model="command"
-        placeholder="Type a command, Up for earlier ones"
-        autocomplete="off"
-        autocapitalize="off"
-        spellcheck="false"
-        @keydown.up.prevent="browse(1)"
-        @keydown.down.prevent="browse(-1)"
-      />
+      <CommandInput id="command" v-model="command" :history="entry.saved.CommandHistory" />
       <span v-if="command.length > SAFE_LENGTH" class="long" role="status">{{ command.length }} characters. Some Carbon versions cut off after {{ SAFE_LENGTH }}.</span>
       <button type="submit" class="button small" :disabled="!command.trim()">Run</button>
     </form>
@@ -181,6 +152,7 @@ time {
 }
 
 .entry {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -194,22 +166,8 @@ time {
   font-family: var(--mono);
 }
 
-.entry input {
-  flex: 1;
-  min-width: 0;
-  height: 36px;
-  border: 0;
-  outline: 0;
-  background: none;
-  font: 14px var(--mono);
-}
-
 .entry:focus-within {
   border-top-color: var(--ember);
-}
-
-.entry input::placeholder {
-  color: var(--faint);
 }
 
 .long {
@@ -227,10 +185,6 @@ time {
   .entry {
     flex-wrap: wrap;
     padding-left: 14px;
-  }
-
-  .entry input {
-    font-size: 16px;
   }
 }
 </style>

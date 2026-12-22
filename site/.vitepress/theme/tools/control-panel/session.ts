@@ -1,8 +1,8 @@
-import { effectScope, shallowReactive, shallowRef, triggerRef, watch } from 'vue'
+import { effectScope, reactive, shallowReactive, shallowRef, triggerRef, watch } from 'vue'
 import * as calls from '../server/calls'
 import type { ServerEntry } from '../server/servers'
 import type { ServerLink } from '../server/types'
-import { messageOf } from './toasts'
+import { messageOf, toast } from './toasts'
 
 export interface LogEntry extends calls.LogLine {
   id: number
@@ -51,6 +51,10 @@ export class Session {
   readonly samples = shallowReactive<Sample[]>([])
   readonly logs = shallowRef<LogEntry[]>([])
   readonly chat = shallowRef<ChatEntry[]>([])
+  /** Plugin files, without the extension, that a button here is loading or unloading. Those tell how it went themselves. */
+  readonly busyPlugins = reactive(new Set<string>())
+  /** How often each plugin file was seen failing. */
+  readonly pluginFailures = new Map<string, number>()
   private readonly scope = effectScope(true)
   private mapRequest: Promise<void> | null = null
 
@@ -61,7 +65,7 @@ export class Session {
       if (this.chat.value.length > MAX_CHAT) this.chat.value.splice(0, 100)
       triggerRef(this.chat)
     })
-    link.on('Plugins', (r) => (this.data.plugins = calls.readPlugins(r)))
+    link.on('Plugins', (r, isNews) => this.takePlugins(calls.readPlugins(r), isNews))
     link.on('ServerInfo', (r) => this.takeInfo(calls.readServerInfo(r)))
 
     this.scope.run(() =>
@@ -74,6 +78,11 @@ export class Session {
         { immediate: true }
       )
     )
+  }
+
+  /** The server answers with zeros until it has started. */
+  get isBooting() {
+    return this.data.info?.maxPlayers === 0
   }
 
   can(permission: calls.Permission) {
@@ -110,6 +119,16 @@ export class Session {
     }
   }
 
+  /** What the server didn't know yet, or knew only partly, while it was starting. */
+  private catchUp() {
+    const ignore = () => {}
+    this.dropMap()
+    void calls.serverDescription(this.link).then((x) => (this.data.description = x), ignore)
+    void calls.serverHeaderImage(this.link).then((x) => (this.data.headerImage = x), ignore)
+    if (this.can('plugins_view')) void this.refreshPlugins().catch(ignore)
+    if (this.can('chat_view')) void this.refreshChat().catch(ignore)
+  }
+
   private end() {
     this.scope.stop()
     this.dropMap()
@@ -121,10 +140,31 @@ export class Session {
     this.mapRequest = null
   }
 
+  /** Carbon sends the list after every load, unload and failure, without saying which plugin it was. */
+  private takePlugins(list: calls.PluginList, isNews: boolean) {
+    const before = this.data.plugins
+    this.data.plugins = list
+    if (!before) return
+
+    const known = new Map(before.failed.map((x) => [x.file, JSON.stringify(x.errors)]))
+    let failed = list.failed.filter((x) => known.get(x.file) !== JSON.stringify(x.errors)).map((x) => x.file)
+    // The same list again means something failed the way it did before.
+    const isRepeat = isNews && failed.length === 0 && JSON.stringify(before) === JSON.stringify(list)
+    if (isRepeat) failed = list.failed.map((x) => x.file).filter((x) => this.busyPlugins.has(x) || list.failed.length === 1)
+    for (const file of failed) this.pluginFailures.set(file, (this.pluginFailures.get(file) ?? 0) + 1)
+
+    const untold = failed.filter((x) => !this.busyPlugins.has(x))
+    if (untold.length > 2) toast('bad', `${untold.length} plugins didn’t compile. Their errors are under Plugins.`)
+    else for (const file of untold) toast('bad', `${file} didn’t compile. Its errors are under Plugins.`)
+    if (isRepeat && failed.length === 0 && list.failed.length > 1) toast('bad', 'A plugin still doesn’t compile, with the same errors as before.')
+  }
+
   private takeInfo(info: calls.ServerInfo) {
+    const wasBooting = this.isBooting
     this.data.info = info
     this.data.infoAt = Date.now()
     if (info.maxPlayers === 0) return
+    if (wasBooting) this.catchUp()
     const { framerate, players, memory, networkIn, networkOut } = info
     this.samples.push({ at: Date.now(), framerate, players, memory, networkIn, networkOut })
     if (this.samples.length > MAX_SAMPLES) this.samples.shift()

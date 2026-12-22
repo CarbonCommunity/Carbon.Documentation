@@ -13,7 +13,8 @@ const dialog = ref<'run' | 'import' | 'export' | null>(null)
 
 const saved = computed(() => list.filter((x) => !x.isDemo))
 const onlineCount = computed(() => list.filter(isOnline).length)
-const infoOf = (entry: ServerEntry) => (isOnline(entry) ? sessionOf(entry)?.data.info : null)
+const infoOf = (entry: ServerEntry) => (isOnline(entry) && !isBooting(entry) ? sessionOf(entry)?.data.info : null)
+const isBooting = (entry: ServerEntry) => isOnline(entry) && (sessionOf(entry)?.isBooting ?? false)
 
 const STATUS = {
   idle: ['Not connected', ''],
@@ -21,8 +22,9 @@ const STATUS = {
   online: ['Online', 'good'],
   reconnecting: ['Reconnecting', 'warn'],
   failed: ['Couldn’t connect', 'bad'],
+  booting: ['Starting', 'warn'],
 } as const
-const statusOf = (entry: ServerEntry) => STATUS[stateOf(entry).status]
+const statusOf = (entry: ServerEntry) => STATUS[isBooting(entry) ? 'booting' : stateOf(entry).status]
 </script>
 
 <template>

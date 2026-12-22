@@ -40,8 +40,8 @@ export interface ServerConnection {
   call<T>(name: string, read: (reader: Reader) => T, write?: (writer: Writer) => void, timeout?: number): Promise<T>
   /** For calls that have no answer. */
   send(name: string, write?: (writer: Writer) => void): void
-  /** Every message with this name, asked for or not. Returns the function that stops listening. */
-  on(name: string, handler: (reader: Reader) => void): () => void
+  /** Every message with this name. `isNews` when nobody asked for it. Returns the function that stops listening. */
+  on(name: string, handler: (reader: Reader, isNews: boolean) => void): () => void
   close(): void
 }
 
