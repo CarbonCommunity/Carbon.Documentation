@@ -41,8 +41,18 @@ Nothing happened? Windows may have named the file `Hello.cs.txt`. In the Explore
 
 ## Where to get plugins
 
-- [Codefling](https://codefling.com) has free and paid ones.
-- [uMod](https://umod.org/plugins) has free ones, written for Oxide.
+You don’t have to write any yourself. Two sites have thousands that are ready to download:
+
+- [Codefling](https://codefling.com/plugins/) has free and paid ones.
+- [uMod](https://umod.org/plugins?categories=rust) has free ones, written for Oxide.
+
+<For edition="carbon minimal">
+
+<PluginShowcase />
+
+These are other people’s plugins. Carbon’s team hasn’t tested them, so read the page of a plugin before you install it.
+
+</For>
 
 <For edition="carbon">
 

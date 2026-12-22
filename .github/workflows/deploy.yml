@@ -51,6 +51,10 @@ jobs:
         # The site ships with the last known data, so a failing API shouldn't stop a deploy.
         continue-on-error: true
 
+      - name: Get plugins for the carousel
+        run: node scripts/sync-plugins.mjs
+        continue-on-error: true
+
       - name: Get commits
         run: node scripts/generate-commits.mjs
         env:

@@ -29,7 +29,7 @@ public class Hello : VanillaPlugin
 
 Save it as `Hello.cs` in the folder `carbon/plugins`, and Carbon turns it into a running part of your server. No restart, nothing to click. A player types `/hello` and gets the answer. Delete the file and the command is gone.
 
-You don’t have to be able to write that. Plenty of plugins are ready to download, and using one is the same: put the file in the folder.
+You don’t have to be able to write that. [Plenty of plugins are ready to download](/owners/plugins#where-to-get-plugins), and using one is the same: put the file in the folder.
 
 ## How it fits together
 

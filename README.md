@@ -26,7 +26,7 @@ It runs on [Nuxt](https://nuxt.com). `npm run host` is `dev` for other devices i
 | `build/` | Turns the Markdown into pages, and makes the search, redirects, feed and sitemap |
 | `build/redirects.ts` | Old addresses and where they lead |
 | `server/` | Code that runs on the server. So far only the data of API and module pages while you develop. |
-| `data/` | What the pages are made from. Written by the two scripts below, never by hand. |
+| `data/` | What the pages are made from. Written by the scripts below, never by hand. |
 | `generator/` | Plugin that runs on a Rust server and writes the public metadata at api.carbonmod.gg |
 | `examples/` | Compiles every C# example on the site against a real server |
 | `app/three` | The Carbon 3.0 page. Its text and code start in `site/carbon-3.md`. |
@@ -38,6 +38,7 @@ It runs on [Nuxt](https://nuxt.com). `npm run host` is `dev` for other devices i
 ```bash
 npm run sync -- ../Carbon data     # from a Carbon checkout, needs the .NET 11 SDK
 node scripts/sync-live.mjs         # hooks, releases and release notes from api.carbonmod.gg
+node scripts/sync-plugins.mjs      # plugins from Codefling and uMod, for the carousel
 npm run commits                    # history of Carbon's repositories, for the commits page
 ```
 
@@ -77,6 +78,7 @@ Start the server with `carbon.sh`.
 | `<EditionPicker />`, `<EditionTable />` | Questions that end in an edition, and the full comparison |
 | `<StartScript />` | Fills in a start script |
 | `<GrantBuilder />` | Turns choices into permission commands |
+| `<PluginShowcase />` | A carousel of random plugins from Codefling and uMod |
 | `<CarbonFolder />` | What's in the `carbon` folder |
 | `<TroubleFinder />` | Finds the entry for a pasted console line. Reads the `###` headings around it. |
 
