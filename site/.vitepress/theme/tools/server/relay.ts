@@ -31,6 +31,7 @@ const REASONS: Record<number, string> = {
   4008: 'The relay ended the connection because it got too many messages.',
   4029: 'Too many panels are open for this server. Close one first.',
   4030: 'Too many wrong passwords from your address. Wait 10 minutes.',
+  4031: 'The server had more to send than its connection could carry, so it ended this one.',
   [WRONG_SERVER]: 'Something answered that isn’t your server, so the password wasn’t sent.',
   [NO_CRYPTO]: 'The relay needs this page to be on https.',
   [BROKEN]: 'A message arrived damaged, so the connection was closed.',

@@ -4059,14 +4059,14 @@
 		],
 		"summary": "Connects a `BridgeServer` out to a relay, so panels can reach it without an open port or a certificate. Each panel becomes a socket on the server like any other. What goes through is encrypted between this and the panel, the relay can't read it. The other two parts are in the Carbon.Documentation repository: relay/ and tools/server/relay.ts.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
-		"line": 121,
+		"line": 133,
 		"members": [
 			{
 				"kind": "property",
 				"name": "Id",
 				"signature": "public string Id { get; }",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
-				"line": 154
+				"line": 172
 			},
 			{
 				"kind": "property",
@@ -4074,7 +4074,7 @@
 				"signature": "public bool IsConnected { get; }",
 				"summary": "If the relay knows this server right now.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
-				"line": 157
+				"line": 175
 			},
 			{
 				"kind": "constructor",
@@ -4087,21 +4087,21 @@
 					}
 				],
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
-				"line": 160
+				"line": 178
 			},
 			{
 				"kind": "method",
 				"name": "Start",
 				"signature": "public void Start()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
-				"line": 167
+				"line": 185
 			},
 			{
 				"kind": "method",
 				"name": "Dispose",
 				"signature": "public void Dispose()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
-				"line": 172
+				"line": 190
 			}
 		]
 	},
@@ -4144,6 +4144,14 @@
 				"summary": "Makes a new key, as text to save.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
 				"line": 52
+			},
+			{
+				"kind": "method",
+				"name": "CreatePassword",
+				"signature": "public static string CreatePassword()",
+				"summary": "Makes a random password with 16 letters and digits.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
+				"line": 58
 			}
 		]
 	},
@@ -34681,7 +34689,7 @@
 				"signature": "public static BridgeRelayKey GetRelayKey()",
 				"summary": "The key of this server for the relay, made the first time it's needed. Null when the relay is off or can't be used.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 57
+				"line": 61
 			},
 			{
 				"kind": "field",
@@ -34933,7 +34941,7 @@
 		"kind": "class",
 		"declaration": "public class Config",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-		"line": 84,
+		"line": 88,
 		"members": [
 			{
 				"kind": "field",
@@ -34941,7 +34949,7 @@
 				"signature": "public bool Enabled",
 				"summary": "Turns the web control panel on. It also needs a port or the relay.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 87
+				"line": 91
 			},
 			{
 				"kind": "field",
@@ -34949,7 +34957,7 @@
 				"signature": "public PanelConfig Panel",
 				"summary": "What the panel shows.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 89
+				"line": 93
 			},
 			{
 				"kind": "field",
@@ -34957,7 +34965,7 @@
 				"signature": "public ServerConfig BridgeServer",
 				"summary": "Where the panel listens and how many can connect.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 91
+				"line": 95
 			},
 			{
 				"kind": "field",
@@ -34965,7 +34973,7 @@
 				"signature": "public RelayConfig Relay",
 				"summary": "Reaching the panel through carbonmod.gg instead of a port.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 93
+				"line": 97
 			},
 			{
 				"kind": "field",
@@ -34973,14 +34981,14 @@
 				"signature": "public Account[] WebAccounts",
 				"summary": "Who can connect. The password alone decides which account you get, so give each one its own.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 95
+				"line": 99
 			},
 			{
 				"kind": "method",
 				"name": "ShouldStartServer",
 				"signature": "public bool ShouldStartServer(out string reason)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 102
+				"line": 106
 			}
 		]
 	},

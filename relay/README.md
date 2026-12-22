@@ -8,6 +8,8 @@ Connects the [Control Panel](https://carbonmod.gg/tools/control-panel/) to a ser
 - **The panel** knows the ID and a password. It checks the server’s key against the ID before it sends the password, so the relay can’t pretend to be the server.
 - **The relay** passes on messages encrypted with AES-256-GCM. The keys come from an ECDH exchange that is new for each connection. It sees IP addresses, IDs, times and sizes. It stores and logs nothing.
 
+The relay reports the address of each panel, and the server only blocks guessing by address. So a relay run by someone hostile could guess passwords without a limit, and only a long password helps. Carbon makes 16 random characters and warns about ones under 12.
+
 It doesn’t protect against a changed panel page. Whoever controls carbonmod.gg controls the code that asks for the password.
 
 ## Where the code is
@@ -37,4 +39,15 @@ A deploy disconnects everyone for a moment. Servers and panels come back by them
 
 ## Limits
 
-16 panels per server, 200 messages a second from a panel, 300 KB a message (longer ones are cut into parts), 120 new connections a minute from one address. Cloudflare’s free plan counts 100,000 requests a day, and 20 messages count as one. When it is used up, the relay stops until midnight UTC.
+| What | Limit |
+| --- | --- |
+| Panels logged in to one server | 16 |
+| Connections waiting to log in | 32 per server, 3 per address. The oldest makes room. |
+| Messages from a panel | 200 at once, then 40 a second |
+| Messages from a server | 5,000 at once, then 100 a second |
+| Size of a message | 300 KB. Longer ones are cut into parts. |
+| New connections | 60 a minute per address |
+
+An IPv6 address counts as its whole /64.
+
+Cloudflare’s free plan allows 100,000 requests a day for the whole account, and 20 messages count as one. When they are used up, the relay stops until midnight UTC. Requests that get refused count too, so these limits can’t stop someone who wants to use them up. A rate limiting rule in Cloudflare for `relay.carbonmod.gg` stops the simple ways, and the paid plan the rest.
