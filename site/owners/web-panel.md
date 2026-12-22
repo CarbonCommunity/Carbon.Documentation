@@ -30,7 +30,7 @@ Now open `carbon/config.webpanel.json` and copy the `Password` of the account ca
 
 Open the [Control Panel](/tools/control-panel/), add a server, and enter the ID and that password. There is no user name.
 
-You don't need an open port, a domain or a certificate. Your server and your browser both connect out to `carbon-relay.carbon-relay.workers.dev`, and it passes on what they send each other.
+You don't need an open port, a domain or a certificate. Your server and your browser both connect out to `public.carbon-relay.workers.dev`, and it passes on what they send each other.
 
 ### What the relay can see
 
@@ -153,7 +153,7 @@ The file is `carbon/config.webpanel.json`. After a change, run `c.webpanel.loadc
 
 ## When it doesn't connect
 
-Through the relay, the panel says what is wrong. If it says the server isn't connected, run `c.webpanel.setrelay` in the server console. It prints `Connected` when everything is fine. The server has to be able to reach `carbon-relay.carbon-relay.workers.dev` on port 443.
+Through the relay, the panel says what is wrong. If it says the server isn't connected, run `c.webpanel.setrelay` in the server console. It prints `Connected` when everything is fine. The server has to be able to reach `public.carbon-relay.workers.dev` on port 443.
 
 After 10 wrong passwords, your address has to wait 10 minutes.
 
