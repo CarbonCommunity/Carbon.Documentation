@@ -10,7 +10,7 @@ import type { SocketLike, Target } from './link'
  * 3. Both make the same two encryption keys, and everything after is AES-GCM with a counter as nonce.
  * 4. This sends the password. From then on it is a normal Bridge connection.
  */
-const RELAY: string = import.meta.env.VITE_RELAY || 'wss://public.carbon-relay.workers.dev'
+const RELAY: string = import.meta.env.VITE_RELAY || 'wss://panel.carbon-relay.workers.dev'
 
 const VERSION = 1
 const KEY = 65

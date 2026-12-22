@@ -1,6 +1,6 @@
 # Carbon’s relay
 
-Connects the [Control Panel](https://carbonmod.gg/tools/control-panel/) to a server that has no open port and no certificate. The server and the browser both connect out to it, and it passes on what they send. It is a Cloudflare Worker at `public.carbon-relay.workers.dev` with one Durable Object per server.
+Connects the [Control Panel](https://carbonmod.gg/tools/control-panel/) to a server that has no open port and no certificate. The server and the browser both connect out to it, and it passes on what they send. It is a Cloudflare Worker at `panel.carbon-relay.workers.dev` with one Durable Object per server.
 
 ## Who holds what
 
@@ -35,7 +35,7 @@ Set `Relay.Address` to `ws://127.0.0.1:8787` in the server’s config, and start
 
 `.github/workflows/relay.yml` does it when something in this folder changes on `main`, once the repository has the secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The relay runs on its own Cloudflare account, not the one carbonmod.gg is on. Make the token there, from the template “Edit Cloudflare Workers”.
 
-The address is built into Carbon, and servers keep using it until they update. It is made of the Worker’s name (`public`, from `wrangler.jsonc`) and the account’s `workers.dev` name (`carbon-relay`). Never change either, and keep this address running even if the relay gets another one.
+The address is built into Carbon, and servers keep using it until they update. It is made of the Worker’s name (`panel`, from `wrangler.jsonc`) and the account’s `workers.dev` name (`carbon-relay`). Never change either, and keep this address running even if the relay gets another one.
 
 A deploy disconnects everyone for a moment. Servers and panels come back by themselves.
 
