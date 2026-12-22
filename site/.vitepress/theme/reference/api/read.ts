@@ -57,7 +57,8 @@ export function membersOf(type: ApiType): AnchoredMember[] {
   const known = anchors.get(type.slug)
   if (known) return known
 
-  const used = new Map<string, number>()
+  // The page itself already has the id "content".
+  const used = new Map([['content', 1]])
   const members = (type.members ?? []).map((member) => {
     const id = member.kind === 'constructor' ? 'constructor' : member.name.toLowerCase().replace(/\s+/g, '-')
     const count = (used.get(id) ?? 0) + 1

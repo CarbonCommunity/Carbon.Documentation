@@ -243,6 +243,8 @@ h1 {
 
 .names a {
   color: var(--muted);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .names a:hover {

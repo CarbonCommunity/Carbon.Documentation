@@ -54,8 +54,8 @@ const CALLED_BY_OXIDE = /^Carbon\.Core\.CorePlugin\.IOn(UserApprove|PlayerConnec
 /** Every hook these are made of comes with the Oxide package. */
 const NEEDS_OXIDE = new Set(['GatherManager', 'Whitelist'])
 
-/** Replaces a remark in Carbon's source that says the module works on Vanilla. */
-const REMARKS: Record<string, string> = { Whitelist: 'Players with auth level 2 can always join.' }
+/** Replaces remarks in Carbon's source that aren't true in every edition. The guides say it for each. */
+const REMARKS: Record<string, string> = { Whitelist: 'Players with auth level 2 can always join.', Vanish: '' }
 
 const hooks = new Map<string, { summary: string; isOxide: boolean; target: string }>()
 for (const hook of hooksJson as RawHook[]) {
