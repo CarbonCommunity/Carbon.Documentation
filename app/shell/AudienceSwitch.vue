@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { useRoute, useRouter } from 'vitepress'
+import { useGo, useRoute } from '../lib/page'
 import { audienceOf, prefs, type Audience } from '../lib/prefs'
 import { counterpart } from '../nav'
 
 const route = useRoute()
-const router = useRouter()
+const go = useGo()
 
 function pick(audience: Audience) {
   if (audience === prefs.audience) return
@@ -13,7 +13,7 @@ function pick(audience: Audience) {
   // Shared pages adapt where they are. Guides written for one side lead to their other half.
   const current = audienceOf(route.path)
   if (current && current !== audience) {
-    router.go(counterpart(route.path.replace(/\.html$/, ''), audience))
+    go(counterpart(route.path, audience))
   }
 }
 </script>

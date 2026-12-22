@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useData, useRoute } from 'vitepress'
+import { useData, useRoute } from '../lib/page'
 import { computed } from 'vue'
 import { isCurrent } from '../lib/path'
 import { prefs } from '../lib/prefs'
@@ -14,7 +14,7 @@ const around = computed(() => {
   return index < 0 ? {} : { previous: all[index - 1], next: all[index + 1] }
 })
 
-const edit = computed(() => frontmatter.value.source ?? `https://github.com/CarbonCommunity/Carbon.Documentation/edit/main/site/${page.value.filePath}`)
+const edit = computed(() => frontmatter.value.source ?? `https://github.com/CarbonCommunity/Carbon.Documentation/edit/main/site/${page.value.file}`)
 </script>
 
 <template>

@@ -20,7 +20,7 @@ interface RawHook {
 const isHelper = (hook: RawHook) => hook.behavior === 'Unspecified' && !hook.parameters.length && /\[(patch|cleanup|variable)[^\]]*\]$/i.test(hook.fullName ?? hook.name)
 
 export function readHooks(): RawHook[] {
-  const hooks: RawHook[] = JSON.parse(readFileSync(new URL('../../../../../data/hooks.json', import.meta.url), 'utf8'))
+  const hooks: RawHook[] = JSON.parse(readFileSync(new URL('../../../data/hooks.json', import.meta.url), 'utf8'))
   return hooks.filter((hook) => !isHelper(hook))
 }
 

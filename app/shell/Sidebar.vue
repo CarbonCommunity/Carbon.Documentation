@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useRoute } from 'vitepress'
+import { useRoute } from '../lib/page'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { prefs } from '../lib/prefs'
 import { isCurrent } from '../lib/path'

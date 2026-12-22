@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { defineLoader } from 'vitepress'
+import { defineLoader } from '../../build/loader'
 
 /** Things to find that aren't pages of text. Short keys, there are thousands. */
 export interface Entry {
@@ -17,11 +17,10 @@ export interface Entry {
 declare const data: Entry[]
 export { data }
 
-const read = (name: string) => JSON.parse(readFileSync(new URL(`../../../../data/${name}.json`, import.meta.url), 'utf8'))
+const read = (name: string) => JSON.parse(readFileSync(new URL(`../../data/${name}.json`, import.meta.url), 'utf8'))
 const brief = (text?: string | null) => (text ?? '').split('\n')[0].slice(0, 140)
 
 export default defineLoader({
-  watch: ['../../../../data/*.json'],
   load(): Entry[] {
     const hooks = new Map<string, Entry>()
     for (const hook of read('hooks')) {

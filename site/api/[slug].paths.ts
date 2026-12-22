@@ -1,27 +1,14 @@
-import { api, detailsOf, repository } from '../.vitepress/theme/reference/api/read'
+import { api, detailsOf, repository } from '../../app/reference/api/read'
+import type { MadePage } from '../../build/content'
 
-// The whole page comes from here, so each one can have its own title and description.
+/** Each type has a page of its own, made from [slug].md with this in it. */
 export default {
-  paths: () =>
-    api.map((type) => {
-      const params = detailsOf(type)
-      const description = type.summary?.split('\n')[0] ?? `Members of ${type.name}, a ${type.kind} in ${type.namespace || 'the global namespace'} of Carbon.`
-      return {
-        params,
-        content: `---
-title: ${JSON.stringify(type.name)}
-description: ${JSON.stringify(description)}
-layout: wide
-search: false
-source: ${repository}${type.file}#L${type.line}
----
-
-<script setup>
-import ApiType from '@/reference/api/ApiType.vue'
-</script>
-
-<ApiType />
-`,
-      }
-    }),
+  paths: (): MadePage[] =>
+    api.map((type) => ({
+      slug: type.slug,
+      title: type.name.replace(/<\w+>/g, ''),
+      description: type.summary?.split('\n')[0] ?? `Members of ${type.name}, a ${type.kind} in ${type.namespace || 'the global namespace'} of Carbon.`,
+      source: `${repository}${type.file}#L${type.line}`,
+      params: detailsOf(type),
+    })),
 }

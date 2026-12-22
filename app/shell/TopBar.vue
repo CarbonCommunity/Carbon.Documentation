@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronDown, Menu, Search, X } from '@lucide/vue'
-import { useRoute } from 'vitepress'
+import { useRoute } from '../lib/page'
 import { computed, onMounted, ref, watch } from 'vue'
 import { isUnder } from '../lib/path'
 import { prefs } from '../lib/prefs'

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { useData } from 'vitepress'
+import { useData } from '../lib/page'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { data as posts } from '../../../news/posts.data'
+import { data as posts } from '../../site/news/posts.data'
 import NewsMeta from './NewsMeta.vue'
 import PhotoViewer from './PhotoViewer.vue'
 

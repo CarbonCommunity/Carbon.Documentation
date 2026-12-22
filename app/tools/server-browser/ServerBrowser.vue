@@ -2,6 +2,7 @@
 import { RefreshCw, Search, SlidersHorizontal } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import CopyButton from '../../content/CopyButton.vue'
+import { replaceAddress } from '../../lib/page'
 import VirtualList from '../lib/VirtualList.vue'
 import type { ListMessage } from './list.worker'
 import ServerDetails from './ServerDetails.vue'
@@ -90,7 +91,7 @@ watch(filters, () => {
   // Browsers limit how often a page may change its address.
   writing = setTimeout(() => {
     const query = queryOf(filters)
-    history.replaceState(history.state, '', `${location.pathname}${query && `?${query}`}${location.hash}`)
+    replaceAddress(`${location.pathname}${query && `?${query}`}${location.hash}`)
   }, 250)
 })
 

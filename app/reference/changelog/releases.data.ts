@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
-import { defineLoader } from 'vitepress'
-import { redirects } from '../../../redirects'
+import { defineLoader } from '../../../build/loader'
+import { redirects } from '../../../build/redirects'
 import { releaseDate } from './dates'
 
 export interface Release {
@@ -19,7 +19,7 @@ interface RawRelease {
   Changes?: { Message?: string; Type?: number; Authors?: string[] }[]
 }
 
-const read = <T>(name: string): T => JSON.parse(readFileSync(new URL(`../../../../../data/${name}.json`, import.meta.url), 'utf8'))
+const read = <T>(name: string): T => JSON.parse(readFileSync(new URL(`../../../data/${name}.json`, import.meta.url), 'utf8'))
 
 /** Links to older versions of this site. Pages that moved are followed, the ones that are gone become text. */
 function currentLink(label: string, url: string) {
@@ -33,7 +33,6 @@ declare const data: Release[]
 export { data }
 
 export default defineLoader({
-  watch: ['../../../../../data/{changelogs,modules}.json'],
   load(): Release[] {
     const simple = (name: string) => name.toLowerCase().replace(/[^a-z]/g, '')
     const modules = new Map(read<{ name: string; slug: string }[]>('modules').map((x) => [simple(x.name), x.slug]))

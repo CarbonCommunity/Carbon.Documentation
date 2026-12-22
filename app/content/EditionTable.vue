@@ -79,10 +79,7 @@ const editions = Object.keys(EDITIONS) as Edition[]
 }
 
 table {
-  display: table;
   min-width: 560px;
-  margin: 0;
-  overflow: visible;
 }
 
 .scroll th,

@@ -1,5 +1,6 @@
-import { useRouter } from 'vitepress'
-import { onBeforeUnmount, onMounted } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { replaceAddress } from '../../lib/page'
 
 /**
  * Keeps filters in the address, so a filtered list can be linked to.
@@ -7,25 +8,25 @@ import { onBeforeUnmount, onMounted } from 'vue'
  */
 export function useQuery(read: (params: URLSearchParams) => void) {
   const router = useRouter()
-  const previous = router.onAfterRouteChange ?? router.onAfterRouteChanged
   let page = ''
+  let isOwn = false
 
   const apply = () => {
     if (location.pathname === page) read(new URLSearchParams(location.search))
   }
 
+  const stop = router.afterEach(() => {
+    if (page && !isOwn) nextTick(apply)
+  })
+
   onMounted(() => {
     page = location.pathname
-    router.onAfterRouteChange = async (to) => {
-      await previous?.(to)
-      apply()
-    }
     apply()
   })
 
   onBeforeUnmount(() => {
     page = ''
-    router.onAfterRouteChange = previous
+    stop()
   })
 
   /** `isStep` adds an entry to the history, so Back undoes it. */
@@ -36,10 +37,10 @@ export function useQuery(read: (params: URLSearchParams) => void) {
     if (search === location.search) return
 
     if (isStep) {
-      history.replaceState({ scrollPosition: window.scrollY }, '')
-      history.pushState({}, '', page + search)
+      isOwn = true
+      router.push({ path: page, query: Object.fromEntries(params), force: true, state: { keepScroll: true } }).finally(() => (isOwn = false))
     } else {
-      history.replaceState(history.state, '', page + search)
+      replaceAddress(page + search)
     }
   }
 }

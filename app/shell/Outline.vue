@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onContentUpdated } from 'vitepress'
+import { onContentUpdated } from '../lib/page'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
 interface Heading {

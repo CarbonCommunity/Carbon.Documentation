@@ -1,4 +1,4 @@
-import { defineLoader } from 'vitepress'
+import { defineLoader } from '../../../build/loader'
 import { summaries } from './read'
 import type { ModuleSummary } from './types'
 

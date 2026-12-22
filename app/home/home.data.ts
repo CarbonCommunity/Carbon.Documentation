@@ -1,7 +1,7 @@
-import api from '../../../../data/api.json'
-import commands from '../../../../data/commands.json'
-import hooks from '../../../../data/hooks.json'
-import modules from '../../../../data/modules.json'
+import api from '../../data/api.json'
+import commands from '../../data/commands.json'
+import hooks from '../../data/hooks.json'
+import modules from '../../data/modules.json'
 import { moduleTitle } from '../lib/modules'
 
 export interface HomeFacts {

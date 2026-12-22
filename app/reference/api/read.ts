@@ -1,5 +1,5 @@
-import apiJson from '../../../../../data/api.json'
-import meta from '../../../../../data/meta.json'
+import apiJson from '../../../data/api.json'
+import meta from '../../../data/meta.json'
 import { groupOf } from './groups'
 import { signatureWords, typeKey } from './syntax'
 import type { AnchoredMember, ApiType, Member, MemberLink, TypeDetails } from './types'

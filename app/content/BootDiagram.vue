@@ -244,7 +244,6 @@ i {
 
 strong {
   font-size: 15px;
-  font-weight: 620;
   line-height: 1.4;
 }
 

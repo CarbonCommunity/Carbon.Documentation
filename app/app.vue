@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { Content, useData, useRoute } from 'vitepress'
-import { computed, defineAsyncComponent, onMounted, watch } from 'vue'
+import { useHead } from '#imports'
+import { computed, onMounted, watch } from 'vue'
+import { lazy } from './lib/lazy'
+import { useData, useRoute } from './lib/page'
 import { audienceOf, prefs, startPrefs } from './lib/prefs'
 import { listenForPalette, palette } from './lib/palette'
 import { sceneOf } from './lib/scenes'
-import Home from './home/Home.vue'
-import NotFound from './shell/NotFound.vue'
 import Outline from './shell/Outline.vue'
 import PageFoot from './shell/PageFoot.vue'
 import PageScene from './shell/PageScene.vue'
@@ -13,22 +13,37 @@ import Sidebar from './shell/Sidebar.vue'
 import SiteFoot from './shell/SiteFoot.vue'
 import TopBar from './shell/TopBar.vue'
 
-const Palette = defineAsyncComponent(() => import('./shell/Palette.vue'))
+const Palette = lazy(() => import('./shell/Palette.vue'))
 
 const { frontmatter, page } = useData()
 const route = useRoute()
 
-/**
- * doc:  sidebar, text and outline. The default.
- * wide: sidebar and a wide column, for reference lists.
- * page: one centered column without a sidebar.
- * landing: the whole width, the page lays itself out.
- * app:  a tool that fills the window.
- */
-const layout = computed(() => (page.value.isNotFound ? 'missing' : ((frontmatter.value.layout as string | undefined) ?? 'doc')))
+const layout = computed(() => frontmatter.value.layout ?? 'doc')
 
 /** Landing pages bring their own pictures. */
-const scene = computed(() => (layout.value === 'landing' ? undefined : layout.value === 'missing' ? 'jungle' : sceneOf(page.value.relativePath)))
+const scene = computed(() => (layout.value === 'landing' ? undefined : layout.value === 'missing' ? 'jungle' : sceneOf(route.path)))
+
+const HOST = 'https://carbonmod.gg'
+const DESCRIPTION = 'Carbon is a free modding framework for Rust servers. It runs your plugins, keeps itself up to date and comes with an in-game admin panel.'
+
+useHead(() => {
+  const { title, description } = page.value
+  const { titleTemplate } = frontmatter.value
+  const isMissing = layout.value === 'missing'
+  return {
+    title: titleTemplate ? `${title} | ${titleTemplate}` : `${title} · Carbon`,
+    meta: [
+      { name: 'description', content: description || DESCRIPTION },
+      ...(isMissing
+        ? []
+        : [
+            { property: 'og:title', content: title },
+            { property: 'og:description', content: description || DESCRIPTION },
+          ]),
+    ],
+    link: isMissing ? [] : [{ rel: 'canonical', href: HOST + route.path }],
+  }
+})
 
 onMounted(() => {
   startPrefs()
@@ -46,20 +61,18 @@ onMounted(() => {
     <PageScene v-if="scene" :name="scene" />
     <TopBar />
 
-    <main v-if="layout === 'app'" id="content" class="app"><Content /></main>
-    <main v-else-if="layout === 'missing'" id="content"><NotFound /></main>
-    <main v-else-if="layout === 'home'" id="content"><Home /></main>
-    <main v-else-if="layout === 'landing'" id="content"><Content /></main>
-    <main v-else-if="layout === 'page'" id="content" class="page prose"><Content /></main>
-
-    <div v-else class="frame" :class="layout">
+    <div v-if="layout === 'doc' || layout === 'wide'" class="frame" :class="layout">
       <aside class="left"><Sidebar /></aside>
       <main id="content" class="middle">
-        <Content class="prose" />
+        <div class="content prose"><NuxtPage /></div>
         <PageFoot />
       </main>
       <aside v-if="layout === 'doc'" class="right"><Outline :key="route.path" /></aside>
     </div>
+
+    <main v-else id="content" :class="{ app: layout === 'app', 'page prose': layout === 'page' }">
+      <div class="content"><NuxtPage /></div>
+    </main>
 
     <SiteFoot v-if="layout !== 'app'" />
     <Palette v-if="palette.isLoaded" />
@@ -81,6 +94,10 @@ onMounted(() => {
 
 .skip:focus {
   transform: none;
+}
+
+.content {
+  position: relative;
 }
 
 .frame {

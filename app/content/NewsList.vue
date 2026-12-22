@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { Search } from '@lucide/vue'
-import { useRoute } from 'vitepress'
 import { computed, onMounted, ref, watch } from 'vue'
-import { data as posts } from '../../../news/posts.data'
+import { data as posts } from '../../site/news/posts.data'
 import { longDate } from '../lib/news'
+import { useRoute } from '../lib/page'
 import NewsMeta from './NewsMeta.vue'
 
 const latest = posts[0]!
@@ -25,7 +25,7 @@ function readAddress() {
 }
 
 onMounted(readAddress)
-watch(() => [route.path, (route as { query?: string }).query], () => typeof location !== 'undefined' && readAddress())
+watch(() => [route.path, route.query], () => typeof location !== 'undefined' && readAddress())
 
 const scene = (name: string) => ({ backgroundImage: `url(/news/scenes/${name}.webp)` })
 </script>

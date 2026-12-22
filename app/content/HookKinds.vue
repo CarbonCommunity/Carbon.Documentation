@@ -143,7 +143,7 @@ input {
 dl {
   display: grid;
   gap: 8px;
-  margin: 0;
+  margin: 16px 0 0;
   font-size: 15px;
 }
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { PanelLeftClose, Plus, X } from '@lucide/vue'
-import { computed, defineAsyncComponent, type Component } from 'vue'
+import { computed, type Component } from 'vue'
+import { lazy } from '../../../lib/lazy'
 import { dragging, hidePane, setActiveTab, startPaneDrag, titleOf } from '../state/dock'
 import type { LeafNode, PaneId, TabsNode } from '../state/dockTree'
 import { addDataSource } from '../state/sources'
@@ -20,10 +21,10 @@ const PANES: Record<PaneId, Component> = {
   elements: ElementTree,
   project: LayoutList,
   inspector: InspectorPane,
-  code: defineAsyncComponent(() => import('./CodePane.vue')),
-  dataSources: defineAsyncComponent(() => import('./DataPane.vue')),
-  debug: defineAsyncComponent(() => import('./LogPane.vue')),
-  screenShare: defineAsyncComponent(() => import('./GamePane.vue')),
+  code: lazy(() => import('./CodePane.vue')),
+  dataSources: lazy(() => import('./DataPane.vue')),
+  debug: lazy(() => import('./LogPane.vue')),
+  screenShare: lazy(() => import('./GamePane.vue')),
 }
 
 const panes = computed(() => (props.node.type === 'tabs' ? props.node.children.map((x) => x.pane) : [props.node.pane]))

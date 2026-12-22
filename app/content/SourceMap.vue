@@ -193,7 +193,7 @@ const relation = (name: string) => (project.value.uses?.includes(name) ? 'uses' 
 dl {
   display: grid;
   gap: 6px;
-  margin: 0;
+  margin: 16px 0 0;
   font-size: 14px;
   line-height: 1.55;
 }

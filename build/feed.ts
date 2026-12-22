@@ -1,15 +1,13 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createContentLoader, type SiteConfig } from 'vitepress'
+import { newsPosts } from './content'
 
 const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-/** Writes the news as an RSS feed to /rss.xml. Call from buildEnd. */
-export async function writeFeed(site: SiteConfig, hostname: string) {
-  const posts = await createContentLoader('news/*/*.md').load()
-  const items = posts
-    .map(({ url, frontmatter }) => ({ url: hostname + url, date: new Date(frontmatter.date), title: String(frontmatter.title), description: String(frontmatter.description) }))
-    .sort((a, b) => b.date.getTime() - a.date.getTime())
+/** Writes the news as an RSS feed to /rss.xml. */
+export async function writeFeed(outDir: string, hostname: string) {
+  const items = newsPosts()
+    .map(({ url, frontmatter, date }) => ({ url: hostname + url, date, title: String(frontmatter.title), description: String(frontmatter.description) }))
     .map(
       (post) => `    <item>
       <title>${escape(post.title)}</title>
@@ -21,7 +19,7 @@ export async function writeFeed(site: SiteConfig, hostname: string) {
     )
 
   await writeFile(
-    join(site.outDir, 'rss.xml'),
+    join(outDir, 'rss.xml'),
     `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>

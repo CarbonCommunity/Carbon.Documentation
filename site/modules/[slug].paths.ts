@@ -1,31 +1,13 @@
-import { existsSync, readFileSync } from 'node:fs'
-import { allDetails } from '../.vitepress/theme/reference/modules/read'
+import { allDetails } from '../../app/reference/modules/read'
+import type { MadePage } from '../../build/content'
 
-/** Written by hand, one file for a module. A module without one still gets its page. */
-function guideFor(slug: string) {
-  const file = new URL(`./guides/${slug}.md`, import.meta.url)
-  return existsSync(file) ? readFileSync(file, 'utf8') : ''
-}
-
-// The whole page comes from here, so each one can have its own title and description.
+/** Each module has a page of its own, made from [slug].md with this in it. */
 export default {
-  paths: () =>
+  paths: (): MadePage[] =>
     allDetails().map((module) => ({
+      slug: module.slug,
+      title: `${module.title} module`,
+      description: module.summary?.split('\n')[0] ?? `What the ${module.title} module does, how to turn it on, and its settings, permissions and commands.`,
       params: module,
-      content: `---
-title: ${JSON.stringify(`${module.title} module`)}
-description: ${JSON.stringify(module.summary?.split('\n')[0] ?? `What the ${module.title} module does, how to turn it on, and its settings, permissions and commands.`)}
----
-
-<script setup>
-import ModulePage from '@/reference/modules/ModulePage.vue'
-</script>
-
-<ModulePage>
-
-${guideFor(module.slug)}
-
-</ModulePage>
-`,
     })),
 }

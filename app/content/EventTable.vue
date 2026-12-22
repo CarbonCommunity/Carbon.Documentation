@@ -157,7 +157,6 @@ li {
 li code {
   justify-self: start;
   align-self: start;
-  font-size: 13.5px;
   overflow-wrap: anywhere;
 }
 

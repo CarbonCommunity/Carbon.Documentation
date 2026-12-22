@@ -1,0 +1,38 @@
+/*
+ * Tailwind for new parts of the site. Its classes start with "tw:", as in class="tw:flex tw:gap-4 tw:bg-surface",
+ * because the site already has classes called "outline", "filter", "frame" and so on.
+ * Preflight, Tailwind's reset, is left out. styles/base.css does that job.
+ *
+ * The classes are not in a cascade layer. In one, every rule of the site would win over them, even `h1 { margin: 0 }`.
+ */
+@import 'tailwindcss/theme.css' layer(theme) prefix(tw);
+@import 'tailwindcss/utilities.css' prefix(tw) source(none);
+
+@source '../**/*.{vue,ts}';
+@source '../../site/**/*.md';
+
+/* The colors, fonts and corners from tokens.css. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-sunken: var(--bg-sunken);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-ember: var(--ember);
+  --color-ember-hover: var(--ember-hover);
+  --color-ember-deep: var(--ember-deep);
+  --color-ember-tint: var(--ember-tint);
+  --color-ember-line: var(--ember-line);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-info: var(--info);
+  --font-sans: var(--font);
+  --font-mono: var(--mono);
+  --radius-sm: var(--radius);
+  --radius-lg: var(--radius-large);
+}

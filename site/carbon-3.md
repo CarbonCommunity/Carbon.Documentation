@@ -5,7 +5,7 @@ description: What is new in Carbon 3.0, what Carbon Vanilla is, how Carbon runs 
 ---
 
 <script setup>
-import CarbonThree from './.vitepress/theme/three/CarbonThree.vue'
+import CarbonThree from '@/three/CarbonThree.vue'
 </script>
 
 <CarbonThree>

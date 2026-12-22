@@ -1,6 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { Plugin } from 'vite'
 
 const rustlas = 'https://rustlas.com/public'
 
@@ -89,7 +88,8 @@ export const redirects: Record<string, string> = {
   '/tutorials/beginners-guide/localization': '/devs/localization',
 }
 
-function page(target: string) {
+/** The page at an old address. */
+export function redirectPage(target: string) {
   const fallback = target.split('/{id}')[0]
   const script = target.includes('{id}')
     ? `var i=new URLSearchParams(location.search).get('id');location.replace(/^-?\\d+$/.test(i||'')?${JSON.stringify(target)}.replace('{id}',i):${JSON.stringify(fallback)})`
@@ -114,22 +114,10 @@ export async function writeRedirects(outDir: string) {
     for (const file of files) {
       const path = join(outDir, file)
       await mkdir(dirname(path), { recursive: true })
-      await writeFile(path, page(to), { flag: 'wx' }) // Fails when a real page has this address.
+      await writeFile(path, redirectPage(to), { flag: 'wx' }) // Fails when a real page has this address.
     }
   }
 }
 
-export function devRedirects(): Plugin {
-  return {
-    name: 'carbon-redirects',
-    configureServer(server) {
-      server.middlewares.use((request, response, next) => {
-        const path = (request.url ?? '').split('?')[0]
-        const target = redirects[path] ?? redirects[`${path}/`] ?? redirects[path.replace(/\/$/, '')]
-        if (!target || !request.headers.accept?.includes('text/html')) return next()
-        response.setHeader('Content-Type', 'text/html')
-        response.end(page(target))
-      })
-    },
-  }
-}
+/** Where an old address leads, however it ends. */
+export const redirectFor = (path: string): string | undefined => redirects[path] ?? redirects[`${path}/`] ?? redirects[path.replace(/\/$/, '')]

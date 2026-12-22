@@ -29,7 +29,7 @@ p {
   color: var(--muted);
 }
 
-div > div {
+.missing > div {
   display: flex;
   gap: 10px;
 }

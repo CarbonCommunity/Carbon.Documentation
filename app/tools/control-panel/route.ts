@@ -1,4 +1,5 @@
 import { onMounted, onUnmounted, reactive } from 'vue'
+import { replaceAddress } from '../../lib/page'
 import type { ServerEntry } from '../server/servers'
 
 /** Where the panel is, kept in the address after the #: `#/1.2.3.4:28507/players/7656…` */
@@ -27,7 +28,7 @@ export const hashOf = (...parts: string[]) => `#/${parts.filter(Boolean).map(enc
 /** `isReplacing` leaves no step to go back to, for picking things inside a section. */
 export function go(parts: string[], isReplacing = false) {
   if (isReplacing) {
-    history.replaceState(history.state, '', hashOf(...parts))
+    replaceAddress(location.pathname + location.search + hashOf(...parts))
     read()
   } else location.hash = hashOf(...parts)
 }

@@ -1,5 +1,6 @@
 import { Blocks, Gauge, KeyRound, LayoutDashboard, Map, MessageSquare, Package, Settings, SquareTerminal, Users } from '@lucide/vue'
-import { defineAsyncComponent, type Component } from 'vue'
+import type { Component } from 'vue'
+import { lazy } from '../../lib/lazy'
 import type { Permission } from '../server/calls'
 
 export interface Section {
@@ -16,16 +17,16 @@ export interface Section {
 }
 
 export const SECTIONS: Section[] = [
-  { id: 'overview', label: 'Overview', icon: LayoutDashboard, needs: [], component: defineAsyncComponent(() => import('./sections/Overview.vue')), oldTab: 2 },
-  { id: 'console', label: 'Console', icon: SquareTerminal, needs: ['console_view', 'console_input'], component: defineAsyncComponent(() => import('./sections/Console.vue')), oldTab: 0 },
-  { id: 'chat', label: 'Chat', icon: MessageSquare, needs: ['chat_view', 'chat_input'], component: defineAsyncComponent(() => import('./sections/Chat.vue')), oldTab: 1, needsServer: true },
-  { id: 'players', label: 'Players', icon: Users, needs: ['players_view'], component: defineAsyncComponent(() => import('./sections/Players.vue')), oldTab: 3, needsServer: true },
-  { id: 'plugins', label: 'Plugins', icon: Package, needs: ['plugins_view'], component: defineAsyncComponent(() => import('./sections/Plugins.vue')), oldTab: 7 },
-  { id: 'permissions', label: 'Permissions', icon: KeyRound, needs: ['permissions_view'], component: defineAsyncComponent(() => import('./sections/Permissions.vue')), oldTab: 4 },
-  { id: 'entities', label: 'Entities', icon: Blocks, needs: ['entities_view'], component: defineAsyncComponent(() => import('./sections/Entities.vue')), oldTab: 5, needsServer: true },
-  { id: 'profiler', label: 'Profiler', icon: Gauge, needs: ['profiler_view'], component: defineAsyncComponent(() => import('./sections/Profiler.vue')), oldTab: 6 },
-  { id: 'map', label: 'Map', icon: Map, needs: ['map_view', 'map_terrain'], component: defineAsyncComponent(() => import('./sections/MapSection.vue')), oldTab: 9, needsServer: true },
-  { id: 'settings', label: 'Settings', icon: Settings, needs: [], component: defineAsyncComponent(() => import('./sections/Settings.vue')), oldTab: 8 },
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard, needs: [], component: lazy(() => import('./sections/Overview.vue')), oldTab: 2 },
+  { id: 'console', label: 'Console', icon: SquareTerminal, needs: ['console_view', 'console_input'], component: lazy(() => import('./sections/Console.vue')), oldTab: 0 },
+  { id: 'chat', label: 'Chat', icon: MessageSquare, needs: ['chat_view', 'chat_input'], component: lazy(() => import('./sections/Chat.vue')), oldTab: 1, needsServer: true },
+  { id: 'players', label: 'Players', icon: Users, needs: ['players_view'], component: lazy(() => import('./sections/Players.vue')), oldTab: 3, needsServer: true },
+  { id: 'plugins', label: 'Plugins', icon: Package, needs: ['plugins_view'], component: lazy(() => import('./sections/Plugins.vue')), oldTab: 7 },
+  { id: 'permissions', label: 'Permissions', icon: KeyRound, needs: ['permissions_view'], component: lazy(() => import('./sections/Permissions.vue')), oldTab: 4 },
+  { id: 'entities', label: 'Entities', icon: Blocks, needs: ['entities_view'], component: lazy(() => import('./sections/Entities.vue')), oldTab: 5, needsServer: true },
+  { id: 'profiler', label: 'Profiler', icon: Gauge, needs: ['profiler_view'], component: lazy(() => import('./sections/Profiler.vue')), oldTab: 6 },
+  { id: 'map', label: 'Map', icon: Map, needs: ['map_view', 'map_terrain'], component: lazy(() => import('./sections/MapSection.vue')), oldTab: 9, needsServer: true },
+  { id: 'settings', label: 'Settings', icon: Settings, needs: [], component: lazy(() => import('./sections/Settings.vue')), oldTab: 8 },
 ]
 
 const KEY = 'rcon-subtab'

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useData } from 'vitepress'
+import { useData } from '../../lib/page'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CopyButton from '../../content/CopyButton.vue'
 import CodeSample from './CodeSample.vue'

@@ -1,4 +1,4 @@
-import { defineLoader } from 'vitepress'
+import { defineLoader } from '../../../build/loader'
 import { settingsFiles } from './read'
 import type { SettingsFile } from './types'
 

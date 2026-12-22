@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue'
+import { computed, ref } from 'vue'
+import { lazy } from '../../../lib/lazy'
 import ServerMap from '../ServerMap.vue'
 import { usePanel } from '../panel'
 
-const Map3D = defineAsyncComponent(() => import('../map3d/Map3D.vue'))
+const Map3D = lazy(() => import('../map3d/Map3D.vue'))
 
 const { session, can } = usePanel()
 const hasFlat = computed(() => can('map_view'))

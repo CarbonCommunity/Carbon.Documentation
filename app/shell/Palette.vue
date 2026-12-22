@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { BookOpen, Box, Braces, CornerDownLeft, ExternalLink, Search, Terminal, Webhook } from '@lucide/vue'
 import MiniSearch from 'minisearch'
-import { useRouter } from 'vitepress'
 import { computed, nextTick, ref, shallowRef, watch, type Component } from 'vue'
 import type { Entry } from '../lib/lookup.data'
+import { useGo } from '../lib/page'
 import { palette } from '../lib/palette'
 import { audienceOf, prefs } from '../lib/prefs'
 
@@ -41,7 +41,7 @@ const SUGGESTIONS = {
   ],
 } as const
 
-const router = useRouter()
+const go = useGo()
 const dialog = ref<HTMLDialogElement>()
 const input = ref<HTMLInputElement>()
 const list = ref<HTMLElement>()
@@ -53,7 +53,7 @@ const hasFailed = ref(false)
 
 async function load() {
   try {
-    const [index, lookup] = await Promise.all([import('@localSearchIndex').then((x) => x.default.root()), import('../lib/lookup.data')])
+    const [index, lookup] = await Promise.all([import('#search-index'), import('../lib/lookup.data')])
     pages.value = MiniSearch.loadJSON(index.default, { fields: ['title', 'titles', 'text'], storeFields: ['title', 'titles'] })
     entries.value = (lookup as unknown as { data: Entry[] }).data
   } catch {
@@ -146,7 +146,7 @@ function open(result: Result | undefined) {
   if (!result) return
   palette.isOpen = false
   if (result.link.startsWith('http')) window.open(result.link, '_blank', 'noopener')
-  else router.go(result.link)
+  else go(result.link)
 }
 </script>
 

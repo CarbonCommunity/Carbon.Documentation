@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useData } from 'vitepress'
+import { useData } from '../../lib/page'
 import { computed } from 'vue'
 import ConfigEditor from '../../content/ConfigEditor.vue'
 import CodeSample from '../api/CodeSample.vue'

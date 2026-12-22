@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { defineLoader } from 'vitepress'
+import { defineLoader } from '../../../build/loader'
 import { moduleTitle } from '../../lib/modules'
 
 export interface CommandRow {
@@ -65,7 +65,7 @@ const GROUPS: Record<string, string> = {
   WebPanel: 'Web panel',
 }
 
-const read = <T>(name: string): T => JSON.parse(readFileSync(new URL(`../../../../../data/${name}.json`, import.meta.url), 'utf8'))
+const read = <T>(name: string): T => JSON.parse(readFileSync(new URL(`../../../data/${name}.json`, import.meta.url), 'utf8'))
 
 const toRow = (command: RawCommand): CommandRow => ({
   name: command.name,
@@ -85,7 +85,6 @@ declare const data: CommandRow[]
 export { data }
 
 export default defineLoader({
-  watch: ['../../../../../data/{commands,modules}.json'],
   load(): CommandRow[] {
     const rows = new Map<string, CommandRow>()
     for (const command of read<RawCommand[]>('commands')) {

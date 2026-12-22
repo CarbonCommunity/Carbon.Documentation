@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import meta from '../../../../data/meta.json'
+import meta from '../../data/meta.json'
 
 const columns = [
   { title: 'Server owners', links: [['Install Carbon', '/owners/install'], ['Move from Oxide', '/owners/from-oxide'], ['Fix a problem', '/owners/troubleshooting']] },

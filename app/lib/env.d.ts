@@ -1,4 +1,5 @@
-declare module '@localSearchIndex' {
-  const indexes: Record<string, () => Promise<{ default: string }>>
-  export default indexes
+/** Made in build/search.ts */
+declare module '#search-index' {
+  const index: string
+  export default index
 }

@@ -1,4 +1,4 @@
-import { defineLoader } from 'vitepress'
+import { defineLoader } from '../../../build/loader'
 import { GROUPS, groupOf } from './groups'
 import { api, fullName } from './read'
 import type { TypeKind } from './types'

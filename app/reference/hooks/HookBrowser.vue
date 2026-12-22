@@ -319,6 +319,8 @@ function openFirst() {
   max-height: calc(100dvh - var(--bar) - var(--bar-height));
   padding: 24px 0 40px;
   overflow-y: auto;
+  font-size: 15px;
+  line-height: 1.5;
   scrollbar-width: thin;
 }
 
