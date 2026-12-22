@@ -1,0 +1,182 @@
+[
+	{
+		"name": "StartupShared",
+		"group": "Startup events",
+		"summary": null
+	},
+	{
+		"name": "StartupSharedComplete",
+		"group": "Startup events",
+		"summary": null
+	},
+	{
+		"name": "FileSystemWarmup",
+		"group": "Startup events",
+		"summary": null
+	},
+	{
+		"name": "FileSystemWarmupComplete",
+		"group": "Startup events",
+		"summary": null
+	},
+	{
+		"name": "CarbonStartup",
+		"group": "Carbon related",
+		"summary": null
+	},
+	{
+		"name": "CarbonStartupComplete",
+		"group": "Carbon related",
+		"summary": null
+	},
+	{
+		"name": "CarbonShutdown",
+		"group": "Carbon related",
+		"summary": null
+	},
+	{
+		"name": "CarbonShutdownComplete",
+		"group": "Carbon related",
+		"summary": null
+	},
+	{
+		"name": "CarbonShutdownFailed",
+		"group": "Carbon related",
+		"summary": null
+	},
+	{
+		"name": "HooksInstalled",
+		"group": "Hook related",
+		"summary": null
+	},
+	{
+		"name": "HookValidatorRefreshed",
+		"group": "Hook related",
+		"summary": null
+	},
+	{
+		"name": "HookFetchStart",
+		"group": "Hook related",
+		"summary": null
+	},
+	{
+		"name": "HookFetchEnd",
+		"group": "Hook related",
+		"summary": null
+	},
+	{
+		"name": "HooksPatchedFullFrame",
+		"group": "Hook related",
+		"summary": null
+	},
+	{
+		"name": "ComponentLoaded",
+		"group": "Component related",
+		"summary": null
+	},
+	{
+		"name": "ComponentUnloaded",
+		"group": "Component related",
+		"summary": null
+	},
+	{
+		"name": "ComponentLoadFailed",
+		"group": "Component related",
+		"summary": null
+	},
+	{
+		"name": "ComponentUnloadFailed",
+		"group": "Component related",
+		"summary": null
+	},
+	{
+		"name": "ExtensionLoaded",
+		"group": "Extension related",
+		"summary": null
+	},
+	{
+		"name": "ExtensionUnloaded",
+		"group": "Extension related",
+		"summary": null
+	},
+	{
+		"name": "ExtensionLoadFailed",
+		"group": "Extension related",
+		"summary": null
+	},
+	{
+		"name": "ExtensionUnloadFailed",
+		"group": "Extension related",
+		"summary": null
+	},
+	{
+		"name": "HarmonyLoaded",
+		"group": "Harmony related",
+		"summary": null
+	},
+	{
+		"name": "HarmonyLoadFailed",
+		"group": "Harmony related",
+		"summary": null
+	},
+	{
+		"name": "ModuleLoaded",
+		"group": "Module related",
+		"summary": null
+	},
+	{
+		"name": "ModuleUnloaded",
+		"group": "Module related",
+		"summary": null
+	},
+	{
+		"name": "ModuleLoadFailed",
+		"group": "Module related",
+		"summary": null
+	},
+	{
+		"name": "ModuleUnloadFailed",
+		"group": "Module related",
+		"summary": null
+	},
+	{
+		"name": "AllPluginsLoaded",
+		"group": "Plugin related",
+		"summary": null
+	},
+	{
+		"name": "AllPluginsInitialized",
+		"group": "Plugin related",
+		"summary": null
+	},
+	{
+		"name": "PluginPreload",
+		"group": "Plugin related",
+		"summary": null
+	},
+	{
+		"name": "PluginLoaded",
+		"group": "Plugin related",
+		"summary": null
+	},
+	{
+		"name": "PluginUnloaded",
+		"group": "Plugin related",
+		"summary": null
+	},
+	{
+		"name": "OnServerInitialized",
+		"group": "Things that look like hooks",
+		"summary": null
+	},
+	{
+		"name": "OnServerSave",
+		"group": "Things that look like hooks",
+		"summary": null
+	},
+	{
+		"name": "LibrariesInstalled",
+		"group": "Library related (Permission, DataFileSystem are ready)",
+		"summary": null
+	}
+]

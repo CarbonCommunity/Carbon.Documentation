@@ -1,0 +1,366 @@
+[
+	{
+		"key": "DeveloperMode",
+		"type": "bool",
+		"default": false
+	},
+	{
+		"key": "IsModded",
+		"type": "bool",
+		"default": true
+	},
+	{
+		"key": "Prefixes",
+		"type": "List<Command.Prefix>",
+		"default": []
+	},
+	{
+		"key": "Aliases",
+		"type": "Dictionary<string, string>",
+		"default": null
+	},
+	{
+		"key": "Rcon",
+		"type": "bool",
+		"default": true
+	},
+	{
+		"key": "WebRequestIp",
+		"type": "string",
+		"default": null
+	},
+	{
+		"key": "Watchers",
+		"type": "WatchersConfig",
+		"fields": [
+			{
+				"key": "ScriptWatchers",
+				"type": "bool",
+				"default": true
+			},
+			{
+				"key": "ZipScriptWatchers",
+				"type": "bool",
+				"default": true
+			},
+			{
+				"key": "ScriptWatcherOption",
+				"type": "SearchOption",
+				"default": 0
+			}
+		],
+		"default": {
+			"ScriptWatchers": true,
+			"ZipScriptWatchers": true,
+			"ScriptWatcherOption": 0
+		}
+	},
+	{
+		"key": "Analytics",
+		"type": "AnalyticsConfig",
+		"fields": [
+			{
+				"key": "Enabled",
+				"type": "bool",
+				"default": true
+			}
+		],
+		"default": {
+			"Enabled": true
+		}
+	},
+	{
+		"key": "SelfUpdating",
+		"type": "SelfUpdatingConfig",
+		"fields": [
+			{
+				"key": "Enabled",
+				"type": "bool",
+				"default": true
+			},
+			{
+				"key": "HookUpdates",
+				"type": "bool",
+				"default": true
+			},
+			{
+				"key": "RedirectUri",
+				"type": "string",
+				"default": null
+			}
+		],
+		"default": {
+			"Enabled": true,
+			"HookUpdates": true,
+			"RedirectUri": null
+		}
+	},
+	{
+		"key": "Debugging",
+		"type": "DebuggingConfig",
+		"fields": [
+			{
+				"key": "ScriptDebuggingOrigin",
+				"type": "string",
+				"default": ""
+			},
+			{
+				"key": "HookLagSpikeThreshold",
+				"type": "int",
+				"default": 1000
+			},
+			{
+				"key": "TrackHookMemory",
+				"type": "bool",
+				"default": true
+			},
+			{
+				"key": "PreciseHookMemory",
+				"type": "bool",
+				"default": false
+			}
+		],
+		"default": {
+			"ScriptDebuggingOrigin": "",
+			"HookLagSpikeThreshold": 1000,
+			"TrackHookMemory": true,
+			"PreciseHookMemory": false
+		}
+	},
+	{
+		"key": "Processors",
+		"type": "ProcessorsConfig",
+		"fields": [
+			{
+				"key": "ScriptProcessingRate",
+				"type": "float",
+				"default": 0.2
+			},
+			{
+				"key": "ZipScriptProcessingRate",
+				"type": "float",
+				"default": 0.5
+			}
+		],
+		"default": {
+			"ScriptProcessingRate": 0.2,
+			"ZipScriptProcessingRate": 0.5
+		}
+	},
+	{
+		"key": "Publicizer",
+		"type": "PublicizerConfig",
+		"fields": [
+			{
+				"key": "PublicizedAssemblies",
+				"type": "List<string>",
+				"default": null
+			},
+			{
+				"key": "PublicizerMemberIgnores",
+				"type": "List<string>",
+				"default": null
+			}
+		],
+		"default": {
+			"PublicizedAssemblies": null,
+			"PublicizerMemberIgnores": null
+		}
+	},
+	{
+		"key": "Logging",
+		"type": "LoggingConfig",
+		"fields": [
+			{
+				"key": "LogSplitSize",
+				"type": "double",
+				"default": 2.5
+			},
+			{
+				"key": "LogSeverity",
+				"type": "Severity",
+				"options": [
+					{
+						"name": "Error",
+						"value": 0
+					},
+					{
+						"name": "Warning",
+						"value": 1
+					},
+					{
+						"name": "Notice",
+						"value": 2
+					},
+					{
+						"name": "Debug",
+						"value": 3
+					}
+				],
+				"default": 2
+			},
+			{
+				"key": "LogFileMode",
+				"type": "int",
+				"default": 2
+			},
+			{
+				"key": "LogVerbosity",
+				"type": "int",
+				"default": 0
+			},
+			{
+				"key": "CommandSuggestions",
+				"type": "bool",
+				"default": true
+			},
+			{
+				"key": "ReducedLogging",
+				"type": "bool",
+				"default": true
+			}
+		],
+		"default": {
+			"LogSplitSize": 2.5,
+			"LogSeverity": 2,
+			"LogFileMode": 2,
+			"LogVerbosity": 0,
+			"CommandSuggestions": true,
+			"ReducedLogging": true
+		}
+	},
+	{
+		"key": "Profiler",
+		"type": "ProfilerConfig",
+		"fields": [
+			{
+				"key": "RecordingWarnings",
+				"type": "bool",
+				"default": true
+			}
+		],
+		"default": {
+			"RecordingWarnings": true
+		}
+	},
+	{
+		"key": "Compiler",
+		"type": "CompilerConfig",
+		"fields": [
+			{
+				"key": "EnableProxy",
+				"type": "bool",
+				"default": true
+			},
+			{
+				"key": "CompileTestMode",
+				"type": "bool",
+				"default": false
+			},
+			{
+				"key": "UnloadOnFailure",
+				"type": "bool",
+				"default": false
+			},
+			{
+				"key": "GenerateInternalCallHookSourceOnFailure",
+				"type": "bool",
+				"default": true
+			},
+			{
+				"key": "ConditionalCompilationSymbols",
+				"type": "List<string>",
+				"default": null
+			}
+		],
+		"default": {
+			"EnableProxy": true,
+			"CompileTestMode": false,
+			"UnloadOnFailure": false,
+			"GenerateInternalCallHookSourceOnFailure": true,
+			"ConditionalCompilationSymbols": null
+		}
+	},
+	{
+		"key": "Misc",
+		"type": "MiscConfig",
+		"fields": [
+			{
+				"key": "ShowConsoleInfo",
+				"type": "bool",
+				"default": true
+			},
+			{
+				"key": "BypassAdminCooldowns",
+				"type": "bool",
+				"default": false
+			}
+		],
+		"default": {
+			"ShowConsoleInfo": true,
+			"BypassAdminCooldowns": false
+		}
+	},
+	{
+		"key": "Permissions",
+		"type": "PermissionsConfig",
+		"summary": "The \"Permissions\" section of carbon/config.json.",
+		"oxideOnly": true,
+		"fields": [
+			{
+				"key": "PlayerDefaultGroup",
+				"type": "string",
+				"default": "default"
+			},
+			{
+				"key": "AdminDefaultGroup",
+				"type": "string",
+				"default": "admin"
+			},
+			{
+				"key": "ModeratorDefaultGroup",
+				"type": "string",
+				"default": "moderator"
+			},
+			{
+				"key": "AutoGrantPlayerGroup",
+				"type": "bool",
+				"default": true
+			},
+			{
+				"key": "AutoGrantAdminGroup",
+				"type": "bool",
+				"default": true
+			},
+			{
+				"key": "AutoGrantModeratorGroup",
+				"type": "bool",
+				"default": true
+			},
+			{
+				"key": "PermissionSerialization",
+				"type": "Permission.SerializationMode",
+				"options": [
+					{
+						"name": "Storeless",
+						"value": -1
+					},
+					{
+						"name": "Protobuf",
+						"value": 0
+					},
+					{
+						"name": "SQL",
+						"value": 1
+					}
+				],
+				"default": 0
+			},
+			{
+				"key": "SqlPermissionUserPreload",
+				"type": "bool",
+				"default": true
+			}
+		]
+	}
+]

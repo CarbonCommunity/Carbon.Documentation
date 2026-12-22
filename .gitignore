@@ -1,0 +1,8 @@
+node_modules
+bin
+obj
+.env
+site/.vitepress/cache
+site/.vitepress/dist
+site/.vitepress/.temp
+.vs

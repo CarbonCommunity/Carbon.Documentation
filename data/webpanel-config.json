@@ -1,0 +1,64 @@
+[
+	{
+		"key": "Enabled",
+		"type": "bool",
+		"default": false
+	},
+	{
+		"key": "Panel",
+		"type": "PanelConfig",
+		"fields": [
+			{
+				"key": "MapImageScale",
+				"type": "float",
+				"default": 1
+			}
+		],
+		"default": {
+			"MapImageScale": 1
+		}
+	},
+	{
+		"key": "BridgeServer",
+		"type": "ServerConfig",
+		"fields": [
+			{
+				"key": "Ip",
+				"type": "string",
+				"default": "localhost"
+			},
+			{
+				"key": "Port",
+				"type": "int",
+				"default": 0
+			},
+			{
+				"key": "MaxConnections",
+				"type": "int",
+				"default": 500
+			},
+			{
+				"key": "MaxConnectionsPerIp",
+				"type": "int",
+				"default": 5
+			}
+		],
+		"default": {
+			"Ip": "localhost",
+			"Port": 0,
+			"MaxConnections": 500,
+			"MaxConnectionsPerIp": 5
+		}
+	},
+	{
+		"key": "WebAccounts",
+		"type": "Account[]",
+		"default": [
+			{
+				"Name": "owner",
+				"Password": null,
+				"Permissions": null
+			}
+		]
+	}
+]
