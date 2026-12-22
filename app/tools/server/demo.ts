@@ -246,7 +246,7 @@ export class DemoConnection extends Link {
   }
 
   private message(player: DemoPlayer, message: string, time: number): ChatMessage {
-    return { channel: 0, message, userId: player.steamId.toString(), username: player.name, color: player.steamId === this.players[0].steamId ? '#af5' : '#5af', time }
+    return { channel: pick([0, 0, 0, 1, 4]), message, userId: player.steamId.toString(), username: player.name, color: player.steamId === this.players[0].steamId ? '#af5' : '#5af', time }
   }
 
   private log(type: LogType, message: string) {

@@ -30,6 +30,8 @@ export interface SavedServer {
   ChatUsername: string
   ChatUserId: string
   ChatColor: string
+  /** Channels switched off in the chat, by their number. */
+  ChatHiddenChannels: number[]
   LastGlobalCommand: string
 }
 
@@ -80,6 +82,7 @@ function complete(saved: Partial<SavedServer>): SavedServer {
     ChatUsername: saved.ChatUsername ?? 'SERVER',
     ChatUserId: saved.ChatUserId ?? '0',
     ChatColor: saved.ChatColor ?? '#af5',
+    ChatHiddenChannels: saved.ChatHiddenChannels ?? [],
     LastGlobalCommand: saved.LastGlobalCommand ?? '',
   }
 }

@@ -2,7 +2,7 @@
 import { ArrowDown } from '@lucide/vue'
 import { computed, ref, useTemplateRef } from 'vue'
 import { CHAT_CHANNELS, chatInput, chatTail } from '../../server/calls'
-import { clock } from '../format'
+import { clock, number } from '../format'
 import { usePanel } from '../panel'
 import type { ChatEntry } from '../session'
 import { change, messageOf, toast } from '../toasts'
@@ -16,9 +16,29 @@ const search = ref('')
 const text = ref('')
 const isSending = ref(false)
 
+/** Channels newer than the list here share one number. */
+const OTHER = -1
+const channelOf = (message: ChatEntry) => (CHAT_CHANNELS[message.channel] ? message.channel : OTHER)
+const channelName = (channel: number) => CHAT_CHANNELS[channel] ?? 'Other'
+const CHANNEL_COLORS: Record<string, string> = { Team: 'good', Server: 'ember', Clan: 'warn' }
+
+const hidden = computed(() => new Set(entry.saved.ChatHiddenChannels))
+/** The channels with messages. Hidden ones stay, so they can always be switched back on. */
+const channels = computed(() => {
+  const counts = new Map(entry.saved.ChatHiddenChannels.map((x) => [x, 0]))
+  for (const message of session.chat.value) counts.set(channelOf(message), (counts.get(channelOf(message)) ?? 0) + 1)
+  const order = (channel: number) => (channel === OTHER ? Infinity : channel)
+  return [...counts].map(([id, count]) => ({ id, count })).sort((a, b) => order(a.id) - order(b.id))
+})
+function toggle(channel: number) {
+  const list = entry.saved.ChatHiddenChannels
+  entry.saved.ChatHiddenChannels = list.includes(channel) ? list.filter((x) => x !== channel) : [...list, channel]
+}
+
 const messages = computed(() => {
   const needle = search.value.trim().toLowerCase()
-  return needle ? session.chat.value.filter((x) => x.message.toLowerCase().includes(needle) || x.username.toLowerCase().includes(needle)) : session.chat.value
+  if (!needle && !hidden.value.size) return session.chat.value
+  return session.chat.value.filter((x) => !hidden.value.has(channelOf(x)) && (!needle || x.message.toLowerCase().includes(needle) || x.username.toLowerCase().includes(needle)))
 })
 /** Carbon can cut longer messages off without a word. */
 const SAFE_LENGTH = 256
@@ -61,6 +81,11 @@ async function send() {
   <div class="section">
     <div class="toolbar">
       <input v-model="search" type="search" class="field" placeholder="Find a message or a name" aria-label="Find a message or a name" />
+      <div v-if="can('chat_view') && channels.length" class="channels" role="group" aria-label="Channels to show">
+        <label v-for="{ id, count } in channels" :key="id" :class="{ off: hidden.has(id) }">
+          <input type="checkbox" :checked="!hidden.has(id)" @change="toggle(id)" />{{ channelName(id) }} <span class="numbers">{{ number(count) }}</span>
+        </label>
+      </div>
     </div>
 
     <div class="output">
@@ -68,9 +93,8 @@ async function send() {
         <template #default="{ item }">
           <p class="message">
             <time class="numbers">{{ clock(item.time) }}</time>
+            <span><span class="tag" :class="CHANNEL_COLORS[channelName(item.channel)]">{{ channelName(item.channel) }}</span></span>
             <span>
-              <span v-if="item.channel !== 0" class="tag">{{ CHAT_CHANNELS[item.channel] ?? 'Other' }}</span>
-              {{ ' ' }}
               <button v-if="isPerson(item) && can('players_view')" type="button" class="name" :style="{ color: item.color }" @click="open('players', item.userId)">{{ item.username }}</button>
               <b v-else class="name" :style="{ color: item.color }">{{ item.username }}</b>
               {{ ' ' }}<RustText :text="item.message" />
@@ -80,6 +104,7 @@ async function send() {
       </VirtualList>
       <Notice v-else-if="!can('chat_view')" title="Your account can’t read the chat" text="It can still send messages to the players." />
       <Notice v-else-if="search.trim()" title="No messages match" />
+      <Notice v-else-if="session.chat.value.length" title="These channels are hidden"><button type="button" class="button" @click="entry.saved.ChatHiddenChannels = []">Show all channels</button></Notice>
       <Notice v-else title="Nobody has said anything" text="Messages from players show up here." />
       <button v-if="messages.length && list && !list.isAtEnd" type="button" class="button small jump" @click="list.toEnd()"><ArrowDown :size="15" />Newest</button>
     </div>
@@ -100,6 +125,30 @@ async function send() {
 </template>
 
 <style scoped>
+.channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-left: 8px;
+}
+
+.channels label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.channels input {
+  accent-color: var(--ember);
+}
+
+.channels .numbers,
+.channels .off {
+  color: var(--faint);
+}
+
 .output {
   position: relative;
   display: grid;
@@ -112,7 +161,7 @@ async function send() {
 
 .message {
   display: grid;
-  grid-template-columns: 66px minmax(0, 1fr);
+  grid-template-columns: 66px 74px minmax(0, 1fr);
   padding: 4px 20px;
   overflow-wrap: anywhere;
 }
@@ -154,6 +203,10 @@ button.name:hover {
 }
 
 @media (max-width: 700px) {
+  .channels {
+    margin-left: 0;
+  }
+
   .message,
   .entry {
     padding-inline: 14px;
