@@ -91,9 +91,14 @@ export class Navigation {
     const y = event.clientY - this.start.y
     this.start.copy(this.last)
     if (this.mode === 'orbit') this.turn(this.pivot, -x * SPEED, -y * SPEED, true)
-    else if (this.mode === 'look') this.turn(this.scene.camera.position, -x * SPEED * 0.7, -y * SPEED * 0.7, false)
+    else if (this.mode === 'look') this.turn(this.scene.camera.position, -x * this.lookSpeed, -y * this.lookSpeed, false)
     else if (this.mode === 'pan') this.pan(x, y)
     else this.scene.zoomAbout(this.pivot, -(x - y) * 0.006)
+  }
+
+  /** Radians per pixel: what is in the middle of the view moves as far as the mouse does. */
+  private get lookSpeed() {
+    return (2 * Math.tan((this.scene.camera.fov * THREE.MathUtils.DEG2RAD) / 2)) / this.canvas.clientHeight
   }
 
   private readonly onUp = (event: PointerEvent) => {

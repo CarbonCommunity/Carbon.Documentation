@@ -26,6 +26,7 @@ vec2 wideShadow(vec2 at) {
 /** For shaders that read the shadows by themselves: `sunlight(map, place)`. */
 export const SHADOW_TILES_GLSL = /* glsl */ `${TILES}
 float sunlight(sampler2DShadow map, vec3 at) {
+  if (at.z < 0.0 || at.z > 1.0) return 1.0;
   return texture(map, vec3(shadowFar(at.xy) < 0.98 ? fineShadow(at.xy) : wideShadow(at.xy), at.z));
 }
 `
@@ -51,7 +52,7 @@ function patchShaders() {
     }
     float tiledShadow( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
       vec3 at = shadowCoord.xyz / shadowCoord.w;
-      if ( at.x < 0.0 || at.x > 1.0 || at.y < 0.0 || at.y > 1.0 || at.z > 1.0 ) return 1.0;
+      if ( at.x < 0.0 || at.x > 1.0 || at.y < 0.0 || at.y > 1.0 || at.z < 0.0 || at.z > 1.0 ) return 1.0;
       vec2 texel = shadowRadius / vec2( shadowMapSize.x * 2.0, shadowMapSize.y );
       float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;
       float wide = smoothstep( 0.86, 0.97, shadowFar( at.xy ) );
@@ -80,22 +81,25 @@ export function useShadowTiles(renderer: THREE.WebGLRenderer, light: THREE.Direc
   const { camera } = shadow
   // The renderer only says so while it draws them the first time, which is after the camera is set up here.
   ;(camera as unknown as { _reversedDepth: boolean })._reversedDepth = renderer.capabilities.reversedDepthBuffer
-  const resize = (radius: number) => {
-    camera.left = camera.bottom = -radius
-    camera.right = camera.top = radius
-    camera.updateProjectionMatrix()
-  }
+  // One of its own: three.js only tells a shader about a camera's size when it's another camera than before.
+  const fine = camera.clone()
+  ;(fine as unknown as { _reversedDepth: boolean })._reversedDepth = renderer.capabilities.reversedDepthBuffer
   map.render = (lights, scene, view) => {
     if (!map.enabled || !shadow.needsUpdate || !lights.includes(light)) return render(lights, scene, view)
-    const radius = camera.right
     viewport.set(0, 0, 1, 1)
-    resize(radius / SHADOW_RATIO)
-    render(lights, scene, view)
+    fine.right = fine.top = camera.right / SHADOW_RATIO
+    fine.left = fine.bottom = -fine.right
+    fine.updateProjectionMatrix()
+    shadow.camera = fine
+    try {
+      render(lights, scene, view)
+    } finally {
+      shadow.camera = camera
+    }
     // The wide one last, as its matrix is the one materials get. It would wipe what was just drawn.
     const { clear } = renderer
     renderer.clear = () => {}
     viewport.set(1, 0, 1, 1)
-    resize(radius)
     shadow.needsUpdate = true
     try {
       render(lights, scene, view)

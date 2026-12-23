@@ -19,6 +19,8 @@ installAtmosphere()
 /** Sizes of the box shadows are drawn in (half its width, m): small close to the ground, wide from above. In the middle they're finer (see shadow-tiles). */
 const SHADOW_RADII = [140, 200, 300, 450, 700, 1000]
 const SHADOW_MAP = 4096
+/** How far shadows reach along the light, both ways (m): with a low sun, ground at the edge of them is that far off. */
+const SHADOW_REACH = 6000
 /** The box moves along once the camera's focus is this far off its middle (part of its size). */
 const SHADOW_SLACK = 0.06
 /** While content comes in, its shadows follow this often (ms). */
@@ -348,7 +350,7 @@ void main() {
     this.sun.shadow.mapSize.setScalar(Math.min(SHADOW_MAP, renderer.capabilities.maxTextureSize / 2))
     const cam = this.sun.shadow.camera
     cam.near = 1
-    cam.far = 3000
+    cam.far = SHADOW_REACH * 2
     // Drawn only when something about it changed (see updateShadow), and otherwise kept.
     this.sun.shadow.autoUpdate = false
     useShadowTiles(renderer, this.sun)
@@ -736,7 +738,7 @@ void main() {
     center.y = Math.round(center.y / texel) * texel
     center.applyMatrix4(this.lightView)
     this.sun.target.position.copy(center)
-    this.sun.position.copy(center).addScaledVector(direction, 1500)
+    this.sun.position.copy(center).addScaledVector(direction, SHADOW_REACH)
     this.sun.target.updateMatrixWorld()
     shadow.needsUpdate = true
 
