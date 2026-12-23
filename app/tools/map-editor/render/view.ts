@@ -59,6 +59,7 @@ export class EditorView {
   private readonly probe: DepthProbe
   private readonly gizmo: TransformControls
   private readonly handle = new THREE.Object3D()
+  private isCtrl = false
   private readonly boxes = new Lines()
   private readonly routes = new Lines()
   private readonly sketch = new Lines()
@@ -97,7 +98,7 @@ export class EditorView {
   private bending: { nodes: Vec3[]; weights: number[]; start: THREE.Matrix4; now: Vec3[] } | null = null
   private bends = 0
   private land = new LandMemory()
-  private moving: { objects: MapObject[]; matrices: THREE.Matrix4[]; start: THREE.Matrix4; heights: number[]; held: Map<number, Held>; now: THREE.Matrix4[] } | null = null
+  private moving: { objects: MapObject[]; matrices: THREE.Matrix4[]; start: THREE.Matrix4; heights: number[]; held: Map<number, Held>; now: THREE.Matrix4[]; from: THREE.Vector2; sticksAt: THREE.Vector2 | null; wait: number; isEnding: boolean } | null = null
   private ghost: { id: string; prefab: number; group: THREE.Group; release: () => void } | null = null
   private ghostId = ''
   private turn = 0
@@ -142,6 +143,8 @@ export class EditorView {
     container.append(this.frame)
     // Before the camera controls hear of it.
     canvas.addEventListener('pointerdown', this.onDown, true)
+    window.addEventListener('keydown', this.onCtrl)
+    window.addEventListener('keyup', this.onCtrl)
     canvas.addEventListener('pointermove', this.onMove)
     canvas.addEventListener('pointerup', this.onUp)
     canvas.addEventListener('pointercancel', this.onUp)
@@ -164,7 +167,7 @@ export class EditorView {
     watch(editor.document, (value) => this.open(value), { immediate: true })
     // Before what goes by them.
     watch([() => editor.route.key, () => editor.logic.key, () => editor.logic.tab, editor.tool], () => (editor.nodes.value = NONE), { flush: 'sync' })
-    watch([editor.selection, editor.nodes, editor.tool, editor.gizmo, () => editor.snap.isLocal], () => this.showSelection())
+    watch([editor.selection, editor.nodes, editor.tool, editor.gizmo, editor.isFullSize, () => editor.snap.isLocal], () => this.showSelection())
     watch(editor.nodes, () => (this.isRoutesDirty = true))
     watch(() => [editor.view.zones, editor.view.zoneRange], () => this.showZones())
     watchEffect(() => {
@@ -322,6 +325,7 @@ export class EditorView {
     if (!document) return
     if (this.isMonumentsDirty) this.showMonuments()
     editor.stats.value = this.scene.stats
+    this.stick()
     const spot = this.isOver || this.press ? this.pickGround() : null
     const tool = editor.tool.value
     const isBrush = tool === 'sculpt' || tool === 'paint' || (tool === 'place' && editor.place.isScatter)
@@ -501,7 +505,12 @@ export class EditorView {
     return this.navigation.isFlying
   }
 
+  private readonly onCtrl = (event: KeyboardEvent) => {
+    this.isCtrl = event.ctrlKey || event.metaKey
+  }
+
   private aim(event: PointerEvent | MouseEvent) {
+    this.isCtrl = event.ctrlKey || event.metaKey
     const rect = this.scene.renderer.domElement.getBoundingClientRect()
     this.pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
   }
@@ -899,7 +908,8 @@ export class EditorView {
       this.handle.position.set(selected[0].position[0], selected[0].position[1], -selected[0].position[2])
       mirrored(matrixOf({ ...selected[0], scale: [1, 1, 1] })).decompose(new THREE.Vector3(), this.handle.quaternion, new THREE.Vector3())
     }
-    this.gizmo.attach(this.handle)
+    if (editor.gizmo.value === 'scale' && editor.isFullSize.value) this.gizmo.detach()
+    else this.gizmo.attach(this.handle)
     this.gizmo.setMode(editor.gizmo.value === 'move' ? 'translate' : editor.gizmo.value === 'turn' ? 'rotate' : 'scale')
     this.gizmo.setSpace(editor.snap.isLocal || editor.gizmo.value === 'scale' ? 'local' : 'world')
     this.boxes.set(this.boxLines(selected, null))
@@ -953,7 +963,7 @@ export class EditorView {
     const matrices = objects.map((x) => matrixOf(this.editor.prefabs.shown(x)))
     this.handle.updateMatrix()
     const heights = objects.map(({ position: [x, y, z] }) => y - this.document!.heightAt(x, z))
-    const moving = { objects, matrices, start: this.handle.matrix.clone(), heights, held: new Map<number, Held>(), now: matrices }
+    const moving: NonNullable<EditorView['moving']> = { objects, matrices, start: this.handle.matrix.clone(), heights, held: new Map<number, Held>(), now: matrices, from: this.pointer.clone(), sticksAt: null, wait: Infinity, isEnding: false }
     this.moving = moving
     if (objects.length > MOST_HELD || !this.shapes) return
     const { shapes } = this
@@ -965,8 +975,35 @@ export class EditorView {
       if (this.moving !== moving) return moving.held.forEach((x) => x.release())
       moving.held.forEach(({ object }) => this.scene.root.add(object))
       this.showHeld()
-      void this.objects!.lift([...moving.held.keys()].map((i) => objects[i].key))
+      return this.objects!.lift([...moving.held.keys()].map((i) => objects[i].key))
+    }).catch(() => {}).then(() => {
+      // They are gone from the picture a frame later.
+      moving.wait = 2
     })
+  }
+
+  /** With Ctrl, what is held by its middle goes to the surface under the pointer. */
+  private stick() {
+    const { moving } = this
+    if (!moving) return
+    if (!moving.isEnding) moving.sticksAt = this.isSticking ? this.pointer : null
+    const { sticksAt } = moving
+    const isLooking = moving.objects.length <= MOST_HELD && !!this.shapes
+    if (isLooking && moving.wait > 0) moving.wait--
+    if (!sticksAt || (isLooking && moving.wait > 0)) return
+    if (Math.abs(sticksAt.x) <= 1 && Math.abs(sticksAt.y) <= 1) {
+      const ground = isLooking ? null : this.pickGround()
+      const spot = isLooking ? this.probe.surfaceAt(sticksAt) : ground && new THREE.Vector3(ground[0], ground[1], -ground[2])
+      if (spot) {
+        this.handle.position.copy(spot)
+        this.follow()
+      }
+    }
+    if (moving.isEnding) this.endMove()
+  }
+
+  private get isSticking() {
+    return this.isCtrl && this.gizmo.axis === 'XYZ' && this.gizmo.mode === 'translate'
   }
 
   private move() {
@@ -976,6 +1013,38 @@ export class EditorView {
       const isFlat = this.gizmo.mode === 'translate' ? !axis.includes('Y') : this.gizmo.mode === 'rotate' ? axis === 'Y' : axis !== 'Y'
       return this.bend(mirrored(new THREE.Matrix4().multiplyMatrices(this.handle.matrix, this.bending.start.clone().invert())), isFlat && this.editor.snap.followsGround)
     }
+    if (this.gizmo.mode === 'scale') this.grow()
+    // Goes to the surface with the next frame.
+    if (!this.isSticking) this.follow()
+  }
+
+  /** The controls go by how far from the middle the pointer took hold, so close to it sizes explode. This goes by how far it moved. */
+  private grow() {
+    const { handle, moving } = this
+    const gizmo = this.gizmo as TransformControls & { pointStart: THREE.Vector3; pointEnd: THREE.Vector3 }
+    const { isOn, scale: step } = this.editor.snap
+    const { camera, renderer } = this.scene
+    const axis = gizmo.axis ?? ''
+    if (!moving) return
+    const sized = (by: number) => Math.max(isOn ? step : 0.01, isOn ? Math.round(by / step) * step : by)
+    if (axis === 'XYZ') {
+      const { clientWidth, clientHeight } = renderer.domElement
+      const pixels = ((this.pointer.x - moving.from.x) * clientWidth + (this.pointer.y - moving.from.y) * clientHeight) / 2
+      handle.scale.setScalar(sized(2 ** (pixels / 150)))
+      return
+    }
+    // As far as an arm of the handle is long makes it twice as large.
+    const arm = (camera.position.distanceTo(handle.position) * Math.min(1.9 * Math.tan((camera.fov * Math.PI) / 360) / camera.zoom, 7) * gizmo.size) / 8
+    const turned = handle.quaternion.clone().invert()
+    const from = gizmo.pointStart.clone().applyQuaternion(turned)
+    const to = gizmo.pointEnd.clone().applyQuaternion(turned)
+    for (const [i, name] of (['x', 'y', 'z'] as const).entries()) {
+      handle.scale[name] = axis.includes('XYZ'[i]) ? sized(1 + ((to[name] - from[name]) * (from[name] < 0 ? -1 : 1)) / arm) : 1
+    }
+  }
+
+  /** What is held goes where the handle is. */
+  private follow() {
     const { moving } = this
     if (!moving) return
     this.handle.updateMatrix()
@@ -985,7 +1054,7 @@ export class EditorView {
     moving.now = moving.matrices.map((matrix, i) => {
       const next = gizmo.value === 'scale' ? this.scaled(moving.objects[i], moving.start) : new THREE.Matrix4().multiplyMatrices(step, matrix)
       // Dragged along the ground, things keep standing on it.
-      if (gizmo.value === 'move' && snap.followsGround && !this.gizmo.axis?.includes('Y')) {
+      if (gizmo.value === 'move' && snap.followsGround && !moving.sticksAt && !this.gizmo.axis?.includes('Y')) {
         const { elements } = next
         elements[13] = this.document!.heightAt(elements[12], elements[14]) + moving.heights[i]
       }
@@ -997,14 +1066,18 @@ export class EditorView {
 
   /** Each object grows along its own sides, so none gets skewed. Several also move apart. */
   private scaled(object: MapObject, start: THREE.Matrix4) {
+    return matrixOf(this.editor.prefabs.shown({ ...object, ...this.grown(object, start, this.moving!.objects.length === 1) }))
+  }
+
+  private grown(object: MapObject, start: THREE.Matrix4, isOne: boolean) {
     const { scale } = this.handle
     const origin = new THREE.Vector3().setFromMatrixPosition(start)
-    const isOne = this.moving!.objects.length === 1
     const even = Math.cbrt(Math.abs(scale.x * scale.y * scale.z)) || 1
     const by = isOne ? [scale.x, scale.y, scale.z] : [even, even, even]
     const from = [origin.x, origin.y, -origin.z]
     const position = object.position.map((v, i) => from[i] + (v - from[i]) * by[i]) as Vec3
-    return matrixOf(this.editor.prefabs.shown({ prefab: object.prefab, position: isOne ? object.position : position, rotation: object.rotation, scale: object.scale.map((v, i) => v * by[i]) as Vec3 }))
+    const isFixed = this.editor.prefabs.isFixed(object.prefab)
+    return { position: isOne ? object.position : position, scale: isFixed ? object.scale : (object.scale.map((v, i) => Number((v * by[i]).toFixed(5))) as Vec3) }
   }
 
   private showHeld() {
@@ -1018,13 +1091,20 @@ export class EditorView {
     if (this.bending) return this.endBend({ translate: 'Move', rotate: 'Turn', scale: 'Scale' }[this.gizmo.mode])
     const { moving, document } = this
     if (!moving) return
+    if (this.isSticking && !moving.isEnding) {
+      // The last bit of the way, or a click too short to have shown anything yet.
+      moving.isEnding = true
+      moving.sticksAt = this.pointer.clone()
+      return
+    }
     this.moving = null
     const names = { move: 'Move', turn: 'Turn', scale: 'Scale' }
     const { value: mode } = this.editor.gizmo
     const changed = moving.now === moving.matrices ? [] : moving.objects.map((object, i) => {
-      const { position, rotation, scale } = placeOfMatrix(moving.now[i])
+      if (mode === 'scale') return { ...object, ...this.grown(object, moving.start, moving.objects.length === 1) }
+      const { position, rotation } = placeOfMatrix(moving.now[i])
       // Only what was meant to change, so nothing drifts from being worked out again and again.
-      return { ...object, position, rotation: mode === 'turn' ? rotation : object.rotation, scale: mode === 'scale' ? scale : object.scale }
+      return { ...object, position, rotation: mode === 'turn' ? rotation : object.rotation }
     })
     if (changed.length) document!.edit(names[mode], () => document!.change('objects', changed))
     void this.objects!.lift([]).then(() => moving.held.forEach((x) => x.release()))
@@ -1406,6 +1486,8 @@ export class EditorView {
 
   dispose() {
     document.removeEventListener('pointerlockchange', this.onLock)
+    window.removeEventListener('keydown', this.onCtrl)
+    window.removeEventListener('keyup', this.onCtrl)
     this.doors?.dispose()
     this.navigation.dispose()
     this.isDisposed = true

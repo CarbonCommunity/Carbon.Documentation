@@ -110,7 +110,8 @@ function saveAs() {
       <section class="values">
         <VectorField label="Position" :value="same('position')" @change="(axis, value) => set('position', axis, value)" />
         <VectorField label="Rotation" :value="same('rotation')" :step="15" @change="(axis, value) => set('rotation', axis, value)" />
-        <VectorField label="Scale" :value="same('scale')" :step="0.1" @change="(axis, value) => set('scale', axis, value)" />
+        <p v-if="editor.isFullSize.value" class="note">Can’t be scaled. The server spawns {{ one ? 'this' : 'these' }}, and the game always shows {{ one ? 'it' : 'them' }} at full size.</p>
+        <VectorField v-else label="Scale" :value="same('scale')" :step="0.1" @change="(axis, value) => set('scale', axis, value)" />
         <label class="named">{{ isMarker ? 'Name on the map' : 'Category' }}
           <input class="field" :value="category" :placeholder="category ? '' : 'mixed'" maxlength="60" @change="editor.update('Change category', () => ({ category: ($event.target as HTMLInputElement).value.trim() || 'Decor' }))" />
         </label>

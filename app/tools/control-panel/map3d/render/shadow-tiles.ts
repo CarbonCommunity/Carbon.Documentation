@@ -64,6 +64,7 @@ function patchShaders() {
     }
     `
   THREE.ShaderChunk.shadowmap_pars_fragment = `${chunk.slice(0, at)}${tiled}${SIGNATURE}
+      if ( shadowIntensity <= 0.0 ) return 1.0;
       ivec2 size = textureSize( shadowMap, 0 );
       if ( size.x == size.y * 2 ) return tiledShadow( shadowMap, shadowMapSize, shadowIntensity, shadowBias, shadowRadius, shadowCoord );
 ${chunk.slice(at + SIGNATURE.length)}`
