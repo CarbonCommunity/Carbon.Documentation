@@ -53,6 +53,7 @@ interface Template {
 
 interface Chunk {
   id: number
+  key: number
   path: PathCurve
   style: Style
   template: Template
@@ -194,6 +195,9 @@ export class PathRenderer {
   private chunks: Chunk[] = []
   private readonly holds: { meshes: string[]; materials: string[] }[] = []
   private disposed = false
+  private nextId = 0
+  /** What segments are made from, per kind, once `build` has it. */
+  private readonly kits = new Map<PathKind, { template: Template; main: THREE.Material; ring: THREE.Material }>()
   /** Frames the build queue has waited for budget. */
   private waited = 0
   private queue: { chunk: Chunk; lod: number }[] = []
@@ -221,18 +225,54 @@ export class PathRenderer {
 
   async build(paths: MapPath[], assets: ProceduralAssets) {
     const tasks: Promise<void>[] = []
-    const roads = paths.filter((p) => p.kind === PathKind.Road && p.hierarchy < 2)
-    const rails = paths.filter((p) => p.kind === PathKind.Rail)
-    if (roads.length > 0 && assets.roads) {
-      tasks.push(this.buildSet(roads, assets.roads, STYLES[PathKind.Road]))
+    if (assets.roads && paths.some((p) => p.kind === PathKind.Road && p.hierarchy < 2)) {
+      tasks.push(this.loadKit(assets.roads, STYLES[PathKind.Road]))
     }
-    if (rails.length > 0 && assets.rails) {
-      tasks.push(this.buildSet(rails, assets.rails, STYLES[PathKind.Rail]))
+    if (assets.rails && paths.some((p) => p.kind === PathKind.Rail)) {
+      tasks.push(this.loadKit(assets.rails, STYLES[PathKind.Rail]))
     }
     await Promise.all(tasks)
+    paths.forEach((path, i) => this.add(path, i))
   }
 
-  private async buildSet(paths: MapPath[], set: PathMeshSet, style: Style) {
+  /** Reads what roads and rails are made of, for paths that come later. */
+  async loadKits(assets: ProceduralAssets) {
+    await Promise.all([assets.roads && this.loadKit(assets.roads, STYLES[PathKind.Road]), assets.rails && this.loadKit(assets.rails, STYLES[PathKind.Rail])])
+  }
+
+  /** Draws a path under a key of the caller's, in place of what was there. Null takes it away. */
+  setPath(key: number, path: MapPath | null) {
+    const old = this.chunks.filter((x) => x.key === key)
+    if (old.length > 0) {
+      const gone = new Set(old)
+      this.chunks = this.chunks.filter((x) => !gone.has(x))
+      this.queue = this.queue.filter((x) => !gone.has(x.chunk))
+      for (const chunk of old) {
+        for (const mesh of chunk.meshes) {
+          if (mesh) {
+            this.group.remove(mesh)
+            mesh.geometry.dispose()
+            this.stats.geometries--
+          }
+        }
+      }
+    }
+    if (path) {
+      this.add(path, key)
+    }
+    this.stats.chunks = this.chunks.length
+  }
+
+  private add(path: MapPath, key: number) {
+    const kit = this.kits.get(path.kind)
+    if (!kit || (path.kind === PathKind.Road && path.hierarchy >= 2)) {
+      return
+    }
+    this.addChunks(key, new PathCurve(path), STYLES[path.kind], kit.template, path.kind === PathKind.Road && path.hierarchy === 0 ? kit.ring : kit.main)
+    this.stats.chunks = this.chunks.length
+  }
+
+  private async loadKit(set: PathMeshSet, style: Style) {
     const materialKeys = [...new Set([set.material, set.ringMaterial].filter((k): k is string => !!k))]
     const hold = { meshes: set.meshes, materials: materialKeys }
     this.holds.push(hold)
@@ -262,16 +302,11 @@ export class PathRenderer {
         material.polygonOffsetUnits = 0
       }
     }
-    for (const path of paths) {
-      const curve = new PathCurve(path)
-      const material = style.kind === PathKind.Road && path.hierarchy === 0 ? ring : main
-      this.addChunks(curve, style, template, material)
-    }
-    this.stats.chunks = this.chunks.length
+    this.kits.set(style.kind, { template, main, ring })
   }
 
   /** PathList.CreateMeshTemplates. */
-  private addChunks(curve: PathCurve, style: Style, template: Template, material: THREE.Material) {
+  private addChunks(key: number, curve: PathCurve, style: Style, template: Template, material: THREE.Material) {
     const path = curve.path
     const widthScale = style.pivotAligned ? 1 : path.width / template.size.x
     const segments = Math.trunc(path.length / (widthScale * template.size.z))
@@ -287,7 +322,8 @@ export class PathRenderer {
       const origin = path.spline ? curve.cubicHermite(distance, new THREE.Vector3()) : curve.point(distance, new THREE.Vector3())
       const segmentCount = Math.min(SEGMENTS_PER_CHUNK, segments - j)
       this.chunks.push({
-        id: this.chunks.length,
+        id: this.nextId++,
+        key,
         path: curve,
         style,
         template,

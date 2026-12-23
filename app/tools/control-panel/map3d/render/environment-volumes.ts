@@ -156,6 +156,7 @@ export interface WorldVolume {
   ambient: number
   reflection: number
   isSunless: boolean
+  owner?: object
 }
 
 const matrix = new THREE.Matrix4()
@@ -204,9 +205,17 @@ export class EnvironmentVolumes {
   private readonly at = new THREE.Vector3(Infinity, 0, 0)
   private isDirty = true
 
-  add(volume: WorldVolume) {
+  /** The owner is what to remove it by. */
+  add(volume: WorldVolume, owner?: object) {
+    volume.owner = owner
     this.volumes.push(volume)
     this.isDirty = true
+  }
+
+  removeOf(owners: Set<object>) {
+    const kept = this.volumes.filter((x) => !x.owner || !owners.has(x.owner))
+    this.isDirty ||= kept.length < this.volumes.length
+    this.volumes = kept
   }
 
   clear() {

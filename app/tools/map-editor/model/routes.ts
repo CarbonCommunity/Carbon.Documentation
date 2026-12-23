@@ -1,0 +1,176 @@
+import { type MapPath, PathKind } from '../../control-panel/map3d/world/map-data'
+import type { FilePath, Vec3 } from '../format/world-file'
+import { Noise } from '../terrain/noise'
+import type { MapPathItem } from './document'
+import { S, T } from './layers'
+
+export type RouteKind = 'ring' | 'road' | 'trail' | 'river' | 'rail' | 'powerline' | 'other'
+type Settings = Omit<FilePath, 'name' | 'nodes'>
+
+const none: Settings = { spline: false, start: true, end: true, width: 0, innerPadding: 0, outerPadding: 0, innerFade: 0, outerFade: 0, randomScale: 0, meshOffset: 0, terrainOffset: 0, splat: 0, topology: 0, hierarchy: 0 }
+const road: Settings = { ...none, spline: true, start: false, end: true, width: 10, innerPadding: 1, outerPadding: 1, innerFade: 1, outerFade: 8, randomScale: 0.75, terrainOffset: -0.125, splat: 1 << S.Gravel, topology: T.Road, hierarchy: 1 }
+
+/** What the game's own generator gives each kind. */
+export const ROUTES: Record<Exclude<RouteKind, 'other' | 'powerline'>, { label: string; about: string; color: string; name: string; settings: Settings }> = {
+  ring: { label: 'Ring road', about: 'The wide road around the map. Close it into a loop. The travelling vendor drives on it.', color: '#e6e0d6', name: 'Road', settings: { ...road, width: 12, end: false, hierarchy: 0 } },
+  road: { label: 'Road', about: 'A paved road between places.', color: '#b8b1a6', name: 'Road', settings: road },
+  trail: { label: 'Trail', about: 'A narrow dirt track.', color: '#c39a66', name: 'Road', settings: { ...road, width: 4, innerPadding: 0.4, splat: 1 << S.Dirt, hierarchy: 2 } },
+  rail: { label: 'Rail', about: 'Train tracks. Trains spawn on tracks that form a loop or are long enough.', color: '#d08a5b', name: 'Rail', settings: { ...road, width: 4, end: false, randomScale: 1, outerFade: 32, topology: T.Rail, hierarchy: 0 } },
+  river: { label: 'River', about: 'Runs from the first point down to the last. Draw it towards the sea.', color: '#4aa3d8', name: 'River', settings: { ...road, start: true, end: true, width: 8, innerFade: 16, outerFade: 64, meshOffset: -0.5, terrainOffset: -1.5, topology: T.River, hierarchy: 0 } },
+}
+const OTHER = { powerline: '#d8c14a', other: '#d9d3ca' }
+
+/** The server goes by the names as well. */
+export function routeKind({ name, hierarchy }: Pick<FilePath, 'name' | 'hierarchy'>): RouteKind {
+  if (name.includes('Road')) return hierarchy === 0 ? 'ring' : hierarchy === 1 ? 'road' : 'trail'
+  if (name.includes('River')) return 'river'
+  if (name.includes('Rail')) return 'rail'
+  return name.includes('Powerline') ? 'powerline' : 'other'
+}
+
+export const routeColor = (kind: RouteKind) => (kind === 'other' || kind === 'powerline' ? OTHER[kind] : ROUTES[kind].color)
+export const routeLabel = (kind: RouteKind) => (kind === 'other' ? 'Path' : kind === 'powerline' ? 'Power line' : ROUTES[kind].label)
+
+export function nextName(paths: Iterable<{ name: string }>, prefix: string) {
+  let last = -1
+  for (const { name } of paths) {
+    const match = name.match(new RegExp(`^${prefix} (\\d+)$`))
+    if (match) last = Math.max(last, Number(match[1]))
+  }
+  return `${prefix} ${last + 1}`
+}
+
+/** The game treats a path whose ends meet as a loop. */
+export const isLoop = (nodes: Vec3[]) => nodes.length > 3 && distance(nodes[0], nodes.at(-1)!) < 0.1
+export const distance = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+export const flatDistance = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[2] - b[2])
+
+export function lengthOf(nodes: Vec3[]) {
+  let sum = 0
+  for (let i = 1; i < nodes.length; i++) sum += distance(nodes[i - 1], nodes[i])
+  return sum
+}
+
+/** Metres between the points the game's generator puts on a path. */
+export const NODE_GAP = 7.5
+
+/** A smooth line through some points, with a point every few metres. */
+export function smoothLine(points: Vec3[], isClosed: boolean, gap = NODE_GAP): Vec3[] {
+  if (points.length < 2) return points.slice()
+  const count = points.length
+  const at = (i: number) => (isClosed ? points[(i + count) % count] : points[Math.min(count - 1, Math.max(0, i))])
+  const fine: Vec3[] = [points[0]]
+  for (let i = 0; i < (isClosed ? count : count - 1); i++) {
+    const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)]
+    const steps = Math.max(1, Math.ceil(distance(b, c) / 1.5))
+    // Centripetal, so points close together don't make it loop.
+    const t0 = 0
+    const t1 = t0 + Math.max(1e-3, Math.sqrt(distance(a, b)))
+    const t2 = t1 + Math.max(1e-3, Math.sqrt(distance(b, c)))
+    const t3 = t2 + Math.max(1e-3, Math.sqrt(distance(c, d)))
+    for (let k = 1; k <= steps; k++) {
+      const t = t1 + ((t2 - t1) * k) / steps
+      const mix = (p: Vec3, q: Vec3, from: number, to: number) => p.map((v, j) => ((to - t) * v + (t - from) * q[j]) / (to - from)) as Vec3
+      const a1 = mix(a, b, t0, t1)
+      const a2 = mix(b, c, t1, t2)
+      const a3 = mix(c, d, t2, t3)
+      fine.push(mix(mix(a1, a2, t0, t2), mix(a2, a3, t1, t3), t1, t2))
+    }
+  }
+  return evenly(fine, gap)
+}
+
+/** The same line with its points at even distances. */
+export function evenly(nodes: Vec3[], gap: number): Vec3[] {
+  const total = lengthOf(nodes)
+  const steps = Math.max(1, Math.round(total / gap))
+  const out: Vec3[] = [nodes[0]]
+  let i = 1
+  let done = 0
+  for (let k = 1; k < steps; k++) {
+    const want = (total * k) / steps
+    while (i < nodes.length - 1 && done + distance(nodes[i - 1], nodes[i]) < want) done += distance(nodes[i - 1], nodes[i++])
+    const step = distance(nodes[i - 1], nodes[i]) || 1
+    const t = (want - done) / step
+    out.push(nodes[i - 1].map((v, j) => v + (nodes[i][j] - v) * t) as Vec3)
+  }
+  out.push(nodes.at(-1)!)
+  return out
+}
+
+/** Heights along a route: even enough to drive on, or always downhill for water. */
+export function settle(nodes: Vec3[], heightAt: (x: number, z: number) => number, kind: RouteKind): Vec3[] {
+  const loop = isLoop(nodes)
+  const count = loop ? nodes.length - 1 : nodes.length
+  let heights = nodes.slice(0, count).map(([x, , z]) => Math.max(heightAt(x, z), kind === 'river' ? 0 : 1.5))
+  if (kind === 'river') {
+    for (let i = 1; i < count; i++) heights[i] = Math.min(heights[i], heights[i - 1] - 0.01)
+  }
+  const passes = kind === 'rail' ? 90 : kind === 'trail' ? 6 : 24
+  for (let pass = 0; pass < passes; pass++) {
+    heights = heights.map((h, i) => {
+      if (!loop && (i === 0 || i === count - 1)) return h
+      return (heights[(i - 1 + count) % count] + h * 2 + heights[(i + 1) % count]) / 4
+    })
+  }
+  const out = nodes.slice(0, count).map(([x, , z], i) => [x, heights[i], z] as Vec3)
+  if (loop) out.push([...out[0]])
+  return out
+}
+
+/** Moves a point and, less and less, those around it. */
+export function pull(nodes: Vec3[], index: number, by: Vec3, reach: number): Vec3[] {
+  const loop = isLoop(nodes)
+  const count = loop ? nodes.length - 1 : nodes.length
+  const along = [0]
+  for (let i = 1; i < nodes.length; i++) along.push(along[i - 1] + distance(nodes[i - 1], nodes[i]))
+  const total = along.at(-1)!
+  const at = loop && index === count ? 0 : index
+  const out = nodes.slice(0, count).map((node, i) => {
+    let far = Math.abs(along[i] - along[at])
+    if (loop) far = Math.min(far, total - far)
+    if (i !== at && far >= reach) return node
+    const t = i === at ? 1 : 1 - far / reach
+    const weight = t * t * (3 - 2 * t)
+    return [node[0] + by[0] * weight, node[1] + by[1] * weight, node[2] + by[2] * weight] as Vec3
+  })
+  if (loop) out.push([...out[0]])
+  return out
+}
+
+const noise = new Noise(5)
+
+/** How far a path reaches to each side, the way the game varies it. */
+export function radiusAt(path: Settings, along: number, total: number) {
+  let radius = path.width * 0.5
+  if (path.topology & T.River) {
+    // Rivers get wider the longer they are, and where they end.
+    radius *= 1 + Math.min(1, total / 1000) * (along / Math.max(1, total)) * 3
+  }
+  const part = noise.at(along * 0.005, 0.5) * 0.5 + 0.5
+  return radius + (radius * path.randomScale - radius) * Math.min(1, Math.max(0, part))
+}
+
+const RADIUS_STEP = 5
+
+/** What the 3D map needs to draw it. Null for what has no look of its own. */
+export function drawnPath(path: MapPathItem): MapPath | null {
+  const kind = routeKind(path)
+  const { nodes } = path
+  if (nodes.length < 3 || !['ring', 'road', 'rail'].includes(kind)) return null
+  const count = nodes.length
+  const circular = isLoop(nodes)
+  const points = new Float32Array(count * 3)
+  const tangents = new Float32Array(count * 3)
+  nodes.forEach((node, i) => {
+    points.set(node, i * 3)
+    const before = nodes[circular ? (i === 0 ? count - 2 : i - 1) : Math.max(0, i - 1)]
+    const after = nodes[circular ? (i === count - 1 ? 1 : i + 1) : Math.min(count - 1, i + 1)]
+    const length = distance(before, after) || 1
+    tangents.set([(after[0] - before[0]) / length, (after[1] - before[1]) / length, (after[2] - before[2]) / length], i * 3)
+  })
+  const length = lengthOf(nodes)
+  const radii = Float32Array.from({ length: Math.ceil(length / RADIUS_STEP) + 1 }, (_, i) => radiusAt(path, i * RADIUS_STEP, length))
+  const { name, hierarchy, width, randomScale, meshOffset, terrainOffset, spline, start, end } = path
+  return { name, kind: kind === 'rail' ? PathKind.Rail : PathKind.Road, hierarchy, width, randomScale, meshOffset, terrainOffset, spline, start, end, circular, minIndex: 0, maxIndex: count - 1, length, points, tangents, radiusStep: RADIUS_STEP, radii }
+}

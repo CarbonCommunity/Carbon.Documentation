@@ -96,12 +96,19 @@ export class TerrainField {
 
   private buildNormals(): THREE.DataTexture {
     const res = this.heightRes
+    const out = new Uint8Array(res * res * 4)
+    this.paintNormals(out, 0, 0, res - 1, res - 1)
+    return dataTexture(out, res, res, THREE.RGBAFormat, THREE.UnsignedByteType, true)
+  }
+
+  /** Works the normals out again for some texels, the last ones included. */
+  paintNormals(out: Uint8Array, x0: number, z0: number, x1: number, z1: number) {
+    const res = this.heightRes
     const h = this.heights!
     const spacingX = this.size[0] / (res - 1)
     const spacingZ = this.size[2] / (res - 1)
-    const out = new Uint8Array(res * res * 4)
-    for (let z = 0; z < res; z++) {
-      for (let x = 0; x < res; x++) {
+    for (let z = z0; z <= z1; z++) {
+      for (let x = x0; x <= x1; x++) {
         const l = h[z * res + Math.max(0, x - 1)]
         const r = h[z * res + Math.min(res - 1, x + 1)]
         const d = h[Math.max(0, z - 1) * res + x]
@@ -116,7 +123,6 @@ export class TerrainField {
         out[o + 3] = 255
       }
     }
-    return dataTexture(out, res, res, THREE.RGBAFormat, THREE.UnsignedByteType, true)
   }
 
   setWater(map: TerrainMapData) {
@@ -235,7 +241,6 @@ export class TerrainField {
       return
     }
     const res = map.res
-    const count = res * res
     // Per layer, per biome: linear tint × linear average albedo, with the overlay coat as it settles
     // on gently sloped ground (the shader works it out per pixel from the layer's normals).
     const layerColors: number[][][] = []
@@ -257,13 +262,29 @@ export class TerrainField {
       }
       layerColors.push(perBiome)
     }
+    this.layerColors = layerColors
 
-    const out = new Uint8Array(count * 4)
+    const out = new Uint8Array(res * res * 4)
+    this.paintMacro(out, 0, 0, res - 1, res - 1)
+    const texture = dataTexture(out, res, res, THREE.RGBAFormat, THREE.UnsignedByteType, true)
+    texture.colorSpace = THREE.SRGBColorSpace
+    this.macroTexture?.dispose()
+    this.macroTexture = texture
+  }
+
+  private layerColors: number[][][] = []
+
+  /** Works the terrain colour out again for some texels, the last ones included. */
+  paintMacro(out: Uint8Array, x0: number, z0: number, x1: number, z1: number) {
+    const map = this.splatMap!
+    const { layerColors } = this
+    const res = map.res
+    const count = res * res
     const biome = this.biome
     const biomeCount = this.biomeRes * this.biomeRes
     const biomeScale = this.biomeRes / res
-    for (let z = 0; z < res; z++) {
-      for (let x = 0; x < res; x++) {
+    for (let z = z0; z <= z1; z++) {
+      for (let x = x0; x <= x1; x++) {
         const i = z * res + x
         // Biome weights (arid, temperate, tundra, arctic, jungle).
         const bw = [0, 1, 0, 0, 0]
@@ -313,10 +334,6 @@ export class TerrainField {
         out[o + 3] = 255
       }
     }
-    const texture = dataTexture(out, res, res, THREE.RGBAFormat, THREE.UnsignedByteType, true)
-    texture.colorSpace = THREE.SRGBColorSpace
-    this.macroTexture?.dispose()
-    this.macroTexture = texture
   }
 
   /** World height at (x, z), bilinear, like TerrainHeightMap.GetHeight. */

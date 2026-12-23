@@ -1,4 +1,4 @@
-import { Box, Braces, Gauge, History, Landmark, LayoutTemplate, Package, ScrollText, Server, Shapes, SlidersHorizontal, Terminal } from '@lucide/vue'
+import { Box, Braces, Gauge, History, Landmark, LayoutTemplate, Mountain, Package, ScrollText, Server, Shapes, SlidersHorizontal, Terminal } from '@lucide/vue'
 import type { Component } from 'vue'
 import type { Audience } from './lib/prefs'
 
@@ -32,6 +32,7 @@ const owners: NavGroup[] = [
       { text: 'Carbon settings', link: '/owners/config' },
       { text: 'Updates', link: '/owners/updates' },
       { text: 'Gameplay tweaks', link: '/owners/gameplay' },
+      { text: 'Use your own map', link: '/owners/custom-maps' },
       { text: 'Find what causes lag', link: '/owners/performance' },
       { text: 'Manage it from a browser', link: '/owners/web-panel' },
       { text: 'Extensions and Harmony mods', link: '/owners/extensions' },
@@ -170,6 +171,7 @@ export const tools: (NavLink & { icon: Component; summary: string })[] = [
   { text: 'Control Panel', link: '/tools/control-panel/', icon: SlidersHorizontal, summary: 'Run your server from a browser: console, players, plugins, permissions, map.' },
   { text: 'Layout Designer', link: '/tools/layout-designer/', icon: LayoutTemplate, summary: 'Draw an in-game interface and copy the C# for it.' },
   { text: 'Asset Explorer', link: '/tools/asset-explorer/', icon: Box, summary: 'Look through Rust’s prefabs, textures, sounds and sprites, and copy their paths.' },
+  { text: 'Map Editor', link: '/tools/map-editor/', icon: Mountain, summary: 'Make a Rust map: shape the land, place prefabs, draw roads, wire things up.' },
   { text: 'Profiler', link: '/tools/profiler-panel/', icon: Gauge, summary: 'Open a recording and see which plugin costs you frames.' },
   { text: 'Server Browser', link: '/tools/server-browser/', icon: Server, summary: 'Look through servers running Carbon.' },
   { text: 'Changelog Generator', link: '/tools/changelog-generator/', icon: ScrollText, summary: 'Write release notes in the format Carbon uses.' },
