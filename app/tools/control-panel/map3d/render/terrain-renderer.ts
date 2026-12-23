@@ -84,6 +84,62 @@ function buildPatchGeometry(): THREE.InstancedBufferGeometry {
   return geometry
 }
 
+/** Quads per side of what the ground casts its shadow with, and how much wider than the shadows' box it is. */
+const CASTER_QUADS = 384
+const CASTER_WIDE = 1.6
+
+/**
+ * The ground as something that casts: hills shade what is behind them, and no sun reaches tunnels through it.
+ * It lies a little lower than it is seen, so that it never shades itself.
+ */
+export class TerrainCaster {
+  readonly mesh: THREE.Mesh
+  private readonly box = { value: new THREE.Vector4() }
+
+  constructor(uniforms: Record<string, THREE.IUniform>) {
+    const n = CASTER_QUADS
+    const geometry = new THREE.PlaneGeometry(1, 1, n, n)
+    const depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide })
+    depth.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms, { casterBox: this.box })
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${TERRAIN_GLSL}\nuniform vec4 casterBox; // x, z, size, how much lower\nvarying vec2 vCasterUv;`)
+        .replace(
+          '#include <begin_vertex>',
+          `vec2 casterAt = casterBox.xy + position.xy * casterBox.z;
+vCasterUv = (casterAt - terrainRect.xy) / terrainRect.zw;
+vec3 transformed = vec3(casterAt.x, terrainHeight(casterAt) - casterBox.w, casterAt.y);`
+        )
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tAlpha;\nuniform float hasHoles;\nvarying vec2 vCasterUv;').replace(
+        '#include <map_fragment>',
+        `if (vCasterUv != clamp(vCasterUv, 0.0, 1.0)) discard;
+if (hasHoles > 0.5 && texture2D(tAlpha, vCasterUv).r < 0.5) discard;`
+      )
+    }
+    depth.customProgramCacheKey = () => 'terrain-caster'
+    this.mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))
+    this.mesh.customDepthMaterial = depth
+    this.mesh.castShadow = true
+    this.mesh.frustumCulled = false
+    this.mesh.visible = false
+    this.mesh.name = 'Ground shadow'
+  }
+
+  /** Around a point (Unity space) for shadows that reach this far from it. */
+  place(x: number, z: number, radius: number) {
+    const size = radius * 2 * CASTER_WIDE
+    const cell = size / CASTER_QUADS
+    // On its own grid, so its shadows don't move along.
+    this.box.value.set(Math.round(x / cell) * cell, Math.round(z / cell) * cell, size, 0.5 + cell * 0.35)
+  }
+
+  dispose() {
+    this.mesh.geometry.dispose()
+    ;(this.mesh.material as THREE.Material).dispose()
+    this.mesh.customDepthMaterial?.dispose()
+  }
+}
+
 interface Node {
   x: number
   z: number
@@ -98,6 +154,8 @@ interface Node {
  */
 export class TerrainRenderer {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.MeshStandardMaterial>
+  readonly caster: TerrainCaster
+  canCast = false
   private material: THREE.MeshStandardMaterial
   private readonly geometry: THREE.InstancedBufferGeometry
   private readonly chunkAttribute: THREE.InstancedBufferAttribute
@@ -148,6 +206,7 @@ export class TerrainRenderer {
       splatTiling: { value: new Array(8).fill(5) },
       splatUvMix: { value: Array.from({ length: 8 }, () => new THREE.Vector3(0.33, 5, 100)) },
       oceanLevel: { value: field.oceanLevel },
+      hasHoles: { value: 0 },
     }
 
     this.material = this.createMaterial([])
@@ -156,6 +215,8 @@ export class TerrainRenderer {
     this.mesh.receiveShadow = true
     this.mesh.name = 'Terrain'
     this.mesh.visible = false
+    this.caster = new TerrainCaster(this.uniforms)
+    this.prepare([this.caster.mesh]).then(() => (this.canCast = true))
     this.refreshMaps()
   }
 
@@ -167,6 +228,7 @@ export class TerrainRenderer {
     this.uniforms.tBiome.value = f.biomeTexture
     this.uniforms.tMacro.value = f.macroTexture
     this.uniforms.tAlpha.value = f.alphaTexture
+    this.uniforms.hasHoles.value = f.alphaTexture ? 1 : 0
     this.refreshVariant()
   }
 
@@ -532,6 +594,7 @@ TerrainSurface terrainSurface(vec2 xz, vec3 baseNormal, float viewDistance) {
 
   dispose() {
     this.disposed = true
+    this.caster.dispose()
     this.geometry.dispose()
     this.material.dispose()
   }

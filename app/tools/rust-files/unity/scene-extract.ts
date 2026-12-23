@@ -62,10 +62,39 @@ export interface PrefabRef {
  * capsules are boxed too, which is close enough to stand on and bump into. Meshes are triangle soup.
  */
 export interface ColliderData {
-  kind: 'box' | 'mesh'
+  /**
+   * Two kinds aren't solid: in an opening the ground doesn't hold anyone, as at the way into a tunnel, and a ladder can
+   * be climbed. Both are boxes.
+   */
+  kind: 'box' | 'mesh' | 'opening' | 'ladder'
   /** Column-major 4x4, relative to the template root (world space for levels). */
   matrix: number[]
   mesh?: AssetKey
+}
+
+/** An EnvironmentVolume: where less of the sky's light comes in. */
+/** A lamp: it shines from where its matrix puts it, a spot along the matrix's Z. */
+export interface LightData {
+  matrix: number[]
+  /** Linear, times its strength. */
+  color: [number, number, number]
+  range: number
+  /** Only for spots: the cosines its beam starts to fade at and ends at. */
+  cone?: [inner: number, outer: number]
+  /** Its strength by the hour, for those that are switched by the time of day. */
+  hours?: [hour: number, strength: number][]
+}
+
+export interface VolumeData {
+  /** Rust's EnvironmentType bits. */
+  type: number
+  /** 0 a cube, 1 a sphere, 2 a capsule: one unit large, under `matrix`. */
+  shape: number
+  /** Column-major 4x4, relative to the template root (world space for levels). */
+  matrix: number[]
+  /** How far in it reaches its full effect from each face, as a part of half its size. */
+  falloffPositive: [number, number, number]
+  falloffNegative: [number, number, number]
 }
 
 export interface TemplateData {
@@ -73,6 +102,8 @@ export interface TemplateData {
   items: RenderItem[]
   refs: PrefabRef[]
   colliders: ColliderData[]
+  volumes: VolumeData[]
+  lights: LightData[]
   /** Only when what follows a skeleton was asked for. Parents come before their children. */
   nodes?: RigNode[]
 }
@@ -92,8 +123,12 @@ const CLASS_CAPSULECOLLIDER = 136
  * Prevent_Building volumes are walked through.
  */
 const SOLID_LAYERS = new Set([0, 8, 12, 15, 16, 21, 27, 28, 30])
+const LAYER_TRIGGER = 18
+/** Doors and hatches: they are shut in the files, and nobody opens them here, so they are walked through. */
+const DOORS = new Set(['Door', 'Gate', 'LadderHatch', 'DoorWithLock', 'GestureDoor', 'ApartmentDoor', 'DoorOneWayHandOpen', 'SiegeTowerDoor'])
 const NO_ROTATION = { x: 0, y: 0, z: 0, w: 1 }
 const CLASS_LODGROUP = 205
+const CLASS_LIGHT = 108
 const CLASS_SKINNEDMESHRENDERER = 137
 const CLASS_RECTTRANSFORM = 224
 
@@ -222,6 +257,12 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
   const lodGroups: { group: any; matrix: Mat4 }[] = []
   const refs: PrefabRef[] = []
   const colliders: ColliderData[] = []
+  const volumes: VolumeData[] = []
+  const lights: LightData[] = []
+  /** Transform → its light, and what switches the lights below which transform by the hour. */
+  const lightPlaces: { light: LightData; chain: bigint[] }[] = []
+  const timers: { root: bigint; hours: [number, number][] }[] = []
+  const chain: bigint[] = []
   const masters: MasterMesh[] = []
   /** Transform → where it is, for the bones of skinned meshes. */
   const transforms = new Map<bigint, Mat4>()
@@ -241,7 +282,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     return info ? { info, data: await file.read(info) } : null
   }
 
-  const visit = async (transformInfo: AssetObject, parent: Mat4, biome: number, biomeCenter: [number, number, number], isRoot: boolean, dormant: boolean, above = -1) => {
+  const visit = async (transformInfo: AssetObject, parent: Mat4, biome: number, biomeCenter: [number, number, number], isRoot: boolean, dormant: boolean, above = -1, isInDoor = false) => {
     if (transformInfo.classID === CLASS_RECTTRANSFORM) {
       return // UI
     }
@@ -288,6 +329,14 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
 
     const node: NodeInfo = { rig: place, goPathID: go.info.pathID, matrix, biome, biomeCenter, meshFilter: null, renderer: null, meshLOD: null, cullDistance: Infinity, isDecal: false, isImpostor: false }
     const position = translation(matrix)
+    /** The box of a collider that isn't solid, and what makes it matter. */
+    let trigger: number[] | null = null
+    let volume: any = null
+    let opening: any = null
+    let isLadder = false
+    let lamp: any = null
+    let flicker: any = null
+    const solidBefore = colliders.length
 
     for (const entry of go.data.m_Component ?? []) {
       const pptr: PPtr = entry.component
@@ -316,11 +365,16 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
         case CLASS_CAPSULECOLLIDER:
         case CLASS_MESHCOLLIDER: {
           // Colliders and nested prefabs carry no biome: only the variants enabled in the asset add theirs.
-          if (dormant || !SOLID_LAYERS.has(go.data.m_Layer ?? 0)) {
+          const isSolid = SOLID_LAYERS.has(go.data.m_Layer ?? 0)
+          if (dormant || (!isSolid && (go.data.m_Layer !== LAYER_TRIGGER || info.classID === CLASS_MESHCOLLIDER))) {
             break
           }
           const c = await file.read(info)
-          if (c.m_IsTrigger || c.m_Enabled === 0 || c.m_Enabled === false) {
+          if (c.m_Enabled === 0 || c.m_Enabled === false) {
+            break
+          }
+          if (!isSolid || c.m_IsTrigger) {
+            trigger = info.classID === CLASS_MESHCOLLIDER ? null : colliderBox(matrix, info.classID, c)
             break
           }
           if (info.classID === CLASS_MESHCOLLIDER) {
@@ -330,31 +384,22 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
             }
             break
           }
-          const center = c.m_Center ?? { x: 0, y: 0, z: 0 }
-          let size: { x: number; y: number; z: number }
-          if (info.classID === CLASS_BOXCOLLIDER) {
-            size = c.m_Size ?? { x: 1, y: 1, z: 1 }
-          } else {
-            const d = Math.max(0, (c.m_Radius ?? 0.5) * 2)
-            size = { x: d, y: d, z: d }
-            if (info.classID === CLASS_CAPSULECOLLIDER) {
-              const length = Math.max(d, c.m_Height ?? d)
-              if (c.m_Direction === 0) size.x = length
-              else if (c.m_Direction === 2) size.z = length
-              else size.y = length
-            }
-          }
-          if (size.x > 0 && size.y > 0 && size.z > 0) {
-            colliders.push({ kind: 'box', matrix: Array.from(mat4Multiply(matrix, mat4FromTRS(center, NO_ROTATION, size))) })
+          const box = colliderBox(matrix, info.classID, c)
+          if (box) {
+            colliders.push({ kind: 'box', matrix: box })
           }
           break
         }
+        case CLASS_LIGHT:
+          lamp = await file.read(info)
+          break
         case CLASS_LODGROUP:
           lodGroups.push({ group: await file.read(info), matrix })
           break
         case CLASS_MONOBEHAVIOUR: {
           componentNodes.set(info.pathID, node)
           const script = await db.scriptName(file, info)
+          isInDoor ||= DOORS.has(script)
           switch (script) {
             case 'RendererLOD':
             case 'TreeLOD':
@@ -410,6 +455,25 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
               }
               break
             }
+            case 'EnvironmentVolume':
+              volume = await file.read(info)
+              break
+            case 'TerrainCollisionTrigger':
+              opening = await file.read(info)
+              break
+            case 'TriggerLadder':
+              isLadder = true
+              break
+            case 'LightEx':
+              flicker = await file.read(info)
+              break
+            case 'LightGroupAtTime': {
+              const mb = await file.read(info)
+              const root: PPtr | undefined = mb.SearchRoot
+              const hours = mb.requiresPower ? [] : curvePoints(mb.IntensityScaleOverTime, mb.IntensityOverride ?? 1)
+              timers.push({ root: root && root.m_FileID === 0 && root.m_PathID !== 0n ? root.m_PathID : transformInfo.pathID, hours: hours.length > 0 ? hours : [[0, 0]] })
+              break
+            }
             case 'DeferredMeshDecal':
               node.isDecal = true
               break
@@ -432,18 +496,50 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
       }
     }
     nodes.push(node)
+    chain.push(transformInfo.pathID)
+    const light = lamp && !dormant ? lightOf(lamp, flicker, matrix) : null
+    if (light) {
+      lights.push(light)
+      lightPlaces.push({ light, chain: [...chain] })
+    }
+    if (isInDoor) {
+      colliders.length = solidBefore
+    }
+    if (!dormant) {
+      const unit = (of: any) => Array.from(mat4Multiply(matrix, mat4FromTRS(of.Center ?? { x: 0, y: 0, z: 0 }, NO_ROTATION, of.Size ?? { x: 1, y: 1, z: 1 })))
+      if (volume?.Type) {
+        const vector = (name: string): [number, number, number] => {
+          const v = field(volume, name)
+          return [v?.x ?? 0, v?.y ?? 0, v?.z ?? 0]
+        }
+        volumes.push({ type: volume.Type, shape: field(volume, 'SpatialVolumeShape') ?? 0, matrix: unit(volume), falloffPositive: vector('FalloffPositive'), falloffNegative: vector('FalloffNegative') })
+      }
+      if (opening) {
+        colliders.push({ kind: 'opening', matrix: unit(volume ?? opening) })
+      }
+      if (isLadder && trigger) {
+        colliders.push({ kind: 'ladder', matrix: trigger })
+      }
+    }
 
     for (const child of transform.m_Children ?? []) {
       const info = child.m_FileID === 0 ? file.getObject(child.m_PathID) : undefined
       if (info && (info.classID === CLASS_TRANSFORM || info.classID === CLASS_RECTTRANSFORM)) {
-        await visit(info, matrix, biome, biomeCenter, false, dormant, place)
+        await visit(info, matrix, biome, biomeCenter, false, dormant, place, isInDoor)
       }
     }
+    chain.pop()
   }
 
   const origin: [number, number, number] = [0, 0, 0]
   for (const root of roots) {
     await visit(root, mat4Identity(), 0, origin, true, false)
+  }
+  for (const { light, chain: above } of lightPlaces) {
+    const timer = timers.find(({ root }) => above.includes(root))
+    if (timer) {
+      light.hours = timer.hours
+    }
   }
 
   // Unity LODGroups: convert screen-relative heights into distances for the assumed FOV.
@@ -631,7 +727,93 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     }
   }
 
-  return { name, items, refs, colliders, ...(options.withSkinned ? { nodes: rig } : {}) }
+  return { name, items, refs, colliders, volumes, lights: lights.filter((light) => !light.hours || light.hours.some(([, strength]) => strength > 0)), ...(options.withSkinned ? { nodes: rig } : {}) }
+}
+
+/** C# properties are saved under the name of the field behind them. */
+const field = (component: any, name: string) => component[`<${name}>k__BackingField`] ?? component[name]
+
+/** A Unity curve as points, close enough together to go straight between them. */
+function curvePoints(curve: any, scale: number): [number, number][] {
+  const keys: any[] = curve?.m_Curve ?? []
+  const points: [number, number][] = []
+  keys.forEach((key, i) => {
+    points.push([key.time, key.value * scale])
+    const next = keys[i + 1]
+    if (!next) return
+    const span = next.time - key.time
+    const out = key.outSlope * span
+    const into = next.inSlope * span
+    // Endless slopes hold the value until the next key.
+    const isStep = !Number.isFinite(out) || !Number.isFinite(into)
+    for (let s = 1; s < 8; s++) {
+      const t = s / 8
+      const t2 = t * t
+      const t3 = t2 * t
+      const value = isStep ? key.value : (2 * t3 - 3 * t2 + 1) * key.value + (t3 - 2 * t2 + t) * out + (3 * t2 - 2 * t3) * next.value + (t3 - t2) * into
+      points.push([key.time + span * t, value * scale])
+    }
+  })
+  return points
+}
+
+const srgbToLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+
+/** What a Light component gives off, or null for one that is off or lights nothing of its own. */
+function lightOf(lamp: any, flicker: any, matrix: Mat4): LightData | null {
+  const isSpot = lamp.m_Type === 0
+  if ((!isSpot && lamp.m_Type !== 2) || lamp.m_Enabled === 0 || lamp.m_Enabled === false || !(lamp.m_Range > 0) || (lamp.m_CullingMask?.m_Bits ?? 1) === 0) {
+    return null
+  }
+  let { r, g, b } = lamp.m_Color
+  let strength: number = lamp.m_Intensity
+  // Lights that flicker or change colour keep to their mean.
+  const mean = (curve: any) => {
+    const points = curvePoints(curve, 1)
+    return points.length > 0 ? points.reduce((sum, p) => sum + Math.max(0, p[1]), 0) / points.length : 0
+  }
+  if (flicker?.m_Enabled && flicker.alterIntensity) {
+    strength = mean(flicker.intenseCurve) * (flicker.intensityCurveScale ?? 1)
+  }
+  if (flicker?.m_Enabled && flicker.alterColor) {
+    const t = Math.min(1, mean(flicker.blendCurve))
+    const { colorA: from, colorB: to } = flicker
+    r = from.r + (to.r - from.r) * t
+    g = from.g + (to.g - from.g) * t
+    b = from.b + (to.b - from.b) * t
+  }
+  // Brighter than white is a hue times a strength.
+  const over = Math.max(1, r, g, b)
+  const color = [r, g, b].map((c) => srgbToLinear(Math.max(0, c) / over) * over * strength) as [number, number, number]
+  if (!(Math.max(...color) > 1e-3)) {
+    return null
+  }
+  const light: LightData = { matrix: Array.from(matrix), color, range: lamp.m_Range }
+  if (isSpot) {
+    const half = (Math.abs(lamp.m_SpotAngle) * Math.PI) / 360
+    const inner = Math.min(half * 0.98, (Math.abs(lamp.m_InnerSpotAngle ?? 0) * Math.PI) / 360)
+    light.cone = [Math.cos(inner), Math.cos(half)]
+  }
+  return light
+}
+
+/** The unit cube's matrix for a box, sphere or capsule collider, or null for one without a size. */
+function colliderBox(matrix: Mat4, classID: number, c: any) {
+  const center = c.m_Center ?? { x: 0, y: 0, z: 0 }
+  let size: { x: number; y: number; z: number }
+  if (classID === CLASS_BOXCOLLIDER) {
+    size = c.m_Size ?? { x: 1, y: 1, z: 1 }
+  } else {
+    const d = Math.max(0, (c.m_Radius ?? 0.5) * 2)
+    size = { x: d, y: d, z: d }
+    if (classID === CLASS_CAPSULECOLLIDER) {
+      const length = Math.max(d, c.m_Height ?? d)
+      if (c.m_Direction === 0) size.x = length
+      else if (c.m_Direction === 2) size.z = length
+      else size.y = length
+    }
+  }
+  return size.x > 0 && size.y > 0 && size.z > 0 ? Array.from(mat4Multiply(matrix, mat4FromTRS(center, NO_ROTATION, size))) : null
 }
 
 const isSet = (pptr: PPtr | null | undefined): pptr is PPtr => !!pptr && pptr.m_PathID !== 0n
