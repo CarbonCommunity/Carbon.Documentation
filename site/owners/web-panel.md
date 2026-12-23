@@ -133,18 +133,40 @@ Open **Accounts** in the panel. Only the owner sees that page. Add someone with 
 
 The owner can only be changed in the server console, with `c.webpanel.setowner`.
 
-You can also write accounts into `carbon/config.webpanel.json`, under `Accounts`. A right you leave out is off:
+### Groups
+
+Set rights once for all your moderators instead of for each of them. Under **Accounts**, choose **Add a group**, tick what it allows and who is in it. You can also pick the groups of an account when you add or change it.
+
+- An account can do everything its groups allow, plus what you tick for the account itself. It can be in several groups.
+- A group can't take a right away that an account has from somewhere else.
+- Changing a group counts right away for everyone in it. Removing it keeps the accounts, without what it allowed.
+
+### In the config file
+
+You can also write groups and accounts into `carbon/config.webpanel.json`. A right you leave out is off:
 
 ```json
 {
-	"SteamId": "76561198000000000",
-	"Name": "mia",
-	"Permissions": {
-		"chat_view": true,
-		"chat_input": true,
-		"players_view": true,
-		"map_view": true
-	}
+	"Groups": [
+		{
+			"Name": "Moderators",
+			"Permissions": {
+				"chat_view": true,
+				"chat_input": true,
+				"players_view": true
+			}
+		}
+	],
+	"Accounts": [
+		{
+			"SteamId": "76561198000000000",
+			"Name": "mia",
+			"Groups": ["Moderators"],
+			"Permissions": {
+				"map_view": true
+			}
+		}
+	]
 }
 ```
 

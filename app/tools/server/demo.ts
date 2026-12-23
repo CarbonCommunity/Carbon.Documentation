@@ -87,8 +87,12 @@ export class DemoConnection extends Link {
   ]
   private accounts = [
     { steamId: '76561198000000001', name: 'You', isOwner: true, devices: [{ name: 'This browser', lastUsed: now() }], allowed: PERMISSIONS.map(() => true) },
-    { steamId: '76561198000000002', name: 'Mia', isOwner: false, devices: [{ name: 'Firefox on Linux', lastUsed: now() - 7_400 }, { name: 'Safari on iOS', lastUsed: now() - 190_000 }], allowed: PERMISSIONS.map((x) => /^(console_view|chat_|players_|map_)/.test(x)) },
-    { steamId: '76561198000000003', name: 'Jonas', isOwner: false, devices: [], allowed: PERMISSIONS.map((x) => /^(chat_|content_)/.test(x)) },
+    { steamId: '76561198000000002', name: 'Mia', isOwner: false, devices: [{ name: 'Firefox on Linux', lastUsed: now() - 7_400 }, { name: 'Safari on iOS', lastUsed: now() - 190_000 }], allowed: PERMISSIONS.map((x) => x === 'players_ip') },
+    { steamId: '76561198000000003', name: 'Jonas', isOwner: false, devices: [], allowed: PERMISSIONS.map(() => false) },
+  ]
+  private accountGroups = [
+    { name: 'Moderators', allowed: PERMISSIONS.map((x) => /^(console_view|chat_|players_view|players_inventory|map_)/.test(x)), members: ['76561198000000002'] },
+    { name: 'Content team', allowed: PERMISSIONS.map((x) => /^content_/.test(x)), members: ['76561198000000002', '76561198000000003'] },
   ]
   private recordingSince: number | null = null
   private framerate = 58
@@ -402,7 +406,7 @@ export class DemoConnection extends Link {
 
   private readonly answers: Record<string, Answer> = {
     AccountPermissions: (w) => PERMISSIONS.forEach(() => w.bool(true)),
-    Accounts: (w) =>
+    Accounts: (w) => {
       writeList(w, this.accounts, (_, x) => {
         w.string(x.steamId)
         w.string(x.name)
@@ -413,7 +417,34 @@ export class DemoConnection extends Link {
           w.int32(device.lastUsed)
         })
         writeList(w, x.allowed, (_writer, isAllowed) => w.bool(isAllowed))
-      }),
+      })
+      writeList(w, this.accountGroups, (_, x) => {
+        w.string(x.name)
+        writeList(w, x.allowed, (_writer, isAllowed) => w.bool(isAllowed))
+      })
+      for (const account of this.accounts) writeList(w, this.accountGroups.filter((x) => x.members.includes(account.steamId)), (_, x) => w.string(x.name))
+    },
+    SetAccountGroups: (w, r) => {
+      const steamId = r.string()
+      const names = Array.from({ length: r.int32() }, () => r.string())
+      for (const x of this.accountGroups) x.members = [...x.members.filter((id) => id !== steamId), ...(names.includes(x.name) ? [steamId] : [])]
+      w.string('')
+    },
+    SaveGroup: (w, r) => {
+      const [oldName, name] = [r.string(), r.string().trim()]
+      const allowed = Array.from({ length: r.int32() }, () => r.bool())
+      const members = Array.from({ length: r.int32() }, () => r.string())
+      const known = this.accountGroups.find((x) => x.name === oldName)
+      if (this.accountGroups.some((x) => x !== known && x.name.toLowerCase() === name.toLowerCase())) return w.string('There is a group with this name already.')
+      if (known) Object.assign(known, { name, allowed, members })
+      else this.accountGroups.push({ name, allowed, members })
+      w.string('')
+    },
+    RemoveGroup: (w, r) => {
+      const name = r.string()
+      this.accountGroups = this.accountGroups.filter((x) => x.name !== name)
+      w.string('')
+    },
     SaveAccount: (w, r) => {
       const [steamId, name] = [r.string(), r.string()]
       const allowed = Array.from({ length: r.int32() }, () => r.bool())
@@ -426,6 +457,7 @@ export class DemoConnection extends Link {
     RemoveAccount: (w, r) => {
       const steamId = r.string()
       this.accounts = this.accounts.filter((x) => x.steamId !== steamId)
+      for (const x of this.accountGroups) x.members = x.members.filter((id) => id !== steamId)
       w.string('')
     },
     SignOutAccount: (w, r) => {
