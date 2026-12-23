@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { CircleAlert, CircleCheck, ListChecks, TriangleAlert } from '@lucide/vue'
 import { computed, inject, shallowRef, watch } from 'vue'
-import { editorKey } from '../editor'
+import { editorKey, FAR_ZONES } from '../editor'
 import { checkMap, type Finding } from '../model/checks'
 import RangeField from './RangeField.vue'
 
@@ -41,6 +41,7 @@ function show(keys: number[]) {
       <label class="check" title="Shift H"><input v-model="editor.view.contours" type="checkbox" /> Height lines</label>
       <label class="check" title="Shift N"><input v-model="editor.view.labels" type="checkbox" /> Monument names</label>
       <label class="check" title="Shift V"><input v-model="editor.view.zones" type="checkbox" /> Volumes and triggers</label>
+      <RangeField v-if="editor.view.zones" v-model="editor.view.zoneRange" label="Volumes up to" :min="50" :max="FAR_ZONES" :step="50" unit="m" title="How far away they are drawn. All the way up shows all of them" />
       <RangeField v-model="editor.view.hour" label="Time of day" :min="6.5" :max="17.5" :step="0.25" unit="h" />
     </section>
     <section>

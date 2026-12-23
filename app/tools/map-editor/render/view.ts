@@ -8,7 +8,7 @@ import type { MapWorldInfo, Monument } from '../../control-panel/map3d/world/map
 import { gridOf, skyAt } from '../../control-panel/map3d/world/places'
 import type { AssetClient } from '../../rust-files/client'
 import type { ProceduralAssets } from '../../rust-files/library'
-import { type Editor, middleOf } from '../editor'
+import { type Editor, FAR_ZONES, middleOf } from '../editor'
 import { prefabId } from '../../server/protocol'
 import type { Vec3 } from '../format/world-file'
 import type { Change, MapDocument, MapPathItem } from '../model/document'
@@ -166,7 +166,7 @@ export class EditorView {
     watch([() => editor.route.key, () => editor.logic.key, () => editor.logic.tab, editor.tool], () => (editor.nodes.value = NONE), { flush: 'sync' })
     watch([editor.selection, editor.nodes, editor.tool, editor.gizmo, () => editor.snap.isLocal], () => this.showSelection())
     watch(editor.nodes, () => (this.isRoutesDirty = true))
-    watch(() => editor.view.zones, (isOn) => this.objects?.setZonesShown(isOn && !this.isWalking))
+    watch(() => [editor.view.zones, editor.view.zoneRange], () => this.showZones())
     watchEffect(() => {
       const { isOn, move, turn, scale } = editor.snap
       this.gizmo.setTranslationSnap(isOn ? move : null)
@@ -216,6 +216,7 @@ export class EditorView {
     this.ground = new GroundLayer(document, this.scene)
     this.land = new LandMemory()
     this.objects = new ObjectLayer(document, this.scene, this.editor.prefabs, () => this.shapes)
+    this.showZones()
     this.stopListening = document.listen({ onItems: (change) => this.onItems(change), onGrid: (name, rect) => this.ground?.change(name, rect) })
     this.isRoutesDirty = this.isWiresDirty = this.isMonumentsDirty = true
     void this.loadAssets()
@@ -399,6 +400,11 @@ export class EditorView {
     this.doors = new Doors(this.document!, this.scene, this.editor.prefabs, client, this.objects, this.shapes, this.events.onAim)
   }
 
+  private showZones() {
+    const { zones, zoneRange } = this.editor.view
+    this.objects?.setZonesShown(zones && !this.isWalking, zoneRange >= FAR_ZONES ? Infinity : zoneRange)
+  }
+
   private readonly onWalk = (isOn: boolean) => {
     this.isOver = this.wasLocked = false
     this.editor.spot.value = null
@@ -406,7 +412,7 @@ export class EditorView {
     this.doors = null
     // On foot the map looks the way it does in the game, without names and what only helps editing.
     this.scene.setMarkersEnabled(this.editor.view.labels && !isOn)
-    this.objects?.setZonesShown(this.editor.view.zones && !isOn)
+    this.showZones()
     const { boxes, routes, sketch, wires, objects } = this
     for (const group of [boxes.group, routes.group, sketch.group, wires.group, objects?.markers]) if (group) group.visible = !isOn
     this.scene.props.version++

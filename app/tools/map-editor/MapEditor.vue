@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Brush, Cable, CircleCheck, FolderOpen, Footprints, Magnet, MousePointer2, Move3d, Package, SlidersHorizontal, Redo2, Rotate3d, Route, Save, Scale3d, Shovel, Undo2, X } from '@lucide/vue'
+import { Brush, Cable, CircleCheck, FolderOpen, Footprints, Magnet, Maximize, MousePointer2, Move3d, Package, SlidersHorizontal, Redo2, Rotate3d, Route, Save, Scale3d, Shovel, Undo2, X } from '@lucide/vue'
 import { type Component, computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import '../layout-designer/fonts/fonts.css'
 import { Thumbnails } from '../asset-explorer/thumbnails'
+import { giveKeysBack, takeKeys } from '../control-panel/map3d/browser-keys'
 import { gridSquare } from '../control-panel/map3d/world/places'
 import FolderPicker from '../rust-files/FolderPicker.vue'
 import { useRustFiles } from '../rust-files/use-rust-files'
@@ -372,6 +373,20 @@ const isField = (target: EventTarget | null) => target instanceof HTMLElement &&
 /** The same letters as in Unity. The numbers do it too. */
 const HANDLE_KEYS: Record<string, 'move' | 'turn' | 'scale' | undefined> = { KeyW: 'move', KeyE: 'turn', KeyR: 'scale', Digit1: 'move', Digit2: 'turn', Digit3: 'scale' }
 
+const isFull = ref(false)
+
+async function toggleFull() {
+  if (window.document.fullscreenElement) await window.document.exitFullscreen()
+  else await root.value?.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => (problem.value = 'The browser doesn’t allow fullscreen here.'))
+}
+
+function onFullscreen() {
+  isFull.value = !!root.value && window.document.fullscreenElement === root.value
+  // Escape has its own uses here. Held down, it still leaves.
+  if (isFull.value) takeKeys(['KeyW', 'KeyN', 'KeyT', 'Escape'])
+  else giveKeysBack()
+}
+
 const seeAll = () => (editor.focus([0, 0, 0], document.value!.size * 0.95), view?.lookTo('top'))
 
 function breakApart() {
@@ -397,6 +412,12 @@ function setHandle(id: 'move' | 'turn' | 'scale') {
 
 function onKey(event: KeyboardEvent) {
   const map = document.value
+  // These only get here in fullscreen, and would close the page or open another one.
+  if (isFull.value && (event.ctrlKey || event.metaKey) && /^Key[WNT]$/.test(event.code)) event.preventDefault()
+  if (event.key === 'F11') {
+    event.preventDefault()
+    return event.repeat ? undefined : void toggleFull()
+  }
   if (!map || isStarting.value || isField(event.target)) return
   // Else the browser goes to its menu when Alt comes up again.
   if (event.key === 'Alt') return event.preventDefault()
@@ -485,6 +506,7 @@ function onDrop(event: DragEvent) {
 
 onMounted(() => {
   addEventListener('keydown', onKey, true)
+  window.document.addEventListener('fullscreenchange', onFullscreen)
   addEventListener('beforeunload', onLeave)
   addEventListener('pagehide', keepSession)
   void reopen()
@@ -498,6 +520,9 @@ onBeforeUnmount(() => {
   void keep()
   removeEventListener('pagehide', keepSession)
   removeEventListener('keydown', onKey, true)
+  window.document.removeEventListener('fullscreenchange', onFullscreen)
+  if (isFull.value) void window.document.exitFullscreen()
+  giveKeysBack()
   removeEventListener('beforeunload', onLeave)
   thumbnails.value?.dispose()
   view?.dispose()
@@ -532,6 +557,7 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
       { name: 'Look at the selection', key: 'F', isOff: !has, run: () => editor.focusSelection() },
       { name: 'Walk around', key: 'G', isOff: isWalking.value, run: () => walk(true) },
       { name: 'Whole map from above', key: 'Home', run: seeAll },
+      { name: 'Fullscreen', key: 'F11', isOn: isFull.value, run: () => void toggleFull() },
       ...VIEWS.map((x, i) => ({ name: x.name, key: `Shift ${x.key}`, isOn: editor.view[x.id], starts: !i, run: () => (editor.view[x.id] = !editor.view[x.id]) })),
       { name: 'Graphics and sound', key: ',', starts: true, run: () => workspace.open('graphics') },
     ] },
@@ -572,7 +598,7 @@ const hints = computed<[string, string][]>(() => {
 
 const KEYS: [string, string][] = [
   ['Alt + left button', 'Go around the selection'], ['Right button', 'Look around'], ['… and W A S D, Q E', 'Fly, down and up. Shift is faster, the wheel sets the speed'], ['Middle button, or Ctrl + Alt + left button', 'Move the view'], ['Wheel, Alt + right button', 'Zoom'], ['Arrow keys', 'Move over the map'],
-  ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S, Ctrl Shift S', 'Save, save as'], ['Ctrl O', 'New or open'], ['W E R', 'Move, turn, scale'], ['N', 'Snap'], ['F, Home', 'Look at the selection, at the whole map'], ['G', 'Walk around. E opens doors, L is a light'],
+  ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S, Ctrl Shift S', 'Save, save as'], ['Ctrl O', 'New or open'], ['W E R', 'Move, turn, scale'], ['N', 'Snap'], ['F11', 'Fullscreen. Ctrl W can’t close the page then, and holding Esc leaves'], ['F, Home', 'Look at the selection, at the whole map'], ['G', 'Walk around. E opens doors, L is a light'],
   ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl A, Shift A', 'Select all, select all like it'], ['Ctrl G, Ctrl Shift G', 'Group, ungroup'], ['Ctrl B', 'Break a monument into its prefabs'], ['Del', 'Delete'], ['End', 'Drop to the ground'], ['[ ]', 'Brush size'], ['Shift, Ctrl', 'Smooth, reverse the brush'], ['Esc', 'Stop or deselect'], ['V P T B L I', 'Tools'], ['H O K U M ,', 'Hierarchy, prefabs, tool settings, properties, map settings, settings'],
   ...VIEWS.map((x): [string, string] => [`Shift ${x.key}`, x.name]),
 ]
@@ -594,6 +620,7 @@ const KEYS: [string, string][] = [
         <button v-for="x in GIZMOS" :key="x.id" type="button" :title="`${x.name} what is selected (${x.key})`" :aria-pressed="(tool === 'select' || editor.nodes.value.size > 0) && gizmo === x.id" @click="setHandle(x.id)"><component :is="x.icon" :size="14" /> <span>{{ x.name }}</span></button>
         <button type="button" title="Move and turn in even steps (N)" :aria-pressed="snap.isOn" @click="snap.isOn = !snap.isOn"><Magnet :size="14" /> <span>Snap</span> <small v-if="snap.isOn">{{ snap.move }} m, {{ snap.turn }}°</small></button>
         <button type="button" class="walk" title="Walk around the map on foot (G)" :aria-pressed="isWalking" @click="walk(!isWalking)"><Footprints :size="14" /> <span>Walk</span></button>
+        <button type="button" title="Fill the screen (F11). Ctrl W can’t close the page then" :aria-pressed="isFull" @click="toggleFull"><Maximize :size="14" /> <span>Fullscreen</span></button>
         <button type="button" title="Graphics and sound (,)" :aria-pressed="workspace.get('graphics').isOpen" @click="workspace.toggle('graphics')"><SlidersHorizontal :size="14" /> <span>Settings</span></button>
       </div>
     </header>

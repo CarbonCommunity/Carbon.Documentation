@@ -33,6 +33,9 @@ interface Copied {
 }
 
 /** What the parts of the editor share: the map, what is selected, and how the tools are set. */
+/** From here on volumes show however far away they are. */
+export const FAR_ZONES = 5000
+
 export class Editor {
   readonly document = shallowRef<MapDocument | null>(null)
   readonly prefabs = new Prefabs()
@@ -66,7 +69,7 @@ export class Editor {
   readonly place = reactive({ path: '', custom: null as CustomPrefab | null, category: 'Decor', isScatter: false, randomTurn: true, leans: false, minScale: 1, maxScale: 1, offset: 0, turn: 0, spacing: 8, density: 0.5 })
   readonly route = reactive({ kind: 'road' as Exclude<RouteKind, 'other' | 'powerline'>, key: null as number | null, isDrawing: false, points: 0, reach: 0, shape: true, ground: true, topology: true })
   readonly logic = reactive({ tab: 'cargo' as LogicTab, key: null as number | null, isDrawing: false, points: 0, object: null as number | null, from: null as { object: number; output: number } | null, color: 'Yellow' as WireColor })
-  readonly view = reactive({ grid: false, contours: false, wireless: false, labels: true, zones: true, hour: 11, fog: 0 })
+  readonly view = reactive({ grid: false, contours: false, wireless: false, labels: true, zones: true, zoneRange: 600, hour: 11, fog: 0 })
   /** Shared with the 3D map, but for the fog: that is in the way of work. */
   readonly graphics = loadSettings()
   readonly stats = shallowRef<FrameStats | null>(null)

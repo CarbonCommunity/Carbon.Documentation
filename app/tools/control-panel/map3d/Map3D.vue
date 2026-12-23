@@ -2,6 +2,7 @@
 import { Download, Footprints, Keyboard, MapPin, Maximize, Minimize, RotateCw, SlidersHorizontal, X } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import type { ServerConnection } from '../../server/types'
+import { giveKeysBack, takeKeys } from './browser-keys'
 import GameFiles from './GameFiles.vue'
 import LoadSteps, { type LoadStep } from './LoadSteps.vue'
 import MapKeys from './MapKeys.vue'
@@ -154,15 +155,12 @@ function onKey(event: KeyboardEvent) {
   event.preventDefault()
 }
 
-/** Chromium lets a page that fills the screen have Ctrl+W, which is walking while crouched. */
-const { keyboard } = navigator as Navigator & { keyboard?: { lock?(keys: string[]): Promise<void>; unlock?(): void } }
-
 function onFullscreen() {
   isFull.value = document.fullscreenElement === root.value
   if (isFull.value) {
-    keyboard?.lock?.(['KeyW']).catch(() => {})
+    takeKeys(['KeyW'])
   } else {
-    keyboard?.unlock?.()
+    giveKeysBack()
   }
 }
 const onPointerLock = () => (isLooking.value = !!document.pointerLockElement && !!canvas.value?.contains(document.pointerLockElement))

@@ -22,6 +22,7 @@ export class ObjectLayer {
   /** Once the game's files are open. */
   zones: ZoneLayer | null = null
   private showsZones = true
+  private zoneRange = Infinity
   private marks: THREE.InstancedMesh | null = null
   private markKeys: number[] = []
   /** The keys of a prefab's objects by stream cell. */
@@ -50,11 +51,14 @@ export class ObjectLayer {
     this.zones?.dispose()
     this.zones = new ZoneLayer(client, () => (this.isMarksDirty = true))
     this.zones.group.visible = this.showsZones
+    this.zones.setRange(this.zoneRange)
     this.scene.root.add(this.zones.group)
   }
 
-  setZonesShown(isShown: boolean) {
+  setZonesShown(isShown: boolean, range: number) {
     this.showsZones = isShown
+    this.zoneRange = range
+    this.zones?.setRange(range)
     if (this.zones) this.zones.group.visible = isShown
   }
 
