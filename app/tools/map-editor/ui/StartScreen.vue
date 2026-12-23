@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { FileUp, FolderOpen, History, Trash2 } from '@lucide/vue'
-import { onMounted, reactive, ref, useTemplateRef } from 'vue'
+import { Dices, FileUp, FolderOpen, History, Trash2 } from '@lucide/vue'
+import { onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import FolderPicker from '../../rust-files/FolderPicker.vue'
 import type { RustFiles } from '../../rust-files/use-rust-files'
+import { LandPainter } from '../format/files'
 import { type DraftInfo, draftInfo, dropDraft } from '../model/draft'
 import { BIOMES } from '../model/layers'
+import type { LandModel } from '../render/land-model'
+import type { LandPicture } from '../terrain/land-picture'
 import type { LandOptions, LandShape } from '../terrain/landscape'
 import RangeField from './RangeField.vue'
 
@@ -35,6 +38,78 @@ async function forget() {
   draft.value = null
 }
 
+// ---------- The island next to the settings ----------
+
+/** Cells along each side of the model, and of the small pictures of the shapes. */
+const CELLS = 256
+const SMALL = 64
+const stage = useTemplateRef('stage')
+const small = ref<Partial<Record<LandShape, string>>>({})
+const facts = ref<{ land: number; highest: number } | null>(null)
+let model: LandModel | null = null
+let painter: LandPainter | null = null
+let isGone = false
+
+const isUsable = () => Number.isFinite(options.seed) && options.seed >= 0
+
+onMounted(async () => {
+  painter = new LandPainter(show)
+  paint()
+  try {
+    const { LandModel } = await import('../render/land-model')
+    if (isGone || !stage.value) return
+    model = new LandModel(stage.value)
+    if (latest) model.show(latest, options.size)
+  } catch {
+    // Without 3D graphics the small pictures still show what is what.
+  }
+})
+onBeforeUnmount(() => {
+  isGone = true
+  painter?.dispose()
+  model?.dispose()
+})
+
+let latest: LandPicture | null = null
+
+function paint() {
+  if (!isUsable()) return
+  painter?.ask('model', options, CELLS)
+  for (const { id } of SHAPES) if (id !== 'ocean') painter?.ask(id, { ...options, shape: id }, SMALL)
+}
+
+function show(picture: LandPicture, id: string) {
+  if (id !== 'model') return void (small.value[id as LandShape] = flatPicture(picture))
+  latest = picture
+  facts.value = { land: picture.land, highest: picture.highest }
+  model?.show(picture, options.size)
+}
+
+/** Seen from above, with nothing where the sea is. */
+function flatPicture({ res, heights, colors }: LandPicture) {
+  const cells = res - 1
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = cells
+  const context = canvas.getContext('2d')!
+  const image = context.createImageData(cells, cells)
+  for (let z = 0; z < cells; z++) {
+    for (let x = 0; x < cells; x++) {
+      const from = z * cells + x
+      const to = ((cells - 1 - z) * cells + x) * 4
+      const height = heights[z * res + x]
+      image.data.set([colors[from * 4], colors[from * 4 + 1], colors[from * 4 + 2], Math.min(255, Math.max(0, height * 130 + 60))], to)
+    }
+  }
+  context.putImageData(image, 0, 0)
+  return canvas.toDataURL()
+}
+
+watch(options, paint)
+
+function roll() {
+  options.seed = Math.floor(Math.random() * 1000000)
+}
+
 const when = (time: number) => new Date(time).toLocaleString('en-GB', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
 </script>
 
@@ -46,15 +121,18 @@ const when = (time: number) => new Date(time).toLocaleString('en-GB', { day: 'nu
         <p>Make a Rust map, or change one you have. Everything stays on this computer.</p>
         <button v-if="canGoBack" type="button" class="button small quiet" @click="emit('back')">Back to the open map</button>
       </header>
-      <div v-if="busy" class="busy" role="status"><div class="bar"><i :style="{ transform: `scaleX(${busy.part || 0.08})` }" /></div><p>{{ busy.text }}</p></div>
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
-      <div class="columns" :inert="!!busy">
-        <section>
+      <section class="new">
+        <div class="stage">
+          <canvas ref="stage" aria-hidden="true" />
+          <div v-if="busy" class="busy" role="status"><p>{{ busy.text }}</p><div class="bar"><i :style="{ transform: `scaleX(${busy.part || 0.02})` }" /></div></div>
+          <p v-else-if="facts" class="facts"><b>{{ facts.land.toFixed(1) }} km²</b> of land <b>{{ Math.round(facts.highest) }} m</b> at the highest</p>
+        </div>
+        <div class="settings" :inert="!!busy">
           <h2>New map</h2>
-          <div class="segments" role="group" aria-label="Shape of the land">
-            <button v-for="x in SHAPES" :key="x.id" type="button" :aria-pressed="options.shape === x.id" @click="options.shape = x.id">{{ x.name }}</button>
+          <div class="shapes" role="group" aria-label="Shape of the land">
+            <button v-for="x in SHAPES" :key="x.id" type="button" :title="x.about" :aria-pressed="options.shape === x.id" @click="options.shape = x.id"><span><img v-if="small[x.id]" :src="small[x.id]" alt="" /></span>{{ x.name }}</button>
           </div>
-          <p>{{ SHAPES.find((x) => x.id === options.shape)!.about }}</p>
           <RangeField v-model="options.size" label="Size" :min="1000" :max="6000" :step="250" unit="m" />
           <template v-if="options.shape !== 'ocean'">
             <RangeField v-model="options.land" label="How much land" :min="0" :max="1" :step="0.05" :scale="100" unit="%" />
@@ -64,34 +142,36 @@ const when = (time: number) => new Date(time).toLocaleString('en-GB', { day: 'nu
             <label class="named">Biomes
               <select v-model="options.biome" class="field"><option value="bands">All, from south to north</option><option v-for="x in BIOMES" :key="x.index" :value="x.index">{{ x.name }} everywhere</option></select>
             </label>
-            <label class="named">Seed <input v-model.number="options.seed" class="field" type="number" min="0" step="1" /></label>
+            <div class="named"><label for="land-seed">Seed</label>
+              <span class="seed"><input id="land-seed" v-model.number="options.seed" class="field" type="number" min="0" step="1" /><button type="button" class="button" title="Another island" aria-label="Another island" @click="roll"><Dices :size="17" /></button></span>
+            </div>
           </div>
           <button type="button" class="button primary" @click="emit('create', { ...options })">Create map</button>
-        </section>
-        <div class="side">
-          <section>
-            <h2>Open a map</h2>
-            <p>Any <code>.map</code> file works, from the game’s own generator or a map maker. Parts the editor doesn’t know are kept as they are.</p>
-            <button type="button" class="button" @click="canPick ? emit('open', null) : input?.click()"><FileUp :size="17" /> Choose a file</button>
-            <input ref="input" type="file" accept=".map" hidden @change="take" />
-          </section>
-          <section v-if="draft">
-            <h2>Go on where you stopped</h2>
-            <p><strong>{{ draft.name }}</strong>, {{ draft.size.toLocaleString('en-US') }} m, {{ draft.objects.toLocaleString('en-US') }} objects. Kept in this browser on {{ when(draft.time) }}.</p>
-            <div class="row">
-              <button type="button" class="button" @click="emit('draft')"><History :size="17" /> Open it</button>
-              <button type="button" class="button quiet" @click="forget"><Trash2 :size="16" /> Delete</button>
-            </div>
-          </section>
-          <section>
-            <h2>Rust’s own models</h2>
-            <p v-if="files.library.value"><FolderOpen :size="15" class="inline" /> {{ files.folder.value }} is open, so objects look the way they do in the game.</p>
-            <p v-else-if="files.step.value">Opening {{ files.folder.value }}</p>
-            <p v-else>Pick the folder Rust is installed in to see every object the way it looks in the game, and to place new ones. Without it, objects are plain blocks.</p>
-            <FolderPicker v-if="!files.step.value" :files="files" />
-            <p v-if="files.error.value" class="problem" role="alert">{{ files.error.value }}</p>
-          </section>
         </div>
+      </section>
+      <div class="others" :inert="!!busy">
+        <section>
+          <h2>Open a map</h2>
+          <p>Any <code>.map</code> file works, from the game’s own generator or a map maker. Parts the editor doesn’t know are kept as they are.</p>
+          <button type="button" class="button small" @click="canPick ? emit('open', null) : input?.click()"><FileUp :size="15" /> Choose a file</button>
+          <input ref="input" type="file" accept=".map" hidden @change="take" />
+        </section>
+        <section v-if="draft">
+          <h2>Go on where you stopped</h2>
+          <p><strong>{{ draft.name }}</strong>, {{ draft.size.toLocaleString('en-US') }} m, {{ draft.objects.toLocaleString('en-US') }} objects. Kept in this browser on {{ when(draft.time) }}.</p>
+          <div class="row">
+            <button type="button" class="button small" @click="emit('draft')"><History :size="15" /> Open it</button>
+            <button type="button" class="button small quiet" @click="forget"><Trash2 :size="15" /> Delete</button>
+          </div>
+        </section>
+        <section>
+          <h2>Rust’s own models</h2>
+          <p v-if="files.library.value"><FolderOpen :size="15" class="inline" /> {{ files.folder.value }} is open, so objects look the way they do in the game.</p>
+          <p v-else-if="files.step.value">Opening {{ files.folder.value }}</p>
+          <p v-else>Pick the folder Rust is installed in to see every object the way it looks in the game, and to place new ones. Without it, objects are plain blocks.</p>
+          <FolderPicker v-if="!files.step.value" :files="files" />
+          <p v-if="files.error.value" class="problem" role="alert">{{ files.error.value }}</p>
+        </section>
       </div>
     </div>
   </div>
@@ -99,23 +179,26 @@ const when = (time: number) => new Date(time).toLocaleString('en-GB', { day: 'nu
 
 <style scoped>
 .start {
-  --control: 34px;
-  font-size: 15px;
+  --control: 30px;
+  --behind: var(--bg);
   position: absolute;
   inset: 0;
   z-index: 5;
   overflow-y: auto;
   background: var(--bg);
+  font-size: 14.5px;
 }
 
 .inner {
-  max-width: 1080px;
+  display: grid;
+  gap: 24px;
+  max-width: 1320px;
   margin: 0 auto;
-  padding: clamp(28px, 6vh, 72px) 28px 40px;
+  padding: clamp(18px, 3.5vh, 44px) 28px 40px;
 }
 
 h1 {
-  font-size: clamp(32px, 4.4vw, 48px);
+  font-size: clamp(28px, 3.4vw, 40px);
   font-stretch: 114%;
   font-weight: 700;
   line-height: 1.05;
@@ -123,56 +206,160 @@ h1 {
 }
 
 header p {
-  margin: 10px 0 0;
+  margin: 8px 0 0;
   color: var(--muted);
-  font-size: 17px;
+  font-size: 16px;
 }
 
 header .button {
-  margin: 10px 0 0 -12px;
+  margin: 8px 0 0 -12px;
 }
 
-.columns {
+.new {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  gap: 24px 56px;
-  margin-top: 36px;
+  grid-template-columns: minmax(0, 1fr) 348px;
+  gap: 36px;
 }
 
-.columns[inert] {
+.stage {
+  position: relative;
+  min-height: clamp(360px, 56vh, 620px);
+}
+
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+.stage canvas:active {
+  cursor: grabbing;
+}
+
+.facts,
+.busy {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.facts b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.facts b + b,
+.facts b:last-of-type {
+  margin-left: 14px;
+}
+
+.busy {
+  width: min(360px, 100%);
+}
+
+.bar {
+  height: 3px;
+  margin-top: 8px;
+  background: var(--line-strong);
+}
+
+.bar i {
+  display: block;
+  height: 100%;
+  background: var(--ember);
+  transform-origin: left;
+  transition: transform 0.2s;
+}
+
+.settings,
+.others section {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.settings[inert],
+.others[inert] {
   opacity: 0.45;
 }
 
-section {
-  display: grid;
-  gap: 14px;
-  align-content: start;
-}
-
-.side {
-  display: grid;
-  gap: 32px;
-  align-content: start;
-}
-
 h2 {
-  font-size: 19px;
+  font-size: 17px;
   font-weight: 640;
 }
 
-section p {
+.others {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 24px 40px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.others p {
   color: var(--muted);
-  font-size: 14.5px;
-  line-height: 1.55;
+  font-size: 14px;
+  line-height: 1.5;
 }
 
-.segments > button {
-  height: var(--control);
-  font-size: 14.5px;
+.shapes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
 }
 
-.field {
-  min-height: var(--control);
+.shapes button {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.shapes span {
+  overflow: hidden;
+  aspect-ratio: 1;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: #14404f;
+}
+
+.shapes img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transition: transform 0.35s var(--ease);
+}
+
+.shapes button:hover {
+  color: var(--text);
+}
+
+.shapes button:hover img {
+  transform: scale(1.14);
+}
+
+.shapes button[aria-pressed='true'] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.shapes button[aria-pressed='true'] span {
+  border-color: var(--ember);
+  box-shadow: 0 0 0 1px var(--ember);
+}
+
+.field,
+.seed .button {
+  min-height: 34px;
+  padding-block: 4px;
+  font-size: 14px;
 }
 
 .named {
@@ -187,7 +374,24 @@ section p {
   gap: 10px;
 }
 
-section > .button {
+.seed {
+  display: flex;
+  gap: 5px;
+}
+
+.seed .button {
+  padding: 0 9px;
+}
+
+.seed .button:active svg {
+  transform: rotate(80deg);
+}
+
+.seed svg {
+  transition: transform 0.25s var(--ease);
+}
+
+.others .button {
   justify-self: start;
 }
 
@@ -202,33 +406,17 @@ section > .button {
 }
 
 .problem {
-  margin-top: 16px;
   color: var(--warn);
 }
 
-.busy {
-  max-width: 420px;
-  margin-top: 24px;
-  color: var(--muted);
-}
-
-.bar {
-  height: 3px;
-  margin-bottom: 8px;
-  background: var(--line-strong);
-}
-
-.bar i {
-  display: block;
-  height: 100%;
-  background: var(--ember);
-  transform-origin: left;
-  transition: transform 0.2s;
-}
-
-@media (max-width: 820px) {
-  .columns {
+@media (max-width: 900px) {
+  .new {
     grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .stage {
+    min-height: 300px;
   }
 }
 </style>

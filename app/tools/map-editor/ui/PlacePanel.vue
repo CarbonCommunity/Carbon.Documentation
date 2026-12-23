@@ -14,7 +14,7 @@ watch(() => place.maxScale, (value) => (place.minScale = Math.min(place.minScale
 <template>
   <div class="panel-body">
     <h3 v-if="name">{{ name }}</h3>
-    <p v-else class="note">Pick something in the Prefabs window, then click on the map.</p>
+    <p v-else class="note">Drag something from the Prefabs window onto the map. Or click it there first, and then on the map as often as you like.</p>
     <div class="segments wide" role="group" aria-label="How to place it">
       <button type="button" :aria-pressed="!place.isScatter" @click="place.isScatter = false">One per click</button>
       <button type="button" :aria-pressed="place.isScatter" @click="place.isScatter = true">Scatter</button>

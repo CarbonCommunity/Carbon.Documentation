@@ -3,6 +3,7 @@ import { Download, Search, Trash2, Upload } from '@lucide/vue'
 import { computed, inject, ref, useTemplateRef } from 'vue'
 import type { Thumbnails } from '../../asset-explorer/thumbnails'
 import { search } from '../../asset-explorer/search'
+import { dragPrefab } from './drag-prefab'
 import PrefabGrid from './PrefabGrid.vue'
 import { downloadText } from '../../lib/download'
 import { editorKey } from '../editor'
@@ -34,9 +35,15 @@ const usable = computed(() => prefabs.paths.value.filter((x) => !USELESS.test(x)
 const found = computed(() => search(usable.value.filter(KINDS[kind.value].has), query.value))
 
 function choose(path: string) {
-  place.custom = null
-  place.path = place.path === path ? '' : path
+  const isChosen = place.path === path
+  take(path)
+  if (isChosen) place.path = ''
   editor.tool.value = 'place'
+}
+
+function take(path: string) {
+  place.custom = null
+  place.path = path
   place.category = KINDS[1].has(path) ? 'Monument' : /monument_marker/.test(path) ? 'New place' : 'Decor'
 }
 
@@ -46,10 +53,15 @@ function chooseOwn(prefab: CustomPrefab) {
   editor.tool.value = 'place'
 }
 
+function takeOwn(prefab: CustomPrefab) {
+  place.path = ''
+  place.custom = prefab
+}
+
 const input = useTemplateRef('input')
 const problem = ref('')
 
-async function take() {
+async function importFiles() {
   problem.value = ''
   for (const file of input.value?.files ?? []) {
     try {
@@ -79,7 +91,7 @@ function remove(x: CustomPrefab) {
       <template v-else>
         <div class="search"><Search :size="15" /><input v-model="query" class="field" type="search" placeholder="Search prefabs" aria-label="Search prefabs" /></div>
         <select v-model="kind" class="field" aria-label="Kind"><option v-for="(x, i) in KINDS" :key="x.name" :value="i">{{ x.name }}</option></select>
-        <PrefabGrid v-if="found.length" :paths="found" :chosen="place.path" :thumbnails="thumbnails" @choose="choose" />
+        <PrefabGrid v-if="found.length" :paths="found" :chosen="place.path" :thumbnails="thumbnails" @choose="choose" @grab="(path, event) => dragPrefab(event, editor, () => take(path))" />
         <p v-else class="note">No prefab has that in its path.</p>
       </template>
     </template>
@@ -87,13 +99,13 @@ function remove(x: CustomPrefab) {
       <p v-if="!customPrefabs.length" class="note">Select some objects on the map and choose “Save as prefab”. They show up here, ready to be placed on any map.</p>
       <ul v-else class="own">
         <li v-for="x in customPrefabs" :key="x.id">
-          <button type="button" :aria-pressed="place.custom?.id === x.id" @click="chooseOwn(x)"><strong>{{ x.name }}</strong><span>{{ x.objects.length }} {{ x.objects.length === 1 ? 'object' : 'objects' }}</span></button>
+          <button type="button" :aria-pressed="place.custom?.id === x.id" @click="chooseOwn(x)" @pointerdown="dragPrefab($event, editor, () => takeOwn(x))"><strong>{{ x.name }}</strong><span>{{ x.objects.length }} {{ x.objects.length === 1 ? 'object' : 'objects' }}</span></button>
           <button type="button" class="icon" :aria-label="`Download ${x.name}`" title="Download" @click="save(x)"><Download :size="15" /></button>
           <button type="button" class="icon" :aria-label="`Delete ${x.name}`" title="Delete" @click="remove(x)"><Trash2 :size="15" /></button>
         </li>
       </ul>
       <button type="button" class="button small" @click="input?.click()"><Upload :size="15" /> Import</button>
-      <input ref="input" type="file" accept=".json" multiple hidden @change="take" />
+      <input ref="input" type="file" accept=".json" multiple hidden @change="importFiles" />
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
     </template>
   </div>
@@ -141,14 +153,21 @@ function remove(x: CustomPrefab) {
   display: grid;
   flex: 1;
   padding: 4px 8px;
-  border-radius: 2px;
+  border: 1px solid transparent;
+  border-radius: 3px;
   background: var(--well);
   text-align: left;
   line-height: 1.35;
+  user-select: none;
 }
 
-.own button[aria-pressed='true'] {
-  background: var(--fill-on);
+.own li > button:first-child:hover {
+  border-color: var(--line-strong);
+}
+
+.own li > button[aria-pressed='true'] {
+  border-color: var(--ember);
+  background: var(--ember-tint);
 }
 
 .own span {

@@ -132,6 +132,8 @@ export class EditorView {
     this.editor.focus = (position, far) => this.scene.focus(position, far)
     this.editor.finishDrawing = () => this.finishDrawing()
     this.editor.cancelDrawing = () => this.cancelDrawing()
+    this.editor.dragOver = (event) => this.dragOver(event)
+    this.editor.drop = (event) => this.drop(event)
     this.scope.run(() => this.watch())
   }
 
@@ -574,12 +576,26 @@ export class EditorView {
   private placeAt(spot: Vec3) {
     const { editor, document } = this
     const objects = editor.objectsAt(this.snapped(spot), this.turn + editor.place.turn, this.size)
-    if (!objects.length) return
+    if (!objects.length) return []
     document!.edit('Place', () => {
       document!.change('objects', objects)
       document!.change('logic', editor.logicAt(objects))
     })
     this.roll()
+    return objects.map((x) => x.key)
+  }
+
+  /** Something from the library, which has the mouse until it is let go of. */
+  private dragOver(event: PointerEvent | null) {
+    this.isOver = !!event && document.elementFromPoint(event.clientX, event.clientY) === this.scene.renderer.domElement
+    if (event && this.isOver) this.aim(event)
+    return this.isOver && !!this.ghost
+  }
+
+  private drop(event: PointerEvent) {
+    this.dragOver(event)
+    const spot = this.isOver && this.document ? this.pickGround() : null
+    return spot ? this.placeAt(spot) : []
   }
 
   private snapped(spot: Vec3): Vec3 {

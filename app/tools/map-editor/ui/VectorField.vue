@@ -47,18 +47,18 @@ label {
   gap: 5px;
   height: 24px;
   padding: 0 5px;
-  border-radius: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
   background: var(--well);
   font-size: 12px;
 }
 
 label:hover {
-  background: var(--fill);
+  border-color: var(--faint);
 }
 
 label:focus-within {
-  outline: 1px solid var(--muted);
-  outline-offset: -1px;
+  border-color: var(--ember);
 }
 
 span {

@@ -5,7 +5,7 @@ import PrefabCard from './PrefabCard.vue'
 
 /** As many prefabs next to each other as fit. Only those on screen exist: there are tens of thousands. */
 const props = defineProps<{ paths: string[]; chosen: string; thumbnails: Thumbnails | null }>()
-defineEmits<{ choose: [path: string] }>()
+defineEmits<{ choose: [path: string]; grab: [path: string, event: PointerEvent] }>()
 
 const HEIGHT = 98
 const root = useTemplateRef('root')
@@ -29,7 +29,7 @@ watch(() => props.paths, () => root.value && (root.value.scrollTop = scroll.valu
   <div ref="root" class="prefab-grid" @scroll.passive="scroll = root!.scrollTop">
     <div :style="{ height: `${Math.ceil(paths.length / columns) * HEIGHT}px` }">
       <div class="cards" :style="{ transform: `translateY(${(first / columns) * HEIGHT}px)`, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }">
-        <PrefabCard v-for="x in shown" :key="x" :path="x" :thumbnails="thumbnails" :is-chosen="chosen === x" @click="$emit('choose', x)" />
+        <PrefabCard v-for="x in shown" :key="x" :path="x" :thumbnails="thumbnails" :is-chosen="chosen === x" @click="$emit('choose', x)" @pointerdown="$emit('grab', x, $event)" />
       </div>
     </div>
   </div>

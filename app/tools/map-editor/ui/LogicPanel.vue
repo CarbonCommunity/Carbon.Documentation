@@ -195,18 +195,20 @@ h4 {
   display: flex;
   justify-content: space-between;
   gap: 10px;
-  padding: 3px 7px;
-  border-radius: 2px;
+  padding: 2px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
   background: var(--well);
   text-align: left;
 }
 
 .sockets button:not(:disabled):hover {
-  background: var(--fill);
+  border-color: var(--faint);
 }
 
 .sockets button[aria-pressed='true'] {
-  background: var(--fill-on);
+  border-color: var(--ember);
+  background: var(--ember-tint);
 }
 
 .sockets small {

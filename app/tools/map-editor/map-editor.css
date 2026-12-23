@@ -10,11 +10,7 @@
   background: var(--surface);
   font-size: 12.5px;
   line-height: 1.4;
-  /* Controls are flat and grey. The accent is for the tool in hand, and for what starts something. */
-  --well: color-mix(in srgb, var(--text) 7%, var(--bg-sunken));
-  --fill: color-mix(in srgb, var(--text) 19%, var(--bg-sunken));
-  --fill-over: color-mix(in srgb, var(--text) 24%, var(--bg-sunken));
-  --fill-on: color-mix(in srgb, var(--text) 32%, var(--bg-sunken));
+  --well: var(--bg-sunken);
 }
 
 .map-editor .middle {
@@ -237,7 +233,6 @@
 
 .map-editor .panel-body .button,
 .map-editor .pop .button {
-  border-color: transparent;
   gap: 5px;
   min-height: 25px;
   padding: 0 8px;
@@ -281,25 +276,38 @@
 
 .map-editor .check input {
   flex: none;
-  width: 13px;
-  height: 13px;
+  display: grid;
+  place-content: center;
+  width: 15px;
+  height: 15px;
   margin: 0;
-  border-radius: 2px;
-  background: var(--fill);
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--well);
   appearance: none;
 }
 
 .map-editor .check:hover input {
-  background: var(--fill-on);
+  border-color: var(--faint);
 }
 
 .map-editor .check input:checked {
-  background: var(--text);
-  box-shadow: inset 0 0 0 3px var(--fill);
+  border-color: var(--ember-deep);
+  background: var(--ember-deep);
+}
+
+.map-editor .check input:checked::before {
+  width: 4px;
+  height: 7px;
+  margin-top: -2px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  content: '';
+  transform: rotate(45deg);
 }
 
 .map-editor .check input:focus-visible {
-  outline: 1px solid var(--muted);
+  outline: 1px solid var(--ember);
   outline-offset: 1px;
 }
 
@@ -325,18 +333,12 @@
 }
 
 .map-editor .field {
-  border: 0;
-  border-radius: 2px;
+  border-radius: 3px;
   background-color: var(--well);
 }
 
-.map-editor .field:hover {
-  background-color: var(--fill);
-}
-
-.map-editor .field:focus {
-  outline: 1px solid var(--muted);
-  outline-offset: -1px;
+.map-editor .field:hover:not(:focus) {
+  border-color: var(--faint);
 }
 
 .map-editor select.field {
@@ -352,19 +354,14 @@
 
 .map-editor .segments {
   display: flex;
-  gap: 1px;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  border-radius: 2px;
-  background: none;
+  padding: 2px;
+  border-color: var(--line-strong);
+  border-radius: 5px;
 }
 
 .map-editor .segments > button {
   flex: 1;
-  padding: 3px 8px;
-  border-radius: 0;
-  background: var(--well);
+  padding: 2px 6px;
   color: var(--muted);
   font-size: 12px;
   font-weight: 500;
@@ -373,13 +370,14 @@
 }
 
 .map-editor .segments > button:hover {
-  background: var(--fill);
+  color: var(--text);
 }
 
+/* The same as the switch in the site's header. */
 .map-editor .segments > button[aria-pressed='true'] {
-  background: var(--fill-on);
+  background: var(--ember-deep);
   box-shadow: none;
-  color: var(--text);
+  color: #fff;
 }
 
 .map-editor .choices,
@@ -394,9 +392,9 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 7px;
-  border-radius: 2px;
-  background: var(--well);
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 3px;
   text-align: left;
 }
 
@@ -407,12 +405,13 @@
 
 .map-editor .choices button:hover,
 .map-editor .swatches button:hover {
-  background: var(--fill);
+  background: var(--raised);
 }
 
 .map-editor .choices button[aria-pressed='true'],
 .map-editor .swatches button[aria-pressed='true'] {
-  background: var(--fill-on);
+  border-color: var(--ember-line);
+  background: var(--ember-tint);
 }
 
 .map-editor .swatches.list {
