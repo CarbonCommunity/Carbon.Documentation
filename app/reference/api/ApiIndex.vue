@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Search } from '@lucide/vue'
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import type { Entry } from '../../lib/lookup.data'
+import { useQuery } from '../lists/query'
 import { data } from './api.data'
 
 const query = ref('')
@@ -53,8 +54,8 @@ const results = computed(() => {
   return found.sort((a, b) => b.score - a.score)
 })
 
-onMounted(() => {
-  query.value = new URLSearchParams(location.search).get('q') ?? ''
+useQuery((params) => {
+  query.value = params.get('q') ?? ''
   if (query.value) load()
 })
 </script>

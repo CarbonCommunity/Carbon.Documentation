@@ -1,27 +1,40 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { replaceAddress } from '../../lib/page'
+import { useQuery } from '../../reference/lists/query'
 import { deliverAnswer } from '../server/steam'
 import Notice from './ui/Notice.vue'
 
 /** Where Steam sends its window back to. It hands the answer to the panel and closes. */
 const state = ref<'working' | 'done' | 'lost'>('working')
 
-onMounted(() => {
+let timer: ReturnType<typeof setTimeout> | undefined
+let isDelivered = false
+
+// The address of a prerendered page has no query while the page starts, so the answer can come after mounting.
+useQuery((params) => {
+  if (isDelivered || !params.has('openid.mode')) return
+  isDelivered = true
   const answer = location.search.slice(1)
   // It only works once and only for this browser, but there's no reason to keep it in the history.
   replaceAddress(location.pathname)
-  if (!new URLSearchParams(answer).has('openid.mode')) {
-    state.value = 'lost'
-    return
-  }
-  const timer = setTimeout(() => (state.value = 'lost'), 3000)
+  waitOrGiveUp()
   deliverAnswer(answer, () => {
     clearTimeout(timer)
     state.value = 'done'
     window.close()
   })
 })
+
+function waitOrGiveUp() {
+  clearTimeout(timer)
+  timer = setTimeout(() => (state.value = 'lost'), 3000)
+}
+
+onMounted(() => {
+  if (!isDelivered) waitOrGiveUp()
+})
+onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
