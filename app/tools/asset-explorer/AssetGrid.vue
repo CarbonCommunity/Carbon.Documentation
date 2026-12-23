@@ -18,7 +18,7 @@ const top = ref(0)
 const width = ref(0)
 const height = ref(0)
 
-const isWide = computed(() => ['prefab', 'model', 'material'].includes(props.section.id))
+const isWide = computed(() => ['prefab', 'model', 'material', 'font'].includes(props.section.id))
 const side = computed(() => (width.value < 600 ? 14 : SIDE))
 const columns = computed(() => {
   if (props.section.isList) return 1

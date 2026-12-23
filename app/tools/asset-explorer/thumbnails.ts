@@ -1,6 +1,7 @@
 import type { AssetClient } from '../rust-files/client'
 import { isNormalMap, PictureRenderer } from '../rust-files/render/picture-renderer'
 import { PrefabView } from '../rust-files/render/prefab-view'
+import { FontPainter } from './font-painter'
 import type { Section } from './kinds'
 
 const PICTURE_SIZE = 256
@@ -21,7 +22,7 @@ interface Job {
 }
 
 const laneOf = (section: Section): Lane | null =>
-  ['cui', 'sprite', 'texture', 'skin'].includes(section) ? 'pictures' : ['prefab', 'model', 'material'].includes(section) ? 'models' : null
+  ['cui', 'sprite', 'texture', 'skin', 'font'].includes(section) ? 'pictures' : ['prefab', 'model', 'material'].includes(section) ? 'models' : null
 
 /** Small pictures of assets, made one after another for the cards that are on screen. */
 export class Thumbnails {
@@ -53,7 +54,7 @@ export class Thumbnails {
     if (!job) {
       let finish!: Job['finish']
       const url = new Promise<string | null>((resolve) => (finish = resolve))
-      job = { run: () => (lane === 'pictures' ? this.picture(section, path) : this.model(section, path)), lane, users: 0, url, finish }
+      job = { run: () => (section === 'font' ? this.font(path) : lane === 'pictures' ? this.picture(section, path) : this.model(section, path)), lane, users: 0, url, finish }
       this.jobs.set(key, job)
       this.waiting[lane].push(key)
     }
@@ -110,6 +111,16 @@ export class Thumbnails {
       this.done.delete(oldest)
       if (old) URL.revokeObjectURL(old)
     }
+  }
+
+  private async font(path: string): Promise<Blob | null> {
+    const painter = await FontPainter.open(this.client, path)
+    if (!painter) return null
+    const canvas = document.createElement('canvas')
+    const [width, height] = MODEL_SIZE
+    painter.paint(canvas, painter.sample.short, { size: 110, width, height, color: [237, 232, 226], isCentered: true, isInkCentered: true })
+    painter.dispose()
+    return new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', 0.9))
   }
 
   private async picture(section: Section, path: string): Promise<Blob | null> {

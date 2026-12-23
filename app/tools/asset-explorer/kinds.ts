@@ -1,4 +1,4 @@
-import { Box, Boxes, Clapperboard, File, Image, LayoutDashboard, PaintBucket, Shirt, Sticker, Volume2 } from '@lucide/vue'
+import { Box, Boxes, Clapperboard, File, Image, LayoutDashboard, PaintBucket, Shirt, Sticker, Type, Volume2 } from '@lucide/vue'
 import type { Component } from 'vue'
 import type { AssetKind, Catalog } from '../rust-files/catalog'
 
@@ -25,6 +25,7 @@ export const SECTIONS: SectionInfo[] = [
   { id: 'material', name: 'Materials', icon: PaintBucket, about: 'How surfaces look, each on a ball.', example: 'glass, concrete' },
   { id: 'sound', name: 'Sounds', icon: Volume2, about: 'Every recording in the game. Press play to hear one.', example: 'door, footstep metal', isList: true },
   { id: 'animation', name: 'Animations', icon: Clapperboard, about: 'How players, animals, weapons and doors move. Each plays on a model that fits.', example: 'reload, wave, run', isList: true },
+  { id: 'font', name: 'Fonts', icon: Type, about: 'What the game writes with. Type something to see how each one looks.', example: 'roboto, icons' },
   { id: 'skin', name: 'Skins', icon: Shirt, about: 'The icons of accepted workshop skins, by their workshop number.', example: '1058431260' },
   { id: 'other', name: 'Everything else', icon: File, about: 'Data, shaders and other files without anything to look at.', example: 'lootspawn, .shader', isList: true },
 ]

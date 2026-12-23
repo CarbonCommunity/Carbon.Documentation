@@ -127,6 +127,11 @@ export class AssetClient {
     return this.request(this.textures, { type: 'sound', path })
   }
 
+  /** What a font can write and how. The picture of one without a file is under the same path. */
+  font(path: string) {
+    return this.request(this.textures, { type: 'font', path })
+  }
+
   materialKey(path: string) {
     return this.request(this.geometry, { type: 'materialKey', path })
   }
