@@ -622,7 +622,7 @@ export class PropRenderer {
         const key = `${item.mesh}|${s}|${materialKey}|${item.castShadows}`
         let batch = this.batches.get(key)
         if (!batch) {
-          batch = new InstancedBatch(key, item.mesh, item.castShadows && entry.kind !== 'decal' && !isDecal(entry.material), set.submeshes[s], entry.material)
+          batch = new InstancedBatch(key, item.mesh, item.castShadows && entry.castsShadow && !isDecal(entry.material), set.submeshes[s], entry.material)
           this.batches.set(key, batch)
           created.push(batch)
           this.batchGroup.put(batch.object)
@@ -732,7 +732,7 @@ export class PropRenderer {
         continue
       }
       const [x, y, z, r] = g.sphere
-      const castsShadow = item.castShadows && entry.kind !== 'decal' && !isDecal(entry.material)
+      const castsShadow = item.castShadows && entry.castsShadow && !isDecal(entry.material)
       const range = this.pool.take(g, band.tier >= 2 ? 1 : 0)
       const draw = this.drawFor(range, g.material, entry, false)
       let whole: THREE.Vector3 | null = null
@@ -923,7 +923,18 @@ export class PropRenderer {
   private readonly wide = new THREE.Matrix4()
   private readonly wideFrustum = new THREE.Frustum()
   private readonly sortedAt = new THREE.Vector3(Infinity, 0, 0)
-  private readonly planes = new Float64Array(24)
+  /** The view's six planes, and the ceiling. */
+  private readonly planes = new Float64Array(28)
+  private ceiling = 1e9
+
+  /** Leaves out what is wholly above a height, for when the camera is deep under the ground. */
+  setCeiling(height: number) {
+    const ceiling = Math.min(1e9, height)
+    if (Math.abs(ceiling - this.ceiling) > 5) {
+      this.ceiling = ceiling
+      this.lastPosition.x = Infinity
+    }
+  }
 
   private readPlanes(frustum: THREE.Frustum) {
     frustum.planes.forEach(({ normal, constant }, i) => {
@@ -932,13 +943,15 @@ export class PropRenderer {
       this.planes[i * 4 + 2] = normal.z
       this.planes[i * 4 + 3] = constant + this.slack * 2
     })
+    this.planes[25] = -1
+    this.planes[27] = this.ceiling
   }
 
   /** 0: out of view, 1: partly in view, 2: all in view. */
   private inView(x: number, y: number, z: number, r: number) {
     const p = this.planes
     let whole = 2
-    for (let i = 0; i < 24; i += 4) {
+    for (let i = 0; i < 28; i += 4) {
       const d = p[i] * x + p[i + 1] * y + p[i + 2] * z + p[i + 3]
       if (d < -r) return 0
       if (d < r) whole = 1

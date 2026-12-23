@@ -8,6 +8,8 @@ export type MaterialKind = 'skip' | 'standard' | 'foliage' | 'cliff' | 'cliffLod
 export interface MaterialEntry {
   material: THREE.MeshStandardMaterial
   kind: MaterialKind
+  /** Not for what lies on a surface, nor for what light mostly gets through: the shadow pass only knows solid or not. */
+  castsShadow: boolean
   /** The generated shader reads vertex colours. */
   vertexColors: boolean
   /** Its textures repeat by how large the object is, so merging has to keep the size (static-merge.ts). */
@@ -119,8 +121,8 @@ const WHITE_ON_UV1 = (() => {
   return t
 })()
 
-/** Texture units every prop program needs besides its own maps: sun shadow map, environment map, three.js's DFG LUT. */
-const RESERVED_UNITS = 3
+/** Texture units every prop program needs besides its own maps: sun shadow map, environment map, environment volumes, three.js's DFG LUT. */
+const RESERVED_UNITS = 4
 
 // ---------------------------------------------------------------------------------------------------
 // GLSL shared by every generated program
@@ -1353,6 +1355,8 @@ function surfaceFunction(b: Builder) {
 /** What a created material holds on to besides itself: the textures it asked for, and its albedo map's copy. */
 interface MaterialHolds {
   textures: [key: string, linear: boolean][]
+  /** What puts a loaded texture to use, one for each of `textures`. */
+  uses: ((texture: THREE.Texture | null) => void)[]
   map: THREE.Texture | null
   released: boolean
 }
@@ -1405,6 +1409,22 @@ export class MaterialFactory {
     return entry
   }
 
+  /** The textures a material asked for. */
+  texturesOf(key: string) {
+    return this.holds.get(key)?.textures ?? []
+  }
+
+  /** Puts another copy of a texture (another size of it) to use everywhere the texture is. */
+  replaceTexture(key: string, linear: boolean, texture: THREE.Texture) {
+    for (const holds of this.holds.values()) {
+      holds.textures.forEach(([other, isLinear], i) => {
+        if (other === key && isLinear === linear) {
+          holds.uses[i](texture)
+        }
+      })
+    }
+  }
+
   /** Keys of the materials there are now. */
   keys() {
     return [...this.cache.keys()]
@@ -1433,14 +1453,19 @@ export class MaterialFactory {
     if (kind === 'skip') {
       return null
     }
-    const holds: MaterialHolds = { textures: [], map: null, released: false }
+    const holds: MaterialHolds = { textures: [], uses: [], map: null, released: false }
     this.holds.set(key, holds)
     const loads: Promise<unknown>[] = []
-    const load = (textureKey: string, linear: boolean) => {
+    const load = (textureKey: string, linear: boolean, use: (texture: THREE.Texture | null) => void) => {
       holds.textures.push([textureKey, linear])
-      const loading = this.loadTexture(textureKey, linear)
-      loads.push(loading)
-      return loading
+      holds.uses.push(use)
+      loads.push(
+        this.loadTexture(textureKey, linear).then((texture) => {
+          if (!holds.released) {
+            use(texture)
+          }
+        })
+      )
     }
     const family = familyOf(data, kind)
 
@@ -1499,6 +1524,8 @@ export class MaterialFactory {
           material.depthWrite = false
         }
     }
+    // Tunnels and halls often only have their inner side, and thin roofs only their outer one: both keep the sun out.
+    material.shadowSide = THREE.DoubleSide
 
     // The albedo map rides in three.js's own `map` slot, so shadow casting picks up its alpha cut-out.
     if (b.albedoProp) {
@@ -1507,16 +1534,17 @@ export class MaterialFactory {
       // Objects draw with the placeholder straight away; the texture swaps in once uploaded, into
       // the same program (same channel, map already present), so no recompile.
       material.map = channel === 1 ? WHITE_ON_UV1 : PLACEHOLDER.white
-      load(albedo.key, false).then((loaded) => {
-        if (holds.released) {
-          return
-        }
+      load(albedo.key, false, (loaded) => {
         if (!loaded) {
           // Nothing to show: grey stands out less than white, which layers on top would tint.
           material.map = channel === 1 ? material.map : PLACEHOLDER.grey
           return
         }
+        if (holds.map?.source === loaded.source) {
+          return
+        }
         const instance = shareTexture(loaded)
+        holds.map?.dispose()
         holds.map = instance
         instance.repeat.set(albedo.scale[0], albedo.scale[1])
         instance.offset.set(albedo.offset[0], albedo.offset[1])
@@ -1526,8 +1554,8 @@ export class MaterialFactory {
     }
     for (const slot of b.slots.values()) {
       const uniform = b.uniforms[`rt_${glslName(slot.prop)}`]
-      load(data.textures[slot.prop].key, slot.normal).then((loaded) => {
-        if (loaded && !holds.released) {
+      load(data.textures[slot.prop].key, slot.normal, (loaded) => {
+        if (loaded) {
           uniform.value = loaded
         }
       })
@@ -1589,7 +1617,8 @@ export class MaterialFactory {
     }
     // Settles after the ones above put the textures in place.
     const loaded = Promise.allSettled(loads).then(() => undefined)
-    return { material, kind, vertexColors: wind !== null || surface.includes('vRustColor'), tiled: isTiled, loaded }
+    const castsShadow = kind !== 'decal' && (kind !== 'transparent' || (!/glass|refraction/i.test(`${data.name} ${data.shader}`) && (data.colors._Color?.[3] ?? 1) > 0.9))
+    return { material, kind, castsShadow, vertexColors: wind !== null || surface.includes('vRustColor'), tiled: isTiled, loaded }
   }
 
   dispose() {

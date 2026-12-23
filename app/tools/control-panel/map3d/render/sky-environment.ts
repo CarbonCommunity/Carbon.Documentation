@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { FOG_VALUES, installAtmosphere } from './atmosphere'
+import { ambientLeft, isSunless, VolumeType } from './environment-volumes'
 import { BiomeGrading } from './grading'
 import { CLOUD_NOISE, drawNoise } from './noise-texture'
 import type { VolumetricInput } from './post-processing'
@@ -106,6 +107,7 @@ uniform vec3 sunColor;
 uniform float day;
 uniform float sunset;
 uniform float time;
+uniform float brightness;
 varying vec3 vDir;
 
 float hash12(vec2 p) {
@@ -152,7 +154,7 @@ void main() {
       sky += vec3(0.85, 0.9, 1.0) * smoothstep(0.32, 0.0, dist) * (star - 0.9965) * 300.0 * twinkle * night * smoothstep(0.0, 0.25, h);
     }
     float m = dot(d, moonDir);
-    sky += vec3(0.75, 0.8, 0.9) * (smoothstep(0.99990, 0.99994, m) * 1.4 + pow(max(m, 0.0), 120.0) * 0.08) * night;
+    sky += vec3(0.75, 0.8, 0.9) * (smoothstep(0.99990, 0.99994, m) * 1.4 + pow(max(m, 0.0), 120.0) * 0.012) * night;
   }
 
   // Clouds on a plane overhead, drifting with the wind.
@@ -168,10 +170,10 @@ void main() {
       vec3 ambient = mix(horizonColor, zenithColor, 0.35);
       vec3 shadowed = ambient * 0.9 + vec3(0.14) * day;
       vec3 sunlit = mix(vec3(1.0), sunColor, 0.5) * (0.4 + 0.5 * day) + ambient * 0.2;
-      vec3 cloud = mix(shadowed, sunlit, lit * day + 0.15 * night);
+      vec3 cloud = mix(shadowed, sunlit, lit * day + 0.004 * night);
       // Thin edges catch the sun.
       cloud += sunColor * pow(s, 10.0) * (1.0 - density) * 1.4 * day;
-      cloud = mix(cloud, ambient * 0.5 + vec3(0.02, 0.025, 0.04), night * 0.85);
+      cloud = mix(cloud, ambient * 0.5 + vec3(0.0008, 0.001, 0.0016), night * 0.85);
       cloudAlpha = density * 0.85 * smoothstep(0.02, 0.24, h);
       // Far-off clouds sink into the haze.
       cloud = mix(cloud, fogTint, haze * 0.55);
@@ -186,6 +188,7 @@ void main() {
   // Below the horizon: the haze colour (the terrain and ocean cover most of it anyway).
   sky = mix(sky, fogTint * 0.92, smoothstep(0.0, -0.06, h));
 
+  sky *= brightness;
   // Dither against banding in the smooth gradient.
   sky += (hash12(gl_FragCoord.xy + fract(time)) - 0.5) / 255.0;
   gl_FragColor = vec4(max(sky, 0.0), 1.0);
@@ -297,6 +300,7 @@ void main() {
         uniforms: {
           sunDir: { value: new THREE.Vector3(0, 1, 0) },
           moonDir: { value: new THREE.Vector3(0, 1, 0) },
+          brightness: { value: 1 },
           zenithColor: { value: new THREE.Color() },
           horizonColor: { value: new THREE.Color() },
           fogTint: { value: new THREE.Color() },
@@ -328,7 +332,8 @@ void main() {
     cam.far = 3000
     // Drawn only when something about it changed (see updateShadow), and otherwise kept.
     this.sun.shadow.autoUpdate = false
-    this.sun.shadow.bias = -0.0003
+    // A tenth of a metre towards the light. With depth reversed that is up: the other way, everything shades itself.
+    this.sun.shadow.bias = renderer.capabilities.reversedDepthBuffer ? 0.00003 : -0.00003
     this.apply()
   }
 
@@ -349,6 +354,42 @@ void main() {
   setFogAmount(amount: number) {
     this.fogAmount = Math.max(0, amount)
     this.applyFog()
+  }
+
+  private sunIntensity = 0
+  private skyIntensity = 0
+  private reflectionIntensity = 0
+  /** Of the camera: how far it is underground (no fog), out of the sun's reach, and what is left of the sky's light. */
+  private readonly inside = { depth: 0, dark: 0, ambient: 1 }
+  /** How far the camera is under water (m). */
+  private under = 0
+  private readonly murk = new THREE.Color()
+
+  private applyCamera() {
+    const { dark, ambient } = this.inside
+    this.sun.intensity = this.sunIntensity * (1 - dark) * Math.exp(-this.under * 0.04)
+    this.hemisphere.intensity = this.skyIntensity * ambient
+    this.scene.environmentIntensity = this.reflectionIntensity * ambient
+    this.sky.material.uniforms.brightness.value = 1 - dark
+  }
+
+  /** The volumes the camera is in, by their types: like in the game, fog, sun and sky fade away in there. */
+  setCamera(type: number, dt: number, under = 0) {
+    if (under !== this.under) {
+      this.under = under
+      this.applyCamera()
+      this.applyFog()
+    }
+    const { inside } = this
+    const move = (from: number, to: number, speed: number) => (from < to ? Math.min(to, from + speed * dt) : Math.max(to, from - speed * dt))
+    const depth = move(inside.depth, type & VolumeType.Underground ? 1 : 0, 0.5)
+    const dark = move(inside.dark, isSunless(type) ? 1 : 0, 1.5)
+    // Spatial volumes darken what is in them by themselves.
+    const ambient = move(inside.ambient, type & VolumeType.Spatial ? 1 : ambientLeft(type), 0.4)
+    if (depth !== inside.depth || dark !== inside.dark || ambient !== inside.ambient) {
+      Object.assign(inside, { depth, dark, ambient })
+      this.applyCamera()
+    }
   }
 
   /** Fog scale for the world: its size (distance haze) and sea level (where valley fog pools). */
@@ -379,18 +420,18 @@ void main() {
     const sunColor = new THREE.Color().setRGB(1, 0.62 + 0.346 * Math.min(1, elevation * 3), 0.38 + 0.556 * Math.min(1, elevation * 2.5))
     const moonColor = new THREE.Color(0.55, 0.65, 0.9)
     this.sun.color.copy(day > 0.02 ? sunColor : moonColor)
-    // Brighter than a real night: this is a map, it has to stay readable after dark.
-    this.sun.intensity = day > 0.02 ? 6.6 * day : 2.2 * THREE.MathUtils.smoothstep(this.moonDirection.y, -0.05, 0.2)
+    // Nights are close to black, as in the game: outlines against the stars, and lamps that stand out.
+    this.sunIntensity = day > 0.02 ? 6.6 * day : 0.1 * THREE.MathUtils.smoothstep(this.moonDirection.y, -0.05, 0.2)
 
     // Sky palette (linear): clear blue by day, warm band at sunset, deep blue at night.
     this.zenith
       .setRGB(0.105, 0.21, 0.47)
       .lerp(new THREE.Color(0.1, 0.16, 0.36), sunset)
-      .lerp(new THREE.Color(0.006, 0.01, 0.026), 1 - day)
+      .lerp(new THREE.Color(0.0006, 0.0009, 0.002), 1 - day)
     this.horizon
       .setRGB(0.52, 0.79, 1.08)
       .lerp(new THREE.Color(0.98, 0.6, 0.38), sunset)
-      .lerp(new THREE.Color(0.026, 0.036, 0.07), 1 - day)
+      .lerp(new THREE.Color(0.0016, 0.0022, 0.0042), 1 - day)
     u.zenithColor.value.copy(this.zenith)
     u.horizonColor.value.copy(this.horizon)
     u.sunColor.value.copy(sunColor)
@@ -402,18 +443,19 @@ void main() {
     // faces and metal pick up bounce light instead of going black. The hemisphere light (which
     // three.js divides by pi) only adds a little sky fill on top.
     const bounce = 0.35 + 0.65 * Math.min(1, elevation * 2.2)
-    this.hemisphere.color.copy(this.zenith).lerp(new THREE.Color(0.55, 0.74, 1), 0.5)
+    this.hemisphere.color.copy(this.zenith).lerp(new THREE.Color(0.55, 0.74, 1), 0.5 * day)
     this.groundScale = (0.25 + 0.4 * day) * bounce
     this.hemisphere.groundColor.copy(this.fogState.ground).multiplyScalar(this.groundScale)
-    this.hemisphere.intensity = 2.4 - 0.8 * day
-    this.scene.environmentIntensity = 1.3 - 0.55 * day
+    this.skyIntensity = 2.4 - 0.8 * day
+    this.reflectionIntensity = 1.3 - 0.55 * day
+    this.applyCamera()
 
     this.lighting.sunDirection.copy(day > 0.02 ? this.sunDirection : this.moonDirection)
-    this.lighting.sunColor.copy(this.sun.color).multiplyScalar(day > 0.02 ? 1 : 0.15)
+    this.lighting.sunColor.copy(this.sun.color).multiplyScalar(day > 0.02 ? 1 : 0.01)
     this.lighting.skyColor.copy(this.zenith)
 
     // Haze lit by the sun (or faintly by the moon).
-    const inscatter = day > 0.02 ? sunColor.clone().multiplyScalar(0.9 + 0.4 * sunset) : moonColor.clone().multiplyScalar(0.08)
+    const inscatter = day > 0.02 ? sunColor.clone().multiplyScalar(0.9 + 0.4 * sunset) : moonColor.clone().multiplyScalar(0.004)
     FOG_VALUES.sun.w = day > 0.02 ? 0.45 + 0.35 * sunset : 0.25
     FOG_VALUES.sunColor.x = inscatter.r
     FOG_VALUES.sunColor.y = inscatter.g
@@ -440,7 +482,7 @@ void main() {
     dome.horizon.value.copy(this.fog.color)
     dome.ground.value.copy(this.hemisphere.groundColor)
     dome.sunDir.value.copy(unityToThree(this.lighting.sunDirection, new THREE.Vector3()))
-    dome.sunGlow.value.copy(this.sun.color).multiplyScalar(day > 0.02 ? day : 0.1)
+    dome.sunGlow.value.copy(this.sun.color).multiplyScalar(day > 0.02 ? day : 0.005)
     this.lastBake = performance.now()
     this.envCamera.update(this.renderer, this.envScene)
     this.envTarget = this.pmrem.fromCubemap(this.envCube.texture, this.envTarget)
@@ -455,11 +497,22 @@ void main() {
     const fogColor = this.fog.color.copy(this.horizon).multiplyScalar(0.8).lerp(this.tmpColor.copy(this.horizon).multiply(f.tint).multiplyScalar(0.84), f.tintAmount)
     this.sky.material.uniforms.fogTint.value.copy(fogColor)
     this.lighting.horizonColor.copy(fogColor)
-    this.fog.density = this.baseDistanceFog * f.distance * this.fogAmount
+    const amount = this.fogAmount * (1 - this.inside.depth)
+    this.fog.density = this.baseDistanceFog * f.distance * amount
     FOG_VALUES.height.y = HEIGHT_FALLOFF
-    FOG_VALUES.height.z = BASE_HEIGHT_FOG * f.height * this.fogAmount
+    FOG_VALUES.height.z = BASE_HEIGHT_FOG * f.height * amount
     // Never fully opaque, so far-off landmarks stay readable on the map.
     FOG_VALUES.height.w = 0.12
+    const { under } = this
+    this.sky.visible = under === 0
+    this.scene.background = under > 0 ? fogColor : null
+    if (under > 0) {
+      // Murk, darker the deeper it gets.
+      fogColor.copy(this.murk.setRGB(0.03, 0.16, 0.2)).multiplyScalar(this.dayFactor * 0.98 * Math.exp(-under * 0.05) + 0.003)
+      this.fog.density = 0.05
+      FOG_VALUES.height.z = 0
+      FOG_VALUES.height.w = 0
+    }
   }
 
   private readonly tmpColor = new THREE.Color()
@@ -521,8 +574,9 @@ void main() {
     v.sunDirection.set(FOG_VALUES.sun.x, FOG_VALUES.sun.y, FOG_VALUES.sun.z)
     v.sunColor.copy(this.sun.color).multiplyScalar(this.sun.intensity)
     v.ambient.copy(this.fog.color)
-    v.distanceFactor = this.fogState.distance
-    v.heightFactor = this.fogState.height
+    const left = this.under > 0 ? 0 : 1 - this.inside.depth
+    v.distanceFactor = this.fogState.distance * left
+    v.heightFactor = this.fogState.height * left
     v.shadow = this.sun.castShadow ? this.sun.shadow : null
     return v
   }

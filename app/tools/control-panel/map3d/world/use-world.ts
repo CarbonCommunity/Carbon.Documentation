@@ -93,7 +93,7 @@ export function useWorld(connection: () => ServerConnection, permissions: () => 
   function applySky() {
     if (!scene.value || (settings.followServerTime && serverHour.value !== null)) return
     const { sun, moon } = skyAt(settings.hour)
-    scene.value.setTime(sun, moon)
+    scene.value.setTime(sun, moon, settings.hour)
   }
 
   async function followTime() {
@@ -102,7 +102,7 @@ export function useWorld(connection: () => ServerConnection, permissions: () => 
     const time = await data.time().catch(() => null)
     if (!time || data !== client.value || !settings.followServerTime) return
     serverHour.value = time.hour
-    scene.value?.setTime(time.sunDirection, time.moonDirection)
+    scene.value?.setTime(time.sunDirection, time.moonDirection, time.hour)
   }
 
   /** After a reconnect the map stays, unless it wasn't complete yet or the server now runs another one. */

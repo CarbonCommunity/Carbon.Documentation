@@ -79,7 +79,7 @@ vec4 shadeWater(vec3 at, float depth, vec3 waves, vec3 viewDir, float viewDistan
   vec3 through = texture2D(tBehind, bent).rgb;
   through /= max(1.0, max(through.r, max(through.g, through.b)) * (below ? 0.5 : 2.6));
 
-  float light = clamp(dot(skyColor, vec3(0.2126, 0.7152, 0.0722)) / 0.2, 0.02, 1.0);
+  float light = clamp(dot(skyColor, vec3(0.2126, 0.7152, 0.0722)) / 0.2, 0.002, 1.0);
   // Sunlight gathered by the ripples dances over the bottom.
   if (under < 6.0 && !below) {
     vec2 c = bottom.xz + sunDirection.xz * under;

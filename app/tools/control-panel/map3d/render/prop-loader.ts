@@ -9,6 +9,8 @@ import { createTexture, dropPixels, type GpuCaps, textureBytes } from '../../../
 import { type MaterialEntry, MaterialFactory, type TerrainSharedUniforms } from '../../../rust-files/render/material-factory'
 import type { PathResources } from './path-renderer'
 import { createLodState, indexLods, isStandIn, lodBand, type LodState, TIER_STANDIN, TIERS } from './prop-lod'
+import { EnvironmentVolumes, placeVolume } from './environment-volumes'
+import { LocalLights } from './local-lights'
 import { BURIED_RANGE, type Owner, type PendingContent, type Placement, type PropRenderer } from './prop-renderer'
 import type { ShaderWarmup } from './shader-warmup'
 import { mergedBytes, type MergeRequest, STATIC_CELL, staticCellKey } from '../../../rust-files/render/static-merge'
@@ -28,7 +30,7 @@ const COPIES = 96
 const CONCURRENCY_TIGHT = 2
 const TIGHT = 0.8
 /** Over the memory budget, the farthest content goes until this much of it is in use. */
-const TRIM_TO = 0.85
+const TRIM_TO = 0.8
 /** How far the reach shrinks at a time to get there. */
 const TRIM_STEP = 0.95
 /**
@@ -36,8 +38,8 @@ const TRIM_STEP = 0.95
  * about as much again, and everything else would have to go for it.
  */
 const TOO_BIG = 0.4
-/** Below this much of it, content farther away may load again... */
-const GROW_BELOW = 0.7
+/** Below this much of it, content farther away may load again. Above TRIM_TO, or it never would after a trim... */
+const GROW_BELOW = 0.87
 /**
  * ...after this long (ms), twice as long each time memory runs out around the same place (m), so the same
  * content doesn't keep coming and going.
@@ -45,6 +47,18 @@ const GROW_BELOW = 0.7
 const GROW_WAIT = 4000
 const GROW_WAIT_MAX = 120_000
 const SAME_PLACE = 60
+/** With this much of the budget in use, textures only seen from afar are kept smaller: they are most of it. */
+const SHARP_BELOW = 0.4
+/** Up to here (m) textures are full size, up to the second half that, beyond it a quarter, but never under the least (px). */
+const TEXTURE_NEAR = 90
+const TEXTURE_MIDDLE = 280
+const TEXTURE_LEAST = 256
+/** From this tier on content is coarse. Up to this far (m) it counts as nearer than it is when memory is short. */
+const COARSE_TIER = 2
+const COARSE_KEPT = 600
+const COARSE_WEIGHT = 0.25
+/** Textures changing size at a time. */
+const RESIZES = 6
 /** Placements stream in square cells this big (a multiple of the prop renderer's static cell). */
 const STREAM_CELL = 96
 /** Content starts loading a little before it would come into view... */
@@ -244,6 +258,14 @@ export class PropLoader implements PathResources {
   /** Size of each texture on the GPU, or about to be. */
   private readonly textureSizes = new Map<string, number>()
   private textureTotal = 0
+  /** What each loaded texture was read at (px), and how large it turned out: smaller means there is no more of it. */
+  private readonly textureLevels = new Map<string, { asked: number; size: number }>()
+  /** How far away materials are, as of the last plan. Roads and grass hold theirs at any distance. */
+  private materialDistance = new Map<string, number>()
+  private readonly heldMaterials = new Map<string, number>()
+  private resizing = 0
+  /** How far away the material being made is. */
+  private makingAt = 0
   private reach = 1
   /** Where the camera was when memory last ran out. */
   private readonly trimCamera = new THREE.Vector3(Infinity, 0, 0)
@@ -278,6 +300,9 @@ export class PropLoader implements PathResources {
   /** A level scene's colliders, already in world space. */
   private levelColliders: ColliderData[] = []
   private solids: Solid[] = []
+  /** Where less of the sky's light comes in, of all prefabs read so far. */
+  readonly volumes = new EnvironmentVolumes()
+  readonly lights = new LocalLights()
   stats = { loaded: 0, unloaded: 0, materials: 0, textures: 0, meshes: 0 }
 
   constructor(
@@ -319,7 +344,8 @@ export class PropLoader implements PathResources {
     this.textureRefs.set(cacheKey, (this.textureRefs.get(cacheKey) ?? 0) + 1)
     let pending = this.textures.get(cacheKey)
     if (!pending) {
-      pending = this.readTexture(key)
+      const asked = this.used > this.memoryBudget * SHARP_BELOW ? this.sizeAt(this.makingAt) : this.textureSize
+      pending = this.readTexture(key, asked)
         .then((data) => {
           // Released again while it was being read: nobody is waiting for it.
           const texture = data && !this.cancelled && this.textureRefs.has(cacheKey) ? createTexture(data, this.caps, { linear }) : null
@@ -335,6 +361,9 @@ export class PropLoader implements PathResources {
             if (!this.cancelled) {
               this.renderer.initTexture(texture)
               dropPixels(texture)
+              if (this.textureRefs.has(cacheKey)) {
+                this.textureLevels.set(cacheKey, { asked, size: Math.max(data!.width, data!.height) })
+              }
             }
             return texture
           })
@@ -345,9 +374,105 @@ export class PropLoader implements PathResources {
     return pending
   }
 
+  /** How large a texture has to be at a distance. */
+  private sizeAt(distance: number) {
+    const part = distance < TEXTURE_NEAR ? 1 : distance < TEXTURE_MIDDLE ? 2 : 4
+    return Math.max(Math.min(TEXTURE_LEAST, this.textureSize), this.textureSize / part)
+  }
+
+  /** Reads textures again at the size their distance asks for: nearest first while there is room, else those that are too large. */
+  private resizeTextures() {
+    if (this.used < this.memoryBudget * SHARP_BELOW && ![...this.textureLevels.values()].some((x) => x.asked < this.textureSize)) {
+      return
+    }
+    const distances = new Map<string, { key: string; linear: boolean; distance: number }>()
+    for (const material of this.materials.keys()) {
+      const distance = this.heldMaterials.has(material) ? 0 : (this.materialDistance.get(material) ?? Infinity)
+      for (const [key, linear] of this.materials.texturesOf(material)) {
+        const id = `${key}|${linear ? 'l' : 's'}`
+        const known = distances.get(id)
+        if (!known || known.distance > distance) {
+          distances.set(id, { key, linear, distance })
+        }
+      }
+    }
+    const isRoomy = this.used < this.memoryBudget * GROW_BELOW
+    const isSpare = this.used < this.memoryBudget * SHARP_BELOW
+    const jobs: { id: string; key: string; linear: boolean; size: number; order: number }[] = []
+    for (const [id, { key, linear, distance }] of distances) {
+      const level = this.textureLevels.get(id)
+      // What nothing in the scene uses is on its way in or out.
+      if (!level || distance === Infinity) {
+        continue
+      }
+      const size = isSpare ? this.textureSize : this.sizeAt(distance)
+      if (size > level.asked && level.size >= level.asked && isRoomy) {
+        jobs.push({ id, key, linear, size, order: distance })
+      } else if (level.size > size && !isSpare) {
+        // A little farther than where it would grow, so it doesn't go back and forth.
+        if (level.size > this.sizeAt(distance * 0.8)) {
+          jobs.push({ id, key, linear, size, order: 1e5 - distance })
+        }
+      }
+    }
+    jobs.sort((a, b) => a.order - b.order)
+    for (const job of jobs) {
+      if (this.resizing >= RESIZES) {
+        break
+      }
+      this.resizing++
+      this.resizeTexture(job.id, job.key, job.linear, job.size)
+        .catch(() => {})
+        .finally(() => {
+          this.resizing--
+          // The next plan looks for more.
+          this.planDirty = true
+        })
+    }
+  }
+
+  private async resizeTexture(cacheKey: string, key: string, linear: boolean, size: number) {
+    const before = this.textures.get(cacheKey)
+    const level = this.textureLevels.get(cacheKey)
+    if (!before || !level) {
+      return
+    }
+    // Out of the list meanwhile, so it isn't picked twice.
+    this.textureLevels.delete(cacheKey)
+    const isCurrent = () => !this.cancelled && this.textures.get(cacheKey) === before
+    const old = await before
+    const data = await this.client.texture(key, size).catch(() => null)
+    const texture = data && isCurrent() ? createTexture(data, this.caps, { linear }) : null
+    if (!texture || !old) {
+      if (isCurrent()) {
+        this.textureLevels.set(cacheKey, { asked: size, size: level.size > size ? size : level.size })
+      }
+      return
+    }
+    await this.budget.schedule(WorkPriority.Texture, () => {
+      if (!isCurrent()) {
+        return
+      }
+      const bytes = textureBytes(texture)
+      this.renderer.initTexture(texture)
+      dropPixels(texture)
+      this.textures.set(cacheKey, Promise.resolve(texture))
+      this.setTextureSize(cacheKey, bytes)
+      this.textureLevels.set(cacheKey, { asked: size, size: Math.max(data!.width, data!.height) })
+      this.materials.replaceTexture(key, linear, texture)
+      // A material made in this same frame may still be about to take the old one.
+      setTimeout(() => {
+        if (!this.cancelled) {
+          this.materials.replaceTexture(key, linear, texture)
+        }
+        old.dispose()
+      })
+    })
+  }
+
   /** At the size asked for, or else at whatever size can be read: without it, everything that shares it stays blank. */
-  private async readTexture(key: string) {
-    for (const size of new Set([this.textureSize, 512, 256, 2048])) {
+  private async readTexture(key: string, asked: number) {
+    for (const size of new Set([asked, 512, 256, 2048])) {
       const data = await this.read(() => this.client.texture(key, size)).catch(() => null)
       if (data || this.cancelled) {
         return data
@@ -382,6 +507,7 @@ export class PropLoader implements PathResources {
     this.setTextureSize(cacheKey, 0)
     const pending = this.textures.get(cacheKey)
     this.textures.delete(cacheKey)
+    this.textureLevels.delete(cacheKey)
     pending?.then((t) => t?.dispose())
   }
 
@@ -472,14 +598,17 @@ export class PropLoader implements PathResources {
     }
   }
 
-  private async acquireMaterials(keys: string[]) {
+  private async acquireMaterials(keys: string[], distance = 0) {
     for (const key of keys) {
       this.materialRefs.set(key, (this.materialRefs.get(key) ?? 0) + 1)
       this.unusedMaterials.delete(key)
     }
     const list = await Promise.all(keys.map((k) => this.material(k)))
     // Building a material (its generated shader code) is main-thread work: within the frame budget.
-    return this.budget.schedule(WorkPriority.Geometry, () => new Map<string, MaterialEntry | null>(keys.map((k, i) => [k, this.cancelled ? null : this.materials.get(k, list[i])])))
+    return this.budget.schedule(WorkPriority.Geometry, () => {
+      this.makingAt = distance
+      return new Map<string, MaterialEntry | null>(keys.map((k, i) => [k, this.cancelled ? null : this.materials.get(k, list[i])]))
+    })
   }
 
   private releaseMaterials(keys: string[]) {
@@ -526,12 +655,23 @@ export class PropLoader implements PathResources {
   }
 
   async holdMaterials(keys: string[]) {
+    for (const key of keys) {
+      this.heldMaterials.set(key, (this.heldMaterials.get(key) ?? 0) + 1)
+    }
     const materials = await this.acquireMaterials(keys)
     this.updateStats()
     return materials
   }
 
   dropMaterials(keys: string[]) {
+    for (const key of keys) {
+      const held = (this.heldMaterials.get(key) ?? 1) - 1
+      if (held > 0) {
+        this.heldMaterials.set(key, held)
+      } else {
+        this.heldMaterials.delete(key)
+      }
+    }
     if (!this.cancelled) {
       this.releaseMaterials(keys)
     }
@@ -721,6 +861,8 @@ export class PropLoader implements PathResources {
       }
       const gone = new Set(old)
       this.solids = this.solids.filter((x) => !gone.has(x.seed))
+      this.lights.removeOf(gone)
+      this.volumes.removeOf(gone)
     }
     if (group.missing || seeds.length === 0) {
       drop()
@@ -828,7 +970,7 @@ export class PropLoader implements PathResources {
       group.isSettled = true
       group.instanced = count >= (template.items.length > BIG_PREFAB ? BIG_THRESHOLD : INSTANCE_THRESHOLD)
     }
-    const sub = (items: RenderItem[]): TemplateData => ({ name: template.name, items, refs: [], colliders: [] })
+    const sub = (items: RenderItem[]): TemplateData => ({ name: template.name, items, refs: [], colliders: [], volumes: [], lights: [] })
     let home = 0
     const add = (tier: number, items: TemplateData, placements: Placement[], maxScale: number, lod: LodState) => {
       const chunk = this.createChunk(group, home)
@@ -850,6 +992,17 @@ export class PropLoader implements PathResources {
       home = seed.home
       if (seed.isDropped) {
         continue
+      }
+      for (const placement of template.volumes.length + template.lights.length > 0 ? seed.placements : []) {
+        for (const light of template.lights) {
+          this.lights.add(light, placement.matrix, seed)
+        }
+        for (const volume of template.volumes) {
+          const placed = placeVolume(volume, placement.matrix)
+          if (placed) {
+            this.volumes.add(placed, seed)
+          }
+        }
       }
       if (template.colliders.length > 0) {
         this.solids.push({ seed, template, placements: seed.placements, min: seed.min, max: seed.max, extent: extent * Math.max(1, seed.maxScale) })
@@ -1010,7 +1163,12 @@ export class PropLoader implements PathResources {
 
   /** What the reach is held against: one more copy of a prefab that is loaded anyway costs next to nothing. */
   private cost(chunk: Chunk, camera: THREE.Vector3) {
-    return chunk.group.instanced ? chunk.group.nearest[chunk.tier] : this.farness(chunk, camera)
+    if (chunk.group.instanced) {
+      return chunk.group.nearest[chunk.tier]
+    }
+    // The coarse level of a monument nearby is light, and the first thing anyone misses: it goes last.
+    const isMissed = chunk.tier >= COARSE_TIER && this.distanceTo(chunk, camera) < COARSE_KEPT
+    return this.farness(chunk, camera) * (isMissed ? COARSE_WEIGHT : 1)
   }
 
   private inRange(chunk: Chunk, camera: THREE.Vector3) {
@@ -1083,6 +1241,18 @@ export class PropLoader implements PathResources {
     }
     this.unloadFar(camera)
     this.disposeUnusedMaterials()
+    const distances = new Map<string, number>()
+    for (const chunk of this.loaded.slice()) {
+      const distance = this.distanceTo(chunk, camera)
+      for (const key of chunk.materialKeys) {
+        if (distance < (distances.get(key) ?? Infinity)) {
+          distances.set(key, distance)
+        }
+      }
+      if (++n % PLAN_BATCH === 0) yield
+    }
+    this.materialDistance = distances
+    this.resizeTextures()
     this.trim(camera, now)
 
     // In steps of PLAN_STEP metres rather than sorted: there can be tens of thousands.
@@ -1304,7 +1474,7 @@ export class PropLoader implements PathResources {
       group.busy = true
       try {
         const template = await this.prefab(group.path!)
-        if (!template || template.items.length === 0) {
+        if (!template || template.items.length + template.colliders.length + template.volumes.length + template.lights.length === 0) {
           group.missing = true
           if (!template) {
             this.progress.missing++
@@ -1352,7 +1522,7 @@ export class PropLoader implements PathResources {
       }
       let materials: Map<string, MaterialEntry | null>
       try {
-        materials = await this.acquireMaterials(materialKeys)
+        materials = await this.acquireMaterials(materialKeys, this.distanceTo(chunk, this.camera))
       } catch (ex) {
         this.releaseMeshes(meshKeys)
         throw ex
@@ -1368,7 +1538,7 @@ export class PropLoader implements PathResources {
     } else {
       // Merged content: decoded and baked in the merge worker by mesh key, so its meshes never
       // pass through the render thread; only the finished buffers come back.
-      const materials = await this.acquireMaterials(materialKeys)
+      const materials = await this.acquireMaterials(materialKeys, this.distanceTo(chunk, this.camera))
       if (this.cancelled || !this.inRange(chunk, this.camera)) {
         this.releaseMaterials(materialKeys)
         this.learned(group, learning)
@@ -1481,6 +1651,8 @@ export class PropLoader implements PathResources {
     this.queue = []
     this.copies = []
     this.solids = []
+    this.volumes.clear()
+    this.lights.clear()
     this.materials.dispose()
     for (const pending of this.textures.values()) {
       pending.then((t) => t?.dispose())
@@ -1488,6 +1660,8 @@ export class PropLoader implements PathResources {
     this.textures.clear()
     this.textureRefs.clear()
     this.textureSizes.clear()
+    this.textureLevels.clear()
+    this.heldMaterials.clear()
     this.textureTotal = 0
     this.meshes.clear()
     this.meshRefs.clear()
