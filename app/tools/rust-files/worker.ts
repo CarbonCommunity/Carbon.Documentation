@@ -171,6 +171,11 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
       }
       return { result: sound, transfer }
     }
+    case 'font': {
+      const font = await library.font(message.path)
+      if (font?.file) transfer.push(font.file.buffer as ArrayBuffer)
+      return { result: font, transfer }
+    }
     case 'prefabFacts':
       return { result: await library.prefabFacts(message.path), transfer }
     case 'merge': {

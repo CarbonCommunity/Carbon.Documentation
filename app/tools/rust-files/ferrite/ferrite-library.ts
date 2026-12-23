@@ -1,5 +1,6 @@
 import type { AssetFile, AssetObject, AssetSource, ResolvedAsset } from '../asset-source'
 import { type Catalog, emptyCatalog, isInterfacePath, isSkinPath, type Sound, sortCatalog } from '../catalog'
+import { type FontData, isTextMeshFont, readTextMeshFont } from '../font'
 import { AssetLibrary, type FoundTexture, type LibraryInfo } from '../library'
 import { type AssetKey, assetKey } from '../unity/asset-database'
 import type { ClipData } from '../unity/clip'
@@ -22,6 +23,7 @@ const CLASS_TEXTURE = 28
 const CLASS_MESH = 43
 const CLASS_ANIMATIONCLIP = 74
 const CLASS_AUDIOCLIP = 83
+const CLASS_MONOBEHAVIOUR = 114
 const CLASS_OTHER = 0
 const MATERIAL_ID = 2100000n
 /** The ids Unity gives a file's texture: a plain one, and an array of them. */
@@ -30,6 +32,8 @@ const PLAYED: [Kind, number][] = [
   [Kind.Clip, CLASS_ANIMATIONCLIP],
   [Kind.Sound, CLASS_AUDIOCLIP],
 ]
+/** The GUID of the script TMP_FontAsset, which is the same in every project. */
+const TEXTMESH_FONT = '71c1514a6bd24e1e882cebbe1904ce04'
 const ITEM_SUFFIX = '.item.prefab'
 const LEVEL_FOLDER = 'assets/scenes/release/'
 const PROCEDURAL_SCENE = `${LEVEL_FOLDER}procedural map.unity`
@@ -192,6 +196,7 @@ export class FerriteLibrary extends AssetLibrary {
     const others = new Set<string>()
     const known = new Set<string>()
     const animated = new Set<string>()
+    const assets = new Map<string, number>()
     const add = (list: string[], path: string) => {
       list.push(path)
       known.add(path)
@@ -213,14 +218,21 @@ export class FerriteLibrary extends AssetLibrary {
           animated.add(path)
           known.add(path)
           return
-        case Kind.Scene:
         case Kind.Data:
+          if (path.endsWith('.asset')) assets.set(path, entry)
+          others.add(path)
+          return
+        case Kind.Scene:
         case Kind.Text:
         case Kind.Video:
           others.add(path)
       }
     })
     paths.animation = [...animated]
+    // A font is an asset with a picture of its letters.
+    const drawn = paths.texture.filter((x) => assets.has(x))
+    const fonts = await Promise.all(drawn.map((x) => this.textMeshFont(assets.get(x)!)))
+    paths.font = drawn.filter((_, i) => fonts[i])
     paths.other = [...others].filter((x) => !known.has(x))
     return sortCatalog(catalog)
   }
@@ -253,6 +265,25 @@ export class FerriteLibrary extends AssetLibrary {
   async sound(path: string): Promise<Sound | null> {
     const entry = await this.drawnAt(path, Kind.Sound)
     return entry >= 0 ? decodeSound(await this.pack.read(entry)) : null
+  }
+
+  /** The fields of a TextMesh Pro font in this asset. */
+  private async textMeshFont(entry: number): Promise<any> {
+    const file = new CookedFile(this.pack.guidOf(entry), await this.pack.read(entry))
+    for (const info of file.objectsOfClass(CLASS_MONOBEHAVIOUR)) {
+      if (file.scriptOf(info) === TEXTMESH_FONT) {
+        const data = await file.read(info)
+        return isTextMeshFont(data) ? data : null
+      }
+    }
+    return null
+  }
+
+  async font(path: string): Promise<FontData | null> {
+    const picture = await this.drawnAt(path, Kind.GpuTexture)
+    const entry = picture < 0 ? undefined : this.pack.entriesOf(this.pack.guidOf(picture)).find((x) => this.pack.kindOf(x) === Kind.Data)
+    const data = entry === undefined ? null : await this.textMeshFont(entry)
+    return data && readTextMeshFont(data)
   }
 
   async soundOf(key: AssetKey): Promise<Sound | null> {

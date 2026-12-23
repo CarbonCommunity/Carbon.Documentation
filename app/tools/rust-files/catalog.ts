@@ -1,10 +1,10 @@
 import type { PixelFormat } from './unity/texture'
 
 /** What an asset is to someone looking for one. A skin is the icon of a workshop skin. */
-export type AssetKind = 'prefab' | 'model' | 'texture' | 'sprite' | 'material' | 'sound' | 'animation' | 'skin' | 'other'
+export type AssetKind = 'prefab' | 'model' | 'texture' | 'sprite' | 'material' | 'sound' | 'animation' | 'font' | 'skin' | 'other'
 
 export interface Catalog {
-  /** Lower-case paths, sorted. What is two things, like a sprite's texture or a model with clips, is in both lists. */
+  /** Lower-case paths, sorted. What is two things, like a sprite's texture, a model with clips or a font's picture, is in both lists. */
   paths: Record<AssetKind, string[]>
   /** Unity's files say which pictures are sprites. Ferrite makes one of any picture, so there it goes by the path. */
   hasSpriteMarks: boolean
@@ -49,7 +49,7 @@ export const isSkinPath = (path: string) => path.startsWith('assets/skins/')
 export const isInterfacePath = (path: string) => PICTURE.test(path) && INTERFACE.test(path)
 
 export function emptyCatalog(hasSpriteMarks: boolean): Catalog {
-  return { paths: { prefab: [], model: [], texture: [], sprite: [], material: [], sound: [], animation: [], skin: [], other: [] }, hasSpriteMarks }
+  return { paths: { prefab: [], model: [], texture: [], sprite: [], material: [], sound: [], animation: [], font: [], skin: [], other: [] }, hasSpriteMarks }
 }
 
 export function sortCatalog(catalog: Catalog) {

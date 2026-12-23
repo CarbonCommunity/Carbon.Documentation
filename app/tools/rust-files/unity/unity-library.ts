@@ -8,6 +8,7 @@ import type { SerializedFile } from './serialized-file'
 import type { ByteSource } from './source'
 import { cutTexture, decodeTexture, type TextureData } from './texture'
 import { type Catalog, emptyCatalog, isSkinPath, type Sound, sortCatalog } from '../catalog'
+import { type FontData, isTextMeshFont, readFont, readTextMeshFont } from '../font'
 import { AssetLibrary, type FoundTexture, type LibraryInfo } from '../library'
 import { decodeBank } from '../sound/fsb'
 import { vorbisSetups } from '../sound/vorbis-setups'
@@ -17,11 +18,14 @@ const CLASS_MATERIAL = 21
 const CLASS_TEXTURE = 28
 const CLASS_ANIMATIONCLIP = 74
 const CLASS_AUDIOCLIP = 83
+const CLASS_MONOBEHAVIOUR = 114
+const CLASS_FONT = 128
 const CLASS_ASSETBUNDLE = 142
 const CLASS_SPRITE = 213
 const CONTENT = 'shared/content.bundle'
 const ITEMS = 'shared/items.preload.bundle'
 const SOUNDS = 'shared/audio.bundle'
+const FONT_FILE = /\.(ttf|otf)$/
 const PROCEDURAL_SCENE = 'BuildPlayer-Procedural Map'
 
 /** The Bundles folder of the Unity client. */
@@ -178,8 +182,14 @@ export class UnityLibrary extends AssetLibrary {
         classes.add((await this.db.resolveKey(key))?.info.classID ?? 0)
       }
       if (classes.has(CLASS_ANIMATIONCLIP)) paths.animation.push(path)
+      // A font file also leads to an empty picture, for the letters the game draws as it needs them.
+      if (classes.has(CLASS_FONT) && FONT_FILE.test(path)) {
+        paths.font.push(path)
+        continue
+      }
       if (path.endsWith('.prefab')) prefabs.add(path)
       else if (classes.has(CLASS_TEXTURE)) {
+        if (path.endsWith('.asset') && classes.has(CLASS_MONOBEHAVIOUR) && (await this.textMeshFont(keys))) paths.font.push(path)
         // The other pictures of a skin are packed in a way browsers can't undo.
         if (isSkinPath(path)) {
           if (classes.has(CLASS_SPRITE)) paths.skin.push(path)
@@ -238,6 +248,28 @@ export class UnityLibrary extends AssetLibrary {
 
   async sound(path: string): Promise<Sound | null> {
     return this.decodeSound(await this.objectAt((await this.container(SOUNDS)).get(path.toLowerCase()), CLASS_AUDIOCLIP))
+  }
+
+  /** The fields of a TextMesh Pro font among these objects. */
+  private async textMeshFont(keys: AssetKey[]): Promise<any> {
+    for (const key of keys) {
+      const found = await this.db.resolveKey(key)
+      if (found?.info.classID === CLASS_MONOBEHAVIOUR && (await this.db.scriptName(found.file, found.info)).endsWith('TMP_FontAsset')) {
+        const data = await found.file.read(found.info)
+        return isTextMeshFont(data) ? data : null
+      }
+    }
+    return null
+  }
+
+  async font(path: string): Promise<FontData | null> {
+    const keys = (await this.paths()).get(path.toLowerCase()) ?? []
+    const font = await this.objectAt(keys, CLASS_FONT)
+    if (font) {
+      return readFont(await font.file.read(font.info))
+    }
+    const data = await this.textMeshFont(keys)
+    return data && readTextMeshFont(data)
   }
 
   async soundOf(key: AssetKey): Promise<Sound | null> {

@@ -25,7 +25,7 @@ const kinds = SECTIONS.slice(1, -1)
   <div class="welcome">
     <div class="text">
       <h1>Asset Explorer</h1>
-      <p class="lead">Look through everything in Rust’s files: prefabs and models in 3D, textures, sounds, and the sprites your interfaces can use, each with a path to copy into your plugin.</p>
+      <p class="lead">Look through everything in Rust’s files: prefabs and models in 3D, textures, sounds, fonts, and the sprites your interfaces can use, each with a path to copy into your plugin.</p>
 
       <div v-if="isBusy" class="busy" role="status">
         <div class="bar"><i :style="{ transform: `scaleX(${progress.part})` }" /></div>

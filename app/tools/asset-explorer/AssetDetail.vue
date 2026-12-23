@@ -5,11 +5,12 @@ import type { Catalog, PrefabFacts } from '../rust-files/catalog'
 import type { AssetClient } from '../rust-files/client'
 import { prefabId } from '../server/protocol'
 import { linkTo } from './address'
+import FontStage from './FontStage.vue'
 import { folderOf, nameOf, type Section, titleOf } from './kinds'
 import { codeTab, look } from './look'
 import ModelStage from './ModelStage.vue'
 import PictureStage from './PictureStage.vue'
-import { materialSnippets, prefabSnippets, type Snippet, spriteSnippets, textureSnippets } from './snippets'
+import { fontNameOf, fontSnippets, materialSnippets, prefabSnippets, type Snippet, spriteSnippets, textureSnippets } from './snippets'
 import SoundStage from './SoundStage.vue'
 import type { Thumbnails } from './thumbnails'
 import { useCopy } from './use-copy'
@@ -42,6 +43,7 @@ const snippets = computed<Snippet[]>(() => {
   if (isSprite.value) return spriteSnippets(props.path, { color: look.color, isSliced: look.isSliced && isSliceable.value })
   if (props.section === 'texture') return textureSnippets(props.path)
   if (props.section === 'material') return materialSnippets(props.path)
+  if (props.section === 'font') return fontSnippets(props.path)
   return prefab.value ? prefabSnippets(props.path, prefab.value) : []
 })
 const snippet = computed(() => snippets.value.find((x) => x.name === codeTab.value) ?? snippets.value[0])
@@ -49,7 +51,7 @@ const snippet = computed(() => snippets.value.find((x) => x.name === codeTab.val
 const kindName = computed(() => {
   if (prefab.value?.entity) return 'Entity'
   if (prefab.value?.isEffect) return 'Effect'
-  return { cui: 'Sprite', prefab: 'Prefab', model: 'Model', texture: isSprite.value ? 'Texture and sprite' : 'Texture', sprite: 'Sprite', material: 'Material', sound: 'Sound', animation: 'Animation', skin: 'Skin icon', other: 'File' }[props.section]
+  return { cui: 'Sprite', prefab: 'Prefab', model: 'Model', texture: isSprite.value ? 'Texture and sprite' : 'Texture', sprite: 'Sprite', material: 'Material', sound: 'Sound', animation: 'Animation', font: 'Font', skin: 'Skin icon', other: 'File' }[props.section]
 })
 
 /** What someone should know before they use the path. */
@@ -58,6 +60,10 @@ const note = computed(() => {
     return props.catalog.hasSpriteMarks
       ? 'The path has to be in the game of every player. A wrong one can throw them out of the server.'
       : 'Ferrite makes a sprite of any picture. The normal client doesn’t, and a path it can’t show can throw a player out of the server.'
+  }
+  if (props.section === 'font') {
+    if (!fontNameOf(props.path)) return 'Interfaces can’t use this one: they only take the font files in assets/content/ui/fonts.'
+    return 'An interface takes the name of the font file, without the folders before it. That is what the code has.'
   }
   if (props.section === 'texture') return 'This one isn’t a sprite: it works in a raw image, not in a normal one.'
   if (prefab.value && !prefab.value.entity && !prefab.value.isEffect) return 'This is neither an entity nor an effect, so a server can’t spawn it for players by itself.'
@@ -99,6 +105,7 @@ onBeforeUnmount(() => {
     <template v-if="isKnown">
       <PictureStage v-if="isPicture" :path="path" :client="client" :is-sprite="isSprite" @facts="facts = $event" @sliceable="isSliceable = true" />
       <ModelStage v-else-if="isModel" :path="path" :section="section" :catalog="catalog" :client="client" :thumbnails="thumbnails" :is-effect="!!prefab?.isEffect" @facts="facts = $event" />
+      <FontStage v-else-if="section === 'font'" :path="path" :client="client" @facts="facts = $event" />
       <SoundStage v-else-if="section === 'sound'" :path="path" @facts="facts = $event" />
     </template>
 

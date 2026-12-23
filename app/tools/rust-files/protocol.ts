@@ -1,6 +1,7 @@
 import type { AnimationInfo } from './animations'
 import type { Catalog, Picture, PrefabFacts, Sound } from './catalog'
 import type { EffectData } from './effect'
+import type { FontData } from './font'
 import type { FigureData, FigureRequest } from './figure'
 import type { LibraryInfo, ProceduralAssets, TerrainTextureSet } from './library'
 import type { ClipData } from './unity/clip'
@@ -37,6 +38,7 @@ export type AssetRequest =
   | { type: 'picture'; path: string; maxSize: number }
   | { type: 'materialKey'; path: string }
   | { type: 'sound'; path: string }
+  | { type: 'font'; path: string }
   | { type: 'prefabFacts'; path: string }
   | { type: 'effect'; path: string }
   | { type: 'animations'; path: string }
@@ -59,6 +61,7 @@ export interface AssetResults {
   picture: Picture | null
   materialKey: string | null
   sound: Sound | null
+  font: FontData | null
   prefabFacts: PrefabFacts | null
   effect: EffectData | null
   animations: AnimationInfo[]

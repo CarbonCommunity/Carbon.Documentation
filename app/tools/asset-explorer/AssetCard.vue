@@ -93,6 +93,10 @@ img {
   object-fit: cover;
 }
 
+.picture.font {
+  background: #1f1d1b;
+}
+
 .stand-in {
   color: rgb(255 255 255 / 0.2);
 }

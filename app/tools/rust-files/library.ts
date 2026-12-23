@@ -3,6 +3,7 @@ import { type AnimationInfo, fitClip, movesAny, pathsOfRig, pointsAlike, readAni
 import type { Catalog, Picture, PrefabFacts, Sound } from './catalog'
 import { type AssetKey, assetKey } from './unity/asset-database'
 import { type EffectData, readEffect } from './effect'
+import type { FontData } from './font'
 import type { ClipData } from './unity/clip'
 import type { MaterialData } from './unity/material'
 import type { MeshData } from './unity/mesh'
@@ -105,6 +106,7 @@ export abstract class AssetLibrary {
   abstract catalog(): Promise<Catalog>
   abstract materialKey(path: string): Promise<AssetKey | null>
   abstract sound(path: string): Promise<Sound | null>
+  abstract font(path: string): Promise<FontData | null>
   protected abstract findTexture(path: string, maxSize: number): Promise<FoundTexture | null>
   protected abstract levelFile(name: string): Promise<AssetFile | null>
   /** The prefab a GameObjectRef leads to. `from` is the prefab that has it. */
