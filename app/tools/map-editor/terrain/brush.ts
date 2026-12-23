@@ -151,7 +151,7 @@ export class SculptStroke {
           next[i] = height + (sum / count - height) * Math.min(1, push * 1.6) * weight
         } else {
           // Steep ground slides down until it lies at an angle it can keep.
-          const keep = spacing * 0.7
+          const keep = spacing * 0.35
           let move = 0
           for (const [dx, dz] of AROUND) {
             const difference = heights.get(clamp(cx + dx, res), clamp(cz + dz, res)) - height

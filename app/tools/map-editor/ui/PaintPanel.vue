@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Eraser, PaintBucket, Wand2 } from '@lucide/vue'
+import { Eraser, PaintBucket } from '@lucide/vue'
 import { computed, inject, reactive } from 'vue'
 import { editorKey } from '../editor'
 import { BIOMES, GROUNDS, TOPOLOGIES } from '../model/layers'
@@ -82,7 +82,7 @@ function runRules() {
       <label class="check"><input v-model="auto.ground" type="checkbox" /> Ground</label>
       <label class="check"><input v-model="auto.topology" type="checkbox" /> Beaches, forests, cliffs and the like</label>
       <label class="check"><input v-model="auto.tiers" type="checkbox" /> Tiers from south to north</label>
-      <button type="button" class="button small" :disabled="!auto.ground && !auto.topology && !auto.tiers" @click="runRules"><Wand2 :size="15" /> Paint the map</button>
+      <button type="button" class="button small" :disabled="!auto.ground && !auto.topology && !auto.tiers" @click="runRules">Paint the map</button>
     </section>
   </div>
 </template>

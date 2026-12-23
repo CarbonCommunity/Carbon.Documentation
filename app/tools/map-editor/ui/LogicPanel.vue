@@ -196,15 +196,17 @@ h4 {
   justify-content: space-between;
   gap: 10px;
   padding: 3px 7px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg-sunken);
+  border-radius: 2px;
+  background: var(--well);
   text-align: left;
 }
 
-.sockets button:not(:disabled):hover,
+.sockets button:not(:disabled):hover {
+  background: var(--fill);
+}
+
 .sockets button[aria-pressed='true'] {
-  border-color: var(--ember);
+  background: var(--fill-on);
 }
 
 .sockets small {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FileUp, FolderOpen, History, Sparkles, Trash2 } from '@lucide/vue'
+import { FileUp, FolderOpen, History, Trash2 } from '@lucide/vue'
 import { onMounted, reactive, ref, useTemplateRef } from 'vue'
 import FolderPicker from '../../rust-files/FolderPicker.vue'
 import type { RustFiles } from '../../rust-files/use-rust-files'
@@ -51,9 +51,10 @@ const when = (time: number) => new Date(time).toLocaleString('en-GB', { day: 'nu
       <div class="columns" :inert="!!busy">
         <section>
           <h2>New map</h2>
-          <div class="shapes" role="group" aria-label="Shape of the land">
-            <button v-for="x in SHAPES" :key="x.id" type="button" :aria-pressed="options.shape === x.id" @click="options.shape = x.id"><strong>{{ x.name }}</strong><span>{{ x.about }}</span></button>
+          <div class="segments" role="group" aria-label="Shape of the land">
+            <button v-for="x in SHAPES" :key="x.id" type="button" :aria-pressed="options.shape === x.id" @click="options.shape = x.id">{{ x.name }}</button>
           </div>
+          <p>{{ SHAPES.find((x) => x.id === options.shape)!.about }}</p>
           <RangeField v-model="options.size" label="Size" :min="1000" :max="6000" :step="250" unit="m" />
           <template v-if="options.shape !== 'ocean'">
             <RangeField v-model="options.land" label="How much land" :min="0" :max="1" :step="0.05" :scale="100" unit="%" />
@@ -65,7 +66,7 @@ const when = (time: number) => new Date(time).toLocaleString('en-GB', { day: 'nu
             </label>
             <label class="named">Seed <input v-model.number="options.seed" class="field" type="number" min="0" step="1" /></label>
           </div>
-          <button type="button" class="button primary" @click="emit('create', { ...options })"><Sparkles :size="17" /> Create map</button>
+          <button type="button" class="button primary" @click="emit('create', { ...options })">Create map</button>
         </section>
         <div class="side">
           <section>
@@ -98,6 +99,7 @@ const when = (time: number) => new Date(time).toLocaleString('en-GB', { day: 'nu
 
 <style scoped>
 .start {
+  --control: 34px;
   font-size: 15px;
   position: absolute;
   inset: 0;
@@ -164,35 +166,19 @@ section p {
   line-height: 1.55;
 }
 
-.shapes {
+.segments > button {
+  height: var(--control);
+  font-size: 14.5px;
+}
+
+.field {
+  min-height: var(--control);
+}
+
+.named {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.shapes button {
-  display: grid;
-  gap: 3px;
-  align-content: start;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  text-align: left;
-}
-
-.shapes button:hover {
-  border-color: var(--line-strong);
-}
-
-.shapes button[aria-pressed='true'] {
-  border-color: var(--ember);
-}
-
-.shapes span {
+  gap: 5px;
   color: var(--muted);
-  font-size: 13px;
-  line-height: 1.4;
 }
 
 .pair {

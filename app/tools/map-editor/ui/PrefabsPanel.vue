@@ -141,15 +141,14 @@ function remove(x: CustomPrefab) {
   display: grid;
   flex: 1;
   padding: 4px 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg-sunken);
+  border-radius: 2px;
+  background: var(--well);
   text-align: left;
   line-height: 1.35;
 }
 
 .own button[aria-pressed='true'] {
-  border-color: var(--ember);
+  background: var(--fill-on);
 }
 
 .own span {

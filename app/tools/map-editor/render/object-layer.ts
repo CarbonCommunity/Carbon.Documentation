@@ -206,8 +206,10 @@ export class ObjectLayer {
       const far = dx * dx + dz * dz
       if (far > 640000) continue
       const path = this.prefabs.pathOf(object.prefab)
-      const extent = path && loader.extentOf(path)
-      if (!extent) continue
+      if (!path) continue
+      const extent = loader.extentOf(path)
+      // Not `!extent`: things of a single part have an extent of 0.
+      if (extent === null) continue
       const radius = extent * Math.max(...object.scale.map(Math.abs)) + 12
       if (far < radius * radius) close.push({ object, path })
     }

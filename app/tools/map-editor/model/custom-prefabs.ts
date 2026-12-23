@@ -1,5 +1,6 @@
 import { shallowRef } from 'vue'
 import type { Vec3 } from '../format/world-file'
+import { type CarriedLogic, readLogic } from './carried-logic'
 import { keep, kept } from './storage'
 
 /** Objects that were put together once, to be placed again as one. */
@@ -8,6 +9,8 @@ export interface CustomPrefab {
   name: string
   /** Around the middle of its base, which is at 0. */
   objects: { prefab: number; category: string; position: Vec3; rotation: Vec3; scale: Vec3 }[]
+  /** Wires between them, and their settings. */
+  logic?: CarriedLogic
 }
 
 const KEY = 'custom-prefabs'
@@ -29,7 +32,7 @@ export const addCustomPrefab = (prefab: Omit<CustomPrefab, 'id'>) => set([...cus
 export const removeCustomPrefab = (id: string) => set(customPrefabs.value.filter((x) => x.id !== id))
 export const renameCustomPrefab = (id: string, name: string) => set(customPrefabs.value.map((x) => (x.id === id ? { ...x, name } : x)))
 
-export const exportCustomPrefab = ({ name, objects }: CustomPrefab) => JSON.stringify({ type: 'carbon-map-prefab', version: 1, name, objects }, null, 1)
+export const exportCustomPrefab = ({ name, objects, logic }: CustomPrefab) => JSON.stringify({ type: 'carbon-map-prefab', version: 1, name, objects, logic: logic?.length ? logic : undefined }, null, 1)
 
 const isVec = (x: unknown): x is Vec3 => Array.isArray(x) && x.length === 3 && x.every((v) => Number.isFinite(v))
 
@@ -42,5 +45,5 @@ export function importCustomPrefab(text: string) {
   }
   const isFine = file.type === 'carbon-map-prefab' && Array.isArray(file.objects) && file.objects.every((x) => Number.isInteger(x.prefab) && isVec(x.position) && isVec(x.rotation) && isVec(x.scale))
   if (!isFine) throw new Error('This file isn’t a custom prefab.')
-  addCustomPrefab({ name: String(file.name || 'Prefab').slice(0, 60), objects: file.objects!.map(({ prefab, category, position, rotation, scale }) => ({ prefab, category: String(category ?? 'Decor'), position, rotation, scale })) })
+  addCustomPrefab({ name: String(file.name || 'Prefab').slice(0, 60), objects: file.objects!.map(({ prefab, category, position, rotation, scale }) => ({ prefab, category: String(category ?? 'Decor'), position, rotation, scale })), logic: readLogic(file.logic, file.objects!.length) })
 }

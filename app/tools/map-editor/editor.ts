@@ -4,6 +4,7 @@ import type { PrefabFacts } from '../rust-files/catalog'
 import type { AssetClient } from '../rust-files/client'
 import { prefabId } from '../server/protocol'
 import type { Vec3 } from './format/world-file'
+import { type CarriedLogic, giveLogic, takeLogic } from './model/carried-logic'
 import { addCustomPrefab, type CustomPrefab } from './model/custom-prefabs'
 import type { MapDocument } from './model/document'
 import type { LogicItem, ObjectOptions, WireColor } from './model/logic'
@@ -22,6 +23,10 @@ export interface Spot {
 }
 
 type Clip = Omit<MapObject, 'key'>
+interface Copied {
+  objects: Clip[]
+  logic: CarriedLogic
+}
 
 /** What the parts of the editor share: the map, what is selected, and how the tools are set. */
 export class Editor {
@@ -47,7 +52,7 @@ export class Editor {
   readonly logic = reactive({ tab: 'cargo' as LogicTab, key: null as number | null, isDrawing: false, points: 0, object: null as number | null, from: null as { object: number; output: number } | null, color: 'Yellow' as WireColor })
   readonly view = reactive({ grid: false, contours: false, wireless: false, labels: true, hour: 11 })
 
-  private clipboard: Clip[] = []
+  private clipboard: Copied = { objects: [], logic: [] }
   readonly canPaste = ref(false)
 
   readonly selected = computed<MapObject[]>(() => {
@@ -120,23 +125,26 @@ export class Editor {
   }
 
   copy() {
-    const { value: selected } = this.selected
-    if (!selected.length) return
-    this.clipboard = selected.map(({ key: _, ...x }) => x)
+    if (!this.selected.value.length) return
+    this.clipboard = this.copied()
     this.canPaste.value = true
+  }
+
+  private copied(): Copied {
+    const { value: selected } = this.selected
+    return { objects: selected.map(({ key: _, ...x }) => x), logic: takeLogic(this.document.value!.logic.values(), selected.map((x) => x.key)) }
   }
 
   /** At a place, or where it was. */
   paste(at: Vec3 | null = this.spot.value?.position ?? null) {
-    if (this.clipboard.length) this.add(this.clipboard, at, 'Paste')
+    if (this.clipboard.objects.length) this.add(this.clipboard, at, 'Paste')
   }
 
   duplicate() {
-    const { value: selected } = this.selected
-    if (selected.length) this.add(selected.map(({ key: _, ...x }) => x), null, 'Duplicate')
+    if (this.selected.value.length) this.add(this.copied(), null, 'Duplicate')
   }
 
-  private add(clips: Clip[], at: Vec3 | null, name: string) {
+  private add({ objects: clips, logic }: Copied, at: Vec3 | null, name: string) {
     const document = this.document.value!
     const middle = middleOf(clips)
     const move = at ? [at[0] - middle[0], at[1] - middle[1], at[2] - middle[2]] : [0, 0, 0]
@@ -149,7 +157,10 @@ export class Editor {
       }
       return { ...x, group, key: document.nextKey(), position: x.position.map((v, i) => v + move[i]) as Vec3 }
     })
-    document.edit(name, () => document.change('objects', objects))
+    document.edit(name, () => {
+      document.change('objects', objects)
+      document.change('logic', giveLogic(logic, clips, objects, document.nextKey))
+    })
     this.selection.value = new Set(objects.map((x) => x.key))
   }
 
@@ -187,12 +198,19 @@ export class Editor {
     return custom.objects.map((x) => ({ key: document.nextKey(), prefab: x.prefab, category: x.category, group, ...placeOfMatrix(matrixOf(x, own).premultiply(matrix)) }))
   }
 
+  /** The wires and settings that come with the objects of one click. */
+  logicAt(objects: MapObject[]): LogicItem[] {
+    const { custom } = this.place
+    return custom?.logic ? giveLogic(custom.logic, custom.objects, objects, this.document.value!.nextKey) : []
+  }
+
   saveAsPrefab(name: string) {
     const { value: selected } = this.selected
     if (!selected.length) return
     const [x, , z] = middleOf(selected)
     const y = Math.min(...selected.map((o) => o.position[1]))
-    addCustomPrefab({ name, objects: selected.map((o) => ({ prefab: o.prefab, category: o.category, position: [o.position[0] - x, o.position[1] - y, o.position[2] - z], rotation: o.rotation, scale: o.scale })) })
+    const logic = takeLogic(this.document.value!.logic.values(), selected.map((o) => o.key)).map((item) => (item.kind === 'wire' ? { ...item, points: item.points.map((p): Vec3 => [p[0] - x, p[1] - y, p[2] - z]) } : item))
+    addCustomPrefab({ name, logic, objects: selected.map((o) => ({ prefab: o.prefab, category: o.category, position: [o.position[0] - x, o.position[1] - y, o.position[2] - z], rotation: o.rotation, scale: o.scale })) })
   }
 
   // ---------- What prefabs are ----------

@@ -12,7 +12,7 @@ import { type Editor, middleOf } from '../editor'
 import type { Vec3 } from '../format/world-file'
 import type { Change, MapDocument, MapPathItem } from '../model/document'
 import { TOPOLOGIES } from '../model/layers'
-import type { BradleyPath, CargoPath } from '../model/logic'
+import type { BradleyPath, CargoPath, LogicItem } from '../model/logic'
 import type { MapObject } from '../model/objects'
 import { readableName } from '../model/prefabs'
 import { distance, drawnPath, evenly, flatDistance, isLoop, nextName, NODE_GAP, pull, routeColor, routeKind, ROUTES, settle, smoothLine } from '../model/routes'
@@ -226,7 +226,7 @@ export class EditorView {
         async () => objects.start(),
         async () => null,
         async () => [],
-        ({ label, done, total }) => this.events.onLoad(total && done >= total ? '' : label, total ? done / total : 0),
+        ({ label, done, total }) => this.events.onLoad(total && done >= total * 0.97 ? '' : label, total ? done / total : 0),
         (text) => this.events.onProblem(text)
       )
     } catch (ex) {
@@ -533,6 +533,7 @@ export class EditorView {
     if (!place.path && !place.custom) return
     this.owed += seconds * (4 + place.density * 60)
     const added: MapObject[] = []
+    const logic: LogicItem[] = []
     const gap = Math.max(0.3, place.spacing)
     while (this.owed > 1) {
       this.owed--
@@ -546,9 +547,13 @@ export class EditorView {
       if (limits.isOn && (height < limits.minHeight || height > limits.maxHeight || slope < limits.minSlope || slope > limits.maxSlope)) continue
       if (this.scattered.some((p) => Math.hypot(p[0] - x, p[1] - z) < gap)) continue
       this.scattered.push([x, z])
-      added.push(...editor.objectsAt([x, height, z], place.randomTurn ? Math.random() * 360 : place.turn, this.randomSize()))
+      const objects = editor.objectsAt([x, height, z], place.randomTurn ? Math.random() * 360 : place.turn, this.randomSize())
+      added.push(...objects)
+      logic.push(...editor.logicAt(objects))
     }
-    if (added.length) document!.change('objects', added)
+    if (!added.length) return
+    document!.change('objects', added)
+    document!.change('logic', logic)
   }
 
   /** Where the scatter brush put something since the tool was picked. */
@@ -570,7 +575,10 @@ export class EditorView {
     const { editor, document } = this
     const objects = editor.objectsAt(this.snapped(spot), this.turn + editor.place.turn, this.size)
     if (!objects.length) return
-    document!.edit('Place', () => document!.change('objects', objects))
+    document!.edit('Place', () => {
+      document!.change('objects', objects)
+      document!.change('logic', editor.logicAt(objects))
+    })
     this.roll()
   }
 

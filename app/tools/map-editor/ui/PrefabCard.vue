@@ -32,18 +32,17 @@ onBeforeUnmount(() => cancel())
   display: grid;
   grid-template-rows: 62px 1fr;
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  background: var(--bg-sunken);
+  border-radius: 2px;
+  background: var(--well);
   text-align: left;
 }
 
 .card:hover {
-  border-color: var(--line-strong);
+  background: var(--fill);
 }
 
 .card[aria-pressed='true'] {
-  border-color: var(--ember);
+  background: var(--fill-on);
 }
 
 img,

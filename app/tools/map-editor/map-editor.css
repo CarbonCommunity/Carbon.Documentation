@@ -10,6 +10,11 @@
   background: var(--surface);
   font-size: 12.5px;
   line-height: 1.4;
+  /* Controls are flat and grey. The accent is for the tool in hand, and for what starts something. */
+  --well: color-mix(in srgb, var(--text) 7%, var(--bg-sunken));
+  --fill: color-mix(in srgb, var(--text) 19%, var(--bg-sunken));
+  --fill-over: color-mix(in srgb, var(--text) 24%, var(--bg-sunken));
+  --fill-on: color-mix(in srgb, var(--text) 32%, var(--bg-sunken));
 }
 
 .map-editor .middle {
@@ -232,6 +237,7 @@
 
 .map-editor .panel-body .button,
 .map-editor .pop .button {
+  border-color: transparent;
   gap: 5px;
   min-height: 25px;
   padding: 0 8px;
@@ -277,7 +283,24 @@
   flex: none;
   width: 13px;
   height: 13px;
-  accent-color: var(--ember);
+  margin: 0;
+  border-radius: 2px;
+  background: var(--fill);
+  appearance: none;
+}
+
+.map-editor .check:hover input {
+  background: var(--fill-on);
+}
+
+.map-editor .check input:checked {
+  background: var(--text);
+  box-shadow: inset 0 0 0 3px var(--fill);
+}
+
+.map-editor .check input:focus-visible {
+  outline: 1px solid var(--muted);
+  outline-offset: 1px;
 }
 
 .map-editor .key {
@@ -297,30 +320,66 @@
 .map-editor .panel-body .field {
   min-height: 25px;
   padding: 2px 7px;
-  border-radius: 3px;
   color: var(--text);
   font-size: 12.5px;
 }
 
-.map-editor .panel-body .segments {
-  padding: 2px;
-  border-radius: 4px;
+.map-editor .field {
+  border: 0;
+  border-radius: 2px;
+  background-color: var(--well);
 }
 
-.map-editor .panel-body .segments > button {
-  padding: 2px 9px;
-  font-size: 12px;
+.map-editor .field:hover {
+  background-color: var(--fill);
 }
 
-.map-editor .segments.wide {
+.map-editor .field:focus {
+  outline: 1px solid var(--muted);
+  outline-offset: -1px;
+}
+
+.map-editor select.field {
+  padding-right: 22px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
+  background-position:
+    right 12px center,
+    right 8px center;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+  appearance: none;
+}
+
+.map-editor .segments {
   display: flex;
+  gap: 1px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 2px;
+  background: none;
 }
 
-.map-editor .panel-body .segments.wide > button {
+.map-editor .segments > button {
   flex: 1;
-  padding: 2px 1px;
+  padding: 3px 8px;
+  border-radius: 0;
+  background: var(--well);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
   text-align: center;
   white-space: nowrap;
+}
+
+.map-editor .segments > button:hover {
+  background: var(--fill);
+}
+
+.map-editor .segments > button[aria-pressed='true'] {
+  background: var(--fill-on);
+  box-shadow: none;
+  color: var(--text);
 }
 
 .map-editor .choices,
@@ -336,9 +395,8 @@
   align-items: center;
   gap: 6px;
   padding: 3px 7px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  background: var(--bg-sunken);
+  border-radius: 2px;
+  background: var(--well);
   text-align: left;
 }
 
@@ -349,13 +407,12 @@
 
 .map-editor .choices button:hover,
 .map-editor .swatches button:hover {
-  border-color: var(--line-strong);
+  background: var(--fill);
 }
 
 .map-editor .choices button[aria-pressed='true'],
 .map-editor .swatches button[aria-pressed='true'] {
-  border-color: var(--ember);
-  background: var(--ember-tint);
+  background: var(--fill-on);
 }
 
 .map-editor .swatches.list {
