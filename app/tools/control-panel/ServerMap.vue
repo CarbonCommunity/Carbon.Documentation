@@ -3,6 +3,7 @@ import { Maximize, Minimize, Minus, Moon, Plus } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef } from 'vue'
 import { MAP_ENTITY, mapEntities, type MapEntity } from '../server/calls'
 import { hour, number } from './format'
+import { namedPlaces, placesOf } from './map-labels'
 import { usePanel, usePoll } from './panel'
 import { messageOf } from './toasts'
 import Notice from './ui/Notice.vue'
@@ -24,6 +25,8 @@ const isFull = ref(false)
 const { size, view, zoom, reset, handlers } = useMapView(box, { maxZoom: MAX_ZOOM })
 
 const map = computed(() => session.data.map)
+const places = computed(() => (map.value && box.value ? placesOf(map.value.info.monuments, getComputedStyle(box.value).fontFamily) : []))
+const named = computed(() => namedPlaces(places.value, size.value * view.zoom))
 const light = computed(() => {
   if (!settings.value.nightMode || gameHour.value === null) return 1
   const fromNoon = Math.abs(gameHour.value - 12)
@@ -101,8 +104,8 @@ onUnmounted(() => document.removeEventListener('fullscreenchange', onFull))
       <div v-else class="layer" :style="{ width: `${size * view.zoom}px`, height: `${size * view.zoom}px`, transform: `translate(${view.x}px, ${view.y}px)` }">
         <img :src="map.url" alt="Map of the server" draggable="false" :style="{ filter: light < 1 ? `brightness(${light})` : undefined }" />
         <template v-if="settings.showMarkers">
-          <span v-for="(monument, i) in map.info.monuments" :key="i" class="place" :style="placed(monument.x, monument.y)"
-            ><span>{{ monument.label.replace(/\s+/g, ' ') }}</span></span
+          <span v-for="spot in places" :key="spot.id" class="place" :class="{ named: named.has(spot.id), marked: spot.color }" :style="{ ...placed(spot.x, spot.y), '--mark': spot.color }"
+            ><i class="spot" /><span><i v-if="spot.color" />{{ spot.name }}</span></span
           >
         </template>
         <button v-for="entity in entities" :key="entity.netId" type="button" class="player" :class="{ sleeping: entity.type === MAP_ENTITY.sleeping }" :style="placed(entity.x, entity.y)" :aria-label="entity.label || 'Player'" @click="openPlayer(entity)">
@@ -210,8 +213,49 @@ img {
   height: 0;
 }
 
-.place {
-  pointer-events: none;
+/* A dot where its name has no room. Pointing at it shows the name. */
+.spot {
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  width: 8px;
+  height: 8px;
+  border: 2px solid rgb(15 14 14 / 0.8);
+  border-radius: 50%;
+  background: var(--mark, var(--text));
+}
+
+/* The color can be as dark as the map. */
+.marked > .spot {
+  border-color: rgb(255 255 255 / 0.75);
+}
+
+.spot::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.place:not(.named) > span {
+  opacity: 0;
+}
+
+.place.named > .spot {
+  display: none;
+}
+
+.place.named {
+  z-index: 1;
+}
+
+.place:not(.named):hover {
+  z-index: 2;
+}
+
+.place:not(.named):hover > span {
+  bottom: 9px;
+  opacity: 1;
+  transform: translateX(-50%);
 }
 
 .place span,
@@ -226,11 +270,22 @@ img {
   white-space: nowrap;
 }
 
-.place span {
+.place > span {
   transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.place > span i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--mark);
 }
 
 .player {
+  z-index: 2;
   transition:
     left 1.4s linear,
     top 1.4s linear;
@@ -258,7 +313,7 @@ img {
 
 .player:hover,
 .player:focus-visible {
-  z-index: 2;
+  z-index: 3;
 }
 
 .player:hover span,
