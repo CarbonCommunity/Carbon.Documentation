@@ -1,3 +1,5 @@
+import type { Zone } from './zones'
+import type { AmbientLayer } from './ambience'
 import type { AnimationInfo } from './animations'
 import type { DoorData } from './door'
 import type { Catalog, Picture, PrefabFacts, Sound } from './catalog'
@@ -42,6 +44,9 @@ export type AssetRequest =
   | { type: 'sound'; path: string }
   | { type: 'font'; path: string }
   | { type: 'prefabFacts'; path: string }
+  | { type: 'fixedSize'; paths: string[] }
+  | { type: 'ambience' }
+  | { type: 'zones'; path: string }
   | { type: 'worldRules' }
   | { type: 'stamp'; path: string }
   | { type: 'effect'; path: string }
@@ -68,6 +73,9 @@ export interface AssetResults {
   sound: Sound | null
   font: FontData | null
   prefabFacts: PrefabFacts | null
+  fixedSize: string[]
+  ambience: AmbientLayer[]
+  zones: Zone[]
   worldRules: WorldRules
   stamp: PrefabStamp | null
   effect: EffectData | null

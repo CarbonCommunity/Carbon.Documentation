@@ -13,11 +13,13 @@ const UP = new THREE.Vector3(0, 1, 0)
 
 /**
  * Moves the camera the way Unity's scene view does: Alt and the left button go around what is selected,
- * the right one looks around and flies with W A S D, the middle one moves sideways and Alt with the
+ * the right one looks around and flies with W A S D, the middle one or Ctrl, Alt and the left one move sideways, and Alt with the
  * right one zooms. Touch stays with the scene's own controls.
  */
 export class Navigation {
   private mode: Mode | null = null
+  /** The mouse button that holds it. */
+  private button = 0
   private isDrag = false
   /** The browser was asked to lock the mouse and didn't answer yet. */
   private isLocking = false
@@ -62,7 +64,7 @@ export class Navigation {
   private readonly onDown = (event: PointerEvent) => {
     if (event.pointerType === 'touch' || this.scene.walking) return
     if (this.mode) return event.stopImmediatePropagation()
-    const mode: Mode | null = event.button === 1 ? 'pan' : event.button === 2 ? (event.altKey ? 'zoom' : 'look') : event.button === 0 && event.altKey ? 'orbit' : null
+    const mode: Mode | null = event.button === 1 ? 'pan' : event.button === 2 ? (event.altKey ? 'zoom' : 'look') : event.button === 0 && event.altKey ? (event.ctrlKey || event.metaKey ? 'pan' : 'orbit') : null
     // The left button is busy with something: that goes on.
     if (!mode || (event.button !== 0 && event.buttons & 1)) return
     event.preventDefault()
@@ -71,6 +73,7 @@ export class Navigation {
     this.canvas.setPointerCapture(event.pointerId)
     this.scene.halt()
     this.mode = mode
+    this.button = event.button
     this.isDrag = false
     this.last.set(event.clientX, event.clientY)
     this.start.copy(this.last)
@@ -145,7 +148,7 @@ export class Navigation {
     const { mode } = this
     if (!mode) return
     event.stopImmediatePropagation()
-    if (event.button !== (mode === 'orbit' ? 0 : mode === 'pan' ? 1 : 2)) return
+    if (event.button !== this.button) return
     this.stop()
     if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId)
     if (mode === 'orbit' && !this.isDrag) this.events.altClick(event)

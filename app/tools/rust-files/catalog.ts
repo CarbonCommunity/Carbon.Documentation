@@ -49,6 +49,8 @@ export interface PrefabFacts {
   scripts: string[]
   /** The script that makes it something a server can spawn. */
   entity: string | null
+  /** The server tells players how large it is. Else they see it at full size. */
+  sendsSize?: boolean
   isEffect: boolean
 }
 

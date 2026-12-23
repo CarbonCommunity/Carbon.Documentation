@@ -140,6 +140,21 @@ export class AssetClient {
     return this.request(this.geometry, { type: 'prefabFacts', path })
   }
 
+  /** The triggers, invisible walls and volumes of a prefab. */
+  zones(path: string) {
+    return this.request(this.textures, { type: 'zones', path })
+  }
+
+  /** What the island sounds like, by place and time of day. */
+  ambience() {
+    return this.request(this.textures, { type: 'ambience' })
+  }
+
+  /** Those of these prefabs that players always see at full size, whatever size a map gives them. */
+  fixedSize(paths: string[]) {
+    return this.request(this.textures, { type: 'fixedSize', paths })
+  }
+
   /** The settings of the game's own map generator, and what it knows about the prefabs it places. */
   worldRules() {
     return this.request(this.geometry, { type: 'worldRules' })

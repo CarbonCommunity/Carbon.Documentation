@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Check, Copy } from '@lucide/vue'
 import { onScopeDispose, ref } from 'vue'
+import { soundSettings } from '../../sound'
 import type { FrameStats } from './render/map-scene'
 import { isQuality, QUALITY, type MapSettings } from './settings'
 
@@ -41,6 +42,15 @@ const megabytes = (bytes: number) => Math.round(bytes / 1024 / 1024).toLocaleStr
       <label class="check"><input v-model="settings.volumetricFog" type="checkbox" /> Light through fog</label>
       <label class="check"><input v-model="settings.temporalSmoothing" type="checkbox" /> Extra smooth edges</label>
       <label class="check"><input v-model="settings.clouds" type="checkbox" /> Volumetric clouds</label>
+      <label class="check"><input v-model="settings.environmentVolumes" type="checkbox" /> Dark tunnels and rooms</label>
+    </div>
+
+    <div class="group">
+      <label class="check"><input v-model="soundSettings.isOn" type="checkbox" /> Sounds while you walk</label>
+      <label class="range">
+        <span>Volume</span><output>{{ Math.round(soundSettings.volume * 100) }}%</output>
+        <input v-model.number="soundSettings.volume" type="range" min="0" max="1" step="0.05" :disabled="!soundSettings.isOn" />
+      </label>
     </div>
 
     <div class="group">

@@ -1,6 +1,6 @@
 import type { FilePath } from '../format/world-file'
 import type { MapDocument } from '../model/document'
-import { FLOOR, HEIGHT, heightOf, type Rect, shortOf } from '../model/grids'
+import { FLOOR, type Grid, HEIGHT, heightOf, type Rect, shortOf } from '../model/grids'
 import { T } from '../model/layers'
 import { distance, radiusAt, routeKind } from '../model/routes'
 import { cellsUnder } from './brush'
@@ -28,15 +28,59 @@ interface Near {
   far: Float32Array
   height: Float32Array
   radius: Float32Array
+  /** The number of the point that the closest stretch ends at. */
+  segment: Int32Array
+}
+
+/** As far from its line as a path can change anything. */
+export const reachOf = (path: FilePath) => path.width * 2 + path.outerPadding + path.outerFade + 10
+
+/** How much of the land at a place is the path's, 0 to 1. */
+export function shareOf(path: FilePath, radius: number, far: number) {
+  const edge = radius + path.outerPadding
+  return 1 - smooth(edge, edge + path.outerFade, far)
+}
+
+/** What the land becomes there. Rivers only dig, unless they were lifted: then the land has to hold them. */
+export function bedHeight(path: FilePath, now: number, height: number, far: number, radius: number, isLifted = false) {
+  const isRiver = routeKind(path) === 'river'
+  const edge = radius + path.outerPadding
+  // A river's bed is lowest in the middle, and its banks only ever go down to it.
+  const wanted = height + path.terrainOffset * (isRiver ? 1 - smooth(0, edge, far) * 0.8 : 1)
+  const most = wanted + Math.max(0, far - edge) * 0.35
+  const least = far < edge ? wanted : height
+  const next = !isRiver ? wanted : isLifted ? Math.max(least, Math.min(now, most)) : Math.min(now, most)
+  return now + (next - now) * shareOf(path, radius, far)
+}
+
+export const sideOf = (path: FilePath) => SIDES.find(([bit]) => path.topology & bit)
+export const layerOf = (path: FilePath) => (path.splat ? 31 - Math.clz32(path.splat & -path.splat) : -1)
+
+export function paintBed({ data, res, channels }: Pick<Grid, 'data' | 'res' | 'channels'>, path: FilePath, i: number, far: number, radius: number) {
+  const layer = layerOf(path)
+  const amount = 1 - smooth(radius - path.innerPadding, radius + path.outerPadding + 1, far)
+  if (amount <= 0 || layer < 0) return
+  let sum = 0
+  for (let c = 0; c < channels; c++) {
+    const o = c * res * res + i
+    if (c !== layer) sum += data[o] = Math.floor(data[o] * (1 - amount))
+  }
+  data[layer * res * res + i] = 255 - sum
+}
+
+export function markBed(bits: Grid['data'], path: FilePath, i: number, far: number, radius: number) {
+  const side = sideOf(path)
+  if (far < radius + 0.5) bits[i] = (bits[i] & ~CLEARED & ~(side?.[1] ?? 0)) | path.topology
+  else if (side && far < radius + side[2] && !(bits[i] & side[0])) bits[i] = (bits[i] & ~T.Forest) | side[1]
 }
 
 /** Finds how far each cell of a part of a grid is from the line, and how high the line is there. */
-function near(document: Roadland, path: FilePath, name: 'height' | 'splat', reach: number, rect: Rect): Near {
+export function near(document: Roadland, path: FilePath, name: 'height' | 'splat', reach: number, rect: Rect): Near {
   const grid = document.grids[name]
   const { size } = document
   const width = rect.x1 - rect.x0 + 1
   const count = width * (rect.z1 - rect.z0 + 1)
-  const out: Near = { far: new Float32Array(count).fill(1e9), height: new Float32Array(count), radius: new Float32Array(count) }
+  const out: Near = { far: new Float32Array(count).fill(1e9), height: new Float32Array(count), radius: new Float32Array(count), segment: new Int32Array(count) }
   const isCorner = name === 'height'
   const world = (cell: number) => (isCorner ? (cell / (grid.res - 1) - 0.5) * size : ((cell + 0.5) / grid.res - 0.5) * size)
   const { nodes } = path
@@ -63,6 +107,7 @@ function near(document: Roadland, path: FilePath, name: 'height' | 'splat', reac
             out.far[k] = far
             out.height[k] = a[1] + (b[1] - a[1]) * t
             out.radius[k] = radius
+            out.segment[k] = i
           }
         }
       }
@@ -77,7 +122,7 @@ export function applyRoadbed(document: Roadland, path: FilePath, { shape, ground
   const { grids, size } = document
   const { nodes } = path
   if (nodes.length < 2) return
-  const reach = path.width * 2 + path.outerPadding + path.outerFade + 10
+  const reach = reachOf(path)
   const xs = nodes.map((x) => x[0])
   const zs = nodes.map((x) => x[2])
   const [minX, maxX, minZ, maxZ] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)]
@@ -118,16 +163,10 @@ export function applyRoadbed(document: Roadland, path: FilePath, { shape, ground
         for (let cz = rect.z0; cz <= rect.z1; cz++) {
           for (let cx = rect.x0; cx <= rect.x1; cx++, k++) {
             if (far[k] >= 1e9) continue
-            const edge = radius[k] + path.outerPadding
-            const amount = 1 - smooth(edge, edge + path.outerFade, far[k])
-            if (amount <= 0) continue
+            if (shareOf(path, radius[k], far[k]) <= 0) continue
             const i = cz * res + cx
-            const now = heightOf(data[i])
-            // A river's bed is lowest in the middle, and its banks only ever go down to it.
-            const depth = path.terrainOffset * (isRiver ? 1 - smooth(0, edge, far[k]) * 0.8 : 1)
-            const wanted = height[k] + depth
-            data[i] = shortOf(Math.min(FLOOR + HEIGHT, now + ((isRiver ? Math.min(now, wanted + Math.max(0, far[k] - edge) * 0.35) : wanted) - now) * amount))
-            if (hasWater && far[k] < edge + 3) water.data[i] = Math.max(water.data[i], shortOf(height[k] + path.meshOffset))
+            data[i] = shortOf(Math.min(FLOOR + HEIGHT, bedHeight(path, heightOf(data[i]), height[k], far[k], radius[k])))
+            if (hasWater && far[k] < radius[k] + path.outerPadding + 3) water.data[i] = Math.max(water.data[i], shortOf(height[k] + path.meshOffset))
           }
         }
         document.touched('height', rect)
@@ -138,35 +177,20 @@ export function applyRoadbed(document: Roadland, path: FilePath, { shape, ground
     if (!cells) return
     const { far, radius } = near(document, path, 'splat', reach, cells)
     if (!far.some((v) => v < 1e9)) return
-    const { res, data, channels } = grids.splat
-    const layer = path.splat ? 31 - Math.clz32(path.splat & -path.splat) : -1
-    const side = SIDES.find(([bit]) => path.topology & bit)
+    const { res } = grids.splat
+    const paints = ground && layerOf(path) >= 0
     const hasTopology = topology && grids.topology.res === res
-    if (ground && layer >= 0) document.touch('splat', cells)
+    if (paints) document.touch('splat', cells)
     if (hasTopology) document.touch('topology', cells)
     let k = 0
     for (let cz = cells.z0; cz <= cells.z1; cz++) {
       for (let cx = cells.x0; cx <= cells.x1; cx++, k++) {
         const i = cz * res + cx
-        if (ground && layer >= 0) {
-          const amount = 1 - smooth(radius[k] - path.innerPadding, radius[k] + path.outerPadding + 1, far[k])
-          if (amount > 0) {
-            let sum = 0
-            for (let c = 0; c < channels; c++) {
-              const o = c * res * res + i
-              if (c !== layer) sum += data[o] = Math.floor(data[o] * (1 - amount))
-            }
-            data[layer * res * res + i] = 255 - sum
-          }
-        }
-        if (hasTopology) {
-          const bits = grids.topology.data
-          if (far[k] < radius[k] + 0.5) bits[i] = (bits[i] & ~CLEARED & ~(side?.[1] ?? 0)) | path.topology
-          else if (side && far[k] < radius[k] + side[2] && !(bits[i] & side[0])) bits[i] = (bits[i] & ~T.Forest) | side[1]
-        }
+        if (paints) paintBed(grids.splat, path, i, far[k], radius[k])
+        if (hasTopology) markBed(grids.topology.data, path, i, far[k], radius[k])
       }
     }
-    if (ground && layer >= 0) document.touched('splat', cells)
+    if (paints) document.touched('splat', cells)
     if (hasTopology) document.touched('topology', cells)
   }
 }

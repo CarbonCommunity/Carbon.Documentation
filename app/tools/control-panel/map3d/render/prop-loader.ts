@@ -856,6 +856,12 @@ export class PropLoader implements PathResources {
     return !!this.byPath.get(path)?.missing
   }
 
+  /** The same, or it only has what can't be seen, like walls and volumes. */
+  isUnseen(path: string) {
+    const group = this.byPath.get(path)
+    return !!group && (group.missing || (!!group.template && group.template.items.length + group.template.refs.length + group.template.lights.length === 0))
+  }
+
   /** How many prefabs have nothing to draw, as far as is known. */
   get missing() {
     let count = 0

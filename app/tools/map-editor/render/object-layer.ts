@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { AssetClient } from '../../rust-files/client'
 import type { MapScene } from '../../control-panel/map3d/render/map-scene'
 import type { Placement } from '../../control-panel/map3d/render/prop-renderer'
 import type { PrefabSet } from '../../control-panel/map3d/world/map-data'
@@ -7,6 +8,7 @@ import type { MapObject } from '../model/objects'
 import { matrixOf, quaternionOf } from '../model/transform'
 import type { Prefabs } from '../model/prefabs'
 import type { Shapes } from './shapes'
+import { ZoneLayer } from './zone-layer'
 
 const MARKER_COLORS: Record<string, string> = { Monument: '#ff5b38', Decor: '#8fae6a', Dungeon: '#8b7fd0', Road: '#a09a92', River: '#4aa3d8', Powerline: '#d8c14a' }
 const markerColor = (category: string) => new THREE.Color(MARKER_COLORS[category.split(' ')[0]] ?? '#d9d3ca')
@@ -17,6 +19,9 @@ const PICK_TIME = 250
 export class ObjectLayer {
   /** Blocks for what can't be drawn any other way. */
   readonly markers = new THREE.Group()
+  /** Once the game's files are open. */
+  zones: ZoneLayer | null = null
+  private showsZones = true
   private marks: THREE.InstancedMesh | null = null
   private markKeys: number[] = []
   /** The keys of a prefab's objects by stream cell. */
@@ -40,6 +45,19 @@ export class ObjectLayer {
     scene.root.add(this.markers)
   }
 
+  /** For what can't be seen in the game. */
+  useZones(client: AssetClient) {
+    this.zones?.dispose()
+    this.zones = new ZoneLayer(client, () => (this.isMarksDirty = true))
+    this.zones.group.visible = this.showsZones
+    this.scene.root.add(this.zones.group)
+  }
+
+  setZonesShown(isShown: boolean) {
+    this.showsZones = isShown
+    if (this.zones) this.zones.group.visible = isShown
+  }
+
   private get loader() {
     return this.isStreaming ? this.scene.loader : null
   }
@@ -59,7 +77,7 @@ export class ObjectLayer {
       set.pathIndex[i] = index
       set.positions.set(object.position, i * 3)
       quaternionOf(object.rotation, quaternion).toArray(set.rotations, i * 4)
-      set.scales.set(object.scale, i * 3)
+      set.scales.set(this.prefabs.shown(object).scale, i * 3)
       this.put(object, path, loader.cellOf(object.position[0], object.position[2]))
     })
     return set
@@ -129,7 +147,7 @@ export class ObjectLayer {
         const keys = [...(this.cells.get(path)?.get(cell) ?? [])]
         all.set(cell, keys.map((key) => {
           const object = this.document.objects.get(key)!
-          return { matrix: matrixOf(object).toArray(new Float32Array(16)), biome: this.scene.field!.dominantBiome(object.position[0], object.position[2]) }
+          return { matrix: matrixOf(this.prefabs.shown(object)).toArray(new Float32Array(16)), biome: this.scene.field!.dominantBiome(object.position[0], object.position[2]) }
         }))
       }
       tasks.push(loader.setPlacements(path, all))
@@ -143,7 +161,9 @@ export class ObjectLayer {
     // Which prefabs draw nothing only turns out as they are read.
     if (this.isStreaming && performance.now() - this.checked > 2000) {
       this.checked = performance.now()
-      const { missing } = this.scene.loader ?? { missing: 0 }
+      const { loader } = this.scene
+      if (loader && this.zones) for (const path of this.cells.keys()) if (loader.isUnseen(path)) void this.zones.read(path)
+      const { missing } = loader ?? { missing: 0 }
       if (missing !== this.missing) {
         this.missing = missing
         this.isMarksDirty = true
@@ -158,6 +178,7 @@ export class ObjectLayer {
     if (this.lifted.has(object.key)) return false
     if (!this.isStreaming) return true
     const path = this.prefabs.pathOf(object.prefab)
+    if (path && this.zones?.has(path)) return false
     return !path || !!this.scene.loader?.isEmpty(path)
   }
 
@@ -185,6 +206,10 @@ export class ObjectLayer {
     this.marks.instanceMatrix.needsUpdate = true
     if (this.marks.instanceColor) this.marks.instanceColor.needsUpdate = true
     this.markKeys = objects.map((x) => x.key)
+    this.zones?.set([...this.document.objects.values()].flatMap((object) => {
+      const path = this.lifted.has(object.key) ? undefined : this.prefabs.pathOf(object.prefab)
+      return path && this.zones!.has(path) ? [{ key: object.key, path, matrix: matrixOf(this.prefabs.shown(object)) }] : []
+    }))
     this.scene.props.version++
   }
 
@@ -195,12 +220,14 @@ export class ObjectLayer {
     const reach = point ? ray.origin.distanceTo(point) : 1e9
     const mark = this.pickMark(ray, reach + 1, hidden)
     if (mark !== null) return mark
+    const zone = this.zones?.pick(ray, reach, hidden) ?? null
     const { loader } = this
     const shapes = this.shapes()
-    if (!loader || !shapes || !point) return null
+    if (!loader || !shapes || !point) return zone
     const close: { object: MapObject; path: string }[] = []
-    for (const object of this.document.objects.values()) {
-      if (hidden.has(object.key)) continue
+    for (const placed of this.document.objects.values()) {
+      if (hidden.has(placed.key)) continue
+      const object = this.prefabs.shown(placed)
       const dx = object.position[0] - point.x
       const dz = object.position[2] - point.z
       const far = dx * dx + dz * dz
@@ -244,7 +271,8 @@ export class ObjectLayer {
       } else if (isGround) score = Infinity
       if (score < (best?.score ?? Infinity)) best = { key: object.key, score }
     }
-    return best?.key ?? null
+    // What was hit itself goes before the zones around it.
+    return best && best.score < 500 ? best.key : (zone ?? best?.key ?? null)
   }
 
   private pickMark(ray: THREE.Ray, reach: number, hidden: ReadonlySet<number>) {
@@ -270,6 +298,7 @@ export class ObjectLayer {
   }
 
   dispose() {
+    this.zones?.dispose()
     this.marks?.geometry.dispose()
     ;(this.marks?.material as THREE.Material | undefined)?.dispose()
     this.marks?.dispose()

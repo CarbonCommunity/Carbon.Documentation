@@ -87,7 +87,8 @@ export function classifyMaterial(data: MaterialData): MaterialKind {
   if (/Foliage|Grass|Leaves|\bTree\b|Bark Branch|Vegetation/i.test(shader) || data.renderType === 'TreeLeaf') {
     return 'foliage'
   }
-  if (data.keywords.includes('_ALPHABLEND_ON') || data.keywords.includes('_ALPHAPREMULTIPLY_ON') || data.renderType === 'Transparent' || data.renderQueue >= 3000) {
+  // Its materials don't say so themselves: the shader always blends.
+  if (data.shader.includes('Refraction') || data.keywords.includes('_ALPHABLEND_ON') || data.keywords.includes('_ALPHAPREMULTIPLY_ON') || data.renderType === 'Transparent' || data.renderQueue >= 3000) {
     return 'transparent'
   }
   return 'standard'
@@ -1389,6 +1390,18 @@ function windOf(data: MaterialData) {
  */
 const PROGRAM_IDS = new Map<string, number>()
 
+/** However clear glass is, what it reflects shows in full. */
+const GLASS = /* glsl */ `
+#ifdef RUST_GLASS
+{
+	vec3 shine = totalSpecular + totalEmissiveRadiance;
+	float clear = diffuseColor.a;
+	diffuseColor.a = clear + ( 1.0 - clear ) * clamp( max( shine.r, max( shine.g, shine.b ) ), 0.0, 1.0 );
+	outgoingLight = ( ( outgoingLight - shine ) * clear + shine ) / max( diffuseColor.a, 1e-3 );
+}
+#endif
+`
+
 export class MaterialFactory {
   private readonly cache = new Map<string, MaterialEntry | null>()
   private readonly holds = new Map<string, MaterialHolds>()
@@ -1573,6 +1586,9 @@ export class MaterialFactory {
     if (kind === 'decal') {
       defines.RUST_DECAL = ''
     }
+    if (kind === 'transparent' && (data.shader.includes('Refraction') || data.keywords.includes('_ALPHAPREMULTIPLY_ON'))) {
+      defines.RUST_GLASS = ''
+    }
     if (CABLE_SHADER.test(data.shader)) {
       defines.RUST_CABLE = (f._PixelScale || 0.0005).toFixed(6)
     }
@@ -1590,7 +1606,7 @@ export class MaterialFactory {
       b.uniforms.rustWindShake = { value: wind.shake }
     }
     material.defines = defines
-    const signature = [surface, b.terrainNormal, b.backFace, b.specular, b.translucency, b.terrainDelta, kind === 'decal', wind?.kind ?? 0, defines.RUST_CABLE, isTiled].join('|')
+    const signature = [surface, b.terrainNormal, b.backFace, b.specular, b.translucency, b.terrainDelta, kind === 'decal', wind?.kind ?? 0, defines.RUST_CABLE, defines.RUST_GLASS, isTiled].join('|')
     let programId = PROGRAM_IDS.get(signature)
     if (programId === undefined) {
       programId = PROGRAM_IDS.size
@@ -1613,6 +1629,7 @@ export class MaterialFactory {
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${b.specular ? SPECULAR_SETUP : ''}`)
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${b.translucency ? TRANSLUCENCY : ''}`)
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${OCCLUSION}`)
+        .replace('#include <opaque_fragment>', `${GLASS}\n#include <opaque_fragment>`)
         .replace('#include <dithering_fragment>', `#include <dithering_fragment>\n${BAKE}`)
     }
     // Settles after the ones above put the textures in place.

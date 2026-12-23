@@ -30,9 +30,17 @@ const AMBIENT: [type: number, left: number][] = [
   [VolumeType.BuildingDark, 0.35],
   [VolumeType.BuildingVeryDark, 0.15],
 ]
+/**
+ * And of its reflections. In the game a probe around the camera reflects the room it is in, so in the dark there is
+ * nothing to reflect but the lamps. Here only the sky is, which must not shine through the walls.
+ */
 const REFLECTION: [type: number, left: number][] = [
-  [VolumeType.Underground, 0.5],
+  [VolumeType.Underground, 0.02],
+  [VolumeType.TrainTunnels, 0.02],
+  [VolumeType.Building, 0.6],
   [VolumeType.Submarine, 0.25],
+  [VolumeType.BuildingDark, 0.35],
+  [VolumeType.BuildingVeryDark, 0.12],
 ]
 const left = (table: [number, number][], type: number) => table.reduce((least, [bit, value]) => (type & bit ? Math.min(least, value) : least), 1)
 export const ambientLeft = (type: number) => left(AMBIENT, type)
@@ -204,6 +212,13 @@ export class EnvironmentVolumes {
   private near: WorldVolume[] = []
   private readonly at = new THREE.Vector3(Infinity, 0, 0)
   private isDirty = true
+  private isOn = true
+
+  /** Without them everything is lit as if it stood outside. */
+  setOn(isOn: boolean) {
+    this.isDirty ||= isOn !== this.isOn
+    this.isOn = isOn
+  }
 
   /** The owner is what to remove it by. */
   add(volume: WorldVolume, owner?: object) {
@@ -259,7 +274,7 @@ export class EnvironmentVolumes {
 
     GRID.x = (Math.floor(camera.x / CELL) - CELLS / 2) * CELL
     GRID.y = (Math.floor(camera.z / CELL) - CELLS / 2) * CELL
-    GRID.z = drawn.length > 0 ? 1 : 0
+    GRID.z = this.isOn && drawn.length > 0 ? 1 : 0
     const lists: (number[] | undefined)[] = new Array(CELLS * CELLS)
     const cellOf = (value: number, from: number) => Math.min(CELLS - 1, Math.max(0, Math.floor((value - from) / CELL)))
     drawn.forEach((v, index) => {

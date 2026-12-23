@@ -1,8 +1,9 @@
+import { readAmbience } from './ambience'
 import type { AssetFile, AssetObject, AssetSource } from './asset-source'
 import { type AnimationInfo, fitClip, movesAny, pathsOfRig, pointsAlike, readAnimators } from './animations'
 import type { Catalog, Picture, PrefabFacts, Socket, Sound } from './catalog'
 import { type AssetKey, assetKey } from './unity/asset-database'
-import { backwards, type DoorData, type DoorMove, pickDoorClips, readDoorEffects } from './door'
+import { backwards, endsOpen, type DoorData, type DoorMove, pickDoorClips, readDoorEffects } from './door'
 import { type EffectData, type EffectSound, readEffect } from './effect'
 import type { FontData } from './font'
 import type { ClipData } from './unity/clip'
@@ -10,6 +11,7 @@ import type { MaterialData } from './unity/material'
 import type { MeshData } from './unity/mesh'
 import { poseMesh, poseOf } from './unity/posed-mesh'
 import { extractHierarchy, sceneRoots, type TemplateData } from './unity/scene-extract'
+import { readZones, type Zone } from './zones'
 import { type PrefabStamp, readStamp, readWorldRules, type RuleSource, type WorldRules } from './world-rules'
 import { mipByteSize, type TextureData } from './unity/texture'
 
@@ -290,15 +292,20 @@ export abstract class AssetLibrary {
       const effect = await this.prefabOfGuid(guid, '')
       sounds.set(name.toLowerCase(), (effect && (await this.effect(effect).catch(() => null))?.sounds) || [])
     }
-    const move = async (from: AnimationInfo | null, opens: boolean, isBackwards = false): Promise<DoorMove | null> => {
+    const move = async (from: AnimationInfo | null, opens: boolean, opened: ClipData | null = null): Promise<DoorMove | null> => {
       const read = from && (await this.clip(from.key))
       if (!read) {
         return null
       }
+      // Garage doors close with the clip they open with, and others have none for closing.
+      const isBackwards = !!opened && endsOpen(read, opened)
       const clip = isBackwards ? backwards(read) : read
       const events = isBackwards ? [] : await this.clipEvents(from.key)
+      // Several clips tell of the same moment more than once.
+      const told = new Set<string>()
       const heard = events.flatMap(({ name, time }) => {
-        const list = sounds.get(name.toLowerCase().replace(/^door/, ''))
+        const list = told.has(name) ? null : sounds.get(name.toLowerCase().replace(/^door/, ''))
+        told.add(name)
         return list?.length ? [{ time, sounds: list }] : []
       })
       const first = sounds.get(opens ? 'openstart' : 'closestart')
@@ -307,7 +314,7 @@ export abstract class AssetLibrary {
       return { clip, sounds: heard.length ? heard : otherwise }
     }
     const opening = await move(open, true)
-    const closing = (await move(close, false)) ?? (await move(open, false, true))
+    const closing = opening && ((await move(close, false, opening.clip)) ?? (await move(open, false, opening.clip)))
     return opening && closing && { below: open.below, open: opening, close: closing }
   }
 
@@ -373,6 +380,7 @@ export abstract class AssetLibrary {
       // A field of BaseNetworkable, which everything a server spawns is made from.
       if (!facts.entity && 'enableSaving' in data) {
         facts.entity = name
+        facts.sendsSize = !!data.networkEntityScale
       }
       if (Array.isArray(data.inputs) && Array.isArray(data.outputs)) {
         facts.inputs = data.inputs.map(readSocket)
@@ -380,6 +388,28 @@ export abstract class AssetLibrary {
       }
     }
     return facts
+  }
+
+  async zones(path: string): Promise<Zone[]> {
+    const lower = path.toLowerCase()
+    const found = await this.prefabRoot(lower)
+    return found ? readZones(this.db, found.file, found.root, lower) : []
+  }
+
+  ambience() {
+    return readAmbience(this.db, (path) => this.prefabRoot(path))
+  }
+
+  /** The server tells players where its entities are, but only of a few how large they are. */
+  async fixedSize(paths: string[]) {
+    const fixed: string[] = []
+    for (const path of paths) {
+      const facts = await this.prefabFacts(path).catch(() => null)
+      if (facts?.entity && !facts.sendsSize) {
+        fixed.push(path)
+      }
+    }
+    return fixed
   }
 
   private async extractPrefab(lower: string, withSkinned: boolean): Promise<TemplateData | null> {

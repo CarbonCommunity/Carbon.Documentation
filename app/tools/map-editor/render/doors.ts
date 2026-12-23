@@ -18,6 +18,8 @@ const NAMES = /door|gate|hatch|shutter/
 const LARGEST = 14
 /** So one that swings doesn't slip out from under the eyes. */
 const SLACK = 0.15
+/** Milliseconds a door waits at most before it swings. */
+const LIFT_TIME = 500
 
 interface Moving {
   object: MapObject
@@ -53,7 +55,7 @@ export class Doors {
   constructor(
     document: MapDocument,
     private readonly scene: MapScene,
-    prefabs: Prefabs,
+    private readonly prefabs: Prefabs,
     private readonly client: AssetClient,
     private readonly objects: ObjectLayer,
     private readonly shapes: Shapes,
@@ -96,7 +98,8 @@ export class Doors {
     camera.getWorldDirection(this.ray.direction).z *= -1
     let best = REACH
     let found: Doors['aimed'] = null
-    for (const { object, path } of this.near) {
+    for (const { object: placed, path } of this.near) {
+      const object = this.prefabs.shown(placed)
       const [x, y, z] = object.position
       const size = Math.max(...object.scale.map(Math.abs))
       if (Math.hypot(x - this.ray.origin.x, y - this.ray.origin.y, z - this.ray.origin.z) > REACH + LARGEST * size) continue
@@ -146,8 +149,12 @@ export class Doors {
       const middle = (this.shapes.peek(path)?.box.getCenter(new THREE.Vector3()) ?? new THREE.Vector3()).applyMatrix4(matrix)
       const door: Moving = { object, data, model, isOpen: false, move: null, time: 0, heard: 0, middle }
       this.moving.set(object.key, door)
+      model.rig.use(data.open.clip, data.below)
+      model.rig.pose(0)
+      // Both stand in the same place until the map has taken its own away. Else a shut one would stay behind.
+      await Promise.race([this.objects.lift(this.moving.keys()), new Promise((resolve) => setTimeout(resolve, LIFT_TIME))])
+      if (this.isGone) return
       this.start(door, true)
-      await this.objects.lift(this.moving.keys())
       this.scene.refreshCollision()
     } finally {
       this.loading.delete(object.key)

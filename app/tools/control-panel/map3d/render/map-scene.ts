@@ -13,8 +13,9 @@ import { MarkerLayer } from './marker-layer'
 import { PathRenderer } from './path-renderer'
 import { PostProcessing } from './post-processing'
 import { CollisionWorld } from './collision-world'
+import { Ambience, type Place } from './ambience'
 import { FLASHLIGHT, isSunless } from './environment-volumes'
-import { Walker, type WalkInput, type WalkGround } from './walker'
+import { EYES, Walker, type WalkInput, type WalkGround } from './walker'
 import { type LoadProgress, type MemoryUse, PropLoader } from './prop-loader'
 import { PropRenderer } from './prop-renderer'
 import { ShaderWarmup } from './shader-warmup'
@@ -36,6 +37,8 @@ export interface ViewerSettings {
   volumetricFog: boolean
   /** Edges smoothed over several frames, on top of the smoothing within one. */
   temporalSmoothing: boolean
+  /** Whether tunnels, caves and rooms are darker than outside. */
+  environmentVolumes: boolean
   /** Clouds with a body, and their shadows. Off leaves flat ones on the sky. */
   clouds: boolean
   /** Strength of all fog (ground fog and distance / valley haze): 0 = none, 1 = default, 2 = double. */
@@ -290,6 +293,10 @@ export class MapScene {
       this.toggleFlashlight()
       e.preventDefault()
     }
+    if (e.code === 'KeyO' && this.walking && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      this.setNoclip(!this.isNoclip)
+      e.preventDefault()
+    }
     if (KEYS.has(e.code) || (this.walking && WALK_KEYS.has(e.code))) {
       this.keys.add(e.code)
       e.preventDefault()
@@ -360,6 +367,34 @@ export class MapScene {
   private hour = 12
   private collisionLoaded = -1
   private collisionCheck = 0
+  private client: AssetClient | null = null
+  private ambience: Ambience | null = null
+  private readonly placeOf = (): Place => {
+    const { x, y, z } = this.cameraUnity
+    const biome = this.field?.dominantBiome(x, z) ?? -1
+    const environment = this.loader?.volumes.typeAt(x, y, z) ?? 0
+    return { biome, topology: this.field?.topologyAt(x, z) ?? 0, environment, isUnderWater: environment === 0 && y > this.ground.heightAt(x, z) && y < this.ground.waterAt(x, z), hour: this.hour }
+  }
+
+  /** Flying through everything while walking. */
+  isNoclip = false
+  onNoclipChange: ((on: boolean) => void) | null = null
+
+  private placeWalker(x: number, y: number, z: number) {
+    const ground = this.ground.heightAt(x, z)
+    // Inside the ground there is nothing to stand on, but in a tunnel or cave there is.
+    const isBuried = y < ground - 1 && !this.loader?.volumes.typeAt(x, y + 1, z)
+    this.walker.place(x, isBuried ? ground : y, z)
+  }
+
+  setNoclip(on: boolean) {
+    if (on === this.isNoclip || (on && !this.walking)) return
+    this.isNoclip = on
+    // Lets go of the speed it had, and falls from where it is.
+    if (!on) this.placeWalker(this.walker.x, this.walker.y, this.walker.z)
+    this.onNoclipChange?.(on)
+  }
+
   /** Called when walking starts or stops (also when focus() ends it). */
   onWalkChange: ((walking: boolean) => void) | null = null
 
@@ -388,8 +423,11 @@ export class MapScene {
     return Math.max(field.heightAt(x, -z), field.oceanLevel - 1.1)
   }
 
-  /** Starts or stops first-person walking. Starting takes the mouse (pointer lock) where allowed. */
-  setWalking(on: boolean) {
+  /**
+   * Starts or stops first-person walking. Starting takes the mouse (pointer lock) where allowed. `isHere` goes on from
+   * where the camera is, and leaves it where it got to.
+   */
+  setWalking(on: boolean, isHere = false) {
     if (on === this.walking) return
     this.walking = on
     this.flight = null
@@ -404,12 +442,22 @@ export class MapScene {
       // Stand where the orbit pivot was, facing the way the camera faced.
       const t = this.controls.target
       this.walkYaw = Math.atan2(-forward.x, -forward.z)
-      this.walkPitch = 0
-      this.walker.place(t.x, this.walkGround(t.x, t.z), -t.z)
+      const { x, y, z } = this.camera.position
+      this.walkPitch = isHere ? Math.asin(THREE.MathUtils.clamp(this.camera.getWorldDirection(new THREE.Vector3()).y, -0.997, 0.997)) : 0
+      if (isHere) this.placeWalker(x, y - EYES, -z)
+      else this.walker.place(t.x, this.walkGround(t.x, t.z), -t.z)
       this.walk(0)
       this.renderer.domElement.focus()
       this.lockPointer()
+    } else if (isHere) {
+      this.isNoclip = false
+      this.onNoclipChange?.(false)
+      FLASHLIGHT.x = 0
+      if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock()
+      this.controls.target.copy(this.camera.position).addScaledVector(this.camera.getWorldDirection(new THREE.Vector3()), 20)
+      this.controls.update()
     } else {
+      this.setNoclip(false)
       FLASHLIGHT.x = 0
       if (document.pointerLockElement === this.renderer.domElement) {
         document.exitPointerLock()
@@ -423,6 +471,8 @@ export class MapScene {
       this.camera.lookAt(this.controls.target)
       this.controls.update()
     }
+    this.ambience?.dispose()
+    this.ambience = on && this.client ? new Ambience(this.client, this.placeOf) : null
     this.onWalkChange?.(on)
   }
 
@@ -464,7 +514,8 @@ export class MapScene {
       }
       world.update(this.walker.x, this.walker.z)
     }
-    this.walker.update(input, world, dt, eye)
+    if (this.isNoclip) this.walker.fly(input, dt, eye)
+    else this.walker.update(input, world, dt, eye)
     this.camera.position.set(eye.x, eye.y, -eye.z)
     this.camera.rotation.set(this.walkPitch, this.walkYaw, 0, 'YXZ')
     // Shadows and fog follow the walker.
@@ -765,6 +816,7 @@ export class MapScene {
     if (!field) {
       return
     }
+    this.client = client
     this.loader?.dispose()
     this.collision?.dispose()
     const loader = new PropLoader(client, this.props, field, this.caps, this.shared, this.settings.textureSize, this.memoryBudget, this.renderer, this.budget, this.warmup, onProgress)
@@ -1011,6 +1063,7 @@ export class MapScene {
       this.clampToTerrain()
     }
     this.camera.updateMatrixWorld()
+    this.ambience?.update(dt)
     this.onFrame?.(dt)
     profiler.lap('camera')
 
@@ -1026,6 +1079,8 @@ export class MapScene {
     this.loader?.update(this.cameraUnity, this.frustum)
     profiler.lap('loader')
     const volumes = this.loader?.volumes
+    const hasVolumes = this.settings.environmentVolumes !== false
+    volumes?.setOn(hasVolumes)
     volumes?.update(this.cameraUnity)
     this.loader?.lights.setHour(this.hour)
     this.loader?.lights.update(this.cameraUnity)
@@ -1033,7 +1088,7 @@ export class MapScene {
     const type = volumes?.typeAt(x, y, z) ?? 0
     // Rooms under the sea are dry.
     const isInWater = this.field && type === 0 && y > this.ground.heightAt(x, z)
-    this.environment.setCamera(type, dt, isInWater ? Math.max(0, this.ground.waterAt(x, z) - y) : 0)
+    this.environment.setCamera(hasVolumes ? type : 0, dt, isInWater ? Math.max(0, this.ground.waterAt(x, z) - y) : 0)
     this.environment.update(this.camera, this.controls.target, time, dt)
     this.water?.update(time, this.environment.waterLighting)
     this.shared.rustWind.value.z = 1
@@ -1122,6 +1177,7 @@ export class MapScene {
     cancelAnimationFrame(this.frameHandle)
     this.resizeObserver.disconnect()
     this.clearWorld()
+    this.ambience?.dispose()
     this.budget.dispose()
     this.gpuTimer.dispose()
     this.warmup.dispose()

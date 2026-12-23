@@ -274,6 +274,16 @@
   transform: translateX(-50%);
 }
 
+.map-editor .look-enter-active,
+.map-editor .look-leave-active {
+  transition: opacity 0.18s ease-out;
+}
+
+.map-editor .look-enter-from,
+.map-editor .look-leave-to {
+  opacity: 0;
+}
+
 .map-editor .sight svg {
   width: 20px;
   height: 30px;

@@ -46,6 +46,8 @@ export class Editor {
   cancelDrawing: () => void = () => {}
   removeNodes: () => void = () => {}
   pickAllNodes: () => void = () => {}
+  /** Moves the one point that is picked along an axis. */
+  setNode: (axis: number, value: number) => void = () => {}
   /** Shows what is about to be placed under the mouse. False as long as there is nothing to see. */
   dragOver: (event: PointerEvent | null) => boolean = () => false
   /** Places it there. Gives the keys of what is new. */
@@ -60,7 +62,7 @@ export class Editor {
   readonly place = reactive({ path: '', custom: null as CustomPrefab | null, category: 'Decor', isScatter: false, randomTurn: true, leans: false, minScale: 1, maxScale: 1, offset: 0, turn: 0, spacing: 8, density: 0.5 })
   readonly route = reactive({ kind: 'road' as Exclude<RouteKind, 'other' | 'powerline'>, key: null as number | null, isDrawing: false, points: 0, reach: 0, shape: true, ground: true, topology: true })
   readonly logic = reactive({ tab: 'cargo' as LogicTab, key: null as number | null, isDrawing: false, points: 0, object: null as number | null, from: null as { object: number; output: number } | null, color: 'Yellow' as WireColor })
-  readonly view = reactive({ grid: false, contours: false, wireless: false, labels: true, hour: 11, fog: 0 })
+  readonly view = reactive({ grid: false, contours: false, wireless: false, labels: true, zones: true, hour: 11, fog: 0 })
   /** Shared with the 3D map, but for the fog: that is in the way of work. */
   readonly graphics = loadSettings()
   readonly stats = shallowRef<FrameStats | null>(null)

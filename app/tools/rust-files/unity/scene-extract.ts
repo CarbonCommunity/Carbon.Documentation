@@ -33,6 +33,8 @@ export interface RenderItem {
    * hlodCenter; past it the master's merged replacement mesh takes over. Absent when not under one.
    */
   hlodMax?: number
+  /** A block of light in a lamp's place, seen from afar only. Up close it would be a glowing box. */
+  isGlow?: boolean
   hlodCenter?: [number, number, number]
   /** Its place in `nodes`, and those of its bones (-1 for one that isn't there). Only when the template has them. */
   node?: number
@@ -703,7 +705,8 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
         }
         const max = Math.min(i + 1 < states.length ? states[i + 1].distance : Infinity, node.cullDistance)
         const own = await materialsOf(states[i].materials)
-        items.push({ ...base, ...(own.length ? { materials: own } : {}), mesh: drawnMesh(assetKey(resolved.file, resolved.info.pathID)), lodMin: states[i].distance, lodMax: max, lodLevel: i, lodChain: chain, lodCenter: position })
+        const isGlow = lights.length > 0 && i > 0 && (await isGlowCard(resolved))
+        items.push({ ...base, ...(isGlow ? { isGlow } : {}), ...(own.length ? { materials: own } : {}), mesh: drawnMesh(assetKey(resolved.file, resolved.info.pathID)), lodMin: states[i].distance, lodMax: max, lodLevel: i, lodChain: chain, lodCenter: position })
       }
       if (hlod) {
         for (let i = itemsBefore; i < items.length; i++) {
@@ -764,7 +767,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
 }
 
 /** C# properties are saved under the name of the field behind them. */
-const field = (component: any, name: string) => component[`<${name}>k__BackingField`] ?? component[name]
+export const field = (component: any, name: string) => component[`<${name}>k__BackingField`] ?? component[name]
 
 /** A Unity curve as points, close enough together to go straight between them. */
 function curvePoints(curve: any, scale: number): [number, number][] {
@@ -830,8 +833,20 @@ function lightOf(lamp: any, flicker: any, matrix: Mat4): LightData | null {
   return light
 }
 
+const glowCards = new Map<string, boolean>()
+
+async function isGlowCard({ file, info }: { file: AssetFile; info: AssetObject }) {
+  const key = assetKey(file, info.pathID)
+  let is = glowCards.get(key)
+  if (is === undefined) {
+    is = /glowcard/i.test((await file.read(info)).m_Name ?? '')
+    glowCards.set(key, is)
+  }
+  return is
+}
+
 /** The unit cube's matrix for a box, sphere or capsule collider, or null for one without a size. */
-function colliderBox(matrix: Mat4, classID: number, c: any) {
+export function colliderBox(matrix: Mat4, classID: number, c: any) {
   const center = c.m_Center ?? { x: 0, y: 0, z: 0 }
   let size: { x: number; y: number; z: number }
   if (classID === CLASS_BOXCOLLIDER) {

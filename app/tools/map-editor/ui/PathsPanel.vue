@@ -5,6 +5,7 @@ import { editorKey } from '../editor'
 import { lengthOf, routeColor, routeKind, routeLabel, ROUTES } from '../model/routes'
 import type { MapPathItem } from '../model/document'
 import RangeField from './RangeField.vue'
+import VectorField from './VectorField.vue'
 
 const emit = defineEmits<{ fit: [path: MapPathItem] }>()
 const editor = inject(editorKey)!
@@ -16,6 +17,7 @@ const paths = computed(() => {
   return [...(document?.paths.values() ?? [])].map((path) => ({ path, kind: routeKind(path), length: lengthOf(path.nodes) }))
 })
 const chosen = computed(() => paths.value.find((x) => x.path.key === route.key) ?? null)
+const node = computed(() => (editor.nodes.value.size === 1 ? chosen.value?.path.nodes[[...editor.nodes.value][0]] ?? null : null))
 const kinds = Object.entries(ROUTES) as [keyof typeof ROUTES, (typeof ROUTES)[keyof typeof ROUTES]][]
 
 function set(change: Partial<MapPathItem>, series = '') {
@@ -53,11 +55,13 @@ const look = (path: MapPathItem) => {
       <label class="check"><input v-model="route.shape" type="checkbox" /> Even it out</label>
       <label class="check"><input v-model="route.ground" type="checkbox" /> Paint it</label>
       <label class="check"><input v-model="route.topology" type="checkbox" /> Set topology</label>
+      <p class="note">Happens when you draw one and when you move its points.</p>
     </section>
 
     <section v-if="chosen">
       <h3>{{ chosen.path.name }}</h3>
       <p class="note">{{ routeLabel(chosen.kind) }}, {{ Math.round(chosen.length).toLocaleString('en-US') }} m. {{ editor.nodes.value.size ? `${editor.nodes.value.size.toLocaleString('en-US')} of its points picked.` : 'Click a point to move it, or drag a box around several.' }}</p>
+      <VectorField v-if="node" label="Point" :value="node" @change="(axis, value) => editor.setNode(axis, value)" />
       <RangeField v-model="route.reach" label="Pull others along" :min="0" :max="300" :step="5" unit="m" />
       <RangeField :model-value="chosen.path.width" label="Width" :min="1" :max="60" :step="0.5" unit="m" @update:model-value="(x) => set({ width: x }, 'path-width')" />
       <RangeField :model-value="chosen.path.outerFade" label="Blend over" :min="0" :max="100" :step="1" unit="m" @update:model-value="(x) => set({ outerFade: x }, 'path-fade')" />

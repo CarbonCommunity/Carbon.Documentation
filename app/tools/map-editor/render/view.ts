@@ -9,6 +9,7 @@ import { gridOf, skyAt } from '../../control-panel/map3d/world/places'
 import type { AssetClient } from '../../rust-files/client'
 import type { ProceduralAssets } from '../../rust-files/library'
 import { type Editor, middleOf } from '../editor'
+import { prefabId } from '../../server/protocol'
 import type { Vec3 } from '../format/world-file'
 import type { Change, MapDocument, MapPathItem } from '../model/document'
 import { TOPOLOGIES } from '../model/layers'
@@ -20,6 +21,7 @@ import type { Pose } from '../model/session'
 import { matrixOf, mirrored, placeOfMatrix } from '../model/transform'
 import { type Paint, paintDab, sample, SculptStroke, buildRamp, weightAt } from '../terrain/brush'
 import { applyRoadbed } from '../terrain/roadbed'
+import { LandMemory, moveRoadbed } from '../terrain/roadbed-move'
 import { DepthProbe } from './depth-probe'
 import { Doors } from './doors'
 import { fieldOf, GroundLayer, placeOf } from './ground-layer'
@@ -94,8 +96,9 @@ export class EditorView {
   /** Points of a route on their way, by the gizmo or the pointer. */
   private bending: { nodes: Vec3[]; weights: number[]; start: THREE.Matrix4; now: Vec3[] } | null = null
   private bends = 0
+  private land = new LandMemory()
   private moving: { objects: MapObject[]; matrices: THREE.Matrix4[]; start: THREE.Matrix4; heights: number[]; held: Map<number, Held>; now: THREE.Matrix4[] } | null = null
-  private ghost: { id: string; group: THREE.Group; release: () => void } | null = null
+  private ghost: { id: string; prefab: number; group: THREE.Group; release: () => void } | null = null
   private ghostId = ''
   private turn = 0
   private size = 1
@@ -106,7 +109,7 @@ export class EditorView {
   constructor(
     container: HTMLElement,
     private readonly editor: Editor,
-    readonly events: { onLoad: (text: string, part: number) => void; onProblem: (text: string) => void; onLost: () => void; onTurn: (heading: number, pitch: number) => void; onWalk: (isOn: boolean) => void; onAim: (text: string) => void }
+    readonly events: { onLoad: (text: string, part: number) => void; onProblem: (text: string) => void; onLost: () => void; onTurn: (heading: number, pitch: number) => void; onWalk: (isOn: boolean) => void; onAim: (text: string) => void; onNoclip: (isOn: boolean) => void }
   ) {
     const graphics = () => viewerSettings({ ...editor.graphics, fog: editor.view.fog })
     this.scene = new MapScene(container, graphics(), openMemory())
@@ -115,6 +118,7 @@ export class EditorView {
     this.scene.onFrame = this.update
     this.scene.onContextLost = () => events.onLost()
     this.scene.onWalkChange = this.onWalk
+    this.scene.onNoclipChange = (isOn) => events.onNoclip(isOn)
     document.addEventListener('pointerlockchange', this.onLock)
     this.probe = new DepthProbe(this.scene)
     const { controls, renderer, camera } = this.scene
@@ -149,6 +153,7 @@ export class EditorView {
     this.editor.cancelDrawing = () => this.cancelDrawing()
     this.editor.removeNodes = () => this.removeNodes()
     this.editor.pickAllNodes = () => this.pickNodes(this.route()?.nodes.keys() ?? [])
+    this.editor.setNode = (axis, value) => this.setNode(axis, value)
     this.editor.dragOver = (event) => this.dragOver(event)
     this.editor.dropPrefab = (event) => this.drop(event)
     this.scope.run(() => this.watch())
@@ -161,6 +166,7 @@ export class EditorView {
     watch([() => editor.route.key, () => editor.logic.key, () => editor.logic.tab, editor.tool], () => (editor.nodes.value = NONE), { flush: 'sync' })
     watch([editor.selection, editor.nodes, editor.tool, editor.gizmo, () => editor.snap.isLocal], () => this.showSelection())
     watch(editor.nodes, () => (this.isRoutesDirty = true))
+    watch(() => editor.view.zones, (isOn) => this.objects?.setZonesShown(isOn && !this.isWalking))
     watchEffect(() => {
       const { isOn, move, turn, scale } = editor.snap
       this.gizmo.setTranslationSnap(isOn ? move : null)
@@ -169,7 +175,7 @@ export class EditorView {
     })
     watchEffect(() => {
       const { sun, moon } = skyAt(editor.view.hour)
-      this.scene.setTime(sun, moon)
+      this.scene.setTime(sun, moon, editor.view.hour)
     })
     watchEffect(() => {
       const u = this.overlay.uniforms
@@ -208,6 +214,7 @@ export class EditorView {
     this.scene.setWorld(this.info, field)
     this.overlay.setField(field)
     this.ground = new GroundLayer(document, this.scene)
+    this.land = new LandMemory()
     this.objects = new ObjectLayer(document, this.scene, this.editor.prefabs, () => this.shapes)
     this.stopListening = document.listen({ onItems: (change) => this.onItems(change), onGrid: (name, rect) => this.ground?.change(name, rect) })
     this.isRoutesDirty = this.isWiresDirty = this.isMonumentsDirty = true
@@ -236,7 +243,9 @@ export class EditorView {
       }
       this.shapes?.dispose()
       this.shapes = new Shapes(client, () => this.scene.loader)
+      objects.useZones(client)
       const { procedural } = this
+      void this.learnSizes(document.objects.values())
       this.scene.onPlaced = () => {
         objects.begin()
         void this.loadGhost()
@@ -260,8 +269,20 @@ export class EditorView {
     if (isCurrent()) this.events.onLoad('', 0)
   }
 
+  /** Draws those anew that the game shows at another size than the map gives them. */
+  private async learnSizes(objects: Iterable<MapObject>, isAll = false) {
+    const { document, editor } = this
+    const client = editor.client.value
+    if (!client || !document || !editor.prefabs.isKnown.value) return
+    const keys = await editor.prefabs.learnSizes(client, objects, isAll)
+    if (!keys.length || this.isDisposed || this.document !== document || editor.client.value !== client) return
+    this.objects?.change(keys.map((key) => ({ key, after: document.objects.get(key) })))
+    if (keys.some((x) => editor.selection.value.has(x))) this.showSelection()
+  }
+
   private onItems({ objects, paths, logic }: Change) {
     if (objects.length) {
+      void this.learnSizes(objects.flatMap((x) => (x.after ? [x.after as MapObject] : [])))
       this.objects?.change(objects)
       this.showSelection()
       this.isWiresDirty = true
@@ -362,7 +383,8 @@ export class EditorView {
       this.editor.select([])
       this.navigation.settle()
     }
-    this.scene.setWalking(isOn)
+    this.scene.setWalking(isOn, true)
+    if (!isOn) this.navigation.settle()
   }
 
   /** Opens or closes the door in front. */
@@ -384,6 +406,7 @@ export class EditorView {
     this.doors = null
     // On foot the map looks the way it does in the game, without names and what only helps editing.
     this.scene.setMarkersEnabled(this.editor.view.labels && !isOn)
+    this.objects?.setZonesShown(this.editor.view.zones && !isOn)
     const { boxes, routes, sketch, wires, objects } = this
     for (const group of [boxes.group, routes.group, sketch.group, wires.group, objects?.markers]) if (group) group.visible = !isOn
     this.scene.props.version++
@@ -786,6 +809,10 @@ export class EditorView {
     return [x, this.document!.heightAt(x, z), z]
   }
 
+  private async hold(path: string) {
+    return (await this.shapes?.hold(path).catch(() => null)) ?? (await this.objects?.zones?.hold(path)) ?? null
+  }
+
   /** Reads what is about to be placed, so it can be seen before it is. */
   private async loadGhost() {
     const { place, tool } = this.editor
@@ -804,19 +831,21 @@ export class EditorView {
     group.matrixAutoUpdate = false
     const held = await Promise.all(parts.slice(0, 60).map(async (part) => {
       const path = place.custom ? this.editor.prefabs.pathOf(part.prefab) : place.path
-      const one = path ? await this.shapes!.hold(path).catch(() => null) : null
+      const one = path ? await this.hold(path) : null
       if (one) {
-        matrixOf(part, one.object.matrix)
+        matrixOf(this.editor.prefabs.shown(part), one.object.matrix)
         group.add(one.object)
       }
       return one
     }))
+    // As a map would show it: sizes given at random don't count for everything.
+    if (place.path && !place.custom) void this.learnSizes([{ key: -1, prefab: prefabId(place.path), position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], category: '' }], true)
     const release = () => {
       held.forEach((x) => x?.release())
       group.removeFromParent()
     }
     if (this.isDisposed || this.ghostId !== id) return release()
-    this.ghost = { id, group, release }
+    this.ghost = { id, prefab: place.custom ? 0 : prefabId(place.path), group, release }
     this.scene.root.add(group)
   }
 
@@ -827,7 +856,7 @@ export class EditorView {
     if (!spot) return
     // One object with the place and turn a click would give it.
     const [object] = spot ? new GhostPlace(editor, this.document!).at(this.snapped(spot), this.turn + editor.place.turn, this.size) : []
-    if (object) matrixOf(object, ghost.group.matrix)
+    if (object) matrixOf(editor.prefabs.shown({ ...object, prefab: ghost.prefab }), ghost.group.matrix)
     ghost.group.matrixWorldNeedsUpdate = true
   }
 
@@ -861,6 +890,8 @@ export class EditorView {
     this.gizmo.setSpace(editor.snap.isLocal || editor.gizmo.value === 'scale' ? 'local' : 'world')
     this.boxes.set(this.boxLines(selected, null))
     void this.readBoxes(selected)
+    // Before any of them is made larger or smaller.
+    void this.learnSizes(selected, true)
   }
 
   /** Boxes fit once the shape of each prefab is known. */
@@ -876,10 +907,10 @@ export class EditorView {
   private boxLines(objects: MapObject[], matrices: THREE.Matrix4[] | null): Line[] {
     const at = new THREE.Vector3()
     return objects.slice(0, MOST_BOXES).flatMap((object, i) => {
-      const matrix = matrices?.[i] ?? matrixOf(object)
+      const matrix = matrices?.[i] ?? matrixOf(this.editor.prefabs.shown(object))
       const path = this.editor.prefabs.pathOf(object.prefab)
       const half = object.category === 'Monument' ? 4 : 1.1
-      const box = (path && this.shapes?.peek(path)?.box) || new THREE.Box3(new THREE.Vector3(-half, 0, -half), new THREE.Vector3(half, half * 2.4, half))
+      const box = (path && (this.shapes?.peek(path)?.box ?? this.objects?.zones?.boxOf(path))) || new THREE.Box3(new THREE.Vector3(-half, 0, -half), new THREE.Vector3(half, half * 2.4, half))
       const corner = (x: number, y: number, z: number) => at.set(x ? box.max.x : box.min.x, y ? box.max.y : box.min.y, z ? box.max.z : box.min.z).applyMatrix4(matrix).toArray() as Vec3
       const color = PICKED
       return [
@@ -905,7 +936,7 @@ export class EditorView {
   private startMove() {
     if (this.editor.nodes.value.size) return this.startBend()
     const { value: objects } = this.editor.selected
-    const matrices = objects.map((x) => matrixOf(x))
+    const matrices = objects.map((x) => matrixOf(this.editor.prefabs.shown(x)))
     this.handle.updateMatrix()
     const heights = objects.map(({ position: [x, y, z] }) => y - this.document!.heightAt(x, z))
     const moving = { objects, matrices, start: this.handle.matrix.clone(), heights, held: new Map<number, Held>(), now: matrices }
@@ -914,7 +945,7 @@ export class EditorView {
     const { shapes } = this
     void Promise.all(objects.map(async (object, i) => {
       const path = this.editor.prefabs.pathOf(object.prefab)
-      const held = path ? await shapes.hold(path).catch(() => null) : null
+      const held = path ? await this.hold(path) : null
       if (held) moving.held.set(i, held)
     })).then(() => {
       if (this.moving !== moving) return moving.held.forEach((x) => x.release())
@@ -959,7 +990,7 @@ export class EditorView {
     const by = isOne ? [scale.x, scale.y, scale.z] : [even, even, even]
     const from = [origin.x, origin.y, -origin.z]
     const position = object.position.map((v, i) => from[i] + (v - from[i]) * by[i]) as Vec3
-    return matrixOf({ position: isOne ? object.position : position, rotation: object.rotation, scale: object.scale.map((v, i) => v * by[i]) as Vec3 })
+    return matrixOf(this.editor.prefabs.shown({ prefab: object.prefab, position: isOne ? object.position : position, rotation: object.rotation, scale: object.scale.map((v, i) => v * by[i]) as Vec3 }))
   }
 
   private showHeld() {
@@ -993,7 +1024,7 @@ export class EditorView {
     if (!document) return null
     if (editor.tool.value === 'paths') {
       const path = editor.route.key === null ? null : document.paths.get(editor.route.key)
-      return path ? { nodes: path.nodes, isClosed: isLoop(path.nodes), isSea: false, set: (nodes, name) => document.edit(name, () => document.change('paths', [{ ...path, nodes }])) } : null
+      return path ? { nodes: path.nodes, isClosed: isLoop(path.nodes), isSea: false, set: (nodes, name) => this.bendPath(path, nodes, name) } : null
     }
     if (editor.tool.value !== 'logic' || editor.logic.key === null) return null
     const item = document.logic.get(editor.logic.key)
@@ -1205,7 +1236,28 @@ export class EditorView {
   /** Changes the land along a path the way the tool is set. Part of the step that is open. */
   fitLand(path: MapPathItem) {
     const { shape, ground, topology } = this.editor.route
-    if (shape || ground || topology) applyRoadbed(this.document!, path, { shape, ground, topology })
+    if (shape || ground || topology) this.land.watch(path.key, this.document!.grids.height.data, () => applyRoadbed(this.document!, path, { shape, ground, topology }))
+  }
+
+  /** The land goes along with a road or river, the way the tool is set. */
+  private bendPath(path: MapPathItem, nodes: Vec3[], name: string) {
+    const document = this.document!
+    const { shape, ground, topology } = this.editor.route
+    const next = { ...path, nodes }
+    document.edit(name, () => {
+      if (path.width && (shape || ground || topology)) moveRoadbed(document, path, next, { shape, ground, topology }, [...document.paths.values()].filter((x) => x.key !== path.key), this.land)
+      document.change('paths', [next])
+    })
+  }
+
+  /** Moves the one point that is picked to an exact place. */
+  private setNode(axis: number, value: number) {
+    const route = this.route()
+    const [index] = this.editor.nodes.value
+    if (!route?.nodes[index]) return
+    const moved = route.nodes[index].map((v, i) => (i === axis ? value : v)) as Vec3
+    const isBoth = countOf(route.nodes) < route.nodes.length && index === 0
+    route.set(route.nodes.map((x, i) => (i === index || (isBoth && i === route.nodes.length - 1) ? moved : x)), 'Move point')
   }
 
   private nearestLine(lines: Iterable<{ key: number; nodes: Vec3[] }>) {
