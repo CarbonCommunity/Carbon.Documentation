@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { nameOf, useServers, type ServerEntry } from '../server/servers'
 import ServerForm from './ServerForm.vue'
 import { cleanAddress } from './address'
@@ -15,16 +15,16 @@ const read = () => {
   const { Address, Password, Secure, Bridge, Relay, AutoConnect } = props.entry.saved
   return { Address, Password, Secure, Bridge, Relay, AutoConnect }
 }
-const draft = reactive(read())
-watch(read, (saved) => Object.assign(draft, saved))
+const draft = ref(read())
+watch(read, (saved) => Object.assign(draft.value, saved))
 
-const isChanged = computed(() => FIELDS.some((x) => draft[x] !== props.entry.saved[x]))
+const isChanged = computed(() => FIELDS.some((x) => draft.value[x] !== props.entry.saved[x]))
 
 function save() {
-  draft.Address = cleanAddress(draft.Address)
-  const needsReconnect = FIELDS.some((x) => x !== 'AutoConnect' && draft[x] !== props.entry.saved[x])
-  if (draft.Address !== props.entry.saved.Address) props.entry.saved.CachedHostname = ''
-  Object.assign(props.entry.saved, draft)
+  draft.value.Address = cleanAddress(draft.value.Address)
+  const needsReconnect = FIELDS.some((x) => x !== 'AutoConnect' && draft.value[x] !== props.entry.saved[x])
+  if (draft.value.Address !== props.entry.saved.Address) props.entry.saved.CachedHostname = ''
+  Object.assign(props.entry.saved, draft.value)
   if (needsReconnect) {
     // The address of this page has the server's address in it.
     go([slugOf(props.entry, list), place.section], true)

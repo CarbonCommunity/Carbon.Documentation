@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronLeft } from '@lucide/vue'
-import { computed, nextTick, onUnmounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import CopyButton from '../../content/CopyButton.vue'
 import { openConnection, useServers } from '../server/servers'
 import type { ServerLink } from '../server/types'
@@ -14,8 +14,8 @@ import { go, hashOf, slugOf } from './route'
 const PORT = 28507
 
 const { list, add } = useServers()
-const target = reactive({ Address: '', Password: '', Secure: false, Bridge: true, Relay: true, AutoConnect: false })
-const commands = computed(() => [target.Relay ? 'c.webpanel.setrelay true' : `c.webpanel.setport ${PORT}`, 'c.webpanel.setenabled true'])
+const target = ref({ Address: '', Password: '', Secure: false, Bridge: true, Relay: true, AutoConnect: false })
+const commands = computed(() => [target.value.Relay ? 'c.webpanel.setrelay true' : `c.webpanel.setport ${PORT}`, 'c.webpanel.setenabled true'])
 const connection = shallowRef<ServerLink | null>(null)
 const failure = ref('')
 /** Steam's part, while the server doesn't know this browser. */
@@ -26,17 +26,17 @@ const signIn = computed(() => {
 const help = useTemplateRef('help')
 
 function connect() {
-  target.Address = cleanAddress(target.Address)
+  target.value.Address = cleanAddress(target.value.Address)
   connection.value?.close()
   failure.value = ''
-  connection.value = openConnection(target)
+  connection.value = openConnection(target.value)
 }
 
 function keep(link?: ServerLink) {
   connection.value = null
-  if (link instanceof BridgeConnection && link.isPasswordObsolete) target.Password = ''
+  if (link instanceof BridgeConnection && link.isPasswordObsolete) target.value.Password = ''
   // RCON's password stays behind when someone changes their mind.
-  const entry = add({ ...target }, link)
+  const entry = add({ ...target.value }, link)
   go([slugOf(entry, list), 'overview'])
 }
 
