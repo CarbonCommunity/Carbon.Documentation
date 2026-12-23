@@ -1,0 +1,543 @@
+/* Shared by the editor's windows. Everything sits below .map-editor. Small and without fades, so it stays out of the way. */
+
+.map-editor {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--bar));
+  min-height: 420px;
+  overflow: hidden;
+  background: var(--surface);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.map-editor .middle {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.map-editor .workspace {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  background: #0c1420;
+}
+
+.map-editor .canvas {
+  position: absolute;
+  top: 0;
+  isolation: isolate;
+}
+
+.map-editor canvas {
+  outline: none;
+}
+
+.map-editor-frame {
+  position: absolute;
+  z-index: 1;
+  border: 1px solid var(--ember);
+  background: var(--ember-tint);
+  pointer-events: none;
+}
+
+.map-editor .icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 3px;
+  color: var(--muted);
+}
+
+.map-editor .icon:hover:not(:disabled) {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.map-editor .icon[aria-pressed='true'] {
+  background: var(--ember-tint);
+  color: var(--ember);
+}
+
+.map-editor .icon:disabled {
+  opacity: 0.35;
+}
+
+.map-editor .tiny {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  color: var(--faint);
+}
+
+.map-editor .tiny:hover {
+  color: var(--text);
+}
+
+.map-editor > .top,
+.map-editor > .status {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.map-editor > .top {
+  gap: 1px;
+  height: 32px;
+  padding: 0 5px;
+  border-bottom: 1px solid var(--line);
+}
+
+.map-editor > .top .line {
+  width: 1px;
+  height: 16px;
+  margin: 0 5px;
+  background: var(--line-strong);
+}
+
+.map-editor > .top .name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 0 10px;
+}
+
+.map-editor > .top .name b {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-editor > .top .name i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ember);
+}
+
+.map-editor > .top .name small {
+  color: var(--good);
+  white-space: nowrap;
+}
+
+.map-editor > .top .rust {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  margin-right: 6px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.map-editor > .top .rust:hover {
+  border-color: var(--faint);
+}
+
+.map-editor .rail {
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  width: 36px;
+  padding: 4px;
+  border-right: 1px solid var(--line);
+}
+
+.map-editor .rail .icon {
+  width: 28px;
+  height: 28px;
+}
+
+.map-editor .rail .icon[aria-pressed='true'] {
+  background: var(--ember-deep);
+  color: #fff;
+}
+
+.map-editor .split {
+  position: absolute;
+  z-index: 3;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.map-editor .split.flat {
+  cursor: ns-resize;
+}
+
+.map-editor .split:hover {
+  background: linear-gradient(90deg, transparent 2px, var(--ember) 2px, var(--ember) 4px, transparent 4px);
+}
+
+.map-editor .split.flat:hover {
+  background: linear-gradient(transparent 2px, var(--ember) 2px, var(--ember) 4px, transparent 4px);
+}
+
+.map-editor .target {
+  position: absolute;
+  z-index: 5;
+  border: 1px solid var(--ember);
+  background: var(--ember-tint);
+  pointer-events: none;
+}
+
+.map-editor h2 {
+  font-size: 15px;
+  font-weight: 620;
+}
+
+.map-editor h3 {
+  font-size: 12.5px;
+  font-weight: 620;
+}
+
+.map-editor .panel-body {
+  padding: 8px;
+}
+
+.map-editor .panel-body,
+.map-editor .panel-body section,
+.map-editor .fields {
+  display: grid;
+  gap: 7px;
+  align-content: start;
+}
+
+.map-editor .panel-body > * {
+  min-width: 0;
+}
+
+.map-editor .panel-body section {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.map-editor .panel-body > section:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.map-editor .panel-body .button,
+.map-editor .pop .button {
+  gap: 5px;
+  min-height: 25px;
+  padding: 0 8px;
+  border-radius: 3px;
+  font-size: 12px;
+  transition: none;
+}
+
+.map-editor .panel-body .button svg {
+  width: 13px;
+  height: 13px;
+}
+
+.map-editor .panel-body > .button,
+.map-editor .panel-body section > .button {
+  justify-self: start;
+}
+
+.map-editor .note {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.map-editor .problem {
+  color: var(--warn);
+}
+
+.map-editor .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.map-editor .check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.3;
+}
+
+.map-editor .check input {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  accent-color: var(--ember);
+}
+
+.map-editor .key {
+  padding: 0 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  color: var(--faint);
+  font-size: 10px;
+}
+
+.map-editor .panel-body .named {
+  display: grid;
+  gap: 3px;
+  color: var(--muted);
+}
+
+.map-editor .panel-body .field {
+  min-height: 25px;
+  padding: 2px 7px;
+  border-radius: 3px;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.map-editor .panel-body .segments {
+  padding: 2px;
+  border-radius: 4px;
+}
+
+.map-editor .panel-body .segments > button {
+  padding: 2px 9px;
+  font-size: 12px;
+}
+
+.map-editor .segments.wide {
+  display: flex;
+}
+
+.map-editor .panel-body .segments.wide > button {
+  flex: 1;
+  padding: 2px 1px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.map-editor .choices,
+.map-editor .swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  gap: 3px;
+}
+
+.map-editor .choices button,
+.map-editor .swatches button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--bg-sunken);
+  text-align: left;
+}
+
+.map-editor .choices svg {
+  width: 14px;
+  height: 14px;
+}
+
+.map-editor .choices button:hover,
+.map-editor .swatches button:hover {
+  border-color: var(--line-strong);
+}
+
+.map-editor .choices button[aria-pressed='true'],
+.map-editor .swatches button[aria-pressed='true'] {
+  border-color: var(--ember);
+  background: var(--ember-tint);
+}
+
+.map-editor .swatches.list {
+  max-height: 190px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.map-editor .swatches.list button {
+  padding: 1px 6px;
+}
+
+.map-editor .swatches i,
+.map-editor .items i {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+}
+
+.map-editor .items {
+  display: grid;
+  max-height: 230px;
+  overflow-y: auto;
+  padding: 0;
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.map-editor .items.tall {
+  max-height: none;
+}
+
+.map-editor .items li {
+  display: flex;
+}
+
+.map-editor .items li > button:first-child {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 5px;
+  border-radius: 3px;
+  text-align: left;
+}
+
+.map-editor .items button:hover,
+.map-editor .items button[aria-pressed='true'] {
+  background: var(--raised);
+}
+
+.map-editor .items .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.map-editor .items span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-editor .items small {
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.map-editor .keys {
+  display: grid;
+  gap: 3px;
+}
+
+.map-editor .keys div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.map-editor .keys dt {
+  color: var(--muted);
+}
+
+.map-editor .keys dd {
+  margin: 0;
+  text-align: right;
+}
+
+.map-editor > .status {
+  gap: 14px;
+  height: 22px;
+  padding: 0 9px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.map-editor > .status .wide {
+  min-width: 92px;
+}
+
+.map-editor > .status .gap {
+  flex: 1;
+}
+
+.map-editor > .status .loading {
+  position: relative;
+}
+
+.map-editor > .status .loading i {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  background: var(--ember);
+  transform-origin: left;
+}
+
+.map-editor .toast,
+.map-editor .pop {
+  position: absolute;
+  z-index: 60;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.map-editor .toast {
+  bottom: 10px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 460px;
+  padding: 4px 4px 4px 12px;
+  color: var(--warn);
+  transform: translateX(-50%);
+}
+
+.map-editor .pop {
+  top: 8px;
+  right: 8px;
+  display: grid;
+  gap: 8px;
+  width: 300px;
+  max-width: calc(100% - 16px);
+  padding: 12px;
+}
+
+.map-editor .pop p {
+  color: var(--muted);
+}
+
+.map-editor .pop > .icon {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.map-editor .lost {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-content: center;
+  padding: 40px;
+  font-size: 15px;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .map-editor > .top {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .map-editor > .top .name {
+    display: none;
+  }
+}

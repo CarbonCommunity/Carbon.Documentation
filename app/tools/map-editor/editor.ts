@@ -1,0 +1,240 @@
+import { computed, type InjectionKey, reactive, ref, shallowRef } from 'vue'
+import { Matrix4, Vector3 } from 'three'
+import type { PrefabFacts } from '../rust-files/catalog'
+import type { AssetClient } from '../rust-files/client'
+import { prefabId } from '../server/protocol'
+import type { Vec3 } from './format/world-file'
+import { addCustomPrefab, type CustomPrefab } from './model/custom-prefabs'
+import type { MapDocument } from './model/document'
+import type { LogicItem, ObjectOptions, WireColor } from './model/logic'
+import type { MapObject } from './model/objects'
+import { Prefabs } from './model/prefabs'
+import type { RouteKind } from './model/routes'
+import { leaning, matrixOf, placeOfMatrix } from './model/transform'
+import type { Brush, Limits, PaintLayer, SculptMode } from './terrain/brush'
+
+export type ToolId = 'select' | 'place' | 'sculpt' | 'paint' | 'paths' | 'logic'
+export type LogicTab = 'cargo' | 'bradley' | 'wires'
+
+export interface Spot {
+  position: Vec3
+  slope: number
+}
+
+type Clip = Omit<MapObject, 'key'>
+
+/** What the parts of the editor share: the map, what is selected, and how the tools are set. */
+export class Editor {
+  readonly document = shallowRef<MapDocument | null>(null)
+  readonly prefabs = new Prefabs()
+  readonly client = shallowRef<AssetClient | null>(null)
+  readonly tool = ref<ToolId>('select')
+  readonly selection = shallowRef<ReadonlySet<number>>(new Set())
+  readonly spot = shallowRef<Spot | null>(null)
+  /** Set by the view. */
+  focus: (position: Vec3, distance?: number) => void = () => {}
+  finishDrawing: () => void = () => {}
+  cancelDrawing: () => void = () => {}
+
+  readonly gizmo = ref<'move' | 'turn' | 'scale'>('move')
+  readonly snap = reactive({ isOn: false, move: 1, turn: 15, scale: 0.1, isLocal: false, followsGround: true })
+  readonly brush = reactive<Brush>({ radius: 50, strength: 0.4, hardness: 0.2, isSquare: false })
+  readonly limits = reactive<Limits>({ isOn: false, minHeight: 0, maxHeight: 200, minSlope: 0, maxSlope: 90 })
+  readonly sculpt = reactive({ mode: 'raise' as SculptMode | 'ramp', height: 10, movesObjects: true })
+  readonly paint = reactive({ layer: 'splat' as PaintLayer, splat: 4, biome: 1, topology: 1 << 5, isErasing: false, waterLevel: 5, opacity: 0.55 })
+  readonly place = reactive({ path: '', custom: null as CustomPrefab | null, category: 'Decor', isScatter: false, randomTurn: true, leans: false, minScale: 1, maxScale: 1, offset: 0, turn: 0, spacing: 8, density: 0.5 })
+  readonly route = reactive({ kind: 'road' as Exclude<RouteKind, 'other' | 'powerline'>, key: null as number | null, isDrawing: false, points: 0, reach: 40, shape: true, ground: true, topology: true })
+  readonly logic = reactive({ tab: 'cargo' as LogicTab, key: null as number | null, isDrawing: false, points: 0, object: null as number | null, from: null as { object: number; output: number } | null, color: 'Yellow' as WireColor })
+  readonly view = reactive({ grid: false, contours: false, wireless: false, labels: true, hour: 11 })
+
+  private clipboard: Clip[] = []
+  readonly canPaste = ref(false)
+
+  readonly selected = computed<MapObject[]>(() => {
+    const document = this.document.value
+    if (!document) return []
+    void document.revision.value
+    const out: MapObject[] = []
+    for (const key of this.selection.value) {
+      const object = document.objects.get(key)
+      if (object) out.push(object)
+    }
+    return out
+  })
+
+  setDocument(document: MapDocument | null) {
+    this.selection.value = new Set()
+    this.route.key = this.logic.key = this.logic.object = this.logic.from = null
+    this.route.isDrawing = this.logic.isDrawing = false
+    this.document.value = document
+  }
+
+  // ---------- Selecting ----------
+
+  /** With the rest of their groups. */
+  withGroups(keys: Iterable<number>) {
+    const { objects } = this.document.value!
+    const out = new Set(keys)
+    const groups = new Set([...out].map((x) => objects.get(x)?.group).filter((x) => x !== undefined))
+    if (groups.size) for (const object of objects.values()) if (object.group !== undefined && groups.has(object.group)) out.add(object.key)
+    return out
+  }
+
+  select(keys: Iterable<number>, mode: 'set' | 'toggle' | 'add' = 'set') {
+    const all = this.withGroups(keys)
+    if (mode === 'set') return void (this.selection.value = all)
+    const next = new Set(this.selection.value)
+    const isOut = mode === 'toggle' && [...all].every((x) => next.has(x))
+    for (const key of all) {
+      if (isOut) next.delete(key)
+      else next.add(key)
+    }
+    this.selection.value = next
+  }
+
+  selectSame() {
+    const ids = new Set(this.selected.value.map((x) => x.prefab))
+    this.selection.value = new Set([...this.document.value!.objects.values()].filter((x) => ids.has(x.prefab)).map((x) => x.key))
+  }
+
+  focusSelection() {
+    const { value: selected } = this.selected
+    if (!selected.length) return
+    const middle = middleOf(selected)
+    const far = Math.max(...selected.map((x) => Math.hypot(x.position[0] - middle[0], x.position[2] - middle[2])))
+    this.focus(middle, Math.max(25, far * 2.5))
+  }
+
+  // ---------- Objects ----------
+
+  update(name: string, change: (object: MapObject) => Partial<MapObject>, series = '') {
+    const { value: selected } = this.selected
+    if (selected.length) this.document.value!.edit(name, () => this.document.value!.change('objects', selected.map((x) => ({ ...x, ...change(x) }))), series)
+  }
+
+  remove() {
+    const keys = this.selected.value.map((x) => x.key)
+    if (!keys.length) return
+    this.document.value!.edit(keys.length === 1 ? 'Delete object' : `Delete ${keys.length} objects`, () => this.document.value!.change('objects', [], keys))
+    this.selection.value = new Set()
+  }
+
+  copy() {
+    const { value: selected } = this.selected
+    if (!selected.length) return
+    this.clipboard = selected.map(({ key: _, ...x }) => x)
+    this.canPaste.value = true
+  }
+
+  /** At a place, or where it was. */
+  paste(at: Vec3 | null = this.spot.value?.position ?? null) {
+    if (this.clipboard.length) this.add(this.clipboard, at, 'Paste')
+  }
+
+  duplicate() {
+    const { value: selected } = this.selected
+    if (selected.length) this.add(selected.map(({ key: _, ...x }) => x), null, 'Duplicate')
+  }
+
+  private add(clips: Clip[], at: Vec3 | null, name: string) {
+    const document = this.document.value!
+    const middle = middleOf(clips)
+    const move = at ? [at[0] - middle[0], at[1] - middle[1], at[2] - middle[2]] : [0, 0, 0]
+    const groups = new Map<number, number>()
+    const objects = clips.map((x) => {
+      let group = x.group
+      if (group !== undefined) {
+        if (!groups.has(group)) groups.set(group, document.nextKey())
+        group = groups.get(group)
+      }
+      return { ...x, group, key: document.nextKey(), position: x.position.map((v, i) => v + move[i]) as Vec3 }
+    })
+    document.edit(name, () => document.change('objects', objects))
+    this.selection.value = new Set(objects.map((x) => x.key))
+  }
+
+  group() {
+    const id = this.document.value!.nextKey()
+    this.update('Group', () => ({ group: id }))
+  }
+
+  ungroup() {
+    this.update('Ungroup', () => ({ group: undefined }))
+  }
+
+  /** Down to the ground, each of them or all as one. */
+  drop() {
+    const document = this.document.value!
+    const { value: selected } = this.selected
+    if (!selected.length) return
+    const isGroup = selected.length > 1 && selected.every((x) => x.group !== undefined && x.group === selected[0].group)
+    const middle = middleOf(selected)
+    const by = isGroup ? document.heightAt(middle[0], middle[2]) - middle[1] : null
+    this.update('Drop to the ground', ({ position: [x, y, z] }) => ({ position: [x, by === null ? document.heightAt(x, z) : y + by, z] }))
+  }
+
+  /** Objects for a click with the place tool. */
+  objectsAt(position: Vec3, turn: number, scale: number): MapObject[] {
+    const document = this.document.value!
+    const { path, custom, category, leans, offset } = this.place
+    let rotation: Vec3 = [0, turn, 0]
+    if (leans) rotation = leaning(rotation, document.normalAt(position[0], position[2]))
+    const base = { position: [position[0], position[1] + offset, position[2]] as Vec3, rotation, scale: [scale, scale, scale] as Vec3 }
+    if (!custom) return path ? [{ key: document.nextKey(), prefab: prefabId(path), category, ...base }] : []
+    const matrix = matrixOf(base)
+    const own = new Matrix4()
+    const group = custom.objects.length > 1 ? document.nextKey() : undefined
+    return custom.objects.map((x) => ({ key: document.nextKey(), prefab: x.prefab, category: x.category, group, ...placeOfMatrix(matrixOf(x, own).premultiply(matrix)) }))
+  }
+
+  saveAsPrefab(name: string) {
+    const { value: selected } = this.selected
+    if (!selected.length) return
+    const [x, , z] = middleOf(selected)
+    const y = Math.min(...selected.map((o) => o.position[1]))
+    addCustomPrefab({ name, objects: selected.map((o) => ({ prefab: o.prefab, category: o.category, position: [o.position[0] - x, o.position[1] - y, o.position[2] - z], rotation: o.rotation, scale: o.scale })) })
+  }
+
+  // ---------- What prefabs are ----------
+
+  private readonly factsByPath = new Map<string, Promise<PrefabFacts | null>>()
+
+  factsOf(path: string) {
+    let facts = this.factsByPath.get(path)
+    if (!facts) {
+      facts = this.client.value?.prefabFacts(path).catch(() => null) ?? Promise.resolve(null)
+      this.factsByPath.set(path, facts)
+    }
+    return facts
+  }
+
+  /** Where a socket of an object is in the world. */
+  socketPosition(object: MapObject, socket: Vec3): Vec3 {
+    return new Vector3(...socket).applyMatrix4(matrixOf(object)).toArray()
+  }
+
+  optionsOf(key: number): ObjectOptions | null {
+    for (const item of this.document.value?.logic.values() ?? []) if (item.kind === 'options' && item.object === key) return item
+    return null
+  }
+
+  setOptions(keys: number[], change: Partial<ObjectOptions>, series = '') {
+    const document = this.document.value!
+    const items: LogicItem[] = keys.map((object) => ({ ...(this.optionsOf(object) ?? { key: document.nextKey(), kind: 'options' as const, object }), ...change }))
+    document.edit('Change behavior', () => document.change('logic', items), series)
+  }
+}
+
+export function middleOf(objects: { position: Vec3 }[]): Vec3 {
+  const min = [Infinity, Infinity, Infinity]
+  const max = [-Infinity, -Infinity, -Infinity]
+  for (const { position } of objects) {
+    for (let i = 0; i < 3; i++) {
+      min[i] = Math.min(min[i], position[i])
+      max[i] = Math.max(max[i], position[i])
+    }
+  }
+  return [(min[0] + max[0]) / 2, min[1], (min[2] + max[2]) / 2]
+}
+
+export const editorKey: InjectionKey<Editor> = Symbol('map editor')

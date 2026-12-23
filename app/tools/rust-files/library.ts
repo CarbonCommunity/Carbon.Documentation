@@ -1,6 +1,6 @@
 import type { AssetFile, AssetObject, AssetSource } from './asset-source'
 import { type AnimationInfo, fitClip, movesAny, pathsOfRig, pointsAlike, readAnimators } from './animations'
-import type { Catalog, Picture, PrefabFacts, Sound } from './catalog'
+import type { Catalog, Picture, PrefabFacts, Socket, Sound } from './catalog'
 import { type AssetKey, assetKey } from './unity/asset-database'
 import { type EffectData, readEffect } from './effect'
 import type { FontData } from './font'
@@ -73,9 +73,64 @@ export interface ProceduralAssets {
   rails: PathMeshSet | null
   foliage: FoliageRule[]
   foliageCellSize: number
+  /** What the ground of procedural maps looks like. */
+  terrain: TerrainLook | null
+}
+
+/** The game's TerrainConfig, the parts that are drawn. */
+export interface TerrainLook {
+  textureBundle: string
+  albedoArrays: string[]
+  normalArrays: string[]
+  splats: { name: string; biomes: SplatLook[]; tiling: number; uvMixMult: number; uvMixStart: number; uvMixDist: number }[]
+}
+
+export interface SplatLook {
+  color: [number, number, number, number]
+  overlay: [number, number, number, number]
+  smoothness: number
+  normalIntensity: number
+  blendFactor: number
+  blendFalloff: number
 }
 
 const CLASS_MONOBEHAVIOUR = 114
+const BIOMES = ['Arid', 'Temperate', 'Tundra', 'Arctic', 'Jungle']
+
+const rgba = (c: any): [number, number, number, number] => [c?.r ?? 1, c?.g ?? 1, c?.b ?? 1, c?.a ?? 1]
+
+const readSocket = (slot: any): Socket => ({ name: slot.niceName ?? '', type: slot.type ?? 0, position: [slot.handlePosition?.x ?? 0, slot.handlePosition?.y ?? 0, slot.handlePosition?.z ?? 0] })
+
+function readTerrain(data: any): TerrainLook | null {
+  if (!data?.Splats?.length || !data.AlbedoArrays?.length) {
+    return null
+  }
+  const paths = (list: any[]) => list.map((x) => String(x._path ?? ''))
+  return {
+    textureBundle: data.AlbedoArrays[0]._bundleName ?? '',
+    albedoArrays: paths(data.AlbedoArrays),
+    normalArrays: paths(data.NormalArrays ?? []),
+    splats: data.Splats.map((x: any) => ({
+      name: x.Name,
+      biomes: BIOMES.map((biome) => {
+        // Files from before a biome was added have its colours under the ones of the temperate one.
+        const overlay = x[`${biome}Overlay`] ?? x.TemperateOverlay ?? {}
+        return {
+          color: rgba(x[`${biome}Color`] ?? x.TemperateColor),
+          overlay: rgba(overlay.Color),
+          smoothness: overlay.Smoothness ?? 0,
+          normalIntensity: overlay.NormalIntensity ?? 1,
+          blendFactor: overlay.BlendFactor ?? 0.5,
+          blendFalloff: overlay.BlendFalloff ?? 0.5,
+        }
+      }),
+      tiling: x.SplatTiling ?? 5,
+      uvMixMult: x.UVMIXMult ?? 0.33,
+      uvMixStart: x.UVMIXStart ?? 5,
+      uvMixDist: x.UVMIXDist ?? 100,
+    })),
+  }
+}
 
 /**
  * Everything the map viewer asks of the Rust client's files, whichever engine they are made for:
@@ -247,9 +302,14 @@ export abstract class AssetLibrary {
       }
       facts.scripts.push(name)
       facts.isEffect ||= name === 'EffectRecycle'
+      const data = await script.file.read(script.info)
       // A field of BaseNetworkable, which everything a server spawns is made from.
-      if (!facts.entity && 'enableSaving' in (await script.file.read(script.info))) {
+      if (!facts.entity && 'enableSaving' in data) {
         facts.entity = name
+      }
+      if (Array.isArray(data.inputs) && Array.isArray(data.outputs)) {
+        facts.inputs = data.inputs.map(readSocket)
+        facts.outputs = data.outputs.map(readSocket)
       }
     }
     return facts
@@ -281,7 +341,7 @@ export abstract class AssetLibrary {
   private proceduralAssets: Promise<ProceduralAssets> | null = null
 
   private async readProcedural(): Promise<ProceduralAssets> {
-    const out: ProceduralAssets = { roads: null, rails: null, foliage: [], foliageCellSize: 20 }
+    const out: ProceduralAssets = { roads: null, rails: null, foliage: [], foliageCellSize: 20, terrain: null }
     const key = async (file: AssetFile, pptr: any) => {
       const resolved = await this.db.resolve(file, pptr)
       return resolved ? assetKey(resolved.file, resolved.info.pathID) : null
@@ -304,6 +364,10 @@ export abstract class AssetLibrary {
           if (data.CellSize > 0) {
             out.foliageCellSize = data.CellSize
           }
+        } else if (script === 'TerrainMeta' || script === 'TerrainGenerator') {
+          const data = await scene.read(info)
+          const config = await this.db.resolve(scene, data.config ?? data.Config)
+          out.terrain ??= config ? readTerrain(await config.file.read(config.info)) : null
         }
       }
     }

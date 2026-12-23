@@ -33,7 +33,18 @@ export interface Sound {
   length: number
 }
 
+/** Where a wire or a pipe goes into something. */
+export interface Socket {
+  name: string
+  /** IOType: electric, fluid, kinetic, generic, industrial. */
+  type: number
+  position: [number, number, number]
+}
+
 export interface PrefabFacts {
+  /** Only what can be wired has these. */
+  inputs?: Socket[]
+  outputs?: Socket[]
   /** The scripts on its root object. */
   scripts: string[]
   /** The script that makes it something a server can spawn. */

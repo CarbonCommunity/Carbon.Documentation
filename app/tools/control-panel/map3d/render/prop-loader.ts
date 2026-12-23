@@ -80,6 +80,9 @@ const IDLE_MESH_BYTES = 96 * 1024 * 1024
  */
 const MATERIAL_GRACE = 5000
 
+/** What was replaced goes after this long (ms), even when the new content isn't there yet. */
+const REPLACE_TIME = 4000
+
 export interface LoadProgress {
   label: string
   done: number
@@ -117,6 +120,10 @@ interface StreamGroup {
   buried: number
   /** Farness of its chunk nearest to the camera, per tier, as of the last plan. */
   nearest: number[]
+  /** Its chunks by the cell their placements are in, for when those change. */
+  homes: Map<number, Chunk[]>
+  /** Whether it is instanced was settled. */
+  isSettled: boolean
 }
 
 /**
@@ -158,10 +165,14 @@ interface Chunk {
   range: number
   rangeVersion: number
   rangeSettings: number
+  home: number
+  /** Something else took its place: it goes as soon as it can. */
+  isDropped: boolean
 }
 
 /** Placed prefabs with colliders. */
 interface Solid {
+  seed: Chunk
   template: TemplateData
   placements: Placement[]
   min: THREE.Vector3
@@ -597,7 +608,7 @@ export class PropLoader implements PathResources {
    */
   async addPlacements(set: PrefabSet) {
     const groups = new Map<number, StreamGroup>()
-    const seeds = new Map<number, Chunk>()
+    const seeds = new Map<string, Chunk>()
     const matrix = new THREE.Matrix4()
     const position = new THREE.Vector3()
     const rotation = new THREE.Quaternion()
@@ -617,11 +628,13 @@ export class PropLoader implements PathResources {
         if (!group) {
           group = this.createGroup(path)
           groups.set(pathIndex, group)
+          this.byPath.set(path, group)
         }
-        const key = pathIndex * 4194304 + cellKey(position.x, position.z)
+        const home = cellKey(position.x, position.z)
+        const key = `${pathIndex}|${home}`
         let seed = seeds.get(key)
         if (!seed) {
-          seed = this.createChunk(group)
+          seed = this.createChunk(group, home)
           seeds.set(key, seed)
           group.seeds.push(seed)
         }
@@ -643,12 +656,118 @@ export class PropLoader implements PathResources {
     this.planDirty = true
   }
 
-  private createGroup(path: string | null): StreamGroup {
-    return { path, template: null, instanced: false, version: 0, missing: false, busy: false, seeds: [], seen: [], known: 0, buried: 0, nearest: new Array(TIERS).fill(Infinity) }
+  // --- editing ---------------------------------------------------------------------------------
+
+  private readonly byPath = new Map<string, StreamGroup>()
+
+  /** The stream cell a place is in. */
+  cellOf(x: number, z: number) {
+    return cellKey(x, z)
   }
 
-  private createChunk(group: StreamGroup): Chunk {
-    return {
+  /** How far a prefab reaches from its middle, once it was read. */
+  extentOf(path: string) {
+    const template = this.byPath.get(path)?.template
+    return template ? templateExtent(template) : null
+  }
+
+  /** Whether a prefab turned out to have nothing to draw. */
+  isEmpty(path: string) {
+    return !!this.byPath.get(path)?.missing
+  }
+
+  /** How many prefabs have nothing to draw, as far as is known. */
+  get missing() {
+    let count = 0
+    for (const group of this.byPath.values()) {
+      count += group.missing ? 1 : 0
+    }
+    return count
+  }
+
+  /**
+   * Replaces what a prefab has in some stream cells. What was there stays until the new content shows, and
+   * the promise resolves then.
+   */
+  async setPlacements(path: string, cells: Map<number, Placement[]>): Promise<void> {
+    let group = this.byPath.get(path)
+    if (!group) {
+      group = this.createGroup(path)
+      this.byPath.set(path, group)
+    }
+    const old: Chunk[] = []
+    const added: Chunk[] = []
+    const seeds: Chunk[] = []
+    const position = new THREE.Vector3()
+    for (const [home, placements] of cells) {
+      old.push(...(group.homes.get(home) ?? []))
+      group.homes.delete(home)
+      if (placements.length === 0) {
+        continue
+      }
+      const seed = this.createChunk(group, home)
+      seed.placements = placements
+      for (const { matrix: m } of placements) {
+        position.set(m[12], m[13], m[14])
+        seed.min.min(position)
+        seed.max.max(position)
+        seed.maxScale = Math.max(seed.maxScale, Math.hypot(m[0], m[1], m[2]), Math.hypot(m[4], m[5], m[6]), Math.hypot(m[8], m[9], m[10]))
+      }
+      seeds.push(seed)
+    }
+    const drop = () => {
+      for (const chunk of old) {
+        this.retire(chunk)
+      }
+      const gone = new Set(old)
+      this.solids = this.solids.filter((x) => !gone.has(x.seed))
+    }
+    if (group.missing || seeds.length === 0) {
+      drop()
+      return
+    }
+    group.seeds.push(...seeds)
+    if (group.template) {
+      // Not while the rest of it is being worked through: that picks up the new ones as well.
+      if (!group.busy) {
+        group.busy = true
+        await this.runExpand(group, group.template).finally(() => (group.busy = false))
+      }
+    } else {
+      seeds.forEach((x) => this.list(x))
+    }
+    this.planDirty = true
+    this.planTime = -Infinity
+    for (const { home } of seeds) {
+      added.push(...(group.homes.get(home) ?? []))
+    }
+    const until = performance.now() + REPLACE_TIME
+    const isWaiting = (chunk: Chunk) => !chunk.isDropped && chunk.state !== 'gone' && !chunk.ready && this.inRange(chunk, this.camera)
+    while (!this.cancelled && performance.now() < until && (group.template ? seeds.flatMap((x) => group.homes.get(x.home) ?? []) : added).some(isWaiting)) {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    }
+    if (!this.cancelled) {
+      drop()
+    }
+  }
+
+  private retire(chunk: Chunk) {
+    chunk.isDropped = true
+    if (chunk.state === 'loaded' && chunk.ready) {
+      this.unload(new Set([chunk]))
+    }
+    if (chunk.state === 'pending') {
+      chunk.state = 'gone'
+    }
+    this.planDirty = true
+  }
+
+  private createGroup(path: string | null): StreamGroup {
+    return { path, template: null, instanced: false, version: 0, missing: false, busy: false, seeds: [], seen: [], known: 0, buried: 0, nearest: new Array(TIERS).fill(Infinity), homes: new Map(), isSettled: false }
+  }
+
+  private createChunk(group: StreamGroup, home = 0): Chunk {
+    const chunk: Chunk = {
       id: this.nextId++,
       group,
       template: null,
@@ -670,7 +789,16 @@ export class PropLoader implements PathResources {
       range: 0,
       rangeVersion: -1,
       rangeSettings: -1,
+      home,
+      isDropped: false,
     }
+    const list = group.homes.get(home)
+    if (list) {
+      list.push(chunk)
+    } else {
+      group.homes.set(home, [chunk])
+    }
+    return chunk
   }
 
   /** The template is known: its placements turn into chunks, one per tier and, for merged ones, per cell their parts are in. */
@@ -696,10 +824,14 @@ export class PropLoader implements PathResources {
     this.planDirty = true
     const extent = templateExtent(template)
     const count = group.seeds.reduce((sum, seed) => sum + seed.placements.length, 0)
-    group.instanced = count >= (template.items.length > BIG_PREFAB ? BIG_THRESHOLD : INSTANCE_THRESHOLD)
+    if (!group.isSettled) {
+      group.isSettled = true
+      group.instanced = count >= (template.items.length > BIG_PREFAB ? BIG_THRESHOLD : INSTANCE_THRESHOLD)
+    }
     const sub = (items: RenderItem[]): TemplateData => ({ name: template.name, items, refs: [], colliders: [] })
+    let home = 0
     const add = (tier: number, items: TemplateData, placements: Placement[], maxScale: number, lod: LodState) => {
-      const chunk = this.createChunk(group)
+      const chunk = this.createChunk(group, home)
       chunk.tier = tier
       chunk.template = items
       chunk.placements = placements
@@ -712,10 +844,15 @@ export class PropLoader implements PathResources {
     const hasStandIn = tiers[TIER_STANDIN].items.length > 0
     const at = new THREE.Vector3()
     const matrix = new THREE.Matrix4()
+    // More may be added while this goes on.
     for (const seed of group.seeds) {
       seed.state = 'gone'
+      home = seed.home
+      if (seed.isDropped) {
+        continue
+      }
       if (template.colliders.length > 0) {
-        this.solids.push({ template, placements: seed.placements, min: seed.min, max: seed.max, extent: extent * Math.max(1, seed.maxScale) })
+        this.solids.push({ seed, template, placements: seed.placements, min: seed.min, max: seed.max, extent: extent * Math.max(1, seed.maxScale) })
       }
       if (group.instanced) {
         const lod = createLodState(hasStandIn ? { parts: 1, ready: 0 } : null)
@@ -877,7 +1014,7 @@ export class PropLoader implements PathResources {
   }
 
   private inRange(chunk: Chunk, camera: THREE.Vector3) {
-    return this.farness(chunk, camera) <= 1 && this.cost(chunk, camera) <= this.reach
+    return !chunk.isDropped && this.farness(chunk, camera) <= 1 && this.cost(chunk, camera) <= this.reach
   }
 
   /** Call every frame with the camera (Unity space) and its view frustum (Unity space). */
@@ -1146,6 +1283,9 @@ export class PropLoader implements PathResources {
         if (this.cancelled) {
           return
         }
+        if (chunk.isDropped && chunk.state === 'pending') {
+          chunk.state = 'gone'
+        }
         this.progress.done++
         this.pump()
         if (this.inFlight === 0 && this.waiting === 0) {
@@ -1265,6 +1405,9 @@ export class PropLoader implements PathResources {
     chunk.ready = true
     group.seen[chunk.tier] = true
     content.reveal()
+    if (chunk.isDropped) {
+      this.retire(chunk)
+    }
     // Now that it can be taken out, the next plan may find room.
     this.planDirty ||= this.used > this.memoryBudget
   }

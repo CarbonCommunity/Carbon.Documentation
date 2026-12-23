@@ -18,7 +18,7 @@ import { PropRenderer } from './prop-renderer'
 import { ShaderWarmup } from './shader-warmup'
 import { SkyEnvironment } from './sky-environment'
 import type { TerrainField } from './terrain-field'
-import { TerrainRenderer } from './terrain-renderer'
+import { type TerrainOverlay, TerrainRenderer } from './terrain-renderer'
 import { WaterRenderer } from './water-renderer'
 
 export interface ViewerSettings {
@@ -127,6 +127,11 @@ export class MapScene {
   private readonly touches = new Map<number, THREE.Vector2>()
   /** The browser took the graphics context away. Nothing draws from here on. */
   onContextLost: (() => void) | null = null
+
+  /** Called before each frame is drawn, with the seconds since the last one. */
+  onFrame: ((seconds: number) => void) | null = null
+  /** Drawn on the ground of the next world. */
+  terrainOverlay: TerrainOverlay | null = null
 
   private readonly timer = new THREE.Timer()
   private readonly keys = new Set<string>()
@@ -587,6 +592,11 @@ export class MapScene {
     }
   }
 
+  /** How far everything in the last frame was, as the graphics card has it. */
+  get depthTexture() {
+    return this.post.sceneTarget.depthTexture!
+  }
+
   setMarkersEnabled(enabled: boolean) {
     this.markers.setEnabled(enabled)
   }
@@ -637,7 +647,7 @@ export class MapScene {
     this.clearWorld()
     this.field = field
     this.markers.setMonuments(info.monuments, field)
-    this.terrain = new TerrainRenderer(field, (objects) => this.warmup.prepare(objects))
+    this.terrain = new TerrainRenderer(field, (objects) => this.warmup.prepare(objects), this.terrainOverlay)
     this.terrain.setSplats(info.config?.splats ?? null)
     this.root.add(this.terrain.mesh)
     this.water = new WaterRenderer(field, this.renderer, this.environment.clouds)
@@ -702,6 +712,9 @@ export class MapScene {
   setTime(sun: [number, number, number], moon?: [number, number, number]) {
     this.environment.setDirections(new THREE.Vector3(...sun), moon ? new THREE.Vector3(...moon) : undefined)
   }
+
+  /** Called by `loadAssets` once it knows everything there is to draw, long before all of it is loaded. */
+  onPlaced: (() => void) | null = null
 
   /**
    * Starts streaming bundle content: terrain texture arrays, then the level scene or placed prefabs,
@@ -776,7 +789,7 @@ export class MapScene {
         this.root.add(grass.group)
       }
       const list = await paths().catch(() => null)
-      if (list && list.length > 0 && this.loader === loader) {
+      if (list && this.loader === loader) {
         const renderer = new PathRenderer(field, loader, this.pathSettings())
         this.paths = renderer
         this.root.add(renderer.group)
@@ -793,6 +806,7 @@ export class MapScene {
       }),
     ])
     if (this.loader === loader) {
+      this.onPlaced?.()
       await loader.idle()
     }
   }
@@ -934,6 +948,7 @@ export class MapScene {
       this.clampToTerrain()
     }
     this.camera.updateMatrixWorld()
+    this.onFrame?.(dt)
     profiler.lap('camera')
 
     this.cameraUnity.set(this.camera.position.x, this.camera.position.y, -this.camera.position.z)

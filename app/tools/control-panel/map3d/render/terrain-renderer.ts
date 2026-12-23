@@ -84,6 +84,14 @@ function buildPatchGeometry(): THREE.InstancedBufferGeometry {
   return geometry
 }
 
+/** Something drawn on top of the ground's own look, such as the map editor's brush. */
+export interface TerrainOverlay {
+  uniforms: Record<string, THREE.IUniform>
+  declarations: string
+  /** Adds to `totalEmissiveRadiance`, or changes `diffuseColor`. `vTerrainXZ` and `vTerrainHeight` are there. */
+  fragment: string
+}
+
 interface Node {
   x: number
   z: number
@@ -116,7 +124,8 @@ export class TerrainRenderer {
 
   constructor(
     private readonly field: TerrainField,
-    private readonly prepare: (objects: THREE.Object3D[]) => Promise<void>
+    private readonly prepare: (objects: THREE.Object3D[]) => Promise<void>,
+    private readonly overlay: TerrainOverlay | null = null
   ) {
     this.geometry = buildPatchGeometry()
     const maxNodes = 4096
@@ -198,7 +207,7 @@ export class TerrainRenderer {
   private createMaterial(defines: string[]) {
     const material = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, side: THREE.DoubleSide })
     material.onBeforeCompile = (shader) => this.patchShader(shader)
-    material.customProgramCacheKey = () => `terrain:${defines.join()}`
+    material.customProgramCacheKey = () => `terrain:${defines.join()}${this.overlay ? ':overlay' : ''}`
     material.defines = Object.fromEntries(defines.map((name) => [name, '']))
     return material
   }
@@ -236,15 +245,31 @@ export class TerrainRenderer {
 
   /** Min / max heights per quadtree node, from the leaves up, for frustum culling. */
   private buildMinMax(leaf: number) {
+    const spacing = this.field.size[0] / (this.field.heightRes - 1)
+    this.leafSamples = Math.max(1, Math.round(leaf / spacing))
+    for (let l = 0; l <= this.maxLevel; l++) {
+      this.minMax[l] = new Float32Array(Math.pow(4, l) * 2)
+    }
+    this.updateBounds(0, 0, this.field.heightRes - 1, this.field.heightRes - 1)
+  }
+
+  private leafSamples = 1
+
+  /** Call after heights changed, with the first and last samples that did. */
+  updateBounds(fromX: number, fromZ: number, toX: number, toZ: number) {
     const f = this.field
     const res = f.heightRes
     const heights = f.heights!
-    const spacing = f.size[0] / (res - 1)
+    const { leafSamples } = this
     const cells = Math.pow(2, this.maxLevel)
-    const leafSamples = Math.max(1, Math.round(leaf / spacing))
-    const level = new Float32Array(cells * cells * 2)
-    for (let cz = 0; cz < cells; cz++) {
-      for (let cx = 0; cx < cells; cx++) {
+    const level = this.minMax[this.maxLevel]
+    // Neighbours share the samples on their edge.
+    let cx0 = Math.max(0, Math.floor((fromX - 1) / leafSamples))
+    let cz0 = Math.max(0, Math.floor((fromZ - 1) / leafSamples))
+    let cx1 = Math.min(cells - 1, Math.floor(toX / leafSamples))
+    let cz1 = Math.min(cells - 1, Math.floor(toZ / leafSamples))
+    for (let cz = cz0; cz <= cz1; cz++) {
+      for (let cx = cx0; cx <= cx1; cx++) {
         let min = Infinity
         let max = -Infinity
         const x0 = Math.min(res - 1, cx * leafSamples)
@@ -262,13 +287,16 @@ export class TerrainRenderer {
         level[(cz * cells + cx) * 2 + 1] = max
       }
     }
-    this.minMax[this.maxLevel] = level
     for (let l = this.maxLevel - 1; l >= 0; l--) {
       const n = Math.pow(2, l)
       const child = this.minMax[l + 1]
-      const out = new Float32Array(n * n * 2)
-      for (let z = 0; z < n; z++) {
-        for (let x = 0; x < n; x++) {
+      const out = this.minMax[l]
+      cx0 >>= 1
+      cz0 >>= 1
+      cx1 >>= 1
+      cz1 >>= 1
+      for (let z = cz0; z <= cz1; z++) {
+        for (let x = cx0; x <= cx1; x++) {
           let min = Infinity
           let max = -Infinity
           for (let dz = 0; dz < 2; dz++) {
@@ -282,7 +310,6 @@ export class TerrainRenderer {
           out[(z * n + x) * 2 + 1] = max
         }
       }
-      this.minMax[l] = out
     }
   }
 
@@ -528,6 +555,12 @@ TerrainSurface terrainSurface(vec2 xz, vec3 baseNormal, float viewDistance) {
         // Unity space → the mirrored three.js world (z flipped) → view space.
         /* glsl */ `normal = normalize((viewMatrix * vec4(terrain.normal.x, terrain.normal.y, -terrain.normal.z, 0.0)).xyz);`
       )
+    if (this.overlay) {
+      Object.assign(shader.uniforms, this.overlay.uniforms)
+      shader.fragmentShader = shader.fragmentShader
+        .replace('void main() {', `${this.overlay.declarations}\nvoid main() {`)
+        .replace('#include <emissivemap_fragment>', this.overlay.fragment)
+    }
   }
 
   dispose() {
