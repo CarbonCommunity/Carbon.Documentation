@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronUp, Download, Plus, Terminal, Upload } from '@lucide/vue'
+import { Cable, ChevronDown, ChevronUp, Download, Plus, Terminal, Upload } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { isOnline, nameOf, stateOf, useServers, type ServerEntry } from '../server/servers'
 import RunEverywhere from './RunEverywhere.vue'
@@ -50,7 +50,11 @@ const statusOf = (entry: ServerEntry) => STATUS[isBooting(entry) ? 'booting' : s
         <li v-for="(entry, i) in list" :key="entry.key">
           <a class="name" :href="hashOf(slugOf(entry, list))" target="_self">
             <b class="ellipsis">{{ nameOf(entry) }}</b>
-            <small class="ellipsis">{{ infoOf(entry) ? factsOnline(entry, infoOf(entry)!.map) : factsOf(entry) }}</small>
+            <span class="how">
+              <span v-if="entry.saved.Bridge" class="kind bridge" title="Everything the panel can do"><Cable :size="13" aria-hidden="true" />Bridge</span>
+              <span v-else class="kind" title="Only the console, chat and players"><Terminal :size="13" aria-hidden="true" />WebRCON</span>
+              <small class="ellipsis">{{ infoOf(entry) ? factsOnline(entry, infoOf(entry)!.map) : factsOf(entry) }}</small>
+            </span>
           </a>
           <span v-if="infoOf(entry)" class="live numbers"
             ><span
@@ -155,6 +159,42 @@ li {
   font-size: 13.5px;
 }
 
+.how {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.kind {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 6px;
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 540;
+}
+
+.kind svg {
+  flex: none;
+}
+
+/* The one to have, so it stands out from WebRCON. */
+.kind.bridge {
+  background: color-mix(in srgb, var(--ember) 18%, transparent);
+  box-shadow: inset 0 0 0 1px var(--ember-line);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.kind.bridge svg {
+  color: var(--ember);
+}
+
 .live {
   display: flex;
   gap: 18px;
@@ -217,6 +257,11 @@ li {
 
   .name {
     padding: 0;
+  }
+
+  .how {
+    flex-wrap: wrap;
+    gap: 2px 8px;
   }
 
   .tag {

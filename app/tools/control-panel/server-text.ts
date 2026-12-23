@@ -15,11 +15,11 @@ function lastSeen({ LastSeen: seen }: SavedServer) {
 /** What is known about a server that isn't connected. */
 export function factsOf(entry: ServerEntry) {
   if (entry.isDemo) return 'Made up in this browser'
-  return [wayTo(entry.saved), !entry.saved.Bridge && 'WebRCON', lastSeen(entry.saved)].filter(Boolean).join(', ')
+  return [wayTo(entry.saved), lastSeen(entry.saved)].filter(Boolean).join(', ')
 }
 
 /** The same with the map in place of the last visit, for one that is. */
 export function factsOnline(entry: ServerEntry, map?: string) {
   if (entry.isDemo) return factsOf(entry)
-  return [wayTo(entry.saved), !entry.saved.Bridge && 'WebRCON', map].filter(Boolean).join(', ')
+  return [wayTo(entry.saved), map].filter(Boolean).join(', ')
 }
