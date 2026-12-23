@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { shareTexture } from './gpu-textures'
+import { SIDE_STEP } from '../unity/builtin-meshes'
 import type { MaterialData, MaterialTexture } from '../unity/material'
 
 export type MaterialKind = 'skip' | 'standard' | 'foliage' | 'cliff' | 'cliffLod' | 'transparent' | 'decal'
@@ -9,6 +10,8 @@ export interface MaterialEntry {
   kind: MaterialKind
   /** The generated shader reads vertex colours. */
   vertexColors: boolean
+  /** Its textures repeat by how large the object is, so merging has to keep the size (static-merge.ts). */
+  tiled: boolean
   /** Resolves once its textures are in (or failed). */
   loaded: Promise<unknown>
 }
@@ -62,7 +65,7 @@ export function createTerrainSharedUniforms(): TerrainSharedUniforms {
   }
 }
 
-const SKIP_SHADER = /^(Hidden\/|Particles\/|UI\/|Sprites\/|Skybox\/|TextMeshPro)|Decal|Water|Billboard|Impostor|Glass Refraction|Fog|Volumetric|Lightshaft/i
+const SKIP_SHADER = /^(Hidden\/|Particles\/|UI\/|Sprites\/|Skybox\/|TextMeshPro)|Decal|Water|Billboard|Impostor|Glass Refraction|Fog|Volumetric|Lightshaft|\/Flare$|\/Pixelate$|\/BRZone$/i
 
 export function classifyMaterial(data: MaterialData): MaterialKind {
   const shader = data.shader
@@ -171,6 +174,10 @@ uniform vec4 rustWind;
 uniform vec4 rustWindBend;
 uniform vec4 rustWindShake;
 #endif
+#ifdef RUST_TILED
+uniform vec3 rustTileScale;
+uniform vec3 rustTileOffset;
+#endif
 `
 
 const VERTEX_BODY = /* glsl */ `
@@ -188,6 +195,17 @@ const VERTEX_BODY = /* glsl */ `
   vec3 rustN = normalize( mat3( rustModel ) * objectNormal );
   vUnityNormal = vec3( rustN.x, rustN.y, -rustN.z );
   vRustUv = vec4( uv, uv1 );
+  #ifdef RUST_TILED
+    // Repeats per metre. What is merged has its size in uv1 already, and a matrix without one.
+    float rustSide = floor( uv1.x / RUST_TILED + 0.001 );
+    vec3 rustSize = vec3( length( rustModel[ 0 ].xyz ), length( rustModel[ 1 ].xyz ), length( rustModel[ 2 ].xyz ) );
+    vec3 rustTile = rustSize * rustTileScale;
+    vec2 rustFace = vec2( uv1.x - rustSide * RUST_TILED, uv1.y );
+    vRustUv.xy = rustSide > 1.5 ? rustFace * rustTile.xz + rustTileOffset.xz
+      : rustSide > 0.5 ? rustFace * rustTile.zy + rustTileOffset.zy
+      : rustFace * rustTile.xy + rustTileOffset.xy;
+    vRustUv.zw = vRustUv.xy;
+  #endif
   #ifdef RUST_UV2
     vRustUv2 = uv2;
   #endif
@@ -214,6 +232,20 @@ const VERTEX_BODY = /* glsl */ `
  * (RUST_WIND 2): ripples run through it, held back where its red is dark.
  */
 const VERTEX_WIND = /* glsl */ `
+#ifdef RUST_CABLE
+{
+  // Cables get thicker with distance, as in the game, or they would break up into dots.
+  mat4 cableModel = modelMatrix;
+  #ifdef USE_INSTANCING
+    cableModel = cableModel * instanceMatrix;
+  #endif
+  float cableAway = -( viewMatrix * cableModel * vec4( transformed, 1.0 ) ).z;
+  vec3 cableOut = normalize( mat3( cableModel ) * objectNormal + 1e-6 ) * max( 0.0, cableAway * RUST_CABLE - 0.01 );
+  mat3 cableAxes = mat3( cableModel );
+  transformed += vec3( dot( cableAxes[ 0 ], cableOut ), dot( cableAxes[ 1 ], cableOut ), dot( cableAxes[ 2 ], cableOut ) )
+    / max( vec3( dot( cableAxes[ 0 ], cableAxes[ 0 ] ), dot( cableAxes[ 1 ], cableAxes[ 1 ] ), dot( cableAxes[ 2 ], cableAxes[ 2 ] ) ), 1e-8 );
+}
+#endif
 #ifdef RUST_WIND
 if ( rustWind.z > 0.0 ) {
   mat4 windModel = modelMatrix;
@@ -1325,6 +1357,12 @@ interface MaterialHolds {
   released: boolean
 }
 
+/** The cubes for map makers. */
+const TILED_SHADER = /^Developer\/LocalCoord/
+
+/** Bundles call it one thing, Ferrite's files the other. */
+const CABLE_SHADER = /^(Custom|Rust)\/Wire$/
+
 /** How the wind moves a material, from its settings in Rust. Null for what stands still. */
 function windOf(data: MaterialData) {
   const f = data.floats
@@ -1341,10 +1379,15 @@ function windOf(data: MaterialData) {
   return null
 }
 
+/**
+ * A number for each shader the generated code makes. One list for every factory: a renderer keeps its
+ * programs by these numbers, also after the factory that asked for them was replaced.
+ */
+const PROGRAM_IDS = new Map<string, number>()
+
 export class MaterialFactory {
   private readonly cache = new Map<string, MaterialEntry | null>()
   private readonly holds = new Map<string, MaterialHolds>()
-  private readonly programIds = new Map<string, number>()
 
   constructor(
     private readonly loadTexture: TextureLoader,
@@ -1465,7 +1508,12 @@ export class MaterialFactory {
       // the same program (same channel, map already present), so no recompile.
       material.map = channel === 1 ? WHITE_ON_UV1 : PLACEHOLDER.white
       load(albedo.key, false).then((loaded) => {
-        if (!loaded || holds.released) {
+        if (holds.released) {
+          return
+        }
+        if (!loaded) {
+          // Nothing to show: grey stands out less than white, which layers on top would tint.
+          material.map = channel === 1 ? material.map : PLACEHOLDER.grey
           return
         }
         const instance = shareTexture(loaded)
@@ -1497,6 +1545,16 @@ export class MaterialFactory {
     if (kind === 'decal') {
       defines.RUST_DECAL = ''
     }
+    if (CABLE_SHADER.test(data.shader)) {
+      defines.RUST_CABLE = (f._PixelScale || 0.0005).toFixed(6)
+    }
+    const isTiled = TILED_SHADER.test(data.shader)
+    if (isTiled) {
+      const { _BaseScale: scale = [1, 1, 1], _BaseOffset: offset = [0, 0, 0] } = data.colors
+      defines.RUST_TILED = SIDE_STEP.toFixed(1)
+      b.uniforms.rustTileScale = { value: new THREE.Vector3(scale[0], scale[1], scale[2]) }
+      b.uniforms.rustTileOffset = { value: new THREE.Vector3(offset[0], offset[1], offset[2]) }
+    }
     const wind = windOf(data)
     if (wind) {
       defines.RUST_WIND = String(wind.kind)
@@ -1504,11 +1562,11 @@ export class MaterialFactory {
       b.uniforms.rustWindShake = { value: wind.shake }
     }
     material.defines = defines
-    const signature = [surface, b.terrainNormal, b.backFace, b.specular, b.translucency, b.terrainDelta, kind === 'decal', wind?.kind ?? 0].join('|')
-    let programId = this.programIds.get(signature)
+    const signature = [surface, b.terrainNormal, b.backFace, b.specular, b.translucency, b.terrainDelta, kind === 'decal', wind?.kind ?? 0, defines.RUST_CABLE, isTiled].join('|')
+    let programId = PROGRAM_IDS.get(signature)
     if (programId === undefined) {
-      programId = this.programIds.size
-      this.programIds.set(signature, programId)
+      programId = PROGRAM_IDS.size
+      PROGRAM_IDS.set(signature, programId)
     }
     material.customProgramCacheKey = () => `rust:${programId}`
     // Drawing by program saves switching back and forth (see map-scene.ts).
@@ -1531,7 +1589,7 @@ export class MaterialFactory {
     }
     // Settles after the ones above put the textures in place.
     const loaded = Promise.allSettled(loads).then(() => undefined)
-    return { material, kind, vertexColors: wind !== null || surface.includes('vRustColor'), loaded }
+    return { material, kind, vertexColors: wind !== null || surface.includes('vRustColor'), tiled: isTiled, loaded }
   }
 
   dispose() {

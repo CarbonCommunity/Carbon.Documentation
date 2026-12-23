@@ -1,5 +1,6 @@
 import type { AssetFile, AssetObject, AssetSource } from '../asset-source'
 import { type AssetKey, assetKey } from './asset-database'
+import { builtinMeshKey } from './builtin-meshes'
 import type { PPtr } from './serialized-file'
 
 /** One drawable: a mesh + materials at a transform, visible for a camera-distance band. */
@@ -588,12 +589,13 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     }
 
     const resolved = await db.resolve(file, node.meshFilter)
-    if (!resolved) {
+    const mesh = resolved ? assetKey(resolved.file, resolved.info.pathID) : builtinMeshKey(file, node.meshFilter)
+    if (!mesh) {
       continue
     }
     const item: RenderItem = {
       ...base,
-      mesh: assetKey(resolved.file, resolved.info.pathID),
+      mesh,
       lodMin: range?.min ?? 0,
       lodMax: Math.min(range?.max ?? Infinity, node.cullDistance),
       lodLevel: range?.level ?? 0,

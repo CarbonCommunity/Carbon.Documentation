@@ -1,3 +1,4 @@
+import { SIDE_STEP } from '../unity/builtin-meshes'
 import type { MeshData } from '../unity/mesh'
 
 /**
@@ -33,6 +34,8 @@ export interface MergeInput {
   visible: Uint8Array
   /** Materials that resolved; submeshes with any other are skipped. */
   materials: string[]
+  /** Those that repeat by the size of what they are on, which merging would lose (MaterialEntry.tiled). */
+  tiled: string[]
 }
 
 /** What the render thread sends: mesh keys instead of meshes, which the worker decodes itself. */
@@ -177,6 +180,7 @@ function maxScale(m: Float64Array) {
 export function mergeStatic(input: MergeInput): MergedGroup[] {
   const { items, meshes, placements, visible } = input
   const valid = new Set(input.materials)
+  const tiled = new Set(input.tiled)
   const placementCount = placements.length / 16
   const builders = new Map<string, Builder>()
   const world = new Float64Array(16)
@@ -236,6 +240,7 @@ export function mergeStatic(input: MergeInput): MergedGroup[] {
         b.items++
         b.radius = Math.max(b.radius, radius)
         const sub = mesh.submeshes[s]
+        const isTiled = tiled.has(materialKey)
         stamp++
         b.indices.reserve(sub.count)
         // Only the vertices this submesh uses are baked.
@@ -281,8 +286,16 @@ export function mergeStatic(input: MergeInput): MergedGroup[] {
             U.array[U.length++] = uv0 ? uv0[v * 2] : 0
             U.array[U.length++] = uv0 ? uv0[v * 2 + 1] : 0
             const U1 = b.uv1s
-            U1.array[U1.length++] = uv1 ? uv1[v * 2] : 0
-            U1.array[U1.length++] = uv1 ? uv1[v * 2 + 1] : 0
+            if (isTiled && uv1) {
+              const side = Math.floor(uv1[v * 2] / SIDE_STEP + 1e-3)
+              const across = side === 1 ? 8 : 0
+              const up = side === 2 ? 8 : 4
+              U1.array[U1.length++] = side * SIDE_STEP + (uv1[v * 2] - side * SIDE_STEP) * Math.hypot(world[across], world[across + 1], world[across + 2])
+              U1.array[U1.length++] = uv1[v * 2 + 1] * Math.hypot(world[up], world[up + 1], world[up + 2])
+            } else {
+              U1.array[U1.length++] = uv1 ? uv1[v * 2] : 0
+              U1.array[U1.length++] = uv1 ? uv1[v * 2 + 1] : 0
+            }
             const C = b.colors
             if (col) {
               for (let c = 0; c < 4; c++) {

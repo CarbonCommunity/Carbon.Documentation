@@ -22,6 +22,18 @@ export function gridSquare(position: Vec3, worldSize: number) {
   return `${letters}${row}`
 }
 
+/**
+ * What a monument is called. Where the map maker gave it no name, the server sends its file's path or the
+ * object's own name. Those become words, but plain markers get no name: it would say nothing about the place.
+ */
+export function placeName(label: string) {
+  if (!/[\\/]|\.prefab$|^[^\s]+_[^\s]+$/i.test(label)) return label.trim()
+  const file = label.split(/[\\/]/).at(-1)!.replace(/\.prefab$|\(Clone\)$/gi, '')
+  if (/^monument_marker/i.test(file)) return ''
+  const words = file.replace(/[_\s]+/g, ' ').trim()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 export const formatHour = (hour: number) => `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.floor((hour % 1) * 60)).padStart(2, '0')}`
 
 /** Where the sun and moon stand at an hour: up in the east at 6, highest in the south at 12. */

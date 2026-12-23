@@ -2,6 +2,8 @@ import type { AssetObject } from '../asset-source'
 import { type AssetKey, AssetDatabase, assetKey, type ResolvedObject } from './asset-database'
 import { type ClipData, decodeClip } from './clip'
 import { decodeMaterial, type MaterialData } from './material'
+import { builtinMesh } from './builtin-meshes'
+import { shapeCable } from './cable-mesh'
 import { decodeMesh, type MeshData } from './mesh'
 import { sceneRoots } from './scene-extract'
 import type { SerializedFile } from './serialized-file'
@@ -296,7 +298,7 @@ export class UnityLibrary extends AssetLibrary {
 
   async mesh(key: AssetKey): Promise<MeshData | null> {
     const resolved = await this.db.resolveKey(key)
-    return resolved ? decodeMesh(await resolved.file.read(resolved.info), this.db) : null
+    return resolved ? shapeCable(await decodeMesh(await resolved.file.read(resolved.info), this.db)) : builtinMesh(key)
   }
 
   async material(key: AssetKey): Promise<MaterialData | null> {
