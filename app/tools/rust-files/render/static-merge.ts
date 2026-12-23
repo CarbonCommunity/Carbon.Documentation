@@ -20,6 +20,7 @@ export interface MergeItem {
   lodMin: number
   lodMax: number
   castShadows: boolean
+  isShadowOnly?: boolean
   materials: (string | null)[]
   hlodMax?: number
   hlodCenter?: [number, number, number]
@@ -228,7 +229,7 @@ export function mergeStatic(input: MergeInput): MergedGroup[] {
         if (!materialKey || !valid.has(materialKey)) {
           continue
         }
-        const key = `${materialKey}|${item.lodMin}|${item.lodMax}|${sizeClass}|${cell}|${item.castShadows}|${hlod}`
+        const key = `${materialKey}|${item.lodMin}|${item.lodMax}|${sizeClass}|${cell}|${item.castShadows}|${!!item.isShadowOnly}|${hlod}`
         let b = builders.get(key)
         if (!b) {
           b = new Builder(materialKey, it, p, cell)

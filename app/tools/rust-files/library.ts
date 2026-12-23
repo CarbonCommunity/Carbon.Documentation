@@ -209,11 +209,12 @@ export abstract class AssetLibrary {
       return template
     }
     const items = [...template.items]
+    const shadows = [...template.shadows]
     const colliders = [...template.colliders]
     const volumes = [...template.volumes]
     const lights = [...template.lights]
     // Each extraction numbers its LOD chains from 0: move nested ones past what is already here.
-    let chainBase = items.reduce((m, i) => Math.max(m, i.lodChain ?? -1), -1) + 1
+    let chainBase = [...items, ...shadows].reduce((m, i) => Math.max(m, i.lodChain ?? -1), -1) + 1
     for (const ref of template.refs) {
       const path = await this.prefabOfGuid(ref.guid, lower)
       const nested = path && path !== lower ? await this.prefab(path, withSkinned, depth + 1) : null
@@ -221,10 +222,10 @@ export abstract class AssetLibrary {
         continue
       }
       const base = chainBase
-      chainBase += nested.items.reduce((m, i) => Math.max(m, i.lodChain ?? -1), -1) + 1
-      for (const item of nested.items) {
+      chainBase += [...nested.items, ...nested.shadows].reduce((m, i) => Math.max(m, i.lodChain ?? -1), -1) + 1
+      for (const item of [...nested.items, ...nested.shadows]) {
         // Clips are about the prefab's own objects.
-        items.push({
+        ;(item.isShadowOnly ? shadows : items).push({
           ...item,
           node: undefined,
           boneNodes: undefined,
@@ -245,7 +246,7 @@ export abstract class AssetLibrary {
         lights.push({ ...light, matrix: multiply(ref.matrix, light.matrix) })
       }
     }
-    return { name: template.name, items, refs: [], colliders, volumes, lights, nodes: template.nodes }
+    return { name: template.name, items, shadows, refs: [], colliders, volumes, lights, nodes: template.nodes }
   }
 
   /** A picture by its path, no larger than `maxSize` where it has smaller levels. */
