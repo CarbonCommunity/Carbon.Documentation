@@ -3,7 +3,7 @@ import { X } from '@lucide/vue'
 import { onMounted, useTemplateRef } from 'vue'
 
 /** A dialog that is open as long as it is rendered. */
-defineProps<{ title: string }>()
+defineProps<{ title: string; isWide?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const dialog = useTemplateRef('dialog')
 
@@ -11,7 +11,7 @@ onMounted(() => dialog.value?.showModal())
 </script>
 
 <template>
-  <dialog ref="dialog" :aria-label="title" @close="emit('close')" @cancel.prevent="emit('close')" @mousedown.self="emit('close')">
+  <dialog ref="dialog" :class="{ wide: isWide }" :aria-label="title" @close="emit('close')" @cancel.prevent="emit('close')" @mousedown.self="emit('close')">
     <div class="box">
       <header>
         <h2>{{ title }}</h2>
@@ -33,6 +33,10 @@ dialog {
   background: var(--surface);
   color: var(--text);
   box-shadow: 0 32px 90px rgb(0 0 0 / 0.6);
+}
+
+dialog.wide {
+  width: min(900px, calc(100vw - 24px));
 }
 
 dialog::backdrop {

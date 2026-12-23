@@ -118,6 +118,53 @@
   font-weight: 400;
 }
 
+/* Things to tick, in rows: whose they are on the left, the choices in columns beside it. */
+.panel .choices {
+  display: grid;
+  grid-template-columns: var(--choices-name, 200px) minmax(0, 1fr);
+  gap: 2px 20px;
+  padding: 9px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.panel .choices-name {
+  padding-top: 3px;
+  font-size: 14px;
+  font-weight: 580;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.panel .choices-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--choice, 220px), 100%), 1fr));
+  align-content: start;
+  gap: 0 8px;
+}
+
+.panel .choices .check {
+  gap: 8px;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.panel .choices .check:has(input:checked) {
+  color: var(--text);
+}
+
+.panel .choices .check:has(input:enabled) {
+  cursor: pointer;
+}
+
+.panel .choices .check:has(input:enabled):hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
 /* Names on the left, values on the right. */
 .panel dl.facts {
   display: grid;
@@ -180,5 +227,18 @@
 
   .panel .field {
     font-size: 16px;
+  }
+
+  .panel .choices {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 14px;
+  }
+
+  .panel .choices-list {
+    margin-inline: -6px;
+  }
+
+  .panel .choices .check {
+    padding-block: 6px;
   }
 }

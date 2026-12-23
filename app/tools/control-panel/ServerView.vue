@@ -11,6 +11,7 @@ import { useNow, usePoll } from './panel'
 import { go, hashOf, place, slugOf } from './route'
 import { SECTIONS, lastSection, rememberSection, type Section } from './sections'
 import { sessionOf } from './session'
+import { signOutHere } from './sign-out'
 import Booting from './ui/Booting.vue'
 import Notice from './ui/Notice.vue'
 
@@ -27,6 +28,7 @@ const slug = computed(() => slugOf(props.entry, list))
 
 /** Known data stays on screen while the connection comes back. */
 const isShown = computed(() => (state.value.status === 'online' || state.value.status === 'reconnecting') && session.value !== null)
+const account = computed(() => session.value?.link.account?.value ?? null)
 const permissions = computed(() => session.value?.data.permissions ?? null)
 const sections = computed(() => SECTIONS.filter((x) => (!x.needsBridge || props.entry.saved.Bridge) && (!x.needsOwner || session.value?.link.account?.value?.isOwner) && (x.needs.length === 0 || x.needs.some((name) => permissions.value?.[name]))))
 const current = computed(() => sections.value.find((x) => x.id === place.section))
@@ -92,7 +94,13 @@ onUnmounted(() => removeEventListener('keydown', onKey))
           ><b>{{ Math.round(info.framerate) }}</b> FPS</span
         >
       </p>
-      <button v-if="isShown" type="button" class="button small quiet" @click="leave">{{ entry.isDemo ? 'Leave demo' : 'Disconnect' }}</button>
+      <div v-if="isShown" class="session">
+        <template v-if="account && !entry.isDemo">
+          <span class="account ellipsis" :title="account.steamId">{{ account.name }}</span>
+          <button type="button" class="button small quiet" :disabled="state.status !== 'online'" title="This browser has to sign in with Steam again" @click="signOutHere(entry)">Sign out</button>
+        </template>
+        <button type="button" class="button small quiet" :title="account && !entry.isDemo ? 'You stay signed in for next time' : undefined" @click="leave">{{ entry.isDemo ? 'Leave demo' : 'Disconnect' }}</button>
+      </div>
     </header>
 
     <p v-if="state.status === 'reconnecting'" class="banner" role="status">
@@ -182,6 +190,20 @@ header {
   gap: 10px;
   flex: 1;
   min-width: 0;
+}
+
+.session {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.account {
+  max-width: 180px;
+  margin-right: 4px;
+  padding-left: 16px;
+  border-left: 1px solid var(--line);
+  font-size: 14px;
 }
 
 h1 {
@@ -307,6 +329,10 @@ main {
 
   .back {
     flex: 1;
+  }
+
+  .account {
+    display: none;
   }
 
   nav {
