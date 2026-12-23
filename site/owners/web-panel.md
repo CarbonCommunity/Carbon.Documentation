@@ -228,6 +228,17 @@ The `permissions_` rights do nothing on your edition, the panel can only edit pe
 - Right-click a file or folder to rename, move or delete it, or to make a new one next to it. You can also drag it to another folder. Nothing gets replaced: if the name is taken, the panel says so.
 - Text files up to 5 MB can be changed. A larger one shows only its end. New lines of a log appear as they are written.
 
+### Write plugins
+
+In a `.cs` file the editor knows the game, Carbon and Oxide, because your server looks at the code with the same assemblies it compiles plugins with.
+
+- Suggestions come up as you type, also every hook with its parameters. `Ctrl + Space` brings them up at any time.
+- Errors show while you write, before you save. If only a `using` is missing, the error offers to add it.
+- Hold the mouse over anything to see what it is. `F12` or `Ctrl` and a click goes to where it is written. For something from the game or Carbon, that shows its code.
+- Right-click the text for everything else: find where something is used, rename it, or remove usings the plugin doesn't need.
+
+This needs a Carbon that has it. With an older one, the bottom of the editor says so and the rest works as before.
+
 ::: warning Deleted files don't come back
 There is no recycle bin. Deleting a plugin's `.cs` file also unloads the plugin.
 :::

@@ -42,6 +42,12 @@ export interface OpenFile {
   /** While it is on screen. */
   view: EditorView | null
   scroll: ReturnType<EditorView['scrollSnapshot']> | null
+  /** Where to go once it is on screen. Counts from 0. */
+  target: { line: number; column: number } | null
+  /** What the server found while typing. Null without its help. */
+  found: { errors: number; warnings: number } | null
+  /** Whether the server helps with the code in it. Empty for files without code it knows. */
+  help: 'loading' | 'ready' | 'missing' | 'failed' | ''
 }
 
 export const nameOfPath = (path: string) => path.slice(path.lastIndexOf('/') + 1)
@@ -176,6 +182,9 @@ export class FileStore {
       state: null,
       view: null,
       scroll: null,
+      target: null,
+      found: null,
+      help: '',
     })
     this.files.push(file)
     void this.load(file)
