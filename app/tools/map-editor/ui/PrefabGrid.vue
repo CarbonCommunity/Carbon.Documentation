@@ -1,0 +1,51 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import type { Thumbnails } from '../../asset-explorer/thumbnails'
+import PrefabCard from './PrefabCard.vue'
+
+/** As many prefabs next to each other as fit. Only those on screen exist: there are tens of thousands. */
+const props = defineProps<{ paths: string[]; chosen: string; thumbnails: Thumbnails | null }>()
+defineEmits<{ choose: [path: string] }>()
+
+const HEIGHT = 98
+const root = useTemplateRef('root')
+const width = ref(240)
+const height = ref(400)
+const scroll = ref(0)
+const columns = computed(() => Math.max(1, Math.floor(width.value / 92)))
+const first = computed(() => Math.max(0, Math.floor(scroll.value / HEIGHT) - 1) * columns.value)
+const shown = computed(() => props.paths.slice(first.value, first.value + (Math.ceil(height.value / HEIGHT) + 3) * columns.value))
+
+const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(([{ contentRect }]) => {
+  width.value = contentRect.width
+  height.value = contentRect.height
+})
+onMounted(() => observer?.observe(root.value!))
+onBeforeUnmount(() => observer?.disconnect())
+watch(() => props.paths, () => root.value && (root.value.scrollTop = scroll.value = 0))
+</script>
+
+<template>
+  <div ref="root" class="prefab-grid" @scroll.passive="scroll = root!.scrollTop">
+    <div :style="{ height: `${Math.ceil(paths.length / columns) * HEIGHT}px` }">
+      <div class="cards" :style="{ transform: `translateY(${(first / columns) * HEIGHT}px)`, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }">
+        <PrefabCard v-for="x in shown" :key="x" :path="x" :thumbnails="thumbnails" :is-chosen="chosen === x" @click="$emit('choose', x)" />
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.panel-body > .prefab-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.cards {
+  display: grid;
+  grid-auto-rows: 94px;
+  gap: 4px;
+}
+</style>

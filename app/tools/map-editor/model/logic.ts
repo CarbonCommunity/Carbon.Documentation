@@ -1,0 +1,139 @@
+import type { Vec3 } from '../format/world-file'
+
+/**
+ * What a map can hold besides what the game reads. It goes into the map file as a grid named `carbon`: the
+ * game passes over names it doesn't know, and Carbon reads it when the server starts.
+ */
+export const LOGIC_MAP = 'carbon'
+export const LOGIC_VERSION = 1
+
+export const WIRE_COLORS = ['Gray', 'Red', 'Green', 'Blue', 'Yellow', 'Pink', 'Purple', 'Orange', 'White', 'LightBlue', 'Invisible'] as const
+export type WireColor = (typeof WIRE_COLORS)[number]
+
+export interface CargoPath {
+  key: number
+  kind: 'cargo'
+  /** The ship follows these around, and then starts over. */
+  nodes: Vec3[]
+}
+
+export interface BradleyPath {
+  key: number
+  kind: 'bradley'
+  name: string
+  nodes: Vec3[]
+  /** The last point leads back to the first. */
+  isLoop: boolean
+  /** Minutes until a new one comes. 0 leaves it to the server's own setting. */
+  respawnMinutes: number
+}
+
+export interface Connection {
+  key: number
+  kind: 'wire'
+  from: number
+  output: number
+  to: number
+  input: number
+  color: WireColor
+  /** Where the wire bends on the way, in the world. */
+  points: Vec3[]
+}
+
+/** How something a server spawns behaves. Only what isn't left to the game is set. */
+export interface ObjectOptions {
+  key: number
+  kind: 'options'
+  object: number
+  /** Nothing can damage it. */
+  isInvincible?: boolean
+  /** Can't be picked up, turned or wired by players. */
+  isLocked?: boolean
+  /** Doors, switches and the like start this way. */
+  isOn?: boolean
+  /** Runs without power. */
+  isPowered?: boolean
+  code?: string
+  skin?: string
+}
+
+export type LogicItem = CargoPath | BradleyPath | Connection | ObjectOptions
+
+interface ObjectRef {
+  /** Its place in the file's list. */
+  index: number
+  prefab: number
+  position: Vec3
+}
+
+/** The way it is in the file. WorldExtras in Carbon reads the same names. */
+export interface LogicFile {
+  version: number
+  cargo?: Vec3[]
+  bradley?: { name: string; loop: boolean; respawnMinutes: number; nodes: Vec3[] }[]
+  connections?: { from: ObjectRef; output: number; to: ObjectRef; input: number; color: string; points: Vec3[] }[]
+  entities?: { entity: ObjectRef; invincible?: boolean; locked?: boolean; on?: boolean; powered?: boolean; code?: string; skin?: string }[]
+  /** Only for the editor: which objects belong together. */
+  groups?: number[][]
+}
+
+interface Placed {
+  key: number
+  prefab: number
+  position: Vec3
+  group?: number
+}
+
+const round = (value: number) => Math.round(value * 1000) / 1000
+const roundAll = (nodes: Vec3[]) => nodes.map((x) => x.map(round) as Vec3)
+
+export function logicFile(items: Iterable<LogicItem>, objects: Placed[]): LogicFile {
+  const index = new Map(objects.map((x, i) => [x.key, i]))
+  const ref = (key: number): ObjectRef | null => {
+    const at = index.get(key)
+    return at === undefined ? null : { index: at, prefab: objects[at].prefab, position: objects[at].position }
+  }
+  const file: LogicFile = { version: LOGIC_VERSION }
+  for (const item of items) {
+    if (item.kind === 'cargo') {
+      if (item.nodes.length > 2) file.cargo = roundAll(item.nodes)
+    } else if (item.kind === 'bradley') {
+      if (item.nodes.length > 1) (file.bradley ??= []).push({ name: item.name, loop: item.isLoop, respawnMinutes: item.respawnMinutes, nodes: roundAll(item.nodes) })
+    } else if (item.kind === 'wire') {
+      const from = ref(item.from)
+      const to = ref(item.to)
+      if (from && to) (file.connections ??= []).push({ from, output: item.output, to, input: item.input, color: item.color, points: roundAll(item.points) })
+    } else {
+      const entity = ref(item.object)
+      const { isInvincible, isLocked, isOn, isPowered, code, skin } = item
+      if (entity && (isInvincible || isLocked || isOn !== undefined || isPowered || code || skin)) (file.entities ??= []).push({ entity, invincible: isInvincible, locked: isLocked, on: isOn, powered: isPowered, code: code || undefined, skin: skin || undefined })
+    }
+  }
+  const groups = new Map<number, number[]>()
+  objects.forEach((x, i) => {
+    if (x.group !== undefined) groups.set(x.group, [...(groups.get(x.group) ?? []), i])
+  })
+  const together = [...groups.values()].filter((x) => x.length > 1)
+  if (together.length) file.groups = together
+  return file
+}
+
+export const isEmptyLogic = (file: LogicFile) => Object.keys(file).length === 1
+
+/** Reads it back. Whatever points at objects that aren't there is left out. */
+export function logicItems(file: LogicFile, keys: number[], nextKey: () => number): LogicItem[] {
+  const items: LogicItem[] = []
+  const color = (name: string) => (WIRE_COLORS.includes(name as WireColor) ? (name as WireColor) : 'Gray')
+  if (file.cargo?.length) items.push({ key: nextKey(), kind: 'cargo', nodes: file.cargo })
+  for (const x of file.bradley ?? []) items.push({ key: nextKey(), kind: 'bradley', name: x.name, isLoop: x.loop, respawnMinutes: x.respawnMinutes ?? 0, nodes: x.nodes })
+  for (const x of file.connections ?? []) {
+    const from = keys[x.from.index]
+    const to = keys[x.to.index]
+    if (from !== undefined && to !== undefined) items.push({ key: nextKey(), kind: 'wire', from, output: x.output, to, input: x.input, color: color(x.color), points: x.points ?? [] })
+  }
+  for (const x of file.entities ?? []) {
+    const object = keys[x.entity.index]
+    if (object !== undefined) items.push({ key: nextKey(), kind: 'options', object, isInvincible: x.invincible, isLocked: x.locked, isOn: x.on, isPowered: x.powered, code: x.code, skin: x.skin })
+  }
+  return items
+}

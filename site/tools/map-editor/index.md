@@ -1,0 +1,44 @@
+---
+layout: app
+title: Map Editor
+description: Make and change Rust maps in your browser. Shape the land, paint biomes, place prefabs, draw roads, and set up cargo ship routes, Bradleys and wiring for Carbon servers.
+---
+
+<script setup>
+import { defineAsyncComponent, onMounted, ref } from 'vue'
+
+const load = () => import('@/tools/map-editor/MapEditor.vue')
+const MapEditor = defineAsyncComponent(load)
+const isLoaded = ref(false)
+onMounted(() => load().then(() => (isLoaded.value = true)))
+</script>
+
+<ClientOnly v-if="isLoaded">
+<MapEditor />
+</ClientOnly>
+
+<div v-else class="intro prose">
+
+# Map Editor
+
+Make a Rust map or change one you have. Shape the land, paint the ground and its biomes, place any prefab of the game, draw roads, rails and rivers, and save the result as a `.map` file your server can load.
+
+On a Carbon server, a map can also bring its own route for the cargo ship, places for Bradleys to patrol, and wires between switches, doors and lights. [Use your own map](/owners/custom-maps) says how to load it.
+
+Your maps stay on your computer. Nothing is uploaded.
+
+<noscript>
+
+The editor runs in your browser and needs JavaScript.
+
+</noscript>
+
+</div>
+
+<style scoped>
+.intro {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 56px 24px;
+}
+</style>

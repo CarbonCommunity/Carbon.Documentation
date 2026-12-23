@@ -85,6 +85,7 @@ interface Lamp {
   z: number
   /** Where a spot shines. */
   way: THREE.Vector3
+  owner?: object
 }
 
 const matrix = new THREE.Matrix4()
@@ -113,11 +114,18 @@ export class LocalLights {
     return this.lamps.length
   }
 
-  add(light: LightData, placement: ArrayLike<number>) {
+  /** The owner is what to remove it by. */
+  add(light: LightData, placement: ArrayLike<number>, owner?: object) {
     matrix.fromArray(placement as number[]).multiply(local.fromArray(light.matrix))
     const e = matrix.elements
-    this.lamps.push({ data: light, x: e[12], y: e[13], z: e[14], way: new THREE.Vector3(e[8], e[9], e[10]).normalize() })
+    this.lamps.push({ data: light, x: e[12], y: e[13], z: e[14], way: new THREE.Vector3(e[8], e[9], e[10]).normalize(), owner })
     this.isDirty = true
+  }
+
+  removeOf(owners: Set<object>) {
+    const kept = this.lamps.filter((x) => !x.owner || !owners.has(x.owner))
+    this.isDirty ||= kept.length < this.lamps.length
+    this.lamps = kept
   }
 
   clear() {

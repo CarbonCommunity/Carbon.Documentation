@@ -234,6 +234,16 @@ export class GrassRenderer {
     return Math.min(130, Math.max(30, BASE_DISTANCE * this.settings.detail))
   }
 
+  /** Grows the grass in a part of the world again, after its ground changed. */
+  refresh(x0: number, z0: number, x1: number, z1: number) {
+    const size = this.cellSize
+    for (const cell of this.cells.values()) {
+      if (cell.x * size <= x1 && (cell.x + 1) * size >= x0 && cell.z * size <= z1 && (cell.z + 1) * size >= z0) {
+        cell.level = -1
+      }
+    }
+  }
+
   private clearCells() {
     if (this.cells.size === 0) {
       return
