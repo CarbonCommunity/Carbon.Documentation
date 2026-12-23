@@ -1,13 +1,21 @@
 import * as THREE from 'three'
 import { FOG_VALUES, installAtmosphere } from './atmosphere'
 import type { VolumetricInput } from './post-processing'
+import type { ShadowView } from './prop-renderer'
 import type { WaterLighting } from './water-renderer'
 
 installAtmosphere()
 
-const SHADOW_RADIUS = 180
+/** Sizes of the box shadows are drawn in (half its width, m): sharp close to the ground, wide from above. */
+const SHADOW_RADII = [100, 140, 200, 300, 450, 700]
 const SHADOW_MAP = 4096
+/** The box moves along once the camera's focus is this far off its middle (part of its size). */
+const SHADOW_SLACK = 0.12
+/** While content comes in, its shadows follow this often (ms). */
+const SHADOW_NEWS = 300
 const SKY_RADIUS = 40000
+const ORIGIN = new THREE.Vector3()
+const UP = new THREE.Vector3(0, 1, 0)
 
 /** Unity (left-handed) direction → three.js (the scene root mirrors Z). */
 export function unityToThree(v: THREE.Vector3, out = new THREE.Vector3()) {
@@ -315,12 +323,11 @@ void main() {
 
     this.sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP)
     const cam = this.sun.shadow.camera
-    cam.left = cam.bottom = -SHADOW_RADIUS
-    cam.right = cam.top = SHADOW_RADIUS
     cam.near = 1
     cam.far = 3000
-    this.sun.shadow.bias = -0.0004
-    this.sun.shadow.normalBias = 0.6
+    // Drawn only when something about it changed (see updateShadow), and otherwise kept.
+    this.sun.shadow.autoUpdate = false
+    this.sun.shadow.bias = -0.0003
     this.apply()
   }
 
@@ -523,8 +530,7 @@ void main() {
   }
 
   /**
-   * Keeps the sky centred on the camera, the shadow box around what the camera looks at, the clouds
-   * drifting and the fog blending towards the biome under the focus point.
+   * Keeps the sky centred on the camera, the clouds drifting and the fog blending towards the biome under the focus point.
    */
   update(camera: THREE.Camera, focus: THREE.Vector3, time = 0, dt = 0) {
     this.sky.position.copy(camera.position)
@@ -556,20 +562,68 @@ void main() {
     if (drift > 0.04 && performance.now() - this.lastBake > 1000) {
       this.bakeEnvironment()
     }
+  }
 
-    const lightDirection = this.lighting.sunDirection
-    const dirThree = unityToThree(lightDirection, this.tmp).normalize()
-    // Snap the shadow box to its texel grid so shadows don't shimmer while moving.
-    const texel = (SHADOW_RADIUS * 2) / SHADOW_MAP
-    const lightView = new THREE.Matrix4().lookAt(dirThree, new THREE.Vector3(), new THREE.Vector3(0, 1, 0))
-    const inverse = lightView.clone().invert()
-    const local = focus.clone().applyMatrix4(inverse)
-    local.x = Math.round(local.x / texel) * texel
-    local.y = Math.round(local.y / texel) * texel
-    const snapped = local.applyMatrix4(lightView)
-    this.sun.target.position.copy(snapped)
-    this.sun.position.copy(snapped).addScaledVector(dirThree, 1500)
+  private readonly shadowCenter = new THREE.Vector3(Infinity, 0, 0)
+  private readonly shadowSun = new THREE.Vector3()
+  private readonly shadowView: ShadowView = { center: new THREE.Vector3(), direction: new THREE.Vector3(), radius: SHADOW_RADII[0], camera: new THREE.Vector3() }
+  private readonly lightView = new THREE.Matrix4()
+  private readonly lightViewInverse = new THREE.Matrix4()
+  private shadowVersion = -1
+  private shadowTime = -Infinity
+
+  /**
+   * Shadows of a world that stands still only change when the sun does, when content comes in, or when the
+   * box they are drawn in moves along with the camera. Returns that box when they have to be drawn again,
+   * and null when the ones there are still right.
+   */
+  updateShadow(focus: THREE.Vector3, camera: THREE.Vector3, version: number): ShadowView | null {
+    if (!this.sun.castShadow) {
+      return null
+    }
+    const view = this.shadowView
+    const wanted = camera.distanceTo(focus) * 0.9
+    const fits = (radius: number) => SHADOW_RADII.find((r) => r >= radius) ?? SHADOW_RADII[SHADOW_RADII.length - 1]
+    // Some room before it gets smaller again, so zooming around one size doesn't switch back and forth.
+    const radius = fits(wanted) > view.radius || fits(wanted * 1.25) < view.radius ? fits(wanted) : view.radius
+    const direction = unityToThree(this.lighting.sunDirection, this.tmp).normalize()
+    const now = performance.now()
+    const isOff = this.shadowCenter.distanceTo(focus) > radius * SHADOW_SLACK
+    const hasNews = version !== this.shadowVersion && now - this.shadowTime > SHADOW_NEWS
+    if (radius === view.radius && !isOff && !hasNews && this.shadowSun.dot(direction) > 0.999998) {
+      return null
+    }
+    this.shadowVersion = version
+    this.shadowTime = now
+    this.shadowSun.copy(direction)
+    this.shadowCenter.copy(focus)
+
+    const { shadow } = this.sun
+    const cam = shadow.camera
+    const texel = (radius * 2) / SHADOW_MAP
+    if (cam.right !== radius) {
+      cam.left = cam.bottom = -radius
+      cam.right = cam.top = radius
+      cam.updateProjectionMatrix()
+      shadow.normalBias = 0.05 + texel * 3
+    }
+    // On the shadow map's own grid, so shadows don't shimmer as the box moves.
+    this.lightView.lookAt(direction, ORIGIN, UP)
+    this.lightViewInverse.copy(this.lightView).invert()
+    const center = view.center.copy(focus).applyMatrix4(this.lightViewInverse)
+    center.x = Math.round(center.x / texel) * texel
+    center.y = Math.round(center.y / texel) * texel
+    center.applyMatrix4(this.lightView)
+    this.sun.target.position.copy(center)
+    this.sun.position.copy(center).addScaledVector(direction, 1500)
     this.sun.target.updateMatrixWorld()
+    shadow.needsUpdate = true
+
+    view.radius = radius
+    view.direction.copy(this.lighting.sunDirection)
+    view.center.z *= -1
+    view.camera.set(camera.x, camera.y, -camera.z)
+    return view
   }
 
   dispose() {

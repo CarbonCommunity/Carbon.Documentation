@@ -66,6 +66,36 @@ function reply(message: AssetReply, transfer: Transferable[] = []) {
   self.postMessage(message, transfer)
 }
 
+/** The parts of a monument come in one by one and share most of their meshes, so the last ones used stay decoded. */
+const MERGE_CACHE_BYTES = 192 * 1024 * 1024
+const mergeCache = new Map<string, Promise<MeshData | null>>()
+const mergeSizes = new Map<string, number>()
+let mergeCacheBytes = 0
+
+function mergeMesh(from: NonNullable<typeof library>, key: string) {
+  let pending = mergeCache.get(key)
+  if (pending) {
+    mergeCache.delete(key)
+  } else {
+    pending = from.mesh(key).catch(() => null)
+    pending.then((mesh) => {
+      const bytes = mesh ? [mesh.positions, mesh.normals, mesh.colors, mesh.uv0, mesh.uv1, mesh.indices].reduce((sum, array) => sum + (array?.byteLength ?? 0), 0) : 0
+      mergeSizes.set(key, bytes)
+      mergeCacheBytes += bytes
+      for (const oldest of mergeCache.keys()) {
+        if (mergeCacheBytes <= MERGE_CACHE_BYTES || oldest === key) break
+        // Still being read: its size isn't counted yet.
+        if (!mergeSizes.has(oldest)) continue
+        mergeCacheBytes -= mergeSizes.get(oldest)!
+        mergeSizes.delete(oldest)
+        mergeCache.delete(oldest)
+      }
+    })
+  }
+  mergeCache.set(key, pending)
+  return pending
+}
+
 async function handle(message: AssetMessage): Promise<{ result: unknown; transfer: Transferable[] }> {
   const transfer: Transferable[] = []
   if (message.type === 'open') {
@@ -108,7 +138,7 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
     case 'merge': {
       // Monument content is decoded and baked here, so its meshes never pass through the render thread.
       const { meshKeys, ...rest } = message.request
-      const meshes = await Promise.all(meshKeys.map((k) => library!.mesh(k).catch(() => null)))
+      const meshes = await Promise.all(meshKeys.map((k) => mergeMesh(library!, k)))
       const groups = mergeStatic({ ...rest, meshes })
       const radii = meshes.map((m) => (m ? Math.max(0.05, Math.hypot(...m.boundsExtent)) : -1))
       return { result: { groups, radii }, transfer: mergeTransferables(groups) }

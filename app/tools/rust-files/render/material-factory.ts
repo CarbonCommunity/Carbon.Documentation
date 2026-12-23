@@ -9,6 +9,8 @@ export interface MaterialEntry {
   kind: MaterialKind
   /** The generated shader reads vertex colours. */
   vertexColors: boolean
+  /** Resolves once its textures are in (or failed). */
+  loaded: Promise<unknown>
 }
 
 /** Loads (and caches) a texture by asset key; `linear` forces non-sRGB sampling. */
@@ -20,6 +22,8 @@ export type TextureLoader = (key: string, linear: boolean) => Promise<THREE.Text
  * terrain's own albedo where they meet it.
  */
 export interface TerrainSharedUniforms {
+  /** 0: lit as usual. 1: plain colour, 2: normal (see map3d/render/impostors.ts). */
+  rustBake: { value: number }
   tTerrainMacro: THREE.IUniform<THREE.Texture | null>
   tTerrainBiome: THREE.IUniform<THREE.Texture | null>
   tTerrainHeightShared: THREE.IUniform<THREE.Texture | null>
@@ -29,16 +33,17 @@ export interface TerrainSharedUniforms {
   terrainRectShared: THREE.IUniform<THREE.Vector4>
   /** x: splat maps present, y: terrain albedo arrays present, z: ocean level, w: heightmap resolution. */
   terrainInfoShared: THREE.IUniform<THREE.Vector4>
-  splatTintShared: THREE.IUniform<THREE.Vector3[]>
+  splatTintShared: THREE.IUniform<Float32Array>
   /** Linear overlay colour (rgb) and opacity (a). */
-  splatOverlayShared: THREE.IUniform<THREE.Vector4[]>
+  splatOverlayShared: THREE.IUniform<Float32Array>
   /** Overlay smoothness, normal intensity, blend factor, blend falloff. */
-  splatOverlayParamsShared: THREE.IUniform<THREE.Vector4[]>
+  splatOverlayParamsShared: THREE.IUniform<Float32Array>
   splatTilingShared: THREE.IUniform<number[]>
 }
 
 export function createTerrainSharedUniforms(): TerrainSharedUniforms {
   return {
+    rustBake: { value: 0 },
     tTerrainMacro: { value: null },
     tTerrainBiome: { value: null },
     tTerrainHeightShared: { value: null },
@@ -47,9 +52,9 @@ export function createTerrainSharedUniforms(): TerrainSharedUniforms {
     tAlbedoArrayShared: { value: null },
     terrainRectShared: { value: new THREE.Vector4(0, 0, 1, 1) },
     terrainInfoShared: { value: new THREE.Vector4(0, 0, 0, 1) },
-    splatTintShared: { value: Array.from({ length: 40 }, () => new THREE.Vector3(1, 1, 1)) },
-    splatOverlayShared: { value: Array.from({ length: 40 }, () => new THREE.Vector4(1, 1, 1, 0)) },
-    splatOverlayParamsShared: { value: Array.from({ length: 40 }, () => new THREE.Vector4(0, 1, 0, 1)) },
+    splatTintShared: { value: new Float32Array(40 * 3).fill(1) },
+    splatOverlayShared: { value: Float32Array.from({ length: 40 * 4 }, (_, i) => (i % 4 === 3 ? 0 : 1)) },
+    splatOverlayParamsShared: { value: Float32Array.from({ length: 40 * 4 }, (_, i) => i % 2) },
     splatTilingShared: { value: new Array(8).fill(5) },
   }
 }
@@ -203,6 +208,7 @@ uniform sampler2D tTerrainBiome;
 uniform sampler2D tSplat0Shared;
 uniform sampler2D tSplat1Shared;
 uniform sampler2DArray tAlbedoArrayShared;
+uniform float rustBake;
 uniform vec3 splatTintShared[40];
 uniform vec4 splatOverlayShared[40];
 uniform vec4 splatOverlayParamsShared[40];
@@ -402,6 +408,15 @@ reflectedLight.indirectDiffuse *= rustSurf.occlusion;
 #endif
 `
 
+// A picture of the surface itself instead of how it is lit. Colours are stored as their square root.
+const BAKE = /* glsl */ `
+if ( rustBake > 0.5 ) {
+  gl_FragColor = rustBake < 1.5
+    ? vec4( sqrt( diffuseColor.rgb * mix( 0.5, 1.0, rustSurf.occlusion ) ), 1.0 )
+    : vec4( ( vec4( normal, 0.0 ) * viewMatrix ).xyz * 0.5 + 0.5, 1.0 );
+}
+`
+
 // Sunlight passing through leaves: lit from behind, strongest looking towards the sun.
 const TRANSLUCENCY = /* glsl */ `
 #if NUM_DIR_LIGHTS > 0
@@ -493,23 +508,48 @@ class Builder {
     return name
   }
 
+  /**
+   * Values sit packed in one array: a uniform each costs more than anything else in switching materials.
+   * The order they come in depends only on the material's features, like the code.
+   */
+  readonly values: number[] = []
+  private floatsAt = 0
+
+  private pack(name: string, value: number | THREE.Vector4) {
+    if (this.declared.has(name)) {
+      return name
+    }
+    this.declared.add(name)
+    if (typeof value !== 'number') {
+      this.decls.push(`#define ${name} rustValues[${this.values.length / 4}]`)
+      this.values.push(value.x, value.y, value.z, value.w)
+      return name
+    }
+    if (this.floatsAt % 4 === 0) {
+      this.floatsAt = this.values.length
+      this.values.push(0, 0, 0, 0)
+    }
+    this.decls.push(`#define ${name} rustValues[${Math.floor(this.floatsAt / 4)}].${'xyzw'[this.floatsAt % 4]}`)
+    this.values[this.floatsAt++] = value
+    return name
+  }
+
   float(prop: string, fallback: number) {
-    const value = prop in this.data.floats ? this.data.floats[prop] : fallback
-    return this.declare(`rp_${glslName(prop)}`, `uniform float rp_${glslName(prop)};`, value)
+    return this.pack(`rp_${glslName(prop)}`, prop in this.data.floats ? this.data.floats[prop] : fallback)
   }
 
   /** A colour property, converted from Unity's stored sRGB to linear (alpha untouched). */
   color(prop: string, fallback: [number, number, number, number], linear = false) {
     const c = this.data.colors[prop] ?? fallback
     const value = linear ? new THREE.Vector4(c[0], c[1], c[2], c[3]) : new THREE.Vector4(srgbToLinear(c[0]), srgbToLinear(c[1]), srgbToLinear(c[2]), c[3])
-    return this.declare(`rp_${glslName(prop)}`, `uniform vec4 rp_${glslName(prop)};`, value)
+    return this.pack(`rp_${glslName(prop)}`, value)
   }
 
   /** GLSL sampling a granted map at `uv` with its tiling / offset. */
   tex(prop: string, uv: string, options: TexOptions = {}) {
     const name = glslName(prop)
     const stTexture: MaterialTexture | undefined = (options.st && this.data.textures[options.st]) || this.data.textures[prop]
-    const st = this.declare(`rt_${name}_ST`, `uniform vec4 rt_${name}_ST;`, new THREE.Vector4(stTexture?.scale[0] ?? 1, stTexture?.scale[1] ?? 1, stTexture?.offset[0] ?? 0, stTexture?.offset[1] ?? 0))
+    const st = this.pack(`rt_${name}_ST`, new THREE.Vector4(stTexture?.scale[0] ?? 1, stTexture?.scale[1] ?? 1, stTexture?.offset[0] ?? 0, stTexture?.offset[1] ?? 0))
     let sampler = 'map'
     if (prop !== this.albedoProp) {
       sampler = `rt_${name}`
@@ -1111,6 +1151,7 @@ function sharedUnits(b: Builder) {
 
 function surfaceFunction(b: Builder) {
   return [
+    ...(b.values.length > 0 ? [`uniform vec4 rustValues[${b.values.length / 4}];`] : []),
     ...b.decls,
     'RustSurface rustSurface(mat3 tbn, vec3 geoNormal) {',
     '  RustSurface s;',
@@ -1195,9 +1236,12 @@ export class MaterialFactory {
     }
     const holds: MaterialHolds = { textures: [], map: null, released: false }
     this.holds.set(key, holds)
+    const loads: Promise<unknown>[] = []
     const load = (textureKey: string, linear: boolean) => {
       holds.textures.push([textureKey, linear])
-      return this.loadTexture(textureKey, linear)
+      const loading = this.loadTexture(textureKey, linear)
+      loads.push(loading)
+      return loading
     }
     const family = familyOf(data, kind)
 
@@ -1272,6 +1316,7 @@ export class MaterialFactory {
     }
 
     const surface = surfaceFunction(b)
+    b.uniforms.rustValues = { value: new Float32Array(b.values) }
     const defines: Record<string, string> = {}
     if (b.terrainDelta) {
       defines.RUST_TERRAIN_DELTA = ''
@@ -1290,6 +1335,8 @@ export class MaterialFactory {
       this.programIds.set(signature, programId)
     }
     material.customProgramCacheKey = () => `rust:${programId}`
+    // Drawing by program saves switching back and forth (see map-scene.ts).
+    material.userData.program = programId + 1
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.shared, b.uniforms)
       shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${VERTEX_DECLS}`).replace('#include <fog_vertex>', `#include <fog_vertex>\n${VERTEX_BODY}`)
@@ -1304,8 +1351,11 @@ export class MaterialFactory {
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${b.specular ? SPECULAR_SETUP : ''}`)
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${b.translucency ? TRANSLUCENCY : ''}`)
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${OCCLUSION}`)
+        .replace('#include <dithering_fragment>', `#include <dithering_fragment>\n${BAKE}`)
     }
-    return { material, kind, vertexColors: surface.includes('vRustColor') }
+    // Settles after the ones above put the textures in place.
+    const loaded = Promise.allSettled(loads).then(() => undefined)
+    return { material, kind, vertexColors: surface.includes('vRustColor'), loaded }
   }
 
   dispose() {
