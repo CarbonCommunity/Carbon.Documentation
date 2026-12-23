@@ -8,6 +8,8 @@ export interface LogEntry extends calls.LogLine {
   id: number
   /** A command typed here, shown between the lines it caused. */
   isInput?: boolean
+  /** Not a line but the place where the server restarted. */
+  isRestart?: boolean
 }
 
 export interface ChatEntry extends calls.ChatMessage {
@@ -58,6 +60,9 @@ export class Session {
   readonly pluginFailures = new Map<string, number>()
   private readonly scope = effectScope(true)
   private mapRequest: Promise<void> | null = null
+  private hasRestarted = false
+  /** The console from before the connection was lost, until the server's own history is in. */
+  private logsBefore: LogEntry[] | null = null
 
   constructor(readonly link: ServerLink) {
     link.on('ConsoleLog', (r) => this.addLog(calls.readLog(r)))
@@ -96,7 +101,9 @@ export class Session {
   async start() {
     this.dropMap()
     Object.assign(this.data, { ...EMPTY, info: this.data.info, infoAt: this.data.infoAt, permissions: this.data.permissions, visit: this.data.visit })
-    this.logs.value = []
+    this.logsBefore ??= this.logs.value
+    this.logs.value = [...this.logsBefore]
+    const firstId = nextId
     try {
       this.data.permissions = await calls.accountPermissions(this.link)
       this.data.visit++
@@ -106,19 +113,38 @@ export class Session {
     }
 
     const ignore = () => {}
-    void this.refreshInfo().catch(ignore)
+    const info = this.refreshInfo().catch(ignore)
     void calls.carbonInfo(this.link).then((x) => (this.data.carbon = x), ignore)
     void calls.serverDescription(this.link).then((x) => (this.data.description = x), ignore)
     void calls.serverHeaderImage(this.link).then((x) => (this.data.headerImage = x), ignore)
     if (this.can('plugins_view')) void calls.plugins(this.link).catch(ignore)
     if (this.can('chat_view')) void this.refreshChat().catch(ignore)
     if (this.can('console_view')) {
-      void calls.consoleTail(this.link, 1000).then((lines) => {
-        // Lines that came in meanwhile are in the history too.
-        const inputs = this.logs.value.filter((x) => x.isInput)
-        this.logs.value = [...lines.map((x) => ({ ...x, id: nextId++ })), ...inputs]
-      }, ignore)
+      // The info tells whether the server restarted.
+      void Promise.all([calls.consoleTail(this.link, 1000), info]).then(
+        ([lines]) => this.takeHistory(lines, firstId),
+        () => {
+          if (this.link.state.value.status === 'online') this.logsBefore = null
+        }
+      )
+    } else {
+      this.clearLogs()
     }
+  }
+
+  /** A server only remembers what it printed since it started, so the lines from before a restart stay from here. */
+  private takeHistory(lines: calls.LogLine[], firstId: number) {
+    const before = this.logsBefore ?? []
+    // Other lines that came in meanwhile are in the history too.
+    const inputs = this.logs.value.filter((x) => x.isInput && x.id >= firstId)
+    let older = before.slice(0, before.findLastIndex((x) => x.isRestart) + 1)
+    if (this.hasRestarted && before.length) {
+      const time = lines[0]?.time ?? Math.floor(Date.now() / 1000)
+      older = [...before, { message: 'Server restarted', type: 'Log', time, id: nextId++, isRestart: true }]
+    }
+    this.logs.value = [...older, ...[...lines, ...inputs].map((x) => ({ ...x, id: nextId++ }))].slice(-MAX_LOGS)
+    this.logsBefore = null
+    this.hasRestarted = false
   }
 
   /** What the server didn't know yet, or knew only partly, while it was starting. */
@@ -163,6 +189,11 @@ export class Session {
 
   private takeInfo(info: calls.ServerInfo) {
     const wasBooting = this.isBooting
+    if (this.data.info && !wasBooting) {
+      // Started after it was last heard from. While it starts, it doesn't say since when.
+      const isNewRun = info.maxPlayers === 0 || Date.now() - info.uptime * 1000 > this.data.infoAt
+      if (isNewRun) this.hasRestarted = true
+    }
     this.data.info = info
     this.data.infoAt = Date.now()
     if (info.maxPlayers === 0) return
@@ -180,6 +211,7 @@ export class Session {
 
   clearLogs() {
     this.logs.value = []
+    this.logsBefore = null
   }
 
   /** The answer arrives in the console. */

@@ -30,8 +30,12 @@ const counts = computed(() => ({ warnings: session.logs.value.filter(matches.war
 
 const lines = computed(() => {
   const needle = search.value.trim().toLowerCase()
-  return session.logs.value.filter((line) => matches[level.value](line) && (!needle || line.message.toLowerCase().includes(needle)))
+  const found = session.logs.value.filter((line) => line.isRestart || (matches[level.value](line) && (!needle || line.message.toLowerCase().includes(needle))))
+  // A restart only separates something when there are lines before it.
+  return found.filter((line, i) => !line.isRestart || (i > 0 && !found[i - 1].isRestart))
 })
+/** Lines with a lower ID are from before the last restart. */
+const currentRun = computed(() => session.logs.value.findLast((x) => x.isRestart)?.id ?? -1)
 const isFiltered = computed(() => level.value !== 'all' || search.value.trim() !== '')
 
 function run() {
@@ -75,7 +79,8 @@ function save() {
     <div class="output">
       <VirtualList v-if="lines.length" ref="list" :items="lines" :row-height="22" label="Console" follows-end>
         <template #default="{ item }">
-          <div class="line" :class="{ warning: item.type === 'Warning', error: isError(item), input: item.isInput }">
+          <div v-if="item.isRestart" class="restart" :class="{ old: item.id < currentRun }"><span>{{ item.message }} <time>{{ clock(item.time) }}</time></span></div>
+          <div v-else class="line" :class="{ old: item.id < currentRun, warning: item.type === 'Warning', error: isError(item), input: item.isInput }">
             <time>{{ clock(item.time) }}</time>
             <span class="level">{{ item.isInput ? '>' : isError(item) ? 'E' : item.type === 'Warning' ? 'W' : '' }}</span>
             <span class="message">{{ item.message }}</span>
@@ -119,6 +124,31 @@ function save() {
 
 .line:hover {
   background: var(--surface);
+}
+
+/* Everything before the last restart. */
+.old {
+  opacity: 0.5;
+}
+
+.old:hover {
+  opacity: 1;
+}
+
+.restart {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 20px;
+  color: var(--muted);
+  font: 13px/20px var(--mono);
+}
+
+.restart::before,
+.restart::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--line-strong);
 }
 
 time {
