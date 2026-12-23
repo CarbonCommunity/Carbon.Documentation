@@ -113,6 +113,12 @@ export class UnityLibrary extends AssetLibrary {
     return (await this.guidMap()).get(guid) ?? this.sourcePrefabFor(from)
   }
 
+  protected async pictureOfGuid(guid: string): Promise<TextureData | null> {
+    const path = (await this.guidMap()).get(guid)
+    const key = path && (await this.objectAt((await this.paths()).get(path), CLASS_TEXTURE))
+    return key ? decodeTexture(await key.file.read(key.info), this.db, 8192) : null
+  }
+
   /**
    * The client's GameManifest only lists some GUIDs; entity prefabs (".../v3_temp_forest/american_beech_a.prefab")
    * share their file name with the visual prefab under assets/content, which is the fallback.

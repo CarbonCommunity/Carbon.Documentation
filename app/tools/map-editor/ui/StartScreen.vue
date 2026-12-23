@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { Dices, FileUp, FolderOpen, History, Trash2 } from '@lucide/vue'
-import { onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import FolderPicker from '../../rust-files/FolderPicker.vue'
 import type { RustFiles } from '../../rust-files/use-rust-files'
 import { LandPainter } from '../format/files'
+import type { MakingProgress } from '../format/worker'
+import type { WorldParts } from '../generate/world'
 import { type DraftInfo, draftInfo, dropDraft } from '../model/draft'
 import { BIOMES } from '../model/layers'
 import type { LandModel } from '../render/land-model'
@@ -12,8 +14,8 @@ import type { LandOptions, LandShape } from '../terrain/landscape'
 import RangeField from './RangeField.vue'
 
 /** What there is before a map is open. */
-defineProps<{ files: RustFiles; busy: { text: string; part: number } | null; problem: string; canGoBack: boolean }>()
-const emit = defineEmits<{ create: [options: LandOptions]; open: [file: File | null]; draft: []; back: [] }>()
+const props = defineProps<{ files: RustFiles; busy: { text: string; part: number } | null; making: MakingProgress | null; canBuild: boolean; problem: string; canGoBack: boolean }>()
+const emit = defineEmits<{ create: [options: LandOptions, parts: WorldParts | null]; stop: []; open: [file: File | null]; draft: []; back: [] }>()
 
 const options = reactive<LandOptions>({ size: 3000, seed: Math.floor(Math.random() * 100000), shape: 'island', mountains: 0.5, land: 0.6, biome: 'bands' })
 const SHAPES: { id: LandShape; name: string; about: string }[] = [
@@ -22,6 +24,13 @@ const SHAPES: { id: LandShape; name: string; about: string }[] = [
   { id: 'flat', name: 'Flat', about: 'An even plate of land, to build on from nothing.' },
   { id: 'ocean', name: 'Ocean', about: 'Only water. Raise your own land out of it.' },
 ]
+const PARTS: { id: keyof WorldParts; name: string }[] = [
+  { id: 'monuments', name: 'Monuments' }, { id: 'roads', name: 'Roads' }, { id: 'rivers', name: 'Rivers' },
+  { id: 'rails', name: 'Train tracks' }, { id: 'power', name: 'Power lines' }, { id: 'rocks', name: 'Cliffs and rocks' },
+]
+const parts = reactive<WorldParts>({ monuments: true, rivers: true, roads: true, rails: true, power: true, rocks: true })
+const isWorld = ref(true)
+const fills = computed(() => props.canBuild && isWorld.value && options.shape !== 'ocean')
 const draft = ref<DraftInfo | null>(null)
 const input = useTemplateRef('input')
 const canPick = typeof window !== 'undefined' && 'showOpenFilePicker' in window
@@ -106,6 +115,17 @@ function flatPicture({ res, heights, colors }: LandPicture) {
 
 watch(options, paint)
 
+// The world grows on the model while it is made.
+watch(() => props.making, (now, before) => {
+  if (now?.picture) model?.show((latest = now.picture), options.size)
+  if (now?.pins || now?.lines) model?.mark(now.lines ?? [], now.pins ?? [])
+  // Stopped, or it didn't work out: back to the bare land.
+  if (!now && before) {
+    model?.mark([], [])
+    paint()
+  }
+})
+
 function roll() {
   options.seed = Math.floor(Math.random() * 1000000)
 }
@@ -125,7 +145,7 @@ const when = (time: number) => new Date(time).toLocaleString('en-GB', { day: 'nu
       <section class="new">
         <div class="stage">
           <canvas ref="stage" aria-hidden="true" />
-          <div v-if="busy" class="busy" role="status"><p>{{ busy.text }}</p><div class="bar"><i :style="{ transform: `scaleX(${busy.part || 0.02})` }" /></div></div>
+          <div v-if="busy" class="busy" role="status"><p>{{ busy.text }} <button v-if="making" type="button" class="link" @click="emit('stop')">Stop</button></p><div class="bar"><i :style="{ transform: `scaleX(${busy.part || 0.02})` }" /></div></div>
           <p v-else-if="facts" class="facts"><b>{{ facts.land.toFixed(1) }} km²</b> of land <b>{{ Math.round(facts.highest) }} m</b> at the highest</p>
         </div>
         <div class="settings" :inert="!!busy">
@@ -146,7 +166,15 @@ const when = (time: number) => new Date(time).toLocaleString('en-GB', { day: 'nu
               <span class="seed"><input id="land-seed" v-model.number="options.seed" class="field" type="number" min="0" step="1" /><button type="button" class="button" title="Another island" aria-label="Another island" @click="roll"><Dices :size="17" /></button></span>
             </div>
           </div>
-          <button type="button" class="button primary" @click="emit('create', { ...options })">Create map</button>
+          <div v-if="options.shape !== 'ocean'" class="world">
+            <div class="segments wide" role="group" aria-label="What is on the land">
+              <button type="button" :aria-pressed="fills" :disabled="!canBuild" @click="isWorld = true">Whole world</button>
+              <button type="button" :aria-pressed="!fills" @click="isWorld = false">Only land</button>
+            </div>
+            <div v-if="canBuild" class="parts" :inert="!fills"><label v-for="x in PARTS" :key="x.id" class="check"><input v-model="parts[x.id]" type="checkbox" /> {{ x.name }}</label></div>
+            <p v-else class="hint">{{ files.step.value || files.library.value ? 'Opening Rust’s folder. After that the editor can fill the land with monuments, roads and everything else.' : 'Open Rust’s folder below, and the editor can fill the land with monuments, roads and everything else.' }}</p>
+          </div>
+          <button type="button" class="button primary" @click="emit('create', { ...options }, fills ? { ...parts } : null)">{{ fills ? 'Generate world' : 'Create map' }}</button>
         </div>
       </section>
       <div class="others" :inert="!!busy">
@@ -353,6 +381,30 @@ h2 {
 .shapes button[aria-pressed='true'] span {
   border-color: var(--ember);
   box-shadow: 0 0 0 1px var(--ember);
+}
+
+.parts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px 12px;
+  margin-top: 10px;
+}
+
+.parts[inert] {
+  opacity: 0.4;
+}
+
+.hint {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.link {
+  color: var(--text);
+  text-decoration: underline;
+  pointer-events: auto;
 }
 
 .field,

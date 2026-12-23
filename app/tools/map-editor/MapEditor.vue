@@ -6,8 +6,10 @@ import { gridSquare } from '../control-panel/map3d/world/places'
 import FolderPicker from '../rust-files/FolderPicker.vue'
 import { useRustFiles } from '../rust-files/use-rust-files'
 import { Editor, editorKey, type ToolId } from './editor'
-import { createFile, readFile, writeFile } from './format/files'
+import { createFile, readFile, type WorldSource, writeFile } from './format/files'
+import type { MakingProgress } from './format/worker'
 import type { WorldFile } from './format/world-file'
+import type { WorldParts } from './generate/world'
 import { MapDocument, type MapPathItem } from './model/document'
 import { keepDraft, openDraft } from './model/draft'
 import type { EditorView } from './render/view'
@@ -159,11 +161,36 @@ async function attempt(text: string, run: () => Promise<void>) {
   busy.value = null
 }
 
-const create = (options: LandOptions) => mayLeave() && attempt('Making the land', async () => {
-  const file = await createFile(options, (part) => busy.value && (busy.value.part = part))
+/** What there is of the world that is being made, for the model on the start screen. */
+const making = shallowRef<MakingProgress | null>(null)
+let stop: AbortController | null = null
+
+const create = (options: LandOptions, parts: WorldParts | null) => mayLeave() && attempt('Making the land', async () => {
+  stop = new AbortController()
+  try {
+    const from = editor.client.value
+    let world: WorldSource | undefined
+    if (parts && from) {
+      busy.value = { text: 'Reading the game’s rules for its worlds', part: 0 }
+      world = { parts, rules: await from.worldRules(), stampOf: (path) => from.stamp(path) }
+      stop.signal.throwIfAborted()
+      busy.value = { text: 'Making the land', part: 0 }
+    }
+    await showNew(await createFile(options, onMaking, world, stop.signal))
+  } finally {
+    making.value = stop = null
+  }
+})
+
+function onMaking(progress: MakingProgress) {
+  if (busy.value) busy.value = { text: progress.text ?? busy.value.text, part: progress.part }
+  making.value = progress
+}
+
+async function showNew(file: WorldFile) {
   handle = null
   await show(file, 'New map', true)
-})
+}
 
 const open = (picked: File | null) => mayLeave() && attempt('Reading the map', async () => {
   let from = picked
@@ -379,7 +406,7 @@ const KEYS: [string, string][] = [
       <span v-if="editor.selected.value.length">{{ editor.selected.value.length.toLocaleString('en-US') }} selected</span>
     </footer>
 
-    <StartScreen v-if="isStarting" :files="files" :busy="busy" :problem="problem" :can-go-back="!!document" @create="create" @open="open" @draft="resume" @back="isStarting = false" />
+    <StartScreen v-if="isStarting" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :can-go-back="!!document" @create="create" @stop="stop?.abort()" @open="open" @draft="resume" @back="isStarting = false" />
   </div>
 </template>
 

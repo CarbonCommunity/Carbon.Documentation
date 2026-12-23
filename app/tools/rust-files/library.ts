@@ -8,6 +8,7 @@ import type { ClipData } from './unity/clip'
 import type { MaterialData } from './unity/material'
 import type { MeshData } from './unity/mesh'
 import { extractHierarchy, sceneRoots, type TemplateData } from './unity/scene-extract'
+import { type PrefabStamp, readStamp, readWorldRules, type RuleSource, type WorldRules } from './world-rules'
 import { mipByteSize, type TextureData } from './unity/texture'
 
 /** Level scene roots that the viewer draws itself (terrain, water, sky) or that hold no visuals. */
@@ -166,6 +167,8 @@ export abstract class AssetLibrary {
   protected abstract levelFile(name: string): Promise<AssetFile | null>
   /** The prefab a GameObjectRef leads to. `from` is the prefab that has it. */
   protected abstract prefabOfGuid(guid: string, from: string): Promise<string | undefined>
+  /** A picture by its GUID, whole. */
+  protected abstract pictureOfGuid(guid: string): Promise<TextureData | null>
   /** The files with the procedural map's mesh generators and with its FoliageSpawn components. */
   protected abstract proceduralFiles(): Promise<{ scene: AssetFile | null; foliage: AssetFile | null }>
 
@@ -347,6 +350,36 @@ export abstract class AssetLibrary {
   }
 
   private proceduralAssets: Promise<ProceduralAssets> | null = null
+  private rules: Promise<WorldRules> | null = null
+  private ruleSource: Promise<RuleSource> | null = null
+
+  /** The settings of the game's own map generator. */
+  worldRules(): Promise<WorldRules> {
+    this.rules ??= (async () => {
+      const { scene } = await this.proceduralFiles()
+      if (!scene) {
+        throw new Error('This Rust folder has no settings for making maps in it.')
+      }
+      return readWorldRules(await this.forRules(), scene)
+    })()
+    this.rules.catch(() => (this.rules = null))
+    return this.rules
+  }
+
+  /** The land that comes with a monument. */
+  async stamp(path: string): Promise<PrefabStamp | null> {
+    return readStamp(await this.forRules(), path.toLowerCase())
+  }
+
+  private forRules() {
+    this.ruleSource ??= (async () => ({
+      db: this.db,
+      paths: (await this.catalog()).paths.prefab.map((x) => x.toLowerCase()),
+      prefabRoot: (path: string) => this.prefabRoot(path),
+      pictureOf: (guid: string) => this.pictureOfGuid(guid),
+    }))()
+    return this.ruleSource
+  }
 
   private async readProcedural(): Promise<ProceduralAssets> {
     const out: ProceduralAssets = { roads: null, rails: null, foliage: [], foliageCellSize: 20, terrain: null }

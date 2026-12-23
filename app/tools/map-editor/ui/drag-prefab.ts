@@ -40,7 +40,7 @@ export function dragPrefab(event: PointerEvent, editor: Editor, take: () => void
     // Letting go over the same card would click it.
     addEventListener('click', stop, true)
     setTimeout(() => removeEventListener('click', stop, true))
-    const placed = isDropped && at ? editor.drop(at) : []
+    const placed = isDropped && at ? editor.dropPrefab(at) : []
     editor.dragOver(null)
     Object.assign(place, { path: before.path, custom: before.custom, category: before.category, isScatter: before.isScatter })
     editor.tool.value = placed.length ? 'select' : before.tool

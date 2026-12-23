@@ -21,6 +21,9 @@ export interface RoadbedOptions {
   topology: boolean
 }
 
+/** The land a path goes over: an open map, or one that is being made. */
+export type Roadland = Pick<MapDocument, 'grids' | 'size' | 'touch' | 'touched'>
+
 interface Near {
   far: Float32Array
   height: Float32Array
@@ -28,7 +31,7 @@ interface Near {
 }
 
 /** Finds how far each cell of a part of a grid is from the line, and how high the line is there. */
-function near(document: MapDocument, path: FilePath, name: 'height' | 'splat', reach: number, rect: Rect): Near {
+function near(document: Roadland, path: FilePath, name: 'height' | 'splat', reach: number, rect: Rect): Near {
   const grid = document.grids[name]
   const { size } = document
   const width = rect.x1 - rect.x0 + 1
@@ -70,7 +73,7 @@ function near(document: MapDocument, path: FilePath, name: 'height' | 'splat', r
 }
 
 /** Makes the land fit a path: evens it out underneath, paints it, and tells the game what is there. */
-export function applyRoadbed(document: MapDocument, path: FilePath, { shape, ground, topology }: RoadbedOptions) {
+export function applyRoadbed(document: Roadland, path: FilePath, { shape, ground, topology }: RoadbedOptions) {
   const { grids, size } = document
   const { nodes } = path
   if (nodes.length < 2) return

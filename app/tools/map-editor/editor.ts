@@ -43,7 +43,7 @@ export class Editor {
   /** Shows what is about to be placed under the mouse. False as long as there is nothing to see. */
   dragOver: (event: PointerEvent | null) => boolean = () => false
   /** Places it there. Gives the keys of what is new. */
-  drop: (event: PointerEvent) => number[] = () => []
+  dropPrefab: (event: PointerEvent) => number[] = () => []
 
   readonly gizmo = ref<'move' | 'turn' | 'scale'>('move')
   readonly snap = reactive({ isOn: false, move: 1, turn: 15, scale: 0.1, isLocal: false, followsGround: true })

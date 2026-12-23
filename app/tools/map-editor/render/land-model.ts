@@ -228,7 +228,7 @@ export class LandModel {
     }
     // Bigger maps look bigger.
     this.root.scale.setScalar(0.72 + 0.28 * Math.min(1, (this.shownSize - 1000) / 5000))
-    const far = 178 * Math.max(1, 1.5 / camera.aspect)
+    const far = 152 * Math.max(1, 1.5 / camera.aspect)
     camera.position.set(Math.sin(this.turn) * Math.cos(this.tilt) * far, Math.sin(this.tilt) * far, Math.cos(this.turn) * Math.cos(this.tilt) * far)
     camera.lookAt(0, -2, 0)
     this.renderer.render(this.scene, camera)

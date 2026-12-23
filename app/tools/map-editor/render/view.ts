@@ -133,7 +133,7 @@ export class EditorView {
     this.editor.finishDrawing = () => this.finishDrawing()
     this.editor.cancelDrawing = () => this.cancelDrawing()
     this.editor.dragOver = (event) => this.dragOver(event)
-    this.editor.drop = (event) => this.drop(event)
+    this.editor.dropPrefab = (event) => this.drop(event)
     this.scope.run(() => this.watch())
   }
 

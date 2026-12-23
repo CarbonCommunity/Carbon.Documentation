@@ -140,6 +140,16 @@ export class AssetClient {
     return this.request(this.geometry, { type: 'prefabFacts', path })
   }
 
+  /** The settings of the game's own map generator, and what it knows about the prefabs it places. */
+  worldRules() {
+    return this.request(this.geometry, { type: 'worldRules' })
+  }
+
+  /** The land that comes with a monument. */
+  stamp(path: string) {
+    return this.request(this.textures, { type: 'stamp', path })
+  }
+
   /** The particles and sounds a prefab starts by itself. */
   effect(path: string) {
     return this.request(this.geometry, { type: 'effect', path })

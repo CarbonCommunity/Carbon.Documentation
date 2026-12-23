@@ -1,4 +1,4 @@
-import { heightOf } from '../model/grids'
+import { type Grids, heightOf } from '../model/grids'
 import { B, GROUNDS, rgbOf } from '../model/layers'
 import { createLand, type LandOptions } from './landscape'
 
@@ -25,15 +25,22 @@ const GREEN: Record<number, [grass: number[], forest: number[]]> = {
 }
 const SUN = [-0.62, 0.5, 0.6]
 
-export function pictureLand(options: LandOptions, cells: number): LandPicture {
-  const grids = createLand(options, undefined, cells)
+export const pictureLand = (options: LandOptions, cells: number) => pictureOf(createLand(options, undefined, cells), options.size, cells)
+
+/** Of land that exists. With fewer cells than it has, it shows every so manyth. */
+export function pictureOf(grids: Grids, size: number, cells: number): LandPicture {
   const res = cells + 1
-  const heights = Float32Array.from(grids.height.data, heightOf)
-  const spacing = options.size / cells
+  const { data, res: from } = grids.height
+  const along = Int32Array.from({ length: res }, (_, i) => Math.round((i * (from - 1)) / cells))
+  const heights = new Float32Array(res * res)
+  for (let z = 0; z < res; z++) for (let x = 0; x < res; x++) heights[z * res + x] = heightOf(data[along[z] * from + along[x]])
+  const spacing = size / cells
+  const wide = grids.splat.res
+  const middle = Int32Array.from({ length: cells }, (_, i) => Math.floor(((i + 0.5) * wide) / cells))
   const colors = new Uint8Array(cells * cells * 4)
   const splat = grids.splat.data
   const biome = grids.biome.data
-  const count = cells * cells
+  const count = wide * wide
   const at = (x: number, z: number) => heights[Math.min(res - 1, Math.max(0, z)) * res + Math.min(res - 1, Math.max(0, x))]
   let land = 0
   let highest = 0
@@ -43,11 +50,12 @@ export function pictureLand(options: LandOptions, cells: number): LandPicture {
       const height = at(x, z)
       if (height > 0) land++
       highest = Math.max(highest, height)
+      const source = middle[z] * wide + middle[x]
       let b = 0
-      for (let k = 1; k < 5; k++) if (biome[k * count + i] > biome[b * count + i]) b = k
+      for (let k = 1; k < 5; k++) if (biome[k * count + source] > biome[b * count + source]) b = k
       const color = [0, 0, 0]
       for (let k = 0; k < 8; k++) {
-        const weight = splat[k * count + i] / 255
+        const weight = splat[k * count + source] / 255
         if (!weight) continue
         const from = k === 4 ? GREEN[b][0] : k === 5 ? GREEN[b][1] : GROUND[k]
         for (let c = 0; c < 3; c++) color[c] += from[c] * weight
@@ -67,5 +75,5 @@ export function pictureLand(options: LandOptions, cells: number): LandPicture {
       colors[i * 4 + 3] = 255
     }
   }
-  return { res, heights, colors, land: (land / count) * (options.size / 1000) ** 2, highest }
+  return { res, heights, colors, land: (land / (cells * cells)) * (size / 1000) ** 2, highest }
 }
