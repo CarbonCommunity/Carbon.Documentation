@@ -862,6 +862,11 @@ export class PropLoader implements PathResources {
     return !!group && (group.missing || (!!group.template && group.template.items.length + group.template.refs.length + group.template.lights.length === 0))
   }
 
+  /** Whether what a prefab draws is known, and that it draws something. */
+  isSeen(path: string) {
+    return !!this.byPath.get(path)?.template && !this.isUnseen(path)
+  }
+
   /** How many prefabs have nothing to draw, as far as is known. */
   get missing() {
     let count = 0

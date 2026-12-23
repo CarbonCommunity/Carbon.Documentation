@@ -4,6 +4,7 @@ import { loadSettings } from '../control-panel/map3d/settings'
 import { Matrix4, Vector3 } from 'three'
 import type { PrefabFacts } from '../rust-files/catalog'
 import type { AssetClient } from '../rust-files/client'
+import type { PrefabPart } from '../rust-files/parts'
 import { prefabId } from '../server/protocol'
 import type { Vec3 } from './format/world-file'
 import { type CarriedLogic, giveLogic, takeLogic } from './model/carried-logic'
@@ -11,9 +12,10 @@ import { addCustomPrefab, type CustomPrefab } from './model/custom-prefabs'
 import type { MapDocument } from './model/document'
 import type { LogicItem, ObjectOptions, WireColor } from './model/logic'
 import type { MapObject } from './model/objects'
-import { Prefabs } from './model/prefabs'
+import { Prefabs, readableName } from './model/prefabs'
 import type { RouteKind } from './model/routes'
 import { leaning, matrixOf, placeOfMatrix } from './model/transform'
+import { sample } from './terrain/brush'
 import type { Brush, Limits, PaintLayer, SculptMode } from './terrain/brush'
 
 export type ToolId = 'select' | 'place' | 'sculpt' | 'paint' | 'paths' | 'logic'
@@ -37,6 +39,8 @@ export class Editor {
   readonly client = shallowRef<AssetClient | null>(null)
   readonly tool = ref<ToolId>('select')
   readonly selection = shallowRef<ReadonlySet<number>>(new Set())
+  /** What breaking the selection apart would do, until that is decided. */
+  readonly breaking = shallowRef<BreakPlan | null>(null)
   readonly spot = shallowRef<Spot | null>(null)
   /** Which points of the road or route that is being changed are picked. */
   readonly nodes = shallowRef<ReadonlySet<number>>(new Set())
@@ -115,6 +119,63 @@ export class Editor {
   selectSame() {
     const ids = new Set(this.selected.value.map((x) => x.prefab))
     this.selection.value = new Set([...this.document.value!.objects.values()].filter((x) => ids.has(x.prefab)).map((x) => x.key))
+  }
+
+  /** Reads what the selection is made of, to break it apart. */
+  async startBreak() {
+    const { value: client } = this.client
+    const objects = this.selected.value.filter((x) => this.prefabs.pathOf(x.prefab))
+    if (!client || !objects.length) return
+    const plan: BreakPlan = { objects, parts: new Map(), lost: [], count: 0, isReading: true, hasMonument: false, problem: '' }
+    this.breaking.value = plan
+    try {
+      const lost = new Map<string, number>()
+      for (const path of new Set(objects.map((x) => this.prefabs.pathOf(x.prefab)!))) {
+        const found = await client.parts(path)
+        if (found.parts.length > 1) plan.parts.set(path, found.parts)
+        for (const { name, count } of found.parts.length > 1 ? found.lost : []) lost.set(name, (lost.get(name) ?? 0) + count)
+      }
+      plan.lost = [...lost].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }))
+      plan.hasMonument = [...plan.parts.keys()].some((x) => MONUMENT.test(x))
+      plan.count = this.piecesOf(plan).length
+    } catch (ex) {
+      plan.problem = `It couldn’t be read. ${(ex as Error).message}`
+    }
+    if (this.breaking.value === plan) this.breaking.value = { ...plan, isReading: false }
+  }
+
+  /** The objects a plan puts in the place of others, without keys. */
+  private piecesOf({ objects, parts }: BreakPlan): Omit<MapObject, 'key'>[] {
+    const document = this.document.value!
+    const at = new Vector3()
+    return objects.flatMap((object) => {
+      const path = this.prefabs.pathOf(object.prefab)!
+      const list = parts.get(path)
+      if (!list) return []
+      const place = matrixOf(this.prefabs.shown(object))
+      const pieces: Omit<MapObject, 'key'>[] = list.flatMap((part) => {
+        if (part.biome) {
+          at.fromArray(part.at!).applyMatrix4(place)
+          if (!(part.biome & (1 << sample(document, 'biome', at.x, at.z)))) return []
+        }
+        return [{ prefab: prefabId(part.path), category: 'Decor', ...placeOfMatrix(new Matrix4().fromArray(part.matrix).premultiply(place)) }]
+      })
+      // The map only has a name for whole monuments.
+      if (MONUMENT.test(path)) pieces.push({ prefab: prefabId(MARKER), category: readableName(path), position: object.position, rotation: [0, 0, 0], scale: [1, 1, 1] })
+      return pieces
+    })
+  }
+
+  /** Puts the prefabs something is made of in its place, to be changed one by one. */
+  breakApart() {
+    const { value: plan } = this.breaking
+    const { value: document } = this.document
+    this.breaking.value = null
+    if (!plan || !document || !plan.count) return
+    const pieces = this.piecesOf(plan).map((x): MapObject => ({ ...x, key: document.nextKey() }))
+    const gone = plan.objects.filter((x) => plan.parts.has(this.prefabs.pathOf(x.prefab)!)).map((x) => x.key)
+    document.edit('Break apart', () => document.change('objects', pieces, gone))
+    this.selection.value = new Set(pieces.map((x) => x.key))
   }
 
   /** Takes the camera to what is selected: objects, or the road or route that is being changed. */
@@ -269,6 +330,22 @@ export class Editor {
     document.edit('Change behavior', () => document.change('logic', items), series)
   }
 }
+
+export interface BreakPlan {
+  objects: MapObject[]
+  /** By the path of what they are in. */
+  parts: Map<string, PrefabPart[]>
+  /** What has no prefab of its own, and would be gone. */
+  lost: { name: string; count: number }[]
+  /** How many objects there would be. */
+  count: number
+  isReading: boolean
+  hasMonument: boolean
+  problem: string
+}
+
+const MONUMENT = /\/autospawn\/monument\//
+const MARKER = 'assets/bundled/prefabs/modding/volumes_and_triggers/monument_marker.prefab'
 
 export function middleOf(objects: { position: Vec3 }[]): Vec3 {
   const min = [Infinity, Infinity, Infinity]

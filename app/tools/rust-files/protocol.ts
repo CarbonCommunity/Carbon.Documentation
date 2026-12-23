@@ -1,3 +1,4 @@
+import type { PrefabParts } from './parts'
 import type { Zone } from './zones'
 import type { AmbientLayer } from './ambience'
 import type { AnimationInfo } from './animations'
@@ -46,7 +47,8 @@ export type AssetRequest =
   | { type: 'prefabFacts'; path: string }
   | { type: 'fixedSize'; paths: string[] }
   | { type: 'ambience' }
-  | { type: 'zones'; path: string }
+  | { type: 'zones'; path: string; isWhole?: boolean }
+  | { type: 'parts'; path: string }
   | { type: 'worldRules' }
   | { type: 'stamp'; path: string }
   | { type: 'effect'; path: string }
@@ -76,6 +78,7 @@ export interface AssetResults {
   fixedSize: string[]
   ambience: AmbientLayer[]
   zones: Zone[]
+  parts: PrefabParts
   worldRules: WorldRules
   stamp: PrefabStamp | null
   effect: EffectData | null

@@ -78,13 +78,20 @@ const workspace = new Workspace()
 const { center, splits, target } = workspace
 const layer = useTemplateRef('layer')
 const WINDOWS: { id: WindowId; name: string; key?: string }[] = [
-  { id: 'objects', name: 'Hierarchy' },
+  { id: 'objects', name: 'Hierarchy', key: 'H' },
   { id: 'prefabs', name: 'Prefabs', key: 'O' },
-  { id: 'tool', name: 'Tool settings' },
-  { id: 'properties', name: 'Properties' },
+  { id: 'tool', name: 'Tool settings', key: 'K' },
+  { id: 'properties', name: 'Properties', key: 'U' },
   { id: 'map', name: 'Map settings', key: 'M' },
-  { id: 'graphics', name: 'Settings' },
+  { id: 'graphics', name: 'Settings', key: ',' },
   { id: 'keys', name: 'Keys', key: '?' },
+]
+/** With Shift, what is shown. */
+const VIEWS: { id: 'grid' | 'contours' | 'labels' | 'zones'; name: string; key: string }[] = [
+  { id: 'grid', name: 'Map squares', key: 'S' },
+  { id: 'contours', name: 'Height lines', key: 'H' },
+  { id: 'labels', name: 'Monument names', key: 'N' },
+  { id: 'zones', name: 'Volumes and triggers', key: 'V' },
 ]
 const GIZMOS = [
   { id: 'move', name: 'Move', key: 'W', icon: Move3d },
@@ -365,6 +372,23 @@ const isField = (target: EventTarget | null) => target instanceof HTMLElement &&
 /** The same letters as in Unity. The numbers do it too. */
 const HANDLE_KEYS: Record<string, 'move' | 'turn' | 'scale' | undefined> = { KeyW: 'move', KeyE: 'turn', KeyR: 'scale', Digit1: 'move', Digit2: 'turn', Digit3: 'scale' }
 
+const seeAll = () => (editor.focus([0, 0, 0], document.value!.size * 0.95), view?.lookTo('top'))
+
+function breakApart() {
+  tool.value = 'select'
+  workspace.open('properties')
+  void editor.startBreak()
+}
+
+/** Shift and a letter, for what is shown. Gives whether it was one of them. */
+function onShifted(code: string) {
+  const found = VIEWS.find((x) => code === `Key${x.key}`)
+  if (found) editor.view[found.id] = !editor.view[found.id]
+  else if (code === 'KeyA' && editor.selected.value.length) editor.selectSame()
+  else return false
+  return true
+}
+
 /** For the objects that are selected, or the points of a road. */
 function setHandle(id: 'move' | 'turn' | 'scale') {
   editor.gizmo.value = id
@@ -398,11 +422,14 @@ function onKey(event: KeyboardEvent) {
     else if (event.code === 'KeyX') (editor.copy(), editor.remove())
     else if (event.code === 'KeyV') ((tool.value = 'select'), editor.paste())
     else if (event.code === 'KeyD') editor.duplicate()
+    else if (event.code === 'KeyB') editor.selected.value.length ? breakApart() : (isDone = false)
+    else if (event.code === 'KeyO') isStarting.value = true
     else if (event.code === 'KeyG') event.shiftKey ? editor.ungroup() : editor.group()
     else if (event.code === 'KeyA' && tool.value === 'select') editor.select(map.objects.keys())
     else if (event.code === 'KeyA' && (route.key !== null || logic.key !== null)) editor.pickAllNodes()
     else isDone = false
   } else if (event.altKey) isDone = false
+  else if (event.shiftKey && onShifted(event.code)) isDone = true
   else if (event.key === 'Escape') {
     if (isDrawing) editor.cancelDrawing()
     else if (logic.from) logic.from = null
@@ -416,6 +443,7 @@ function onKey(event: KeyboardEvent) {
   else if ((event.key === 'Delete' || event.key === 'Backspace') && tool.value === 'select') editor.remove()
   else if ((event.key === 'Delete' || event.key === 'Backspace') && editor.nodes.value.size) editor.removeNodes()
   else if (event.key === 'End') editor.drop()
+  else if (event.key === 'Home') seeAll()
   else if (event.key === '[') brush.radius = Math.max(1, Math.round(brush.radius * 0.85))
   else if (event.key === ']') brush.radius = Math.min(400, Math.ceil(brush.radius * 1.15))
   else if (event.code === 'KeyF') editor.focusSelection()
@@ -424,11 +452,11 @@ function onKey(event: KeyboardEvent) {
   else if (event.code === 'KeyR' && tool.value === 'place') place.turn = (place.turn + (event.shiftKey ? 345 : 15)) % 360
   else if (HANDLE_KEYS[event.code]) setHandle(HANDLE_KEYS[event.code]!)
   else if (event.key === '?') workspace.toggle('keys')
-  else if (event.code === 'KeyM') workspace.toggle('map')
-  else if (event.code === 'KeyO') workspace.toggle('prefabs')
   else {
     const picked = TOOLS.find((x) => event.code === `Key${x.key}`)
+    const shown = WINDOWS.find((x) => (x.key === ',' ? event.key === ',' : event.code === `Key${x.key}`))
     if (picked) tool.value = picked.id
+    else if (shown) workspace.toggle(shown.id)
     else isDone = false
   }
   if (!isDone) return
@@ -480,7 +508,7 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
   const has = editor.selected.value.length > 0
   return [
     { name: 'File', items: [
-      { name: 'New or open', run: () => (isStarting.value = true) },
+      { name: 'New or open', key: 'Ctrl O', run: () => (isStarting.value = true) },
       { name: 'Save', key: 'Ctrl S', isOff: isSaving.value, starts: true, run: () => void save() },
       { name: 'Save as', key: 'Ctrl Shift S', isOff: isSaving.value, run: () => void save(true) },
       { name: library.value ? 'Change Rust’s folder' : 'Open Rust’s folder', starts: true, run: () => (showsFiles.value = true) },
@@ -495,17 +523,17 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
       { name: 'Delete', key: 'Del', isOff: !has, run: () => editor.remove() },
       { name: 'Select all', key: 'Ctrl A', starts: true, run: () => ((tool.value = 'select'), editor.select(map.objects.keys())) },
       { name: 'Group', key: 'Ctrl G', isOff: editor.selected.value.length < 2, run: () => editor.group() },
+      { name: 'Ungroup', key: 'Ctrl Shift G', isOff: !editor.selected.value.some((x) => x.group !== undefined), run: () => editor.ungroup() },
+      { name: 'Break apart', key: 'Ctrl B', isOff: !has || !editor.client.value, run: breakApart },
+      { name: 'Select all like it', key: 'Shift A', isOff: !has, run: () => editor.selectSame() },
       { name: 'Drop to the ground', key: 'End', isOff: !has, run: () => editor.drop() },
     ] },
     { name: 'View', items: [
       { name: 'Look at the selection', key: 'F', isOff: !has, run: () => editor.focusSelection() },
       { name: 'Walk around', key: 'G', isOff: isWalking.value, run: () => walk(true) },
-      { name: 'Whole map from above', run: () => (editor.focus([0, 0, 0], map.size * 0.95), view?.lookTo('top')) },
-      { name: 'Map squares', isOn: editor.view.grid, starts: true, run: () => (editor.view.grid = !editor.view.grid) },
-      { name: 'Height lines', isOn: editor.view.contours, run: () => (editor.view.contours = !editor.view.contours) },
-      { name: 'Monument names', isOn: editor.view.labels, run: () => (editor.view.labels = !editor.view.labels) },
-      { name: 'Volumes and triggers', isOn: editor.view.zones, run: () => (editor.view.zones = !editor.view.zones) },
-      { name: 'Graphics and sound', starts: true, run: () => workspace.open('graphics') },
+      { name: 'Whole map from above', key: 'Home', run: seeAll },
+      ...VIEWS.map((x, i) => ({ name: x.name, key: `Shift ${x.key}`, isOn: editor.view[x.id], starts: !i, run: () => (editor.view[x.id] = !editor.view[x.id]) })),
+      { name: 'Graphics and sound', key: ',', starts: true, run: () => workspace.open('graphics') },
     ] },
     { name: 'Windows', items: [
       ...WINDOWS.map((x) => ({ name: x.name, key: x.key, isOn: workspace.get(x.id).isOpen, run: () => workspace.toggle(x.id) })),
@@ -544,8 +572,9 @@ const hints = computed<[string, string][]>(() => {
 
 const KEYS: [string, string][] = [
   ['Alt + left button', 'Go around the selection'], ['Right button', 'Look around'], ['… and W A S D, Q E', 'Fly, down and up. Shift is faster, the wheel sets the speed'], ['Middle button, or Ctrl + Alt + left button', 'Move the view'], ['Wheel, Alt + right button', 'Zoom'], ['Arrow keys', 'Move over the map'],
-  ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S', 'Save'], ['W E R', 'Move, turn, scale'], ['N', 'Snap'], ['F', 'Look at the selection'], ['G', 'Walk around. E opens doors, L is a light'],
-  ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl G', 'Group'], ['Del', 'Delete'], ['End', 'Drop to the ground'], ['[ ]', 'Brush size'], ['Shift, Ctrl', 'Smooth, reverse the brush'], ['Esc', 'Stop or deselect'], ['V P T B L I', 'Tools'], ['O, M', 'Prefabs, map'],
+  ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S, Ctrl Shift S', 'Save, save as'], ['Ctrl O', 'New or open'], ['W E R', 'Move, turn, scale'], ['N', 'Snap'], ['F, Home', 'Look at the selection, at the whole map'], ['G', 'Walk around. E opens doors, L is a light'],
+  ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl A, Shift A', 'Select all, select all like it'], ['Ctrl G, Ctrl Shift G', 'Group, ungroup'], ['Ctrl B', 'Break a monument into its prefabs'], ['Del', 'Delete'], ['End', 'Drop to the ground'], ['[ ]', 'Brush size'], ['Shift, Ctrl', 'Smooth, reverse the brush'], ['Esc', 'Stop or deselect'], ['V P T B L I', 'Tools'], ['H O K U M ,', 'Hierarchy, prefabs, tool settings, properties, map settings, settings'],
+  ...VIEWS.map((x): [string, string] => [`Shift ${x.key}`, x.name]),
 ]
 </script>
 
@@ -565,7 +594,7 @@ const KEYS: [string, string][] = [
         <button v-for="x in GIZMOS" :key="x.id" type="button" :title="`${x.name} what is selected (${x.key})`" :aria-pressed="(tool === 'select' || editor.nodes.value.size > 0) && gizmo === x.id" @click="setHandle(x.id)"><component :is="x.icon" :size="14" /> <span>{{ x.name }}</span></button>
         <button type="button" title="Move and turn in even steps (N)" :aria-pressed="snap.isOn" @click="snap.isOn = !snap.isOn"><Magnet :size="14" /> <span>Snap</span> <small v-if="snap.isOn">{{ snap.move }} m, {{ snap.turn }}°</small></button>
         <button type="button" class="walk" title="Walk around the map on foot (G)" :aria-pressed="isWalking" @click="walk(!isWalking)"><Footprints :size="14" /> <span>Walk</span></button>
-        <button type="button" title="Graphics and sound" :aria-pressed="workspace.get('graphics').isOpen" @click="workspace.toggle('graphics')"><SlidersHorizontal :size="14" /> <span>Settings</span></button>
+        <button type="button" title="Graphics and sound (,)" :aria-pressed="workspace.get('graphics').isOpen" @click="workspace.toggle('graphics')"><SlidersHorizontal :size="14" /> <span>Settings</span></button>
       </div>
     </header>
 

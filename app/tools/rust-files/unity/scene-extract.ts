@@ -49,6 +49,8 @@ export interface RigNode {
   path: string
   /** -1 for the root. */
   parent: number
+  /** Its transform's id in the prefab's file. */
+  id?: bigint
   position: [number, number, number]
   rotation: [number, number, number, number]
   scale: [number, number, number]
@@ -192,7 +194,7 @@ export function mat4FromTRS(p: any, q: any, s: any): Mat4 {
 }
 
 /** Of a transform. Null for one flattened to nothing. */
-function mat4Inverse(m: Mat4): Mat4 | null {
+export function mat4Inverse(m: Mat4): Mat4 | null {
   const [a, b, c, , d, e, f, , g, h, i] = m
   const determinant = a * (e * i - f * h) - d * (b * i - c * h) + g * (b * f - c * e)
   if (Math.abs(determinant) < 1e-12) {
@@ -342,7 +344,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
       rig.push(
         isRoot
           ? { path: '', parent: -1, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }
-          : { path: stem ? `${stem}/${go.data.m_Name}` : go.data.m_Name, parent: above, position: [p.x, p.y, p.z], rotation: [q.x, q.y, q.z, q.w], scale: [s.x, s.y, s.z] }
+          : { path: stem ? `${stem}/${go.data.m_Name}` : go.data.m_Name, parent: above, id: transformInfo.pathID, position: [p.x, p.y, p.z], rotation: [q.x, q.y, q.z, q.w], scale: [s.x, s.y, s.z] }
       )
     }
     if (variant) {

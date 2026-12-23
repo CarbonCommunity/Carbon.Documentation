@@ -37,10 +37,10 @@ function show(keys: number[]) {
     <dl><div v-for="[name, value] in facts" :key="name"><dt>{{ name }}</dt><dd>{{ value }}</dd></div></dl>
     <section>
       <h3>View</h3>
-      <label class="check"><input v-model="editor.view.grid" type="checkbox" /> Map squares</label>
-      <label class="check"><input v-model="editor.view.contours" type="checkbox" /> Height lines</label>
-      <label class="check"><input v-model="editor.view.labels" type="checkbox" /> Monument names</label>
-      <label class="check"><input v-model="editor.view.zones" type="checkbox" /> Volumes and triggers</label>
+      <label class="check" title="Shift S"><input v-model="editor.view.grid" type="checkbox" /> Map squares</label>
+      <label class="check" title="Shift H"><input v-model="editor.view.contours" type="checkbox" /> Height lines</label>
+      <label class="check" title="Shift N"><input v-model="editor.view.labels" type="checkbox" /> Monument names</label>
+      <label class="check" title="Shift V"><input v-model="editor.view.zones" type="checkbox" /> Volumes and triggers</label>
       <RangeField v-model="editor.view.hour" label="Time of day" :min="6.5" :max="17.5" :step="0.25" unit="h" />
     </section>
     <section>

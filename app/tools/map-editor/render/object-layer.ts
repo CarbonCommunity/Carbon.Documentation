@@ -162,7 +162,10 @@ export class ObjectLayer {
     if (this.isStreaming && performance.now() - this.checked > 2000) {
       this.checked = performance.now()
       const { loader } = this.scene
-      if (loader && this.zones) for (const path of this.cells.keys()) if (loader.isUnseen(path)) void this.zones.read(path)
+      if (loader && this.zones) for (const path of this.cells.keys()) {
+        if (loader.isUnseen(path)) void this.zones.read(path)
+        else if (loader.isSeen(path)) void this.zones.read(path, true)
+      }
       const { missing } = loader ?? { missing: 0 }
       if (missing !== this.missing) {
         this.missing = missing
