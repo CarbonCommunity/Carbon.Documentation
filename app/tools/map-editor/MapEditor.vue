@@ -395,10 +395,14 @@ function breakApart() {
   void editor.startBreak()
 }
 
+/** Tunnels and rooms as dark as in the game, or bright to work in. */
+const toggleDark = () => (editor.graphics.environmentVolumes = !editor.graphics.environmentVolumes)
+
 /** Shift and a letter, for what is shown. Gives whether it was one of them. */
 function onShifted(code: string) {
   const found = VIEWS.find((x) => code === `Key${x.key}`)
   if (found) editor.view[found.id] = !editor.view[found.id]
+  else if (code === 'KeyD') toggleDark()
   else if (code === 'KeyA' && editor.selected.value.length) editor.selectSame()
   else return false
   return true
@@ -559,6 +563,7 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
       { name: 'Whole map from above', key: 'Home', run: seeAll },
       { name: 'Fullscreen', key: 'F11', isOn: isFull.value, run: () => void toggleFull() },
       ...VIEWS.map((x, i) => ({ name: x.name, key: `Shift ${x.key}`, isOn: editor.view[x.id], starts: !i, run: () => (editor.view[x.id] = !editor.view[x.id]) })),
+      { name: 'Dark tunnels and rooms', key: 'Shift D', isOn: editor.graphics.environmentVolumes, run: toggleDark },
       { name: 'Graphics and sound', key: ',', starts: true, run: () => workspace.open('graphics') },
     ] },
     { name: 'Windows', items: [
@@ -600,7 +605,7 @@ const KEYS: [string, string][] = [
   ['Alt + left button', 'Go around the selection'], ['Right button', 'Look around'], ['… and W A S D, Q E', 'Fly, down and up. Shift is faster, the wheel sets the speed'], ['Middle button, or Ctrl + Alt + left button', 'Move the view'], ['Wheel, Alt + right button', 'Zoom'], ['Arrow keys', 'Move over the map'],
   ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S, Ctrl Shift S', 'Save, save as'], ['Ctrl O', 'New or open'], ['W E R', 'Move, turn, scale'], ['N', 'Snap'], ['F11', 'Fullscreen. Ctrl W can’t close the page then, and holding Esc leaves'], ['F, Home', 'Look at the selection, at the whole map'], ['G', 'Walk around. E opens doors, L is a light'],
   ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl A, Shift A', 'Select all, select all like it'], ['Ctrl G, Ctrl Shift G', 'Group, ungroup'], ['Ctrl B', 'Break a monument into its prefabs'], ['Del', 'Delete'], ['End', 'Drop to the ground'], ['[ ]', 'Brush size'], ['Shift, Ctrl', 'Smooth, reverse the brush'], ['Esc', 'Stop or deselect'], ['V P T B L I', 'Tools'], ['H O K U M ,', 'Hierarchy, prefabs, tool settings, properties, map settings, settings'],
-  ...VIEWS.map((x): [string, string] => [`Shift ${x.key}`, x.name]),
+  ...VIEWS.map((x): [string, string] => [`Shift ${x.key}`, x.name]), ['Shift D', 'Dark tunnels and rooms, or bright ones to work in'],
 ]
 </script>
 
