@@ -95,6 +95,12 @@
 		}
 	},
 	{
+		"key": "Groups",
+		"type": "Group[]",
+		"summary": "Rights for several accounts at once. Easier to change in the panel, under Accounts.",
+		"default": []
+	},
+	{
 		"key": "Accounts",
 		"type": "Account[]",
 		"summary": "Who can sign in besides the owner. Easier to change in the panel, under Accounts.",

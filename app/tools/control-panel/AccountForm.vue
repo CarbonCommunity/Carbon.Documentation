@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { ShieldAlert } from '@lucide/vue'
-import { computed, reactive, ref } from 'vue'
-import { PERMISSIONS, saveAccount, type Account, type AccountPermissions, type Permission } from '../server/calls'
+import { computed, ref } from 'vue'
+import { PERMISSIONS, noPermissions, saveAccount, setAccountGroups, type Account, type AccountGroup } from '../server/calls'
 import { usePanel } from './panel'
-import { FULL_CONTROL, GROUPS, PRESETS, WHAT } from './rights'
+import RightsPicker from './RightsPicker.vue'
+import { areasOf, rightsFrom } from './rights'
 import { messageOf, toast } from './toasts'
 import Modal from './ui/Modal.vue'
 
-/** Adds an account, or changes the one it gets. */
-const props = defineProps<{ account: Account | null; known: Account[] }>()
+/** Adds an account, or changes the one it gets. Groups are null on servers that have none yet. */
+const props = defineProps<{ account: Account | null; known: Account[]; groups: AccountGroup[] | null }>()
 const emit = defineEmits<{ saved: []; close: [] }>()
 const { session } = usePanel()
 
@@ -17,7 +17,9 @@ const isReplacing = props.account !== null && !props.account.steamId
 
 const steamText = ref(props.account?.steamId ?? '')
 const name = ref(props.account?.name ?? '')
-const rights = reactive<AccountPermissions>(props.account ? { ...props.account.permissions } : (Object.fromEntries(PERMISSIONS.map((x) => [x, false])) as AccountPermissions))
+const rights = ref(props.account ? { ...props.account.permissions } : noPermissions())
+const inGroups = ref([...(props.account?.groups ?? [])])
+const from = computed(() => rightsFrom(inGroups.value, props.groups ?? []))
 const problem = ref('')
 const isSaving = ref(false)
 
@@ -27,10 +29,7 @@ const steamId = computed(() => /(?<!\d)7656119\d{10}(?!\d)/.exec(steamText.value
 const players = computed(() => session.data.players?.online ?? [])
 if (session.can('players_view') && !session.data.players) void session.refreshPlayers().catch(() => {})
 
-const count = computed(() => PERMISSIONS.filter((x) => rights[x]).length)
-const isPreset = (names: Permission[]) => PERMISSIONS.every((x) => rights[x] === names.includes(x))
-const usePreset = (names: Permission[]) => PERMISSIONS.forEach((x) => (rights[x] = names.includes(x)))
-const hasFullControl = computed(() => FULL_CONTROL.some((x) => rights[x]))
+const count = computed(() => PERMISSIONS.filter((x) => rights.value[x] || from.value[x]).length)
 
 async function save() {
   problem.value = ''
@@ -44,7 +43,8 @@ async function save() {
   }
   isSaving.value = true
   try {
-    await saveAccount(session.link, { steamId: steamId.value, name: name.value.trim(), permissions: rights }, isReplacing ? props.account!.name : undefined)
+    await saveAccount(session.link, { steamId: steamId.value, name: name.value.trim(), permissions: rights.value }, isReplacing ? props.account!.name : undefined)
+    if (props.groups) await setAccountGroups(session.link, steamId.value, inGroups.value)
     toast('good', `Saved ${name.value.trim() || steamId.value}`)
     emit('saved')
   } catch (error) {
@@ -67,24 +67,13 @@ async function save() {
       </div>
       <p v-if="isReplacing" class="warning" role="status">Their password stops working when you save. From then on they sign in with Steam.</p>
 
-      <div class="start">
-        <h3>What they may do</h3>
-        <div class="segments" role="group" aria-label="Start from">
-          <button v-for="preset in PRESETS" :key="preset.label" type="button" :title="preset.what" :aria-pressed="isPreset(preset.rights)" @click="usePreset(preset.rights)">{{ preset.label }}</button>
-        </div>
+      <div v-if="groups?.length" class="groups" role="group" aria-labelledby="account-groups">
+        <h3 id="account-groups">Groups</h3>
+        <label v-for="group in groups" :key="group.name" class="check" :title="areasOf(group.permissions).join(', ') || 'No rights'"><input v-model="inGroups" type="checkbox" :value="group.name" /> <span>{{ group.name }}</span></label>
       </div>
-      <div class="rights">
-        <div v-for="(group, i) in GROUPS" :key="group.label" class="choices" role="group" :aria-labelledby="`rights-${i}`">
-          <span :id="`rights-${i}`" class="choices-name">{{ group.label }}</span>
-          <div class="choices-list">
-            <label v-for="(text, right) in group.rights" :key="right" class="check" :title="WHAT[right]">
-              <input v-model="rights[right]" type="checkbox" />
-              <span>{{ text }}<ShieldAlert v-if="FULL_CONTROL.includes(right)" class="full" :size="14" role="img" aria-label="Full control" /></span>
-            </label>
-          </div>
-        </div>
-      </div>
-      <p class="note small-text" :class="{ active: hasFullControl }"><ShieldAlert class="full" :size="15" aria-hidden="true" /> Each of these amounts to full control of the server. Only give them to people you trust with all of it.</p>
+      <RightsPicker v-model="rights" :title="groups?.length ? 'Rights besides the groups' : 'What they may do'" :from="from">
+        <p v-if="inGroups.length" class="given small-text">What the groups allow is ticked already. Change that in the group.</p>
+      </RightsPicker>
 
       <footer>
         <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
@@ -103,59 +92,20 @@ async function save() {
   gap: 14px 16px;
 }
 
-.start {
+.groups {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  margin: 22px 0 10px;
+  gap: 6px 20px;
+  margin-top: 20px;
 }
 
 h3 {
+  width: 100%;
   font-size: 15px;
 }
 
-.rights {
-  --choices-name: 140px;
-  --choice: 150px;
-
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg-sunken);
-}
-
-.rights .choices {
-  padding: 6px 8px 6px 14px;
-}
-
-.rights .choices:last-child {
-  border: 0;
-}
-
-.full {
-  display: inline-block;
-  flex: none;
-  color: var(--warn);
-  vertical-align: -2px;
-}
-
-.check .full {
-  margin-left: 5px;
-}
-
-.note {
-  display: flex;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.note .full {
-  margin-top: 2px;
-}
-
-.note.active {
-  color: var(--text);
+.given {
+  margin-bottom: 10px;
 }
 
 .warning {
@@ -186,16 +136,5 @@ footer p {
 .problem {
   color: var(--bad);
   font-size: 14px;
-}
-
-@media (max-width: 700px) {
-  .start .segments {
-    width: 100%;
-  }
-
-  .start .segments button {
-    flex: auto;
-    padding-inline: 6px;
-  }
 }
 </style>

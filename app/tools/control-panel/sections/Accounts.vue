@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
-import { ref } from 'vue'
-import { PERMISSIONS, accounts, removeAccount, signOutAccount, type Account, type Permission } from '../../server/calls'
+import { computed, ref } from 'vue'
+import { PERMISSIONS, accounts, removeAccount, removeGroup, signOutAccount, type Account, type AccountGroup } from '../../server/calls'
 import AccountForm from '../AccountForm.vue'
-import { GROUPS } from '../rights'
+import GroupForm from '../GroupForm.vue'
+import { allRights, areasOf, countOf } from '../rights'
 import { ask } from '../ask'
 import { date, plural } from '../format'
 import { usePanel, usePoll } from '../panel'
@@ -13,13 +14,18 @@ import Notice from '../ui/Notice.vue'
 /** Who can sign in to the panel of this server. Only the owner gets here. */
 const { session } = usePanel()
 const list = ref<Account[] | null>(null)
+/** Null on servers from before there were groups. */
+const groups = ref<AccountGroup[] | null>(null)
 const problem = ref('')
 /** The account in the form, or a new one. */
 const edited = ref<Account | 'new' | null>(null)
+const editedGroup = ref<AccountGroup | 'new' | null>(null)
 
 async function load() {
   try {
-    list.value = await accounts(session.link)
+    const all = await accounts(session.link)
+    list.value = all.accounts
+    groups.value = all.groups
     problem.value = ''
   } catch (error) {
     problem.value = messageOf(error)
@@ -27,9 +33,9 @@ async function load() {
 }
 usePoll(load, 10_000)
 
-/** The parts of the panel it can do something in. */
-const areasOf = (account: Account) => GROUPS.filter((x) => (Object.keys(x.rights) as Permission[]).some((right) => account.permissions[right])).map((x) => x.label)
-const rightsOf = (account: Account) => PERMISSIONS.filter((x) => account.permissions[x]).length
+/** With everything each account may do. */
+const rows = computed(() => (list.value ?? []).map((account) => ({ account, rights: allRights(account, groups.value ?? []) })))
+const membersOf = (group: AccountGroup) => (list.value ?? []).filter((x) => x.groups.includes(group.name))
 
 async function run(work: Promise<void>, done: string) {
   try {
@@ -51,8 +57,16 @@ async function drop(account: Account) {
   if (answer !== null) await run(removeAccount(session.link, account), `Removed ${account.name}`)
 }
 
+async function dropGroup(group: AccountGroup) {
+  const count = membersOf(group).length
+  const text = count ? `${plural(count, 'account')} in it can’t do what it allowed anymore. The accounts stay.` : 'Nobody is in it.'
+  const answer = await ask({ title: `Remove ${group.name}?`, text, confirm: 'Remove', isDangerous: true })
+  if (answer !== null) await run(removeGroup(session.link, group.name), `Removed ${group.name}`)
+}
+
 function saved() {
   edited.value = null
+  editedGroup.value = null
   void load()
 }
 </script>
@@ -68,7 +82,7 @@ function saved() {
     </Notice>
     <Notice v-else-if="!list" title="Loading the accounts" is-loading />
     <ul v-else>
-      <li v-for="account in list" :key="account.steamId || account.name">
+      <li v-for="{ account, rights } in rows" :key="account.steamId || account.name">
         <div class="who">
           <p class="top">
             <b class="ellipsis">{{ account.name }}</b>
@@ -82,8 +96,9 @@ function saved() {
           </p>
         </div>
         <div class="what">
-          <p>{{ account.isOwner ? 'Can do everything' : `${rightsOf(account)} of ${PERMISSIONS.length} rights` }}</p>
-          <p v-if="!account.isOwner && rightsOf(account) < PERMISSIONS.length" class="small-text">{{ areasOf(account).join(', ') }}</p>
+          <p>{{ account.isOwner ? 'Can do everything' : `${countOf(rights)} of ${PERMISSIONS.length} rights` }}</p>
+          <p v-if="!account.isOwner && countOf(rights) < PERMISSIONS.length" class="small-text">{{ areasOf(rights).join(', ') }}</p>
+          <p v-if="account.groups.length" class="in-groups"><span v-for="name in account.groups" :key="name" class="tag">{{ name }}</span></p>
         </div>
         <div v-if="account.steamId" class="where">
           <p v-for="(device, i) in account.devices" :key="i">{{ device.name || 'A browser' }} <span class="small-text">{{ date(device.lastUsed) }}</span></p>
@@ -98,7 +113,34 @@ function saved() {
       </li>
     </ul>
     <p class="block small-text">The owner can only be changed in the server console, with <code>c.webpanel.setowner</code>.</p>
-    <AccountForm v-if="edited" :account="edited === 'new' ? null : edited" :known="list ?? []" @saved="saved" @close="edited = null" />
+
+    <template v-if="list && groups">
+      <div class="toolbar">
+        <h3>Groups</h3>
+        <p class="muted">Everyone in a group can do what it allows.</p>
+        <button type="button" class="button small end" @click="editedGroup = 'new'"><Plus :size="15" /> Add a group</button>
+      </div>
+      <ul v-if="groups.length" aria-label="Groups">
+        <li v-for="group in groups" :key="group.name">
+          <div>
+            <p class="top"><b class="ellipsis">{{ group.name }}</b></p>
+            <p class="small-text">{{ plural(membersOf(group).length, 'account') }}</p>
+          </div>
+          <div>
+            <p>{{ countOf(group.permissions) }} of {{ PERMISSIONS.length }} rights</p>
+            <p v-if="countOf(group.permissions) < PERMISSIONS.length" class="small-text">{{ areasOf(group.permissions).join(', ') }}</p>
+          </div>
+          <p class="small-text">{{ membersOf(group).map((x) => x.name).join(', ') }}</p>
+          <div class="tools">
+            <button type="button" class="button small" @click="editedGroup = group">Change</button>
+            <button type="button" class="button small danger" @click="dropGroup(group)">Remove</button>
+          </div>
+        </li>
+      </ul>
+      <p v-else class="block small-text">None yet. With a group, you set the rights once for all your moderators, for example.</p>
+    </template>
+    <GroupForm v-if="editedGroup" :group="editedGroup === 'new' ? null : editedGroup" :accounts="list ?? []" @saved="saved" @close="editedGroup = null" />
+    <AccountForm v-if="edited" :account="edited === 'new' ? null : edited" :known="list ?? []" :groups="groups" @saved="saved" @close="edited = null" />
   </div>
 </template>
 
@@ -134,6 +176,17 @@ li > * {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.in-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+h3 {
+  font-size: 15px;
 }
 
 .tools {
