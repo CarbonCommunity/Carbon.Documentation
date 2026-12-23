@@ -391,22 +391,23 @@ function createFiles(logs: readonly LogLine[]) {
   return files
 }
 
-/** About 2.6 MB, so more than opens whole. */
+/** About 5.6 MB, so more than opens whole. */
 function largeLog() {
   const start = Date.now() - 2 * DAY
   const lines = ['Saved 21,408 ents, cache(0.01), write(0.05), disk(0.02).', '[event] assets/prefabs/npc/cargo plane/cargo_plane.prefab', 'Birchwood[76561198008021803] joined [linux/76561198008021803]', '[Loot Tables] Refilled 312 crates', 'Kestrel was killed by Rook with rifle.ak at 84m']
-  return Array.from({ length: 34_000 }, (_, i) => `[${stamp(start + i * 2500)}] [${i % 97 ? 'INFO' : 'WARN'}] ${lines[(i * 7) % lines.length]}\n`).join('')
+  return Array.from({ length: 74_000 }, (_, i) => `[${stamp(start + i * 1150)}] [${i % 97 ? 'INFO' : 'WARN'}] ${lines[(i * 7) % lines.length]}\n`).join('')
 }
 
-/** `onSave` gets the file name of a plugin that was changed. */
-export function demoFiles(logs: readonly LogLine[], onSave: (plugin: string) => void) {
+/** They get the file name of a plugin: one that is new or changed, and one that is gone. */
+export function demoFiles(logs: readonly LogLine[], onSave: (plugin: string) => void, onRemove: (plugin: string) => void) {
   const files = createFiles(logs)
   let large = ''
-  files.set('logs/2026-12-21.log', { content: () => (large ||= largeLog()), modified: Date.now() - 2 * DAY })
+  const oldLog: DemoFile = { content: () => (large ||= largeLog()), modified: Date.now() - 2 * DAY }
+  files.set('logs/2026-12-21.log', oldLog)
 
   const textOf = ({ content }: DemoFile) => (typeof content === 'function' ? content() : typeof content === 'string' ? content : null)
   const sizeOf = (file: DemoFile) => (typeof file.content === 'number' ? file.content : encoder.encode(textOf(file)!).length)
-  const timeOf = (file: DemoFile) => (file.content instanceof Function && logs.length && file !== files.get('logs/2026-12-21.log') ? logs.at(-1)!.time * 1000 : file.modified)
+  const timeOf = (file: DemoFile) => (file.content instanceof Function && logs.length && file !== oldLog ? logs.at(-1)!.time * 1000 : file.modified)
   const versionOf = (text: string) => String([...encoder.encode(text)].reduce((hash, x) => (Math.imul(hash, 31) + x) | 0, text.length))
   const writeFacts = (w: BinaryWriter, file: DemoFile) => {
     w.int64(BigInt(sizeOf(file)))
@@ -421,13 +422,44 @@ export function demoFiles(logs: readonly LogLine[], onSave: (plugin: string) => 
     return problem ? null : file!
   }
 
+  const isInside = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`)
+  /** Empty folders are in the list too, as something of the kind `folder`. The others follow from what is in them. */
+  const isFolder = (path: string) => !path || files.get(path)?.kind === 'folder' || [...files.keys()].some((x) => x.startsWith(`${path}/`))
+  const pluginsNow = () => new Set([...files.keys()].filter((x) => /^carbon\/plugins\/[^/]+\.cs$/.test(x)).map((x) => x.slice(PLUGINS.length + 1)))
+
+  /** Why it has to stay, or can't have that name. */
+  function whyNot(path: string) {
+    if (files.get(path)?.kind === 'link') return 'This is a link to somewhere else. Those don\'t open here.'
+    if (!files.has(path) && !isFolder(path)) return 'This isn\'t there anymore.'
+    if (files.get(path)?.kind === 'closed') return 'This file holds the keys of the panel, so it stays where it is.'
+    return path === 'carbon' ? 'The panel runs from this folder, so it has to stay.' : ''
+  }
+  function whyNotNamed(folder: string, name: string) {
+    if (!isFolder(folder)) return 'This isn\'t there anymore.'
+    if (!name.trim()) return 'It needs a name.'
+    if (/[<>:"/\\|?*]/.test(name)) return 'A name can\'t have any of these in it: < > : " / \\ | ? *'
+    if (/^ |[ .]$/.test(name)) return 'A name can\'t start with a space, or end with a space or a dot.'
+    const path = folder ? `${folder}/${name}` : name
+    return files.has(path) || isFolder(path) ? `There already is something called ${name} there.` : ''
+  }
+  /** Folders that get empty stay, and Carbon notices what happens to plugins. */
+  function changeFiles(folder: string, run: () => void) {
+    const before = pluginsNow()
+    run()
+    if (folder && !isFolder(folder)) files.set(folder, { content: 0, kind: 'folder', modified: Date.now() })
+    const after = pluginsNow()
+    for (const x of before) if (!after.has(x)) onRemove(x)
+    for (const x of after) if (!before.has(x)) onSave(x)
+  }
+  const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')))
+
   const answers: Record<string, Write> = {
     FileList: (w, r) => {
       const folder = r.string()
       const start = folder ? `${folder}/` : ''
       const inside = [...files].filter(([path]) => path.startsWith(start)).map(([path, file]) => ({ parts: path.slice(start.length).split('/'), file }))
-      if (!inside.length) return w.string('This isn\'t there anymore.')
-      const entries = new Map(inside.map(({ parts, file }) => [parts[0], { file, isFolder: parts.length > 1 }]))
+      if (!isFolder(folder)) return w.string('This isn\'t there anymore.')
+      const entries = new Map(inside.map(({ parts, file }) => [parts[0], { file, isFolder: parts.length > 1 || file.kind === 'folder' }]))
       w.string('')
       w.bool(false)
       w.int32(entries.size)
@@ -470,6 +502,35 @@ export function demoFiles(logs: readonly LogLine[], onSave: (plugin: string) => 
       writeFacts(w, file ?? { content: 0, modified: 0 })
       if (before != null && !isConflict && path.startsWith(`${PLUGINS}/`)) onSave(path.slice(PLUGINS.length + 1))
     },
+    FileCreate: (w, r) => {
+      const [folder, name, isNewFolder] = [r.string(), r.string(), r.bool()]
+      const problem = whyNotNamed(folder, name) || (!isNewFolder && /\.(dll|exe|so|db|map|sav|zip|png|jpg)$/i.test(name) ? `Files ending in ${name.slice(name.lastIndexOf('.'))} aren't text, so they can't be made here.` : '')
+      const path = folder ? `${folder}/${name}` : name
+      if (!problem) changeFiles(folder, () => files.set(path, isNewFolder ? { content: 0, kind: 'folder', modified: Date.now() } : { content: '', modified: Date.now() }))
+      w.string(problem)
+      w.string(problem ? '' : path)
+    },
+    FileMove: (w, r) => {
+      const [path, folder, name] = [r.string(), r.string(), r.string()]
+      const to = folder ? `${folder}/${name}` : name
+      const problem = whyNot(path) || (isInside(folder, path) ? 'A folder can\'t go into itself.' : to === path ? '' : whyNotNamed(folder, name))
+      if (!problem && to !== path) {
+        changeFiles(parentOf(path), () => {
+          for (const [x, file] of [...files].filter(([x]) => isInside(x, path))) {
+            files.delete(x)
+            files.set(to + x.slice(path.length), file)
+          }
+        })
+      }
+      w.string(problem)
+      w.string(problem ? '' : to)
+    },
+    FileDelete: (w, r) => {
+      const path = r.string()
+      const problem = whyNot(path)
+      if (!problem) changeFiles(parentOf(path), () => [...files.keys()].filter((x) => isInside(x, path)).forEach((x) => files.delete(x)))
+      w.string(problem)
+    },
   }
 
   /** What the compiler says about a plugin as it is now. */
@@ -482,5 +543,5 @@ export function demoFiles(logs: readonly LogLine[], onSave: (plugin: string) => 
     })
   }
 
-  return { answers, errorsIn }
+  return { answers, errorsIn, hasPlugin: (plugin: string) => files.has(`${PLUGINS}/${plugin}`) }
 }

@@ -222,12 +222,17 @@ The `permissions_` rights do nothing on your edition, the panel can only edit pe
 
 **Files** shows the folder your server runs in, with everything below it. Only the owner sees that page, and there is no right that gives it to someone else.
 
-- Text opens in an editor: plugins, configs, logs, `server.cfg` and the like. Programs, maps and other files that aren't text are only listed.
+- Text opens in an editor: plugins, configs, logs, `server.cfg` and the like. Programs, maps and other files that aren't text don't open.
 - Save with **Ctrl + S**. Carbon loads a plugin again after you save it, and its errors show up next to the lines they're about.
 - If a file changed on the server while you had it open, the panel asks which version to keep before it saves.
-- A file above 2 MB shows only its end and can't be changed. New lines of a log appear as they are written.
+- Right-click a file or folder to rename, move or delete it, or to make a new one next to it. You can also drag it to another folder. Nothing gets replaced: if the name is taken, the panel says so.
+- Text files up to 5 MB can be changed. A larger one shows only its end. New lines of a log appear as they are written.
 
-You can't make, rename or delete files there. Links to places outside the folder aren't followed. `config.webpanel.json` and `config.webpanel.devices.json` don't open either, because the keys of the panel are in them.
+::: warning Deleted files don't come back
+There is no recycle bin. Deleting a plugin's `.cs` file also unloads the plugin.
+:::
+
+Links to other places aren't followed. `config.webpanel.json` and `config.webpanel.devices.json` hold the keys of the panel, so they don't open, and the `carbon` folder around them can't be moved or deleted.
 
 ## Every setting
 

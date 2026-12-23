@@ -68,6 +68,8 @@ async function json() {
   const { language, support } = json()
   // The browser's own message doesn't always say where it is, but the tree does. Only the first one: the others follow from it.
   const check = linter(({ state }) => {
+    // On a large file it would hold up typing.
+    if (state.doc.length > 1024 * 1024) return []
     const tree = ensureSyntaxTree(state, state.doc.length, 1000)
     if (!tree || !state.doc.toString().trim()) return []
     let at = -1

@@ -32,9 +32,12 @@ export interface FileText extends FileFacts {
   canSave: boolean
 }
 
-/** The server's limit, in bytes of UTF-8. */
-export const MAX_FILE_SIZE = 2 * 1024 * 1024
-const TIMEOUT = 30_000
+/** The server's limit for a file that opens whole. */
+export const MAX_FILE_SIZE = 5 * 1024 * 1024
+/** How long its text may be in UTF-8. A file in another encoding can be smaller than that. */
+const MAX_TEXT = 7.5 * 1024 * 1024
+/** Through the relay and a slow line. */
+const TIMEOUT = 120_000
 
 /** Someone else, or the server, changed the file since it was loaded. */
 export class ChangedOnServer extends Error {}
@@ -78,7 +81,7 @@ export const readFile = (server: ServerConnection, path: string) =>
 /** Without a version it replaces whatever is there now. */
 export function saveFile(server: ServerConnection, path: string, text: string, version: string | null) {
   const size = encoder.encode(text).length
-  if (size > MAX_FILE_SIZE) return Promise.reject(new Error(`This is too large to save here. At most ${MAX_FILE_SIZE / 1024 / 1024} MB work.`))
+  if (size > MAX_TEXT) return Promise.reject(new Error(`This is too large to save here. At most ${MAX_FILE_SIZE / 1024 / 1024} MB work.`))
   return server.call(
     'FileSave',
     (r) => {
@@ -98,3 +101,15 @@ export function saveFile(server: ServerConnection, path: string, text: string, v
     TIMEOUT
   )
 }
+
+/** An empty text file or a folder. Gives its path. */
+export const createFile = (server: ServerConnection, folder: string, name: string, isFolder: boolean) =>
+  server.call('FileCreate', (r) => (read(r), r.string()), (w) => (w.string(folder), w.string(name), w.bool(isFolder)))
+
+/** Another folder, another name or both. Never replaces anything. Gives the new path. */
+export const moveFile = (server: ServerConnection, path: string, folder: string, name: string) =>
+  server.call('FileMove', (r) => (read(r), r.string()), (w) => (w.string(path), w.string(folder), w.string(name)))
+
+/** For good. A folder goes with everything in it. */
+export const deleteFile = (server: ServerConnection, path: string) =>
+  server.call('FileDelete', read, (w) => w.string(path), TIMEOUT)

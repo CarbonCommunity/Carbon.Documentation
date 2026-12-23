@@ -9,7 +9,7 @@ export interface Question {
   /** Has to be typed before the button works. */
   typed?: string
   /** Asks for a line of text along the way. */
-  input?: { label: string; value: string }
+  input?: { label: string; value: string; maxLength?: number; suggestions?: string[] }
 }
 
 export const question = shallowRef<(Question & { answer: (value: string | null) => void }) | null>(null)

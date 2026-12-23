@@ -7,7 +7,7 @@ import { ask } from '../ask'
 import FileTree from '../files/FileTree.vue'
 import { lookOf } from '../files/icons'
 import { LANGUAGES } from '../files/languages'
-import { folderOfPath, isWrapping, nameOfPath, storeOf, type LineEnd, type OpenFile } from '../files/store'
+import { folderOfPath, isInside, isWrapping, nameOfPath, storeOf, type LineEnd, type OpenFile } from '../files/store'
 import { bytes, date, number, plural, withoutExtension } from '../format'
 import { usePanel, usePoll } from '../panel'
 import { messageOf, toast } from '../toasts'
@@ -40,12 +40,21 @@ watch(
 // Coming back from another section.
 if (!detail.value && store.files.length) pick(store.files.at(-1)!.path)
 
-usePoll(() => (isOnline.value && file.value ? store.check(file.value) : undefined), 3000)
+// Every change loads the file again, so a large one that keeps growing gets more time.
+usePoll(() => (isOnline.value && file.value ? store.check(file.value) : undefined), () => (file.value && file.value.facts.size > 1024 * 1024 && !file.value.isCut ? 15_000 : 3000))
 usePoll(() => store.refreshFolders(), 20_000)
 
 function open(path: string) {
   showsTree.value = false
   pick(path)
+}
+
+/** The file on screen can be the one that moved, or be in a folder that did. */
+function onMoved(from: string, to: string) {
+  if (isInside(detail.value, from)) pick(to + detail.value.slice(from.length))
+}
+function onRemoved(path: string) {
+  if (isInside(detail.value, path)) pick(store.files.at(-1)?.path ?? '')
 }
 
 async function close(target: OpenFile) {
@@ -174,14 +183,14 @@ function resizeByKey(event: KeyboardEvent) {
       <button type="button" class="button" @click="store.refreshFolders()">Try again</button>
     </Notice>
     <template v-else>
-      <FileTree class="folders" :store="store" :active="detail" @open="open" />
+      <FileTree class="folders" :store="store" :active="detail" @open="open" @moved="onMoved" @removed="onRemoved" />
       <div class="handle" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the folders" :aria-valuenow="Math.round(width)" aria-valuemin="180" aria-valuemax="560" @pointerdown.prevent="startResize" @keydown="resizeByKey" @dblclick="width = 280" />
 
       <div v-if="!file" class="start">
         <div>
           <FolderTree :size="30" class="start-icon" />
           <h2>Files of the server</h2>
-          <p>Pick a file on the left to read or change it. Text opens here: plugins, configs, logs and the like. Anything else is only listed.</p>
+          <p>Pick a file on the left to read or change it. Text opens here: plugins, configs, logs and the like. Right-click anything to rename, move or delete it.</p>
           <ul v-if="places.length">
             <li v-for="place in places" :key="place.path">
               <button type="button" @click="showFolder(folderOfPath(place.path)), showFolder(place.path)">
