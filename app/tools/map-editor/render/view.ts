@@ -3,7 +3,7 @@ import { TransformControls } from 'three/examples/jsm/controls/TransformControls
 import { effectScope, watch, watchEffect } from 'vue'
 import { MapScene } from '../../control-panel/map3d/render/map-scene'
 import { closeMemory, openMemory } from '../../control-panel/map3d/render/memory-budget'
-import { loadSettings, viewerSettings } from '../../control-panel/map3d/settings'
+import { viewerSettings } from '../../control-panel/map3d/settings'
 import type { MapWorldInfo, Monument } from '../../control-panel/map3d/world/map-data'
 import { gridOf, skyAt } from '../../control-panel/map3d/world/places'
 import type { AssetClient } from '../../rust-files/client'
@@ -15,7 +15,8 @@ import { TOPOLOGIES } from '../model/layers'
 import type { BradleyPath, CargoPath, LogicItem } from '../model/logic'
 import type { MapObject } from '../model/objects'
 import { readableName } from '../model/prefabs'
-import { distance, drawnPath, evenly, flatDistance, isLoop, nextName, NODE_GAP, pull, routeColor, routeKind, ROUTES, settle, smoothLine } from '../model/routes'
+import { countOf, distance, drawnPath, evenly, flatDistance, isLoop, nextName, routeColor, routeKind, ROUTES, settle, smoothLine, weightsOf, without } from '../model/routes'
+import type { Pose } from '../model/session'
 import { matrixOf, mirrored, placeOfMatrix } from '../model/transform'
 import { type Paint, paintDab, sample, SculptStroke, buildRamp, weightAt } from '../terrain/brush'
 import { applyRoadbed } from '../terrain/roadbed'
@@ -88,7 +89,11 @@ export class EditorView {
   private touchedArea: { x0: number; z0: number; x1: number; z1: number } | null = null
   /** The points of a line that is being drawn. */
   private points: Vec3[] = []
-  private grabbed: { index: number; start: Vec3; nodes: Vec3[]; at: Vec3; now: Vec3[] } | null = null
+  /** The point of a route under the pointer when it went down, and where on the ground that was. */
+  private grabbed: { index: number; start: Vec3 } | null = null
+  /** Points of a route on their way, by the gizmo or the pointer. */
+  private bending: { nodes: Vec3[]; weights: number[]; start: THREE.Matrix4; now: Vec3[] } | null = null
+  private bends = 0
   private moving: { objects: MapObject[]; matrices: THREE.Matrix4[]; start: THREE.Matrix4; heights: number[]; held: Map<number, Held>; now: THREE.Matrix4[] } | null = null
   private ghost: { id: string; group: THREE.Group; release: () => void } | null = null
   private ghostId = ''
@@ -103,8 +108,9 @@ export class EditorView {
     private readonly editor: Editor,
     readonly events: { onLoad: (text: string, part: number) => void; onProblem: (text: string) => void; onLost: () => void; onTurn: (heading: number, pitch: number) => void; onWalk: (isOn: boolean) => void; onAim: (text: string) => void }
   ) {
-    const settings = loadSettings()
-    this.scene = new MapScene(container, viewerSettings({ ...settings, fog: 0 }), openMemory())
+    const graphics = () => viewerSettings({ ...editor.graphics, fog: editor.view.fog })
+    this.scene = new MapScene(container, graphics(), openMemory())
+    this.scope.run(() => watch(graphics, (value) => this.scene.setSettings(value)))
     this.scene.terrainOverlay = this.overlay
     this.scene.onFrame = this.update
     this.scene.onContextLost = () => events.onLost()
@@ -141,6 +147,8 @@ export class EditorView {
     this.editor.focus = (position, far) => this.scene.focus(position, far)
     this.editor.finishDrawing = () => this.finishDrawing()
     this.editor.cancelDrawing = () => this.cancelDrawing()
+    this.editor.removeNodes = () => this.removeNodes()
+    this.editor.pickAllNodes = () => this.pickNodes(this.route()?.nodes.keys() ?? [])
     this.editor.dragOver = (event) => this.dragOver(event)
     this.editor.dropPrefab = (event) => this.drop(event)
     this.scope.run(() => this.watch())
@@ -149,7 +157,10 @@ export class EditorView {
   private watch() {
     const { editor } = this
     watch(editor.document, (value) => this.open(value), { immediate: true })
-    watch([editor.selection, editor.tool, editor.gizmo, () => editor.snap.isLocal], () => this.showSelection())
+    // Before what goes by them.
+    watch([() => editor.route.key, () => editor.logic.key, () => editor.logic.tab, editor.tool], () => (editor.nodes.value = NONE), { flush: 'sync' })
+    watch([editor.selection, editor.nodes, editor.tool, editor.gizmo, () => editor.snap.isLocal], () => this.showSelection())
+    watch(editor.nodes, () => (this.isRoutesDirty = true))
     watchEffect(() => {
       const { isOn, move, turn, scale } = editor.snap
       this.gizmo.setTranslationSnap(isOn ? move : null)
@@ -259,6 +270,13 @@ export class EditorView {
     for (const { key, after } of paths) this.scene.paths?.setPath(key, after ? drawnPath(after as MapPathItem) : null)
     if (paths.length) this.isRoutesDirty = true
     if (logic.length) this.isRoutesDirty = this.isWiresDirty = true
+    const { route, logic: routes, tool, nodes } = this.editor
+    const change = (tool.value === 'paths' ? paths : logic).find((x) => x.key === (tool.value === 'paths' ? route.key : routes.key))
+    if (!change || !nodes.value.size) return
+    // With points gone or added, the numbers mean others.
+    const count = (x: object | null) => (x && 'nodes' in x ? (x.nodes as Vec3[]).length : 0)
+    if (count(change.before) !== count(change.after)) nodes.value = NONE
+    this.showSelection()
   }
 
   private showMonuments() {
@@ -281,6 +299,7 @@ export class EditorView {
     const { document, editor } = this
     if (!document) return
     if (this.isMonumentsDirty) this.showMonuments()
+    editor.stats.value = this.scene.stats
     const spot = this.isOver || this.press ? this.pickGround() : null
     const tool = editor.tool.value
     const isBrush = tool === 'sculpt' || tool === 'paint' || (tool === 'place' && editor.place.isScatter)
@@ -299,13 +318,30 @@ export class EditorView {
     const { camera } = this.scene
     camera.getWorldDirection(this.looking)
     this.events.onTurn(Math.atan2(this.looking.x, -this.looking.z), Math.asin(Math.min(1, Math.max(-1, -this.looking.y))))
-    if (!this.grabbed && !this.points.length && this.dots.points.visible && this.seenFrom.distanceTo(camera.position) > camera.position.y * 0.05) {
+    if (!this.bending && !this.points.length && this.dots.points.visible && this.seenFrom.distanceTo(camera.position) > camera.position.y * 0.05) {
       this.seenFrom.copy(camera.position)
       this.dots.set(this.apart(this.route()?.nodes ?? []))
     }
     if (this.isRoutesDirty) this.showRoutes()
     if (this.isWiresDirty) void this.showWires()
     this.showSketch(spot)
+  }
+
+  // ---------- The camera ----------
+
+  get pose(): Pose {
+    const { camera, controls, walking } = this.scene
+    const position = camera.position.toArray()
+    return { position, target: walking ? camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(20).add(camera.position).toArray() : controls.target.toArray() }
+  }
+
+  set pose({ position, target }: Pose) {
+    if (![...position, ...target].every(Number.isFinite)) return
+    const { camera, controls } = this.scene
+    this.scene.halt()
+    camera.position.set(...position)
+    controls.target.set(...target)
+    controls.update()
   }
 
   // ---------- Walking ----------
@@ -408,6 +444,8 @@ export class EditorView {
   /** The middle of what the camera goes around: the selection, or what was placed last. */
   private middle() {
     const { editor } = this
+    const nodes = this.picked()
+    if (nodes.length) return new THREE.Box3().setFromPoints(nodes.map(([x, y, z]) => new THREE.Vector3(x, y, -z))).getCenter(new THREE.Vector3())
     const objects = editor.tool.value === 'place' ? this.placed.flatMap((key) => this.document?.objects.get(key) ?? []) : editor.selected.value
     if (!objects.length) return null
     const box = new THREE.Box3()
@@ -442,7 +480,14 @@ export class EditorView {
   private readonly onDown = (event: PointerEvent) => {
     if (event.button !== 0 || event.pointerType === 'touch' || !this.document || this.scene.walking) return
     this.aim(event)
-    if (this.gizmo.object && this.gizmo.axis) return
+    // It only knows what is under the pointer once that has moved.
+    if (this.gizmo.object) this.gizmo.pointerHover(this.pointer as unknown as PointerEvent)
+    if (this.gizmo.object && this.gizmo.axis) {
+      // It lies over the points it moves. Ctrl and Shift still pick those, and one pulled by its middle stays on the ground.
+      const isPicking = (event.ctrlKey || event.metaKey || event.shiftKey || this.gizmo.axis === 'XYZ') && this.nodeHere() >= 0
+      if (!isPicking) return
+      event.stopImmediatePropagation()
+    }
     this.scene.renderer.domElement.setPointerCapture(event.pointerId)
     this.press = { x: event.clientX, y: event.clientY, isDrag: false, keys: { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey } }
     const spot = this.pickGround()
@@ -473,7 +518,7 @@ export class EditorView {
     const { press } = this
     if (!press) return
     if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > CLICK) press.isDrag = true
-    if (press.isDrag && this.editor.tool.value === 'select') {
+    if (press.isDrag && (this.editor.tool.value === 'select' || (!this.grabbed && this.route()))) {
       const rect = this.scene.renderer.domElement.getBoundingClientRect()
       this.frame.hidden = false
       Object.assign(this.frame.style, { left: `${Math.min(press.x, event.clientX) - rect.left}px`, top: `${Math.min(press.y, event.clientY) - rect.top}px`, width: `${Math.abs(press.x - event.clientX)}px`, height: `${Math.abs(press.y - event.clientY)}px` })
@@ -514,9 +559,19 @@ export class EditorView {
       })
       return
     }
-    if (this.grabbed) return this.letGo()
     const mode = press.keys.shift ? 'add' : press.keys.ctrl ? 'toggle' : 'set'
+    if (this.grabbed) {
+      const { index } = this.grabbed
+      this.grabbed = null
+      if (!this.bending) return this.pickNodes([index], mode)
+      return this.endBend('Move')
+    }
     if (press.isDrag && this.editor.tool.value === 'select') return this.selectBox(press, event, mode)
+    const route = press.isDrag ? this.route() : null
+    if (route) {
+      const isInside = this.boxOf(press, event)
+      return this.pickNodes([...route.nodes.keys()].filter((i) => isInside(route.nodes[i])), mode)
+    }
     if (!press.isDrag) this.click(mode)
   }
 
@@ -528,17 +583,27 @@ export class EditorView {
     else if (tool === 'place' && !editor.place.isScatter && spot) this.placeAt(spot)
     else if (editor.route.isDrawing || editor.logic.isDrawing) {
       if (spot) this.addPoint(spot)
-    } else if (tool === 'paths') editor.route.key = this.nearestPath()
-    else if (tool === 'logic') {
+    } else if (editor.nodes.value.size && mode !== 'set') return
+    else if (tool === 'paths') {
+      const key = this.nearestPath()
+      // Next to the road, the first click only lets go of its points.
+      if (key !== null || !editor.nodes.value.size) editor.route.key = key
+      editor.nodes.value = NONE
+    } else if (tool === 'logic') {
       if (editor.logic.tab === 'wires') void this.pickObject().then((key) => (editor.logic.object = key))
-      else editor.logic.key = this.nearestLogic()
+      else {
+        const key = this.nearestLogic()
+        if (key !== null || !editor.nodes.value.size) editor.logic.key = key
+        editor.nodes.value = NONE
+      }
     }
   }
 
   private readonly onDouble = () => {
     const { route, logic } = this.editor
     if (route.isDrawing || logic.isDrawing) return this.finishDrawing()
-    if (this.editor.tool.value === 'select') this.editor.focusSelection()
+    if (this.editor.tool.value === 'select' || this.editor.nodes.value.size) return this.editor.focusSelection()
+    this.addNode()
   }
 
   private async pickObject() {
@@ -552,19 +617,24 @@ export class EditorView {
   }
 
   private selectBox(from: { x: number; y: number }, to: { clientX: number; clientY: number }, mode: 'set' | 'add' | 'toggle') {
+    const isInside = this.boxOf(from, to)
+    const keys: number[] = []
+    for (const object of this.document!.objects.values()) if (isInside(object.position)) keys.push(object.key)
+    this.editor.select(keys, mode)
+  }
+
+  /** Tells what is in a box between two points of the page, as far as things can be told apart. */
+  private boxOf(from: { x: number; y: number }, to: { clientX: number; clientY: number }) {
     const rect = this.scene.renderer.domElement.getBoundingClientRect()
     const x0 = Math.min(from.x, to.clientX) - rect.left
     const x1 = Math.max(from.x, to.clientX) - rect.left
     const y0 = Math.min(from.y, to.clientY) - rect.top
     const y1 = Math.max(from.y, to.clientY) - rect.top
-    const keys: number[] = []
-    // As far as things can be told apart.
     const far = Math.max(600, this.scene.camera.position.distanceTo(this.scene.controls.target) * 2.5)
-    for (const object of this.document!.objects.values()) {
-      const at = this.onScreen(object.position)
-      if (at && at.x >= x0 && at.x <= x1 && at.y >= y0 && at.y <= y1 && at.far < far) keys.push(object.key)
+    return (position: Vec3) => {
+      const at = this.onScreen(position)
+      return !!at && at.x >= x0 && at.x <= x1 && at.y >= y0 && at.y <= y1 && at.far < far
     }
-    this.editor.select(keys, mode)
   }
 
   /** Where a place is on the canvas, in CSS pixels. Null behind the camera. */
@@ -765,7 +835,13 @@ export class EditorView {
 
   private showSelection() {
     const { editor } = this
-    if (this.moving) return
+    if (this.moving || this.bending) return
+    const nodes = this.picked()
+    // Ships stay on the water.
+    const isSea = nodes.length > 0 && !!this.route()?.isSea
+    this.gizmo.showX = this.gizmo.showZ = !isSea || editor.gizmo.value !== 'turn'
+    this.gizmo.showY = !isSea || editor.gizmo.value === 'turn'
+    if (nodes.length) return this.showNodeGizmo(nodes)
     const { value: selected } = editor.selected
     if (editor.tool.value !== 'select' || !selected.length) {
       this.gizmo.detach()
@@ -813,7 +889,21 @@ export class EditorView {
     })
   }
 
+  private showNodeGizmo(nodes: Vec3[]) {
+    const { value: mode } = this.editor.gizmo
+    const middle = middleOf(nodes.map((position) => ({ position })))
+    this.handle.position.set(middle[0], middle[1] + LIFT, -middle[2])
+    this.handle.quaternion.identity()
+    this.handle.scale.set(1, 1, 1)
+    this.gizmo.attach(this.handle)
+    // One point has no turn or size.
+    this.gizmo.setMode(nodes.length < 2 || mode === 'move' ? 'translate' : mode === 'turn' ? 'rotate' : 'scale')
+    this.gizmo.setSpace('world')
+    this.boxes.clear()
+  }
+
   private startMove() {
+    if (this.editor.nodes.value.size) return this.startBend()
     const { value: objects } = this.editor.selected
     const matrices = objects.map((x) => matrixOf(x))
     this.handle.updateMatrix()
@@ -835,6 +925,12 @@ export class EditorView {
   }
 
   private move() {
+    if (this.bending) {
+      this.handle.updateMatrix()
+      const axis = this.gizmo.axis ?? ''
+      const isFlat = this.gizmo.mode === 'translate' ? !axis.includes('Y') : this.gizmo.mode === 'rotate' ? axis === 'Y' : axis !== 'Y'
+      return this.bend(mirrored(new THREE.Matrix4().multiplyMatrices(this.handle.matrix, this.bending.start.clone().invert())), isFlat && this.editor.snap.followsGround)
+    }
     const { moving } = this
     if (!moving) return
     this.handle.updateMatrix()
@@ -874,6 +970,7 @@ export class EditorView {
   }
 
   private endMove() {
+    if (this.bending) return this.endBend({ translate: 'Move', rotate: 'Turn', scale: 'Scale' }[this.gizmo.mode])
     const { moving, document } = this
     if (!moving) return
     this.moving = null
@@ -904,54 +1001,121 @@ export class EditorView {
     return { nodes: item.nodes, isClosed: item.kind === 'cargo' || item.isLoop, isSea: item.kind === 'cargo', set: (nodes, name) => document.edit(name, () => document.change('logic', [{ ...item, nodes }])) }
   }
 
-  private grab() {
-    const { editor } = this
-    if (editor.route.isDrawing || editor.logic.isDrawing) return
+  /** The picked points of the route that is being changed. */
+  private picked(): Vec3[] {
+    const { size } = this.editor.nodes.value
+    const nodes = size ? this.route()?.nodes : null
+    return nodes ? [...this.editor.nodes.value].flatMap((i) => (nodes[i] ? [nodes[i]] : [])) : []
+  }
+
+  private pickNodes(which: Iterable<number>, mode: 'set' | 'add' | 'toggle' = 'set') {
     const route = this.route()
     if (!route) return
+    const count = countOf(route.nodes)
+    const found = [...which].map((i) => i % count)
+    const next = new Set(mode === 'set' ? [] : this.editor.nodes.value)
+    const isOut = mode === 'toggle' && found.every((x) => next.has(x))
+    for (const i of found) isOut ? next.delete(i) : next.add(i)
+    this.editor.nodes.value = next
+  }
+
+  /** The point of the route under the pointer, -1 if there is none. */
+  private nodeHere() {
+    const { route: drawn, logic } = this.editor
+    const route = drawn.isDrawing || logic.isDrawing ? null : this.route()
+    if (!route) return -1
     const here = this.pointerOnScreen
     let best = GRAB
     let index = -1
-    route.nodes.forEach((node, i) => {
-      const at = this.onScreen(node)
+    route.nodes.slice(0, countOf(route.nodes)).forEach((node, i) => {
+      const at = this.onScreen(lifted(node))
       const far = at ? Math.hypot(at.x - here.x, at.y - here.y) : Infinity
       if (far < best) {
         best = far
         index = i
       }
     })
-    if (index < 0) return
-    const node = route.nodes[index]
-    this.grabbed = { index, start: this.pickGround() ?? node, nodes: route.nodes, at: node, now: route.nodes }
+    return index
   }
 
+  private grab() {
+    const index = this.nodeHere()
+    if (index >= 0) this.grabbed = { index, start: this.pickGround() ?? this.route()!.nodes[index] }
+  }
+
+  /** Pulls the point under the pointer over the ground, with the others that are picked. */
   private dragNode(spot: Vec3) {
-    const { grabbed, editor } = this
-    if (!grabbed || !this.press?.isDrag) return
+    const { grabbed, press } = this
+    if (!grabbed || !press?.isDrag) return
+    if (!this.bending) {
+      if (!this.editor.nodes.value.has(grabbed.index)) this.pickNodes([grabbed.index], press.keys.shift || press.keys.ctrl ? 'add' : 'set')
+      this.startBend()
+    }
+    this.bend(new THREE.Matrix4().makeTranslation(spot[0] - grabbed.start[0], 0, spot[2] - grabbed.start[2]), true)
+  }
+
+  private startBend() {
     const route = this.route()
     if (!route) return
-    const by: Vec3 = [spot[0] - grabbed.start[0], 0, spot[2] - grabbed.start[2]]
-    const isPath = editor.tool.value === 'paths'
-    // Points that are far apart move one by one.
-    grabbed.now = isPath ? pull(grabbed.nodes, grabbed.index, by, editor.route.reach) : grabbed.nodes.map((x, i) => (i === grabbed.index ? [x[0] + by[0], route.isSea ? 0 : this.document!.heightAt(x[0] + by[0], x[2] + by[2]), x[2] + by[2]] : x))
+    this.handle.updateMatrix()
+    // Points of ship routes and patrols are far apart and move one by one.
+    const reach = this.editor.tool.value === 'paths' ? this.editor.route.reach : 0
+    this.bending = { nodes: route.nodes, weights: weightsOf(route.nodes, this.editor.nodes.value, reach), start: this.handle.matrix.clone(), now: route.nodes }
   }
 
-  private letGo() {
-    const { grabbed, editor } = this
-    this.grabbed = null
+  /** Moves the points by this from where they were. Flat keeps them as high over the ground as they are. */
+  private bend(step: THREE.Matrix4, isFlat: boolean) {
+    const { bending } = this
     const route = this.route()
-    if (!grabbed || !route) return
-    if (grabbed.now === grabbed.nodes) {
-      // Only a click: the other lines may have been meant.
-      return
+    if (!bending || !route) return
+    const heightAt = (x: number, z: number) => this.document!.heightAt(x, z)
+    const at = new THREE.Vector3()
+    bending.now = bending.nodes.map((node, i) => {
+      const weight = bending.weights[i]
+      if (!weight) return node
+      at.set(...node).applyMatrix4(step)
+      const [x, y, z] = [at.x, at.y, at.z].map((v, axis) => node[axis] + (v - node[axis]) * weight)
+      return [x, route.isSea ? 0 : isFlat ? heightAt(x, z) + node[1] - heightAt(node[0], node[2]) : y, z]
+    })
+    this.bends++
+  }
+
+  private endBend(verb: string) {
+    const { bending } = this
+    this.bending = null
+    if (bending && bending.now !== bending.nodes) this.route()?.set(bending.now, `${verb} ${this.editor.nodes.value.size === 1 ? 'point' : 'points'}`)
+    this.showSelection()
+  }
+
+  private removeNodes() {
+    const route = this.route()
+    const { value: picked } = this.editor.nodes
+    if (!route || !picked.size || this.bending) return
+    const nodes = without(route.nodes, picked, route.isClosed)
+    if (nodes) route.set(nodes, picked.size === 1 ? 'Delete point' : 'Delete points')
+  }
+
+  /** Puts a new point where the line is under the pointer. */
+  private addNode() {
+    const route = this.route()
+    if (!route) return
+    const here = this.pointerOnScreen
+    const { nodes } = route
+    const isOpenEnd = !route.isClosed || countOf(nodes) < nodes.length
+    let best = GRAB + 2
+    let found: { index: number; at: Vec3 } | null = null
+    for (let i = 1; i < nodes.length + (isOpenEnd ? 0 : 1); i++) {
+      const [from, to] = [nodes[i - 1], nodes[i % nodes.length]]
+      const [a, b] = [this.onScreen(lifted(from)), this.onScreen(lifted(to))]
+      if (!a || !b) continue
+      const { t, far } = alongLine(here, a, b)
+      if (far >= best) continue
+      best = far
+      found = { index: i, at: from.map((v, axis) => v + (to[axis] - v) * t) as Vec3 }
     }
-    let nodes = grabbed.now
-    if (editor.tool.value === 'paths') {
-      const path = this.document!.paths.get(editor.route.key!)!
-      if (nodes.some((x, i) => i && flatDistance(nodes[i - 1], x) > NODE_GAP * 2) && grabbed.nodes.length > 20) nodes = evenly(nodes, NODE_GAP)
-      if (routeKind(path) !== 'powerline') nodes = this.settled(nodes, path)
-    }
-    route.set(nodes, 'Move point')
+    if (!found) return
+    route.set([...nodes.slice(0, found.index), found.at, ...nodes.slice(found.index)], 'Add point')
+    this.pickNodes([found.index])
   }
 
   private settled(nodes: Vec3[], path: Parameters<typeof routeKind>[0]) {
@@ -1053,10 +1217,7 @@ export class EditorView {
       for (const node of nodes) {
         const at = this.onScreen(node)
         if (at && last) {
-          const dx = at.x - last.x
-          const dy = at.y - last.y
-          const t = Math.min(1, Math.max(0, ((here.x - last.x) * dx + (here.y - last.y) * dy) / (dx * dx + dy * dy || 1)))
-          const far = Math.hypot(here.x - last.x - dx * t, here.y - last.y - dy * t)
+          const { far } = alongLine(here, last, at)
           if (far < best) {
             best = far
             found = key
@@ -1100,12 +1261,13 @@ export class EditorView {
 
   /** Leaves out points that would cover each other on screen. */
   private apart(nodes: Vec3[]) {
+    const { value: picked } = this.editor.nodes
     let last: { x: number; y: number } | null = null
-    return nodes.flatMap((node) => {
+    return nodes.slice(0, countOf(nodes)).flatMap((node, i) => {
       const at = this.onScreen(node)
-      if (!at || (last && Math.hypot(at.x - last.x, at.y - last.y) < 26)) return []
+      if (!at || (!picked.has(i) && last && Math.hypot(at.x - last.x, at.y - last.y) < 26)) return []
       last = at
-      return [{ at: lifted(node), color: '#ffffff' }]
+      return [{ at: lifted(node), color: picked.has(i) ? PICKED : '#ffffff' }]
     })
   }
 
@@ -1118,7 +1280,7 @@ export class EditorView {
     const { route, logic } = this.editor
     const isDrawing = route.isDrawing || logic.isDrawing
     const ramp = this.rampStart
-    const state = this.grabbed ? `g${this.grabbed.now.length}|${spot}` : isDrawing ? `d${this.points.length}|${spot}` : ramp ? `r${spot}` : ''
+    const state = this.bending ? `g${this.bends}` : isDrawing ? `d${this.points.length}|${spot}` : ramp ? `r${spot}` : ''
     if (state === this.sketched) return
     const wasDrawing = this.sketched !== ''
     this.sketched = state
@@ -1128,8 +1290,8 @@ export class EditorView {
       return
     }
     if (ramp) return this.sketch.set(spot ? [{ points: [[ramp[0], this.document!.heightAt(...ramp) + 0.5, ramp[1]], lifted(spot)], color: PICKED, width: 3 }] : [])
-    if (this.grabbed) {
-      const { now } = this.grabbed
+    if (this.bending) {
+      const { now } = this.bending
       this.sketch.set([{ points: now.map(lifted), color: '#ffffff', width: 3, isClosed: this.editor.tool.value === 'logic' && this.route()?.isClosed }])
       return this.dots.set(this.apart(now))
     }
@@ -1215,7 +1377,15 @@ class GhostPlace {
 }
 
 const NONE: ReadonlySet<number> = new Set()
-const lifted = ([x, y, z]: Vec3): Vec3 => [x, y + 0.6, z]
+/** How far lines and points hang over the ground (m). */
+const LIFT = 0.6
+const lifted = ([x, y, z]: Vec3): Vec3 => [x, y + LIFT, z]
+/** How far along a line on screen the nearest place to a point is, and how many pixels away. */
+function alongLine(here: { x: number; y: number }, from: { x: number; y: number }, to: { x: number; y: number }) {
+  const [dx, dy] = [to.x - from.x, to.y - from.y]
+  const t = Math.min(1, Math.max(0, ((here.x - from.x) * dx + (here.y - from.y) * dy) / (dx * dx + dy * dy || 1)))
+  return { t, far: Math.hypot(here.x - from.x - dx * t, here.y - from.y - dy * t) }
+}
 const stop = (event: Event) => event.preventDefault()
 /** Whether an object can have its name on the map: monuments and the markers map makers place. */
 const isLabelled = (object: MapObject | null) => !!object && !/^(Decor|River \d+|Road \d+|Powerline \d+|Rail \d+|Dungeon|DungeonBase)$/.test(object.category)

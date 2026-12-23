@@ -1,21 +1,25 @@
 <script setup lang="ts">
-import { Brush, Cable, CircleCheck, FolderOpen, Footprints, Magnet, MousePointer2, Move3d, Package, Redo2, Rotate3d, Route, Save, Scale3d, Shovel, Undo2, X } from '@lucide/vue'
-import { type Component, computed, onBeforeUnmount, onMounted, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { Brush, Cable, CircleCheck, FolderOpen, Footprints, Magnet, MousePointer2, Move3d, Package, SlidersHorizontal, Redo2, Rotate3d, Route, Save, Scale3d, Shovel, Undo2, X } from '@lucide/vue'
+import { type Component, computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import '../layout-designer/fonts/fonts.css'
 import { Thumbnails } from '../asset-explorer/thumbnails'
 import { gridSquare } from '../control-panel/map3d/world/places'
 import FolderPicker from '../rust-files/FolderPicker.vue'
 import { useRustFiles } from '../rust-files/use-rust-files'
+import { saveSettings } from '../control-panel/map3d/settings'
 import { Editor, editorKey, type ToolId } from './editor'
 import { createFile, readFile, type WorldSource, writeFile } from './format/files'
 import type { MakingProgress } from './format/worker'
 import type { WorldFile } from './format/world-file'
 import type { WorldParts } from './generate/world'
 import { MapDocument, type MapPathItem } from './model/document'
-import { keepDraft, openDraft } from './model/draft'
+import { GRID_NAMES } from './model/grids'
+import { type Draft, keepDraft, openDraft } from './model/draft'
+import { loadSession, restoreSession, saveSession, sessionOf } from './model/session'
 import type { EditorView } from './render/view'
 import type { LandOptions } from './terrain/landscape'
 import Compass from './ui/Compass.vue'
+import GraphicsPanel from './ui/GraphicsPanel.vue'
 import HeadingStrip from './ui/HeadingStrip.vue'
 import DockWindow from './ui/DockWindow.vue'
 import LogicPanel from './ui/LogicPanel.vue'
@@ -78,6 +82,7 @@ const WINDOWS: { id: WindowId; name: string; key?: string }[] = [
   { id: 'tool', name: 'Tool settings' },
   { id: 'properties', name: 'Properties' },
   { id: 'map', name: 'Map settings', key: 'M' },
+  { id: 'graphics', name: 'Graphics' },
   { id: 'keys', name: 'Keys', key: '?' },
 ]
 const GIZMOS = [
@@ -147,9 +152,11 @@ watch(library, async (value) => {
   }
 }, { immediate: true })
 
+watch(editor.graphics, saveSettings)
+
 // ---------- Opening and saving ----------
 
-type SaveHandle = { name: string; getFile(): Promise<File>; createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void> }> }
+type SaveHandle = { name: string; getFile(): Promise<File>; createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void> }>; requestPermission?(options: { mode: 'readwrite' }): Promise<PermissionState> }
 const TYPES = [{ description: 'Rust map', accept: { 'application/octet-stream': ['.map'] } }]
 let handle: SaveHandle | null = null
 const isSaving = ref(false)
@@ -157,14 +164,26 @@ const savedNote = ref('')
 
 const mayLeave = () => !document.value?.isChanged.value || confirm('The open map has changes that aren’t in its file yet. Go on without them?')
 
-async function show(file: WorldFile, name: string, isNew: boolean) {
-  if (!(await draw())) return
+async function show(file: WorldFile, name: string, draft?: Draft) {
+  if (!(await draw())) return null
   const next = new MapDocument(file, name)
-  if (isNew) next.unsaved.lists = true
-  for (const x of ['height', 'water', 'splat', 'biome', 'topology', 'alpha'] as const) next.unsaved.grids.add(x)
+  if (draft?.id) {
+    next.id = draft.id
+    next.revision.value = draft.revision ?? 0
+  } else {
+    next.unsaved.lists = true
+    for (const x of GRID_NAMES) next.unsaved.grids.add(x)
+  }
+  if (draft && draft.isChanged !== false) next.markUnsaved()
+  next.listen({ onItems: note, onGrid: note })
+  watch(next.name, () => {
+    next.unsaved.lists = true
+    note()
+  })
   editor.setDocument(next)
   isStarting.value = false
   busy.value = null
+  return next
 }
 
 async function attempt(text: string, run: () => Promise<void>) {
@@ -206,7 +225,7 @@ function onMaking(progress: MakingProgress) {
 
 async function showNew(file: WorldFile) {
   handle = null
-  await show(file, 'New map', true)
+  await show(file, 'New map')
 }
 
 const open = (picked: File | null) => mayLeave() && attempt('Reading the map', async () => {
@@ -219,19 +238,44 @@ const open = (picked: File | null) => mayLeave() && attempt('Reading the map', a
   try {
     const file = await readFile(from, onMaking)
     handle = next
-    await show(file, from.name.replace(/\.map$/i, ''), false)
+    await show(file, from.name.replace(/\.map$/i, ''))
   } finally {
     making.value = null
   }
 })
 
-const resume = () => mayLeave() && attempt('Reading the map', async () => {
+/** Opens the map that was open last, the way it was left. */
+const resume = (isAsked = true) => mayLeave() && attempt('Reading the map', async () => {
+  const session = loadSession()
   const draft = await openDraft()
+  if (!draft && !isAsked) return
   if (!draft) throw new Error('The map kept in this browser can’t be read anymore.')
-  handle = null
-  await show(draft.file, draft.name, true)
-  document.value?.markUnsaved()
+  const map = await show(draft.file, draft.name, draft)
+  if (!map) return
+  handle = (draft.handle as SaveHandle | undefined) ?? null
+  if (session?.id !== map.id) return
+  restoreSession(editor, map, session)
+  // The view gets to know of the map first, and looks at all of it.
+  await nextTick()
+  if (view && session.camera) view.pose = session.camera
 })
+
+/** Until it's known whether there is a map to go on with. */
+const isReopening = ref(true)
+const TRIES = 'map-editor-tries'
+async function reopen() {
+  try {
+    // A map that takes the page down with it is only opened again when asked for.
+    const tries = Number(sessionStorage.getItem(TRIES) ?? 0)
+    sessionStorage.setItem(TRIES, String(tries + 1))
+    if (tries < 2) await resume(false)
+    if (document.value) setTimeout(() => sessionStorage.removeItem(TRIES), 5000)
+    else sessionStorage.removeItem(TRIES)
+  } catch {
+    // Without storage there is nothing to go on with.
+  }
+  isReopening.value = false
+}
 
 async function save(isNew = false) {
   const map = document.value
@@ -244,6 +288,8 @@ async function save(isNew = false) {
     const name = `${map.name.value.trim().replace(/[\\/:*?"<>|]+/g, '-') || 'map'}.map`
     // Asked first: the browser only allows it right after a click.
     if (canPick && (isNew || !handle)) handle = await (window as unknown as { showSaveFilePicker(options: object): Promise<SaveHandle> }).showSaveFilePicker({ suggestedName: name, types: TYPES })
+    // After a reload the browser asks once more.
+    if (handle?.requestPermission && (await handle.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('The browser needs your permission to write the file.')
     map.commit()
     const file = await writeFile(map.toFile())
     if (canPick && handle) {
@@ -256,6 +302,9 @@ async function save(isNew = false) {
       setTimeout(() => URL.revokeObjectURL(url), 60_000)
     }
     map.markSaved()
+    // The copy in the browser is to know of the file.
+    map.unsaved.lists = true
+    note()
     savedNote.value = `Saved, ${(file.size / 1048576).toFixed(1)} MB`
     setTimeout(() => (savedNote.value = ''), 5000)
   } catch (ex) {
@@ -264,19 +313,47 @@ async function save(isNew = false) {
   isSaving.value = false
 }
 
-/** Keeps the map in the browser now and then, so a closed tab loses little. */
+/** When the map changed first and last since it was kept in the browser (ms). */
+let changedFrom = 0
+let changedAt = 0
+function note() {
+  changedAt = performance.now()
+  changedFrom ||= changedAt
+}
+
+/** Keeps the map in the browser, so a reload or a closed tab loses nothing. */
 let isKeeping = false
 async function keep() {
   const map = document.value
-  if (!map || isKeeping || map.isOpen || (!map.unsaved.lists && !map.unsaved.grids.size) || !map.isChanged.value) return
+  if (!map || isKeeping || map.isOpen || !map.hasUnsaved) return
   isKeeping = true
-  await keepDraft(map).catch(() => {})
+  changedFrom = 0
+  const session = sessionOf(editor, map, view?.pose ?? null)
+  try {
+    await keepDraft(map, handle)
+    saveSession(session)
+  } catch {
+    // Most likely there is no room. Not again right away: it takes a while.
+    changedFrom = changedAt = performance.now() + 20_000
+  }
   isKeeping = false
 }
-const timer = setInterval(keep, 20_000)
+
+/** Another tab may have kept its own map since. That one is opened next then, and this has nothing to add. */
+const isKept = () => !!document.value && loadSession()?.id === document.value.id
+const keepSession = () => isKept() && saveSession(sessionOf(editor, document.value!, view?.pose ?? null))
+
+let ticks = 0
+const timer = setInterval(() => {
+  const now = performance.now()
+  // In a pause, as the large grids take a moment to copy.
+  if (now - changedAt > 1500 || (changedFrom && now - changedFrom > 20_000)) void keep()
+  if (++ticks % 5 === 0) keepSession()
+}, 1000)
 
 function onLeave(event: BeforeUnloadEvent) {
-  if (document.value?.isChanged.value) event.preventDefault()
+  const map = document.value
+  if (map?.isChanged.value && (map.hasUnsaved || isKeeping || !isKept())) event.preventDefault()
 }
 
 // ---------- Keys ----------
@@ -285,6 +362,12 @@ const isField = (target: EventTarget | null) => target instanceof HTMLElement &&
 
 /** The same letters as in Unity. The numbers do it too. */
 const HANDLE_KEYS: Record<string, 'move' | 'turn' | 'scale' | undefined> = { KeyW: 'move', KeyE: 'turn', KeyR: 'scale', Digit1: 'move', Digit2: 'turn', Digit3: 'scale' }
+
+/** For the objects that are selected, or the points of a road. */
+function setHandle(id: 'move' | 'turn' | 'scale') {
+  editor.gizmo.value = id
+  if (!editor.nodes.value.size) tool.value = 'select'
+}
 
 function onKey(event: KeyboardEvent) {
   const map = document.value
@@ -315,16 +398,21 @@ function onKey(event: KeyboardEvent) {
     else if (event.code === 'KeyD') editor.duplicate()
     else if (event.code === 'KeyG') event.shiftKey ? editor.ungroup() : editor.group()
     else if (event.code === 'KeyA' && tool.value === 'select') editor.select(map.objects.keys())
+    else if (event.code === 'KeyA' && (route.key !== null || logic.key !== null)) editor.pickAllNodes()
     else isDone = false
   } else if (event.altKey) isDone = false
   else if (event.key === 'Escape') {
     if (isDrawing) editor.cancelDrawing()
     else if (logic.from) logic.from = null
     else if (tool.value === 'place') (place.path = ''), (place.custom = null)
+    else if (editor.nodes.value.size) editor.nodes.value = new Set()
+    else if (tool.value === 'paths') route.key = null
+    else if (tool.value === 'logic') logic.key = null
     else editor.select([])
   } else if (event.key === 'Enter' && isDrawing) editor.finishDrawing()
   else if (event.key === 'Backspace' && isDrawing) view?.undoPoint()
   else if ((event.key === 'Delete' || event.key === 'Backspace') && tool.value === 'select') editor.remove()
+  else if ((event.key === 'Delete' || event.key === 'Backspace') && editor.nodes.value.size) editor.removeNodes()
   else if (event.key === 'End') editor.drop()
   else if (event.key === '[') brush.radius = Math.max(1, Math.round(brush.radius * 0.85))
   else if (event.key === ']') brush.radius = Math.min(400, Math.ceil(brush.radius * 1.15))
@@ -332,7 +420,7 @@ function onKey(event: KeyboardEvent) {
   else if (event.code === 'KeyG') walk(true)
   else if (event.code === 'KeyN') editor.snap.isOn = !editor.snap.isOn
   else if (event.code === 'KeyR' && tool.value === 'place') place.turn = (place.turn + (event.shiftKey ? 345 : 15)) % 360
-  else if (HANDLE_KEYS[event.code]) (editor.gizmo.value = HANDLE_KEYS[event.code]!), (tool.value = 'select')
+  else if (HANDLE_KEYS[event.code]) setHandle(HANDLE_KEYS[event.code]!)
   else if (event.key === '?') workspace.toggle('keys')
   else if (event.code === 'KeyM') workspace.toggle('map')
   else if (event.code === 'KeyO') workspace.toggle('prefabs')
@@ -368,13 +456,17 @@ function onDrop(event: DragEvent) {
 onMounted(() => {
   addEventListener('keydown', onKey, true)
   addEventListener('beforeunload', onLeave)
+  addEventListener('pagehide', keepSession)
+  void reopen()
   observer?.observe(layer.value!)
 })
 onBeforeUnmount(() => {
   isGone = true
   clearInterval(timer)
   observer?.disconnect()
+  keepSession()
   void keep()
+  removeEventListener('pagehide', keepSession)
   removeEventListener('keydown', onKey, true)
   removeEventListener('beforeunload', onLeave)
   thumbnails.value?.dispose()
@@ -410,6 +502,7 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
       { name: 'Map squares', isOn: editor.view.grid, starts: true, run: () => (editor.view.grid = !editor.view.grid) },
       { name: 'Height lines', isOn: editor.view.contours, run: () => (editor.view.contours = !editor.view.contours) },
       { name: 'Monument names', isOn: editor.view.labels, run: () => (editor.view.labels = !editor.view.labels) },
+      { name: 'Graphics settings', starts: true, run: () => workspace.open('graphics') },
     ] },
     { name: 'Windows', items: [
       ...WINDOWS.map((x) => ({ name: x.name, key: x.key, isOn: workspace.get(x.id).isOpen, run: () => workspace.toggle(x.id) })),
@@ -434,8 +527,12 @@ const hints = computed<[string, string][]>(() => {
   }
   if (tool.value === 'sculpt') return sculpt.mode === 'ramp' ? [['Drag', 'from one end of the slope to the other'], look] : [['Drag', 'to shape'], ['Ctrl', 'the other way'], ['Shift', 'smooth'], ['[ ]', 'size'], look]
   if (tool.value === 'paint') return [['Drag', 'to paint'], ...(paint.layer === 'splat' || paint.layer === 'biome' ? [] : [['Ctrl', 'take away'] as [string, string]]), ['Alt click', 'pick up'], ['[ ]', 'size'], look]
-  if (tool.value === 'paths') return route.key === null ? [['Click', 'a road to change it'], look] : [['Drag', 'its points'], ['Esc', 'done'], look]
+  const points: [string, string][] = editor.nodes.value.size
+    ? [['Drag', 'the arrows or a point'], ['Ctrl click', 'one more'], ...(editor.nodes.value.size > 1 ? [['W E R', 'move, turn, scale'] as [string, string]] : []), ['Del', 'delete'], ['Esc', 'let go'], look]
+    : [['Click', 'a point'], ['Drag', 'a box around several'], ['Double click', 'the line for a new point'], ['Esc', 'done'], look]
+  if (tool.value === 'paths') return route.key === null ? [['Click', 'a road to change it'], look] : points
   if (tool.value === 'logic' && logic.tab === 'wires') return logic.from ? [['Click', 'what the wire goes to'], ['Esc', 'cancel']] : [['Click', 'a thing with sockets'], look]
+  if (tool.value === 'logic' && logic.key !== null) return points
   if (tool.value === 'logic') return [look, ['Middle button', 'move the view'], ['Wheel', 'zoom']]
   if (editor.selected.value.length) return [['W E R', 'move, turn, scale'], ['Alt drag', 'go around it'], ['F', 'look at it'], ['Ctrl D', 'duplicate'], ['Del', 'delete'], look]
   return [['Click', 'to select'], ['Drag', 'a box around several'], look, ['Middle button', 'move the view'], ['Wheel', 'zoom']]
@@ -461,9 +558,10 @@ const KEYS: [string, string][] = [
         <button v-for="x in TOOLS" :key="x.id" type="button" :aria-pressed="tool === x.id" :title="`${x.about} (${x.key})`" @click="tool = x.id"><component :is="x.icon" :size="14" /> {{ x.name }}</button>
       </nav>
       <div class="handles" role="group" aria-label="What the handles do">
-        <button v-for="x in GIZMOS" :key="x.id" type="button" :title="`${x.name} what is selected (${x.key})`" :aria-pressed="tool === 'select' && gizmo === x.id" @click="(gizmo = x.id), (tool = 'select')"><component :is="x.icon" :size="14" /> <span>{{ x.name }}</span></button>
+        <button v-for="x in GIZMOS" :key="x.id" type="button" :title="`${x.name} what is selected (${x.key})`" :aria-pressed="(tool === 'select' || editor.nodes.value.size > 0) && gizmo === x.id" @click="setHandle(x.id)"><component :is="x.icon" :size="14" /> <span>{{ x.name }}</span></button>
         <button type="button" title="Move and turn in even steps (N)" :aria-pressed="snap.isOn" @click="snap.isOn = !snap.isOn"><Magnet :size="14" /> <span>Snap</span> <small v-if="snap.isOn">{{ snap.move }} m, {{ snap.turn }}°</small></button>
         <button type="button" class="walk" title="Walk around the map on foot (G)" :aria-pressed="isWalking" @click="walk(!isWalking)"><Footprints :size="14" /> <span>Walk</span></button>
+        <button type="button" title="Shadows, grass, detail and other graphics settings" :aria-pressed="workspace.get('graphics').isOpen" @click="workspace.toggle('graphics')"><SlidersHorizontal :size="14" /> <span>Graphics</span></button>
       </div>
     </header>
 
@@ -481,6 +579,7 @@ const KEYS: [string, string][] = [
         <DockWindow id="map" title="Map settings" :workspace="workspace"><MapPanel /></DockWindow>
         <DockWindow id="tool" :title="current.name" :workspace="workspace"><KeepAlive><component :is="current.panel" @fit="fit" /></KeepAlive></DockWindow>
         <DockWindow id="properties" title="Properties" :workspace="workspace"><PropertiesPanel :thumbnails="thumbnails" /></DockWindow>
+        <DockWindow id="graphics" title="Graphics" :workspace="workspace"><GraphicsPanel /></DockWindow>
         <DockWindow id="keys" title="Keys" :workspace="workspace">
           <div class="panel-body"><dl class="keys"><div v-for="[key, what] in KEYS" :key="key"><dt>{{ key }}</dt><dd>{{ what }}</dd></div></dl></div>
         </DockWindow>
@@ -507,7 +606,8 @@ const KEYS: [string, string][] = [
       <span>{{ document.size.toLocaleString('en-US') }} m</span>
     </footer>
 
-    <StartScreen v-if="isStarting" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :can-go-back="!!document" @create="create" @stop="stop?.abort()" @open="open" @draft="resume" @back="isStarting = false" />
+    <p v-if="isStarting && isReopening" class="reopening" role="status">{{ busy ? 'Opening your map' : '' }}</p>
+    <StartScreen v-else-if="isStarting" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :can-go-back="!!document" @create="create" @stop="stop?.abort()" @open="open" @draft="resume()" @back="isStarting = false" />
   </div>
 </template>
 

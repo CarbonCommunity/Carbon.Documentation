@@ -180,7 +180,7 @@ const when = (time: number) => new Date(time).toLocaleString('en-GB', { day: 'nu
           <button type="button" class="button small" @click="canPick ? emit('open', null) : input?.click()"><FileUp :size="15" /> Choose a file</button>
           <input ref="input" type="file" accept=".map" hidden @change="take" />
         </section>
-        <section v-if="draft">
+        <section v-if="draft && !canGoBack">
           <h2>Go on where you stopped</h2>
           <p><strong>{{ draft.name }}</strong>, {{ draft.size.toLocaleString('en-US') }} m, {{ draft.objects.toLocaleString('en-US') }} objects. Kept in this browser on {{ when(draft.time) }}.</p>
           <div class="row">

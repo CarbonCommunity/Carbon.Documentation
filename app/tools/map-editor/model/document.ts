@@ -60,6 +60,8 @@ export class MapDocument {
   /** Goes up with every change to a list, for what is worked out from them. */
   readonly revision = ref(0)
   readonly name = ref('')
+  /** Tells maps apart that are open in several tabs. */
+  id: string = crypto.randomUUID()
   private readonly rest: FileMap[]
   private readonly listeners = new Set<Listener>()
   private readonly past = shallowRef<Step[]>([])
@@ -276,6 +278,11 @@ export class MapDocument {
   /** For what is kept in the browser and in no file. No step is ever this one, so it stays changed until it gets saved. */
   markUnsaved() {
     this.savedAt.value = NOWHERE
+  }
+
+  /** Whether anything isn't in the browser's copy yet. */
+  get hasUnsaved() {
+    return this.unsaved.lists || this.unsaved.grids.size > 0
   }
 
   markSaved() {
