@@ -137,8 +137,8 @@ function look(key: number) {
     <template v-if="logic.tab === 'bradley'">
       <section v-if="bradley">
         <label class="named">Name <input class="field" :value="bradley.name" maxlength="40" @change="edit('Rename patrol', { name: ($event.target as HTMLInputElement).value.trim() || bradley.name })" /></label>
-        <label class="check"><input type="checkbox" :checked="bradley.isLoop" @change="edit('Change patrol', { isLoop: ($event.target as HTMLInputElement).checked })" /> The last point leads back to the first</label>
-        <RangeField :model-value="bradley.respawnMinutes" label="A new one after" :min="0" :max="240" unit="min" @update:model-value="(x) => edit('Change patrol', { respawnMinutes: x }, 'respawn')" />
+        <label class="check"><input type="checkbox" :checked="bradley.isLoop" @change="edit('Change patrol', { isLoop: ($event.target as HTMLInputElement).checked })" /> Closed loop</label>
+        <RangeField :model-value="bradley.respawnMinutes" label="New one after" :min="0" :max="240" unit="min" @update:model-value="(x) => edit('Change patrol', { respawnMinutes: x }, 'respawn')" />
         <p class="note">{{ bradley.respawnMinutes ? 'Counted from when it was destroyed.' : 'At 0 it follows the server’s own setting, bradley.respawndelayminutes.' }}</p>
         <button type="button" class="button small danger" @click="remove('Delete patrol', bradley.key)"><Trash2 :size="15" /> Delete</button>
       </section>

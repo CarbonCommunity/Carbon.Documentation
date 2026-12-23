@@ -87,101 +87,96 @@ async function leave(isKept: boolean) {
 </script>
 
 <template>
-  <div v-if="isTyping" class="scrub typing">
+  <div class="range">
     <span>{{ label }}</span>
-    <input ref="input" type="text" inputmode="decimal" :aria-label="label" :value="shown" @blur="finish(true)" @keydown.enter.prevent.stop="leave(true)" @keydown.esc.prevent.stop="leave(false)" />
-    <i v-if="unit">{{ unit }}</i>
-  </div>
-  <div
-    v-else
-    ref="bar"
-    class="scrub"
-    :class="{ dragging: isDragging }"
-    :style="fill"
-    role="slider"
-    tabindex="0"
-    :aria-label="label"
-    :aria-valuemin="min * scale"
-    :aria-valuemax="max * scale"
-    :aria-valuenow="Number(shown)"
-    :aria-valuetext="`${shown} ${unit}`"
-    title="Drag to change, with Shift for small steps. Click to type."
-    @pointerdown="down"
-    @pointermove="move"
-    @pointerup="up"
-    @pointercancel="stop"
-    @keydown="press"
-  >
-    <span>{{ label }}</span>
-    <b>{{ shown }}</b>
-    <i v-if="unit">{{ unit }}</i>
+    <div v-if="isTyping" class="scrub typing"><input ref="input" type="text" inputmode="decimal" :aria-label="label" :value="shown" @blur="finish(true)" @keydown.enter.prevent.stop="leave(true)" @keydown.esc.prevent.stop="leave(false)" /><i v-if="unit">{{ unit }}</i></div>
+    <div
+      v-else
+      ref="bar"
+      class="scrub"
+      :class="{ dragging: isDragging }"
+      :style="fill"
+      role="slider"
+      tabindex="0"
+      :aria-label="label"
+      :aria-valuemin="min * scale"
+      :aria-valuemax="max * scale"
+      :aria-valuenow="Number(shown)"
+      :aria-valuetext="`${shown} ${unit}`"
+      title="Drag to change, with Shift for small steps. Click to type."
+      @pointerdown="down"
+      @pointermove="move"
+      @pointerup="up"
+      @pointercancel="stop"
+      @keydown="press"
+    >
+      <b>{{ shown }}</b><i v-if="unit">{{ unit }}</i>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.range {
+  display: grid;
+  grid-template-columns: var(--columns, 42% minmax(0, 1fr));
+  align-items: center;
+  color: var(--muted);
+}
+
+.range > span {
+  overflow: hidden;
+  padding-right: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .scrub {
   position: relative;
   display: flex;
-  align-items: baseline;
-  height: calc(var(--control, 24px) + 5px);
-  padding-top: 1px;
-  color: var(--muted);
+  align-items: center;
+  height: var(--control, 21px);
+  padding: 0 7px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--well);
   cursor: ew-resize;
   touch-action: pan-y;
   user-select: none;
 }
 
-/* The line, brighter up to where the number is. */
-.scrub:not(.typing)::before {
-  position: absolute;
-  right: 0;
-  bottom: 5px;
-  left: 0;
-  height: 2px;
-  background: linear-gradient(90deg, transparent calc(var(--from) * 100%), var(--text) calc(var(--from) * 100%), var(--text) calc(var(--to) * 100%), transparent calc(var(--to) * 100%)) var(--line-strong);
-  content: '';
-}
-
+/* Where the number is between the two ends, along the bottom. */
 .scrub:not(.typing)::after {
   position: absolute;
-  bottom: 1px;
-  left: calc(var(--at) * (100% - 4px));
-  width: 4px;
-  height: 10px;
-  border-radius: 1px;
-  background: var(--text);
-  box-shadow: 0 0 0 2px var(--behind, var(--surface));
+  bottom: 0;
+  left: calc(var(--from) * 100%);
+  width: max(2px, calc((var(--to) - var(--from)) * 100%));
+  height: 2px;
+  background: var(--ember);
+  opacity: 0.75;
   content: '';
+  transition: height 0.1s, opacity 0.1s;
 }
 
 .scrub:hover,
 .scrub.dragging {
-  color: var(--text);
+  background: var(--well-hover);
 }
 
+.scrub:hover::after,
 .scrub.dragging::after {
-  background: var(--ember);
+  height: 4px;
+  opacity: 1;
 }
 
-.scrub:focus-visible {
-  outline: none;
-}
-
-.scrub:focus-visible::after {
+.scrub:focus-visible,
+.typing {
   outline: 1px solid var(--ember);
-  outline-offset: 2px;
-}
-
-span {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  outline-offset: -1px;
 }
 
 b {
   color: var(--text);
-  font-weight: 560;
+  font-weight: 520;
   font-variant-numeric: tabular-nums;
 }
 
@@ -196,14 +191,12 @@ i {
 }
 
 input {
-  width: 72px;
-  padding: 0 0 1px;
+  width: 100%;
+  padding: 0;
   border: 0;
-  border-bottom: 1px solid var(--ember);
   outline: none;
   background: none;
   color: var(--text);
-  text-align: right;
   font-variant-numeric: tabular-nums;
 }
 </style>

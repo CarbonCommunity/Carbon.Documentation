@@ -36,11 +36,12 @@ watch(() => props.paths, () => root.value && (root.value.scrollTop = scroll.valu
 </template>
 
 <style scoped>
-.panel-body > .prefab-grid {
+.prefab-grid {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
 }
 
 .cards {

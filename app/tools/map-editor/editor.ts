@@ -111,7 +111,7 @@ export class Editor {
     if (!selected.length) return
     const middle = middleOf(selected)
     const far = Math.max(...selected.map((x) => Math.hypot(x.position[0] - middle[0], x.position[2] - middle[2])))
-    this.focus(middle, Math.max(25, far * 2.5))
+    this.focus(middle, Math.max(selected.some((x) => x.category === 'Monument') ? 160 : 14, far * 2.5))
   }
 
   // ---------- Objects ----------

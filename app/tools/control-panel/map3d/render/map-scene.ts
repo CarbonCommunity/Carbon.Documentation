@@ -131,7 +131,9 @@ export class MapScene {
   terrainOverlay: TerrainOverlay | null = null
 
   private readonly timer = new THREE.Timer()
-  private readonly keys = new Set<string>()
+  readonly keys = new Set<string>()
+  /** Moves the camera instead of the keys here, and then the camera doesn't have to look at the ground. */
+  pilot: ((dt: number) => void) | null = null
   private readonly resizeObserver: ResizeObserver
   private readonly cameraUnity = new THREE.Vector3()
   private readonly viewProjection = new THREE.Matrix4()
@@ -491,7 +493,30 @@ export class MapScene {
       this.raycaster.setFromCamera(ndc, this.camera)
       this.zoomPoint.copy(this.raycaster.ray.origin).addScaledVector(this.raycaster.ray.direction, this.camera.position.distanceTo(this.controls.target))
     }
+    this.zoomBy(amount)
+  }
+
+  /** Zooms towards a place. The amount is a log scale: negative comes closer. */
+  zoomAbout(point: THREE.Vector3, amount: number) {
+    this.flight = null
+    this.zoomPoint.copy(point)
+    this.zoomBy(amount)
+  }
+
+  private zoomBy(amount: number) {
+    if (this.pilot) {
+      // What it looks at can be anywhere on the line of sight, and would stop the zoom too soon.
+      const { target } = this.controls
+      const far = Math.min(8000, Math.max(4, this.camera.position.distanceTo(this.zoomPoint)))
+      target.sub(this.camera.position).setLength(far).add(this.camera.position)
+    }
     this.zoomPending += amount
+  }
+
+  /** Stops the camera where it is. */
+  halt() {
+    this.flight = null
+    this.zoomPending = 0
   }
 
   /** The terrain (or sea) point under a screen position, three.js space; null for sky. */
@@ -839,6 +864,21 @@ export class MapScene {
     this.field = null
   }
 
+  /** Turns the camera around what it looks at, until it's on this side of it. */
+  swing(side: THREE.Vector3) {
+    this.setWalking(false)
+    const fromOffset = this.camera.position.clone().sub(this.controls.target)
+    this.zoomPending = 0
+    this.flight = {
+      t: 0,
+      duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.001 : 0.5,
+      fromTarget: this.controls.target.clone(),
+      toTarget: this.controls.target.clone(),
+      fromOffset,
+      toOffset: side.clone().normalize().multiplyScalar(fromOffset.length()),
+    }
+  }
+
   /** Flies the camera to look at a world (Unity) position. */
   focus(position: [number, number, number], distance = 180) {
     this.setWalking(false)
@@ -898,13 +938,14 @@ export class MapScene {
     if (!field) return
     const target = this.controls.target
     const targetGround = Math.max(field.heightAt(target.x, -target.z), field.oceanLevel)
-    if (!this.flight) {
+    if (!this.flight && !this.pilot) {
       const lift = (targetGround - target.y) * 0.15
       target.y += lift
       this.camera.position.y += lift
     }
     const cameraGround = Math.max(field.heightAt(this.camera.position.x, -this.camera.position.z), field.oceanLevel) + 1.6
     if (this.camera.position.y < cameraGround) {
+      if (this.pilot && !this.flight) target.y += cameraGround - this.camera.position.y
       this.camera.position.y = cameraGround
     }
   }
@@ -926,7 +967,8 @@ export class MapScene {
     if (this.walking) {
       this.walk(dt)
     } else {
-      this.moveWithKeys(dt)
+      if (this.pilot) this.pilot(dt)
+      else this.moveWithKeys(dt)
       this.applyZoom(dt)
       this.applyFlight(dt)
       this.controls.update(dt)

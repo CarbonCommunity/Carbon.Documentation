@@ -34,7 +34,7 @@ const typed = (event: Event, least = 1) => Math.max(least, Math.round(Number((ev
       <RangeField :model-value="open.min" label="Items at least" :min="0" :max="12" @update:model-value="(x) => change('Change loot', { min: x, max: Math.max(x, open!.max) }, 'min')" />
       <RangeField :model-value="open.max" label="Items at most" :min="1" :max="12" @update:model-value="(x) => change('Change loot', { max: x, min: Math.min(x, open!.min) }, 'max')" />
       <RangeField :model-value="open.refreshMinutes" label="New loot after" :min="1" :max="180" unit="min" @update:model-value="(x) => change('Change loot', { refreshMinutes: x }, 'refresh')" />
-      <label class="check"><input type="checkbox" :checked="open.stays" @change="change('Change loot', { stays: ($event.target as HTMLInputElement).checked })" /> Crates stay when they’re empty</label>
+      <label class="check"><input type="checkbox" :checked="open.stays" @change="change('Change loot', { stays: ($event.target as HTMLInputElement).checked })" /> Stays when empty</label>
     </section>
     <section v-if="open">
       <h3>What can be in it</h3>

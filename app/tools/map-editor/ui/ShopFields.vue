@@ -31,7 +31,7 @@ const typed = (event: Event) => Math.max(1, Math.round(Number((event.target as H
     <section v-if="open">
       <label class="named">Name <input class="field" :value="open.name" maxlength="40" @change="rename(($event.target as HTMLInputElement).value)" /></label>
       <p class="note">{{ wearers.length ? `${wearers.length} on the map ${wearers.length === 1 ? 'has' : 'have'} it.` : 'Select vending machines and pick it under Properties.' }} <button v-if="wearers.length" type="button" class="link" @click="show">Select them</button></p>
-      <label class="check"><input type="checkbox" :checked="open.fixedPrices" @change="change('Change shop', { fixedPrices: ($event.target as HTMLInputElement).checked })" /> Prices stay the same, however much is sold</label>
+      <label class="check"><input type="checkbox" :checked="open.fixedPrices" @change="change('Change shop', { fixedPrices: ($event.target as HTMLInputElement).checked })" /> Fixed prices</label>
     </section>
     <section v-if="open">
       <h3>For sale</h3>

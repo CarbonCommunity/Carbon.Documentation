@@ -50,17 +50,17 @@ const look = (path: MapPathItem) => {
 
     <section>
       <h3>Fit the land to it</h3>
-      <label class="check"><input v-model="route.shape" type="checkbox" /> Even out the ground</label>
-      <label class="check"><input v-model="route.ground" type="checkbox" /> Paint the ground</label>
-      <label class="check"><input v-model="route.topology" type="checkbox" /> Set the topology</label>
+      <label class="check"><input v-model="route.shape" type="checkbox" /> Even it out</label>
+      <label class="check"><input v-model="route.ground" type="checkbox" /> Paint it</label>
+      <label class="check"><input v-model="route.topology" type="checkbox" /> Set topology</label>
     </section>
 
     <section v-if="chosen">
       <h3>{{ chosen.path.name }}</h3>
       <p class="note">{{ routeLabel(chosen.kind) }}, {{ Math.round(chosen.length).toLocaleString('en-US') }} m. Drag its points to move it.</p>
-      <RangeField v-model="route.reach" label="Points that follow" :min="0" :max="300" :step="5" unit="m" />
+      <RangeField v-model="route.reach" label="Pull along" :min="0" :max="300" :step="5" unit="m" />
       <RangeField :model-value="chosen.path.width" label="Width" :min="1" :max="60" :step="0.5" unit="m" @update:model-value="(x) => set({ width: x }, 'path-width')" />
-      <RangeField :model-value="chosen.path.outerFade" label="Blend into the land over" :min="0" :max="100" :step="1" unit="m" @update:model-value="(x) => set({ outerFade: x }, 'path-fade')" />
+      <RangeField :model-value="chosen.path.outerFade" label="Blend over" :min="0" :max="100" :step="1" unit="m" @update:model-value="(x) => set({ outerFade: x }, 'path-fade')" />
       <div class="row">
         <button type="button" class="button small" :disabled="!route.shape && !route.ground && !route.topology" @click="emit('fit', chosen.path)"><Hammer :size="15" /> Fit the land</button>
         <button type="button" class="button small danger" @click="remove"><Trash2 :size="15" /> Delete</button>

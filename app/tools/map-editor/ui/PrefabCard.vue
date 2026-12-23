@@ -21,7 +21,7 @@ onBeforeUnmount(() => cancel())
 </script>
 
 <template>
-  <button type="button" class="card" :aria-pressed="isChosen" :title="path">
+  <button type="button" class="card" :aria-pressed="isChosen" :title="`${path}\nDrag it onto the map`">
     <img v-if="url" :src="url" alt="" /><span v-else class="none"><Box :size="20" /></span>
     <span class="name">{{ readableName(path) }}</span>
   </button>
@@ -33,8 +33,10 @@ onBeforeUnmount(() => cancel())
   grid-template-rows: 62px 1fr;
   overflow: hidden;
   border: 1px solid transparent;
-  border-radius: 3px;
+  border-radius: 2px;
   background: var(--well);
+  cursor: grab;
+  transition: background 0.08s;
   text-align: left;
   user-select: none;
 }
@@ -44,12 +46,20 @@ img {
 }
 
 .card:hover {
-  border-color: var(--line-strong);
+  background: var(--raised);
+}
+
+.card img {
+  transition: transform 0.16s var(--ease);
+}
+
+.card:hover img {
+  transform: scale(1.09);
 }
 
 .card[aria-pressed='true'] {
   border-color: var(--ember);
-  background: var(--ember-tint);
+  background: var(--picked);
 }
 
 img,

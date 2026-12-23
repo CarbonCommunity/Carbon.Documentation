@@ -19,10 +19,10 @@ watch(() => place.maxScale, (value) => (place.minScale = Math.min(place.minScale
       <button type="button" :aria-pressed="!place.isScatter" @click="place.isScatter = false">One per click</button>
       <button type="button" :aria-pressed="place.isScatter" @click="place.isScatter = true">Scatter</button>
     </div>
-    <label class="check"><input v-model="place.randomTurn" type="checkbox" /> Turn it at random</label>
-    <label class="check"><input v-model="place.leans" type="checkbox" /> Lean with the slope</label>
+    <label class="check"><input v-model="place.randomTurn" type="checkbox" /> Turn at random</label>
+    <label class="check"><input v-model="place.leans" type="checkbox" /> Lean with slope</label>
     <RangeField v-model="place.turn" label="Turn (R)" :min="0" :max="360" :step="5" unit="°" />
-    <RangeField v-model="place.offset" label="Above the ground" :min="-10" :max="10" :step="0.1" unit="m" />
+    <RangeField v-model="place.offset" label="Above ground" :min="-10" :max="10" :step="0.1" unit="m" />
     <RangeField v-model="place.minScale" label="Smallest" :min="0.1" :max="5" :step="0.05" unit="×" />
     <RangeField v-model="place.maxScale" label="Largest" :min="0.1" :max="5" :step="0.05" unit="×" />
     <template v-if="place.isScatter">
@@ -30,6 +30,5 @@ watch(() => place.maxScale, (value) => (place.minScale = Math.min(place.minScale
       <RangeField v-model="place.density" label="How many" :min="0.01" :max="1" :step="0.01" :scale="100" unit="%" />
       <BrushFields is-hard />
     </template>
-    <p v-else class="note">Click on the map. Esc stops.</p>
   </div>
 </template>

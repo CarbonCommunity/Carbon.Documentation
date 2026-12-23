@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Eraser, PaintBucket } from '@lucide/vue'
+import { PaintBucket } from '@lucide/vue'
 import { computed, inject, reactive } from 'vue'
 import { editorKey } from '../editor'
 import { BIOMES, GROUNDS, TOPOLOGIES } from '../model/layers'
@@ -65,7 +65,7 @@ function runRules() {
     </template>
     <RangeField v-else-if="paint.layer === 'water'" v-model="paint.waterLevel" label="Water height" :min="-10" :max="300" :step="0.1" unit="m" />
 
-    <label v-if="paint.layer !== 'biome'" class="check"><input v-model="paint.isErasing" type="checkbox" /> <Eraser :size="15" /> Take away <span class="key">Ctrl</span></label>
+    <label v-if="paint.layer !== 'biome'" class="check"><input v-model="paint.isErasing" type="checkbox" /> Take away (Ctrl)</label>
     <BrushFields :is-hard="!['splat', 'biome'].includes(paint.layer)" />
     <RangeField v-if="['splat', 'biome', 'topology'].includes(paint.layer)" v-model="paint.opacity" label="Show the layer" :min="0" :max="1" :step="0.05" :scale="100" unit="%" />
     <p class="note">Alt and click picks up what is under the pointer.</p>
@@ -80,8 +80,8 @@ function runRules() {
       <h3>Paint by rules</h3>
       <p class="note">Works out the whole map from its heights, slopes, coasts and biomes. Roads, monuments and rivers keep what they have.</p>
       <label class="check"><input v-model="auto.ground" type="checkbox" /> Ground</label>
-      <label class="check"><input v-model="auto.topology" type="checkbox" /> Beaches, forests, cliffs and the like</label>
-      <label class="check"><input v-model="auto.tiers" type="checkbox" /> Tiers from south to north</label>
+      <label class="check" title="Beaches, forests, cliffs and the like"><input v-model="auto.topology" type="checkbox" /> Topology</label>
+      <label class="check" title="From easy in the south to hard in the north"><input v-model="auto.tiers" type="checkbox" /> Tiers</label>
       <button type="button" class="button small" :disabled="!auto.ground && !auto.topology && !auto.tiers" @click="runRules">Paint the map</button>
     </section>
   </div>

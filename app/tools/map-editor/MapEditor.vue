@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Boxes, Brush, Cable, FilePlus2, FolderOpen, Keyboard, LayoutGrid, Magnet, Map as MapIcon, MousePointer2, Move3d, Package, PanelsTopLeft, Redo2, Rotate3d, Route, Save, Scale3d, Shovel, SlidersHorizontal, Undo2, X } from '@lucide/vue'
+import { Brush, Cable, CircleCheck, FolderOpen, Magnet, MousePointer2, Move3d, Package, Redo2, Rotate3d, Route, Save, Scale3d, Shovel, Undo2, X } from '@lucide/vue'
 import { type Component, computed, onBeforeUnmount, onMounted, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { Thumbnails } from '../asset-explorer/thumbnails'
 import { gridSquare } from '../control-panel/map3d/world/places'
@@ -14,9 +14,11 @@ import { MapDocument, type MapPathItem } from './model/document'
 import { keepDraft, openDraft } from './model/draft'
 import type { EditorView } from './render/view'
 import type { LandOptions } from './terrain/landscape'
+import Compass from './ui/Compass.vue'
 import DockWindow from './ui/DockWindow.vue'
 import LogicPanel from './ui/LogicPanel.vue'
 import MapPanel from './ui/MapPanel.vue'
+import MenuBar, { type MenuItem } from './ui/MenuBar.vue'
 import ObjectsPanel from './ui/ObjectsPanel.vue'
 import PaintPanel from './ui/PaintPanel.vue'
 import PathsPanel from './ui/PathsPanel.vue'
@@ -36,6 +38,7 @@ const { client, library, step } = files
 
 const root = useTemplateRef('root')
 const canvas = useTemplateRef('canvas')
+const compass = useTemplateRef('compass')
 const thumbnails = shallowRef<Thumbnails | null>(null)
 const isStarting = ref(true)
 const busy = ref<{ text: string; part: number } | null>(null)
@@ -43,16 +46,17 @@ const problem = ref('')
 const loading = ref({ text: '', part: 0 })
 const graphics = ref<'fine' | 'missing' | 'lost'>('fine')
 const showsFiles = ref(false)
+/** Not deep: it's a whole 3D scene. */
 let view: EditorView | null = null
 let isGone = false
 
-const TOOLS: { id: ToolId; name: string; key: string; icon: Component; panel: Component }[] = [
-  { id: 'select', name: 'Select', key: 'V', icon: MousePointer2, panel: SelectPanel },
-  { id: 'place', name: 'Place', key: 'P', icon: Package, panel: PlacePanel },
-  { id: 'sculpt', name: 'Shape', key: 'T', icon: Shovel, panel: SculptPanel },
-  { id: 'paint', name: 'Paint', key: 'B', icon: Brush, panel: PaintPanel },
-  { id: 'paths', name: 'Roads', key: 'L', icon: Route, panel: PathsPanel },
-  { id: 'logic', name: 'Logic', key: 'I', icon: Cable, panel: LogicPanel },
+const TOOLS: { id: ToolId; name: string; key: string; about: string; icon: Component; panel: Component }[] = [
+  { id: 'select', name: 'Select', key: 'V', about: 'Select, move, turn and scale things', icon: MousePointer2, panel: SelectPanel },
+  { id: 'place', name: 'Place', key: 'P', about: 'Put prefabs on the map', icon: Package, panel: PlacePanel },
+  { id: 'sculpt', name: 'Shape', key: 'T', about: 'Raise, lower and smooth the land', icon: Shovel, panel: SculptPanel },
+  { id: 'paint', name: 'Paint', key: 'B', about: 'Paint ground, biomes, topology and water', icon: Brush, panel: PaintPanel },
+  { id: 'paths', name: 'Roads', key: 'L', about: 'Draw roads, rivers and train tracks', icon: Route, panel: PathsPanel },
+  { id: 'logic', name: 'Logic', key: 'I', about: 'Ship and Bradley routes, wires, loot, shops and rules', icon: Cable, panel: LogicPanel },
 ]
 const current = computed(() => TOOLS.find((x) => x.id === tool.value)!)
 
@@ -61,18 +65,18 @@ const current = computed(() => TOOLS.find((x) => x.id === tool.value)!)
 const workspace = new Workspace()
 const { center, splits, target } = workspace
 const layer = useTemplateRef('layer')
-const PANELS: { id: WindowId; name: string; icon: Component; key?: string }[] = [
-  { id: 'tool', name: 'Tool settings', icon: SlidersHorizontal },
-  { id: 'properties', name: 'Properties', icon: PanelsTopLeft },
-  { id: 'prefabs', name: 'Prefabs', icon: LayoutGrid, key: 'O' },
-  { id: 'objects', name: 'Objects on the map', icon: Boxes },
-  { id: 'map', name: 'Map', icon: MapIcon, key: 'M' },
-  { id: 'keys', name: 'Keys', icon: Keyboard, key: '?' },
+const WINDOWS: { id: WindowId; name: string; key?: string }[] = [
+  { id: 'objects', name: 'On this map' },
+  { id: 'prefabs', name: 'Prefabs', key: 'O' },
+  { id: 'tool', name: 'Tool settings' },
+  { id: 'properties', name: 'Properties' },
+  { id: 'map', name: 'Map settings', key: 'M' },
+  { id: 'keys', name: 'Keys', key: '?' },
 ]
 const GIZMOS = [
-  { id: 'move', name: 'Move (1)', icon: Move3d },
-  { id: 'turn', name: 'Turn (2)', icon: Rotate3d },
-  { id: 'scale', name: 'Scale (3)', icon: Scale3d },
+  { id: 'move', name: 'Move', key: 'W', icon: Move3d },
+  { id: 'turn', name: 'Turn', key: 'E', icon: Rotate3d },
+  { id: 'scale', name: 'Scale', key: 'R', icon: Scale3d },
 ] as const
 
 const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(([{ contentRect }]) => Object.assign(workspace.area, { width: contentRect.width, height: contentRect.height }))
@@ -81,7 +85,7 @@ function split(event: PointerEvent, { side, above, below }: (typeof splits.value
   const line = event.currentTarget as HTMLElement
   const area = layer.value!.getBoundingClientRect()
   line.setPointerCapture(event.pointerId)
-  line.onpointermove = (e) => (above && below ? workspace.split(above, below, e.clientY - area.top) : workspace.resizeSide(side, e.clientX - area.left))
+  line.onpointermove = (e) => (above && below ? workspace.split(above, below, e.clientX - area.left, e.clientY - area.top) : workspace.resizeSide(side, e.clientX - area.left, e.clientY - area.top))
   line.onpointerup = line.onpointercancel = () => (line.onpointermove = null)
 }
 
@@ -104,6 +108,7 @@ async function draw() {
     onLoad: (text, part) => (loading.value = { text, part }),
     onProblem: (text) => (problem.value = text),
     onLost: () => (graphics.value = 'lost'),
+    onTurn: (heading, pitch) => compass.value?.turn(heading, pitch),
   })
   return true
 }
@@ -262,9 +267,15 @@ function onLeave(event: BeforeUnloadEvent) {
 
 const isField = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) && !/^(range|checkbox)$/.test((target as HTMLInputElement).type)))
 
+/** The same letters as in Unity. The numbers do it too. */
+const HANDLE_KEYS: Record<string, 'move' | 'turn' | 'scale' | undefined> = { KeyW: 'move', KeyE: 'turn', KeyR: 'scale', Digit1: 'move', Digit2: 'turn', Digit3: 'scale' }
+
 function onKey(event: KeyboardEvent) {
   const map = document.value
   if (!map || isStarting.value || isField(event.target)) return
+  // Else the browser goes to its menu when Alt comes up again.
+  if (event.key === 'Alt') return event.preventDefault()
+  if (view?.isFlying) return
   const { route, logic, brush } = editor
   const isDrawing = route.isDrawing || logic.isDrawing
   let isDone = true
@@ -294,7 +305,7 @@ function onKey(event: KeyboardEvent) {
   else if (event.code === 'KeyF') editor.focusSelection()
   else if (event.code === 'KeyN') editor.snap.isOn = !editor.snap.isOn
   else if (event.code === 'KeyR' && tool.value === 'place') place.turn = (place.turn + (event.shiftKey ? 345 : 15)) % 360
-  else if (/^Digit[123]$/.test(event.code)) editor.gizmo.value = (['move', 'turn', 'scale'] as const)[Number(event.code[5]) - 1]
+  else if (HANDLE_KEYS[event.code]) (editor.gizmo.value = HANDLE_KEYS[event.code]!), (tool.value = 'select')
   else if (event.key === '?') workspace.toggle('keys')
   else if (event.code === 'KeyM') workspace.toggle('map')
   else if (event.code === 'KeyO') workspace.toggle('prefabs')
@@ -342,9 +353,67 @@ onBeforeUnmount(() => {
   view?.dispose()
 })
 
+const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
+  const map = document.value!
+  const has = editor.selected.value.length > 0
+  return [
+    { name: 'File', items: [
+      { name: 'New or open', run: () => (isStarting.value = true) },
+      { name: 'Save', key: 'Ctrl S', isOff: isSaving.value, starts: true, run: () => void save() },
+      { name: 'Save as', key: 'Ctrl Shift S', isOff: isSaving.value, run: () => void save(true) },
+      { name: library.value ? 'Change Rust’s folder' : 'Open Rust’s folder', starts: true, run: () => (showsFiles.value = true) },
+    ] },
+    { name: 'Edit', items: [
+      { name: map.undoName.value ? `Undo ${map.undoName.value.toLowerCase()}` : 'Undo', key: 'Ctrl Z', isOff: !map.undoName.value, run: () => map.undo() },
+      { name: map.redoName.value ? `Redo ${map.redoName.value.toLowerCase()}` : 'Redo', key: 'Ctrl Y', isOff: !map.redoName.value, run: () => map.redo() },
+      { name: 'Cut', key: 'Ctrl X', isOff: !has, starts: true, run: () => (editor.copy(), editor.remove()) },
+      { name: 'Copy', key: 'Ctrl C', isOff: !has, run: () => editor.copy() },
+      { name: 'Paste', key: 'Ctrl V', isOff: !editor.canPaste.value, run: () => ((tool.value = 'select'), editor.paste()) },
+      { name: 'Duplicate', key: 'Ctrl D', isOff: !has, run: () => editor.duplicate() },
+      { name: 'Delete', key: 'Del', isOff: !has, run: () => editor.remove() },
+      { name: 'Select all', key: 'Ctrl A', starts: true, run: () => ((tool.value = 'select'), editor.select(map.objects.keys())) },
+      { name: 'Group', key: 'Ctrl G', isOff: editor.selected.value.length < 2, run: () => editor.group() },
+      { name: 'Drop to the ground', key: 'End', isOff: !has, run: () => editor.drop() },
+    ] },
+    { name: 'View', items: [
+      { name: 'Look at the selection', key: 'F', isOff: !has, run: () => editor.focusSelection() },
+      { name: 'Whole map from above', run: () => (editor.focus([0, 0, 0], map.size * 0.95), view?.lookTo('top')) },
+      { name: 'Map squares', isOn: editor.view.grid, starts: true, run: () => (editor.view.grid = !editor.view.grid) },
+      { name: 'Height lines', isOn: editor.view.contours, run: () => (editor.view.contours = !editor.view.contours) },
+      { name: 'Monument names', isOn: editor.view.labels, run: () => (editor.view.labels = !editor.view.labels) },
+    ] },
+    { name: 'Windows', items: [
+      ...WINDOWS.map((x) => ({ name: x.name, key: x.key, isOn: workspace.get(x.id).isOpen, run: () => workspace.toggle(x.id) })),
+      { name: 'Put all windows back', starts: true, run: () => workspace.reset() },
+    ] },
+    { name: 'Help', items: [
+      { name: 'Keys', key: '?', run: () => workspace.open('keys') },
+      { name: 'Use a map on your server', href: '/owners/custom-maps' },
+    ] },
+  ]
+})
+
+/** What the mouse does right now, along the bottom of the map. */
+const hints = computed<[string, string][]>(() => {
+  const { route, logic, sculpt, paint } = editor
+  if (route.isDrawing || logic.isDrawing) return [['Click', 'next point'], ['Backspace', 'one back'], ['Enter', 'finish'], ['Esc', 'cancel']]
+  const look: [string, string] = ['Right button', 'look and fly with W A S D']
+  if (tool.value === 'place') {
+    if (!place.path && !place.custom) return [['Drag', 'a prefab from below onto the map'], look]
+    return place.isScatter ? [['Drag', 'to scatter'], ['[ ]', 'size'], ['Esc', 'stop']] : [['Click', 'to place'], ['R', 'turn'], ['Esc', 'stop'], look]
+  }
+  if (tool.value === 'sculpt') return sculpt.mode === 'ramp' ? [['Drag', 'from one end of the slope to the other'], look] : [['Drag', 'to shape'], ['Ctrl', 'the other way'], ['Shift', 'smooth'], ['[ ]', 'size'], look]
+  if (tool.value === 'paint') return [['Drag', 'to paint'], ...(paint.layer === 'splat' || paint.layer === 'biome' ? [] : [['Ctrl', 'take away'] as [string, string]]), ['Alt click', 'pick up'], ['[ ]', 'size'], look]
+  if (tool.value === 'paths') return route.key === null ? [['Click', 'a road to change it'], look] : [['Drag', 'its points'], ['Esc', 'done'], look]
+  if (tool.value === 'logic' && logic.tab === 'wires') return logic.from ? [['Click', 'what the wire goes to'], ['Esc', 'cancel']] : [['Click', 'a thing with sockets'], look]
+  if (tool.value === 'logic') return [look, ['Middle button', 'move the view'], ['Wheel', 'zoom']]
+  if (editor.selected.value.length) return [['W E R', 'move, turn, scale'], ['Alt drag', 'go around it'], ['F', 'look at it'], ['Ctrl D', 'duplicate'], ['Del', 'delete'], look]
+  return [['Click', 'to select'], ['Drag', 'a box around several'], look, ['Middle button', 'move the view'], ['Wheel', 'zoom']]
+})
+
 const KEYS: [string, string][] = [
-  ['Right button', 'Turn the view'], ['Middle button', 'Move the view'], ['Wheel', 'Zoom'], ['W A S D, Q E', 'Move, down and up'],
-  ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S', 'Save'], ['1 2 3', 'Move, turn, scale'], ['N', 'Snap'], ['F', 'Look at the selection'],
+  ['Alt + left button', 'Go around the selection'], ['Right button', 'Look around'], ['… and W A S D, Q E', 'Fly, down and up. Shift is faster, the wheel sets the speed'], ['Middle button', 'Move the view'], ['Wheel, Alt + right button', 'Zoom'], ['Arrow keys', 'Move over the map'],
+  ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S', 'Save'], ['W E R', 'Move, turn, scale'], ['N', 'Snap'], ['F', 'Look at the selection'],
   ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl G', 'Group'], ['Del', 'Delete'], ['End', 'Drop to the ground'], ['[ ]', 'Brush size'], ['Shift, Ctrl', 'Smooth, reverse the brush'], ['Esc', 'Stop or deselect'], ['V P T B L I', 'Tools'], ['O, M', 'Prefabs, map'],
 ]
 </script>
@@ -353,57 +422,56 @@ const KEYS: [string, string][] = [
   <div ref="root" class="map-editor" @dragover.prevent @drop.prevent="onDrop">
     <h1 class="sr-only">Map Editor</h1>
     <header v-if="document" class="top" @click="onPick">
-      <button type="button" class="icon" title="New or open" aria-label="New or open" @click="isStarting = true"><FilePlus2 :size="16" /></button>
-      <button type="button" class="icon" :disabled="isSaving" title="Save (Ctrl S). With Shift under another name" aria-label="Save" @click="save($event.shiftKey)"><Save :size="16" /></button>
+      <MenuBar :menus="menus" />
+      <button type="button" class="save" :class="{ waiting: document.isChanged.value }" :disabled="isSaving" title="Save the map file (Ctrl S)" @click="save($event.shiftKey)"><Save :size="13" /> {{ isSaving ? 'Saving' : 'Save' }}</button>
       <span class="line" />
-      <button type="button" class="icon" :disabled="!document.undoName.value" :title="document.undoName.value ? `Undo: ${document.undoName.value} (Ctrl Z)` : 'Nothing to undo'" aria-label="Undo" @click="document.undo()"><Undo2 :size="16" /></button>
-      <button type="button" class="icon" :disabled="!document.redoName.value" :title="document.redoName.value ? `Redo: ${document.redoName.value} (Ctrl Y)` : 'Nothing to redo'" aria-label="Redo" @click="document.redo()"><Redo2 :size="16" /></button>
-      <span class="line" />
-      <button v-for="x in GIZMOS" :key="x.id" type="button" class="icon" :title="x.name" :aria-label="x.name" :aria-pressed="gizmo === x.id" @click="(gizmo = x.id), (tool = 'select')"><component :is="x.icon" :size="16" /></button>
-      <button type="button" class="icon" title="Snap (N)" aria-label="Snap" :aria-pressed="snap.isOn" @click="snap.isOn = !snap.isOn"><Magnet :size="16" /></button>
-      <span class="name"><b>{{ document.name.value }}</b><i v-if="document.isChanged.value" title="Has changes that aren’t saved" /><small v-if="savedNote || isSaving" role="status">{{ savedNote || 'Saving' }}</small></span>
-      <button v-if="!editor.prefabs.isKnown.value" type="button" class="rust" :disabled="!!step" @click="showsFiles = !showsFiles"><FolderOpen :size="14" /> {{ step || library ? 'Opening Rust’s folder' : 'Show Rust’s models' }}</button>
-      <button v-for="x in PANELS" :key="x.id" type="button" class="icon" :title="x.key ? `${x.name} (${x.key})` : x.name" :aria-label="x.name" :aria-pressed="workspace.get(x.id).isOpen" @click="workspace.toggle(x.id)"><component :is="x.icon" :size="16" /></button>
+      <button type="button" class="icon" :disabled="!document.undoName.value" :title="document.undoName.value ? `Undo: ${document.undoName.value} (Ctrl Z)` : 'Nothing to undo'" aria-label="Undo" @click="document.undo()"><Undo2 :size="15" /></button>
+      <button type="button" class="icon" :disabled="!document.redoName.value" :title="document.redoName.value ? `Redo: ${document.redoName.value} (Ctrl Y)` : 'Nothing to redo'" aria-label="Redo" @click="document.redo()"><Redo2 :size="15" /></button>
+      <nav class="tools" aria-label="Tools">
+        <button v-for="x in TOOLS" :key="x.id" type="button" :aria-pressed="tool === x.id" :title="`${x.about} (${x.key})`" @click="tool = x.id"><component :is="x.icon" :size="14" /> {{ x.name }}</button>
+      </nav>
+      <div class="handles" role="group" aria-label="What the handles do">
+        <button v-for="x in GIZMOS" :key="x.id" type="button" :title="`${x.name} what is selected (${x.key})`" :aria-pressed="tool === 'select' && gizmo === x.id" @click="(gizmo = x.id), (tool = 'select')"><component :is="x.icon" :size="14" /> <span>{{ x.name }}</span></button>
+        <button type="button" title="Move and turn in even steps (N)" :aria-pressed="snap.isOn" @click="snap.isOn = !snap.isOn"><Magnet :size="14" /> <span>Snap</span> <small v-if="snap.isOn">{{ snap.move }} m, {{ snap.turn }}°</small></button>
+      </div>
     </header>
 
-    <div class="middle">
-      <nav v-if="document" class="rail" aria-label="Tools" @click="onPick">
-        <button v-for="x in TOOLS" :key="x.id" type="button" class="icon" :aria-pressed="tool === x.id" :title="`${x.name} (${x.key})`" :aria-label="x.name" @click="tool = x.id"><component :is="x.icon" :size="17" /></button>
-      </nav>
-      <div ref="layer" class="workspace">
-        <div ref="canvas" class="canvas" :style="{ left: `${center.x}px`, width: `${center.width}px`, height: `${center.height}px` }" />
-        <p v-if="graphics !== 'fine'" class="lost" role="alert">{{ graphics === 'missing' ? 'This browser can’t draw in 3D. Turn on hardware acceleration in its settings, or try another one.' : 'The graphics card stopped drawing. Your map is still here: save it, then reload the page.' }}</p>
-        <template v-if="document">
-          <DockWindow id="tool" :title="current.name" :workspace="workspace"><KeepAlive><component :is="current.panel" @fit="fit" /></KeepAlive></DockWindow>
-          <DockWindow id="properties" title="Properties" :workspace="workspace"><PropertiesPanel /></DockWindow>
-          <DockWindow id="prefabs" title="Prefabs" :workspace="workspace"><PrefabsPanel :thumbnails="thumbnails" /></DockWindow>
-          <DockWindow id="objects" title="Objects on the map" :workspace="workspace"><ObjectsPanel /></DockWindow>
-          <DockWindow id="map" title="Map" :workspace="workspace"><MapPanel /></DockWindow>
-          <DockWindow id="keys" title="Keys" :workspace="workspace">
-            <div class="panel-body">
-              <dl class="keys"><div v-for="[key, what] in KEYS" :key="key"><dt>{{ key }}</dt><dd>{{ what }}</dd></div></dl>
-              <button type="button" class="button small" @click="workspace.reset()">Put all windows back</button>
-            </div>
-          </DockWindow>
-          <span v-for="x in splits" :key="x.key" class="split" :class="{ flat: x.above }" :style="{ left: `${x.box.x}px`, top: `${x.box.y}px`, width: `${x.box.width}px`, height: `${x.box.height}px` }" @pointerdown="split($event, x)" />
-          <span v-if="target" class="target" :style="{ left: `${target.x}px`, top: `${target.y}px`, width: `${target.width}px`, height: `${target.height}px` }" />
-        </template>
-        <div v-if="showsFiles && !isStarting" class="pop">
-          <button type="button" class="icon" aria-label="Close" @click="showsFiles = false"><X :size="14" /></button>
-          <h2>Rust’s own models</h2>
-          <p>Pick the folder Rust is installed in. With Steam that’s steamapps › common › Rust. The files are read on this computer and never uploaded.</p>
-          <FolderPicker :files="files" />
-          <p v-if="files.error.value" class="problem" role="alert">{{ files.error.value }}</p>
-        </div>
-        <p v-if="problem && !isStarting" class="toast" role="alert">{{ problem }} <button type="button" class="icon" aria-label="Close" @click="problem = ''"><X :size="14" /></button></p>
+    <div ref="layer" class="workspace">
+      <div ref="canvas" class="canvas" :style="{ left: `${center.x}px`, width: `${center.width}px`, height: `${center.height}px` }" />
+      <p v-if="graphics !== 'fine'" class="lost" role="alert">{{ graphics === 'missing' ? 'This browser can’t draw in 3D. Turn on hardware acceleration in its settings, or try another one.' : 'The graphics card stopped drawing. Your map is still here: save it, then reload the page.' }}</p>
+      <template v-if="document">
+        <Compass ref="compass" :style="{ left: `${center.x + center.width - 90}px` }" @look="(side) => view?.lookTo(side)" />
+        <button v-if="!editor.prefabs.isKnown.value" type="button" class="rust" :style="{ left: `${center.x + 10}px` }" :disabled="!!step" @click="showsFiles = !showsFiles"><FolderOpen :size="14" /> {{ step || library ? 'Opening Rust’s folder' : 'Show Rust’s models' }}</button>
+        <p v-if="center.width > 420" class="hints" :style="{ left: `${center.x}px`, width: `${center.width}px`, top: `${center.height - 34}px` }"><span><template v-for="[key, what] in hints" :key="key"><kbd>{{ key }}</kbd>{{ what }}</template></span></p>
+        <DockWindow id="objects" title="On this map" :workspace="workspace"><ObjectsPanel /></DockWindow>
+        <DockWindow id="prefabs" title="Prefabs" :workspace="workspace"><PrefabsPanel :thumbnails="thumbnails" :files="files" @open="showsFiles = true" /></DockWindow>
+        <DockWindow id="map" title="Map settings" :workspace="workspace"><MapPanel /></DockWindow>
+        <DockWindow id="tool" :title="current.name" :workspace="workspace"><KeepAlive><component :is="current.panel" @fit="fit" /></KeepAlive></DockWindow>
+        <DockWindow id="properties" title="Properties" :workspace="workspace"><PropertiesPanel :thumbnails="thumbnails" /></DockWindow>
+        <DockWindow id="keys" title="Keys" :workspace="workspace">
+          <div class="panel-body"><dl class="keys"><div v-for="[key, what] in KEYS" :key="key"><dt>{{ key }}</dt><dd>{{ what }}</dd></div></dl></div>
+        </DockWindow>
+        <span v-for="x in splits" :key="x.key" class="split" :class="{ flat: x.isFlat }" :style="{ left: `${x.box.x}px`, top: `${x.box.y}px`, width: `${x.box.width}px`, height: `${x.box.height}px` }" @pointerdown="split($event, x)" />
+        <span v-if="target" class="target" :style="{ left: `${target.x}px`, top: `${target.y}px`, width: `${target.width}px`, height: `${target.height}px` }" />
+      </template>
+      <div v-if="showsFiles && !isStarting" class="pop" :style="{ left: `${center.x + 10}px` }">
+        <button type="button" class="icon" aria-label="Close" @click="showsFiles = false"><X :size="14" /></button>
+        <h2>Rust’s own models</h2>
+        <p>Pick the folder Rust is installed in. With Steam that’s steamapps › common › Rust. The files are read on this computer and never uploaded.</p>
+        <FolderPicker :files="files" />
+        <p v-if="files.error.value" class="problem" role="alert">{{ files.error.value }}</p>
       </div>
+      <p v-if="problem && !isStarting" class="toast" role="alert">{{ problem }} <button type="button" class="icon" aria-label="Close" @click="problem = ''"><X :size="14" /></button></p>
     </div>
 
     <footer v-if="document" class="status">
-      <template v-if="spot"><span>{{ gridSquare(spot.position, document.size) }}</span><span class="wide">{{ spot.position[0].toFixed(1) }}, {{ spot.position[2].toFixed(1) }}</span><span>{{ spot.position[1].toFixed(1) }} m high</span><span>{{ Math.round(spot.slope) }}° slope</span></template>
+      <span class="name"><b>{{ document.name.value }}</b></span>
+      <span v-if="savedNote" class="saved" role="status"><CircleCheck :size="12" /> {{ savedNote }}</span>
+      <span v-else-if="document.isChanged.value" class="unsaved">Has changes that aren’t saved</span>
       <span class="gap" />
       <span v-if="loading.text" class="loading"><i :style="{ transform: `scaleX(${loading.part || 0.05})` }" />{{ loading.text }}</span>
-      <span v-if="editor.selected.value.length">{{ editor.selected.value.length.toLocaleString('en-US') }} selected</span>
+      <template v-if="spot"><span>{{ gridSquare(spot.position, document.size) }}</span><span class="wide">{{ spot.position[0].toFixed(1) }}, {{ spot.position[2].toFixed(1) }}</span><span>{{ spot.position[1].toFixed(1) }} m high</span><span>{{ Math.round(spot.slope) }}° slope</span></template>
+      <span>{{ document.size.toLocaleString('en-US') }} m</span>
     </footer>
 
     <StartScreen v-if="isStarting" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :can-go-back="!!document" @create="create" @stop="stop?.abort()" @open="open" @draft="resume" @back="isStarting = false" />

@@ -9,7 +9,7 @@ import RangeField from './RangeField.vue'
 const SPAWN_POINT = 'assets/bundled/prefabs/modding/volumes_and_triggers/spawn_point.prefab'
 const TIMES: { id: Exclude<keyof MapRules, 'protect'>; name: string }[] = [
   { id: 'lootMinutes', name: 'Crates and barrels' },
-  { id: 'resourceMinutes', name: 'Trees, ore and plants' },
+  { id: 'resourceMinutes', name: 'Trees, ore, plants' },
   { id: 'junkPileMinutes', name: 'Junk piles' },
   { id: 'npcMinutes', name: 'NPCs and animals' },
   { id: 'vehicleMinutes', name: 'Vehicles' },
@@ -52,7 +52,7 @@ function show() {
       <p class="note">Counted from when it was looted, destroyed or taken. At 0 it’s gone for good. What Rust itself spawns keeps its own times.</p>
     </section>
     <section>
-      <label class="check"><input type="checkbox" :checked="rules.protect" @change="set({ protect: ($event.target as HTMLInputElement).checked })" /> Nothing damages the rest</label>
+      <label class="check"><input type="checkbox" :checked="rules.protect" @change="set({ protect: ($event.target as HTMLInputElement).checked })" /> Protect the rest</label>
       <p class="note">Doors, lights, furniture and other things you place don’t decay either, and nobody can pick them up.</p>
     </section>
     <section>
