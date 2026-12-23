@@ -597,13 +597,14 @@ const hints = computed<[string, string][]>(() => {
   if (tool.value === 'logic' && logic.tab === 'wires') return logic.from ? [['Click', 'what the wire goes to'], ['Esc', 'cancel']] : [['Click', 'a thing with sockets'], look]
   if (tool.value === 'logic' && logic.key !== null) return points
   if (tool.value === 'logic') return [look, ['Middle button', 'move the view'], ['Wheel', 'zoom']]
-  if (editor.selected.value.length) return [['W E R', 'move, turn, scale'], ['Alt drag', 'go around it'], ['F', 'look at it'], ['Ctrl D', 'duplicate'], ['Del', 'delete'], look]
+  if (editor.isFullSize.value && gizmo.value === 'scale') return [['Can’t be scaled', 'the game always shows this at full size'], ['W E', 'move, turn'], look]
+  if (editor.selected.value.length) return [['W E R', 'move, turn, scale'], ...(gizmo.value === 'move' ? [['Ctrl drag', 'onto a surface'] as [string, string]] : []), ['Alt drag', 'go around it'], ['F', 'look at it'], ['Ctrl D', 'duplicate'], look]
   return [['Click', 'to select'], ['Drag', 'a box around several'], look, ['Middle button', 'move the view'], ['Wheel', 'zoom']]
 })
 
 const KEYS: [string, string][] = [
   ['Alt + left button', 'Go around the selection'], ['Right button', 'Look around'], ['… and W A S D, Q E', 'Fly, down and up. Shift is faster, the wheel sets the speed'], ['Middle button, or Ctrl + Alt + left button', 'Move the view'], ['Wheel, Alt + right button', 'Zoom'], ['Arrow keys', 'Move over the map'],
-  ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S, Ctrl Shift S', 'Save, save as'], ['Ctrl O', 'New or open'], ['W E R', 'Move, turn, scale'], ['N', 'Snap'], ['F11', 'Fullscreen. Ctrl W can’t close the page then, and holding Esc leaves'], ['F, Home', 'Look at the selection, at the whole map'], ['G', 'Walk around. E opens doors, L is a light'],
+  ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S, Ctrl Shift S', 'Save, save as'], ['Ctrl O', 'New or open'], ['W E R', 'Move, turn, scale'], ['Ctrl + drag the middle', 'Put it on the surface under the pointer'], ['N', 'Snap'], ['F11', 'Fullscreen. Ctrl W can’t close the page then, and holding Esc leaves'], ['F, Home', 'Look at the selection, at the whole map'], ['G', 'Walk around. E opens doors, L is a light'],
   ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl A, Shift A', 'Select all, select all like it'], ['Ctrl G, Ctrl Shift G', 'Group, ungroup'], ['Ctrl B', 'Break a monument into its prefabs'], ['Del', 'Delete'], ['End', 'Drop to the ground'], ['[ ]', 'Brush size'], ['Shift, Ctrl', 'Smooth, reverse the brush'], ['Esc', 'Stop or deselect'], ['V P T B L I', 'Tools'], ['H O K U M ,', 'Hierarchy, prefabs, tool settings, properties, map settings, settings'],
   ...VIEWS.map((x): [string, string] => [`Shift ${x.key}`, x.name]), ['Shift D', 'Dark tunnels and rooms, or bright ones to work in'],
 ]

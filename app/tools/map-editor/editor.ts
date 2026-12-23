@@ -77,6 +77,8 @@ export class Editor {
   private clipboard: Copied = { objects: [], logic: [] }
   readonly canPaste = ref(false)
 
+  /** Nothing that is selected can be made larger or smaller. */
+  readonly isFullSize = computed(() => this.selected.value.length > 0 && this.selected.value.every((x) => this.prefabs.isFixed(x.prefab)))
   readonly selected = computed<MapObject[]>(() => {
     const document = this.document.value
     if (!document) return []

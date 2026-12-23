@@ -353,14 +353,31 @@ void main() {
     cam.far = SHADOW_REACH * 2
     // Drawn only when something about it changed (see updateShadow), and otherwise kept.
     this.sun.shadow.autoUpdate = false
+    this.sun.castShadow = true
     useShadowTiles(renderer, this.sun)
     // With depth reversed, up is towards the light.
     this.shadowLift = (renderer.capabilities.reversedDepthBuffer ? 1 : -1) / cam.far
     this.apply()
   }
 
+  /** The light always counts as one with shadows: without, every material would need another program, which takes many seconds. */
   setShadows(enabled: boolean) {
-    this.sun.castShadow = enabled
+    const { shadow } = this.sun
+    if (enabled === this.hasShadows && shadow.map) return
+    this.hasShadows = enabled
+    this.shadowRadiusDrawn = 0
+    shadow.intensity = enabled ? 1 : 0
+    // The full one takes over 100 MB. three.js makes it when it's needed, but can't do without any.
+    shadow.map?.depthTexture?.dispose()
+    shadow.map?.dispose()
+    shadow.map = enabled ? null : this.noShadows()
+  }
+
+  private noShadows() {
+    const depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType)
+    depthTexture.compareFunction = this.renderer.capabilities.reversedDepthBuffer ? THREE.GreaterEqualCompare : THREE.LessEqualCompare
+    depthTexture.needsUpdate = true
+    return new THREE.WebGLRenderTarget(1, 1, { depthTexture })
   }
 
   setDirections(sun: THREE.Vector3, moon?: THREE.Vector3) {
@@ -599,7 +616,7 @@ void main() {
     const left = this.under > 0 ? 0 : 1 - this.inside.depth
     v.distanceFactor = this.fogState.distance * left
     v.heightFactor = this.fogState.height * left
-    v.shadow = this.sun.castShadow ? this.sun.shadow : null
+    v.shadow = this.hasShadows ? this.sun.shadow : null
     return v
   }
 
@@ -688,6 +705,9 @@ void main() {
   private readonly lightView = new THREE.Matrix4()
   private readonly lightViewInverse = new THREE.Matrix4()
   private shadowVersion = -1
+  private hasShadows = false
+  /** 0 while they have to be drawn whatever is still the same. */
+  private shadowRadiusDrawn = 0
   /** A metre towards the light, as depth. */
   private readonly shadowLift: number
   private shadowTime = -Infinity
@@ -698,7 +718,7 @@ void main() {
    * and null when the ones there are still right. Without a version something moves all the time.
    */
   updateShadow(focus: THREE.Vector3, camera: THREE.Vector3, version: number | null): ShadowView | null {
-    if (!this.sun.castShadow) {
+    if (!this.hasShadows) {
       return null
     }
     const view = this.shadowView
@@ -710,7 +730,7 @@ void main() {
     const now = performance.now()
     const isOff = this.shadowCenter.distanceTo(focus) > radius * SHADOW_SLACK
     const hasNews = version === null || (version !== this.shadowVersion && now - this.shadowTime > SHADOW_NEWS)
-    if (radius === view.radius && !isOff && !hasNews && this.shadowSun.dot(direction) > 0.999998) {
+    if (radius === this.shadowRadiusDrawn && !isOff && !hasNews && this.shadowSun.dot(direction) > 0.999998) {
       return null
     }
     this.shadowVersion = version ?? -1
@@ -742,7 +762,7 @@ void main() {
     this.sun.target.updateMatrixWorld()
     shadow.needsUpdate = true
 
-    view.radius = radius
+    view.radius = this.shadowRadiusDrawn = radius
     view.direction.copy(this.lighting.sunDirection)
     view.center.z *= -1
     view.camera.set(camera.x, camera.y, -camera.z)

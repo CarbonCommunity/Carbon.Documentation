@@ -12,7 +12,7 @@ export class Prefabs {
   readonly paths = shallowRef<string[]>([])
   private byId = new Map<number, string>()
   /** What the game shows at full size whatever the map says: doors, crates and all else the server spawns. */
-  private fixed = new Set<number>()
+  private readonly fixed = shallowRef<ReadonlySet<number>>(new Set())
   private asked = new Set<number>()
   readonly isKnown = computed(() => this.paths.value.length > 0)
 
@@ -28,14 +28,14 @@ export class Prefabs {
       }
     }
     this.byId = byId
-    this.fixed = new Set()
+    this.fixed.value = new Set()
     this.asked = new Set()
     this.paths.value = paths
   }
 
   clear() {
     this.byId = new Map()
-    this.fixed = new Set()
+    this.fixed.value = new Set()
     this.asked = new Set()
     this.paths.value = []
   }
@@ -47,7 +47,7 @@ export class Prefabs {
   /** Finds out which of these the game shows at another size than the map gives them. Gives their keys. */
   async learnSizes(client: AssetClient, objects: Iterable<MapObject>, isAll = false) {
     const all = [...objects].filter((x) => isAll || isScaled(x))
-    const { fixed, byId } = this
+    const { byId } = this
     const paths = [...new Set(all.map((x) => x.prefab))].flatMap((id) => {
       const path = this.asked.has(id) ? undefined : byId.get(id)
       if (path) this.asked.add(id)
@@ -58,19 +58,19 @@ export class Prefabs {
     for (let i = 0; i < paths.length; i += 40) {
       for (const path of await client.fixedSize(paths.slice(i, i + 40)).catch(() => [])) {
         found.add(prefabId(path))
-        fixed.add(prefabId(path))
       }
     }
+    if (found.size) this.fixed.value = new Set([...this.fixed.value, ...found])
     return all.filter((x) => found.has(x.prefab) && isScaled(x)).map((x) => x.key)
   }
 
   isFixed(id: number) {
-    return this.fixed.has(id)
+    return this.fixed.value.has(id)
   }
 
   /** The object the way the game shows it. */
   shown<T extends Pick<MapObject, 'prefab' | 'scale'>>(object: T): T {
-    return this.fixed.has(object.prefab) ? { ...object, scale: FULL } : object
+    return this.fixed.value.has(object.prefab) ? { ...object, scale: FULL } : object
   }
 
   nameOf(id: number) {

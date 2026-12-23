@@ -266,6 +266,23 @@ export class MapScene {
     this.frameHandle = requestAnimationFrame(this.frame)
   }
 
+  /** Draws only what things can stand on: the land, roads and objects, without water, grass and marks. */
+  drawSurfaces(target: THREE.WebGLRenderTarget, camera: THREE.Camera) {
+    const { shadow } = this.environment.sun
+    const { needsUpdate } = shadow
+    const wanted = new Set<THREE.Object3D | undefined>([this.root, this.terrain?.mesh, this.paths?.group, this.props.group])
+    // Without its lights every material would need another program.
+    const others = [...this.scene.children, ...this.root.children].filter((x) => x.visible && !wanted.has(x) && !(x instanceof THREE.Light))
+    const before = this.renderer.getRenderTarget()
+    shadow.needsUpdate = false
+    for (const other of others) other.visible = false
+    this.renderer.setRenderTarget(target)
+    this.renderer.render(this.scene, camera)
+    this.renderer.setRenderTarget(before)
+    for (const other of others) other.visible = true
+    shadow.needsUpdate = needsUpdate
+  }
+
   /** Draws just these objects, in the scene's own light, into whatever target is set. */
   private renderOnly = (objects: THREE.Object3D[], camera: THREE.Camera) => {
     const { shadow } = this.environment.sun
