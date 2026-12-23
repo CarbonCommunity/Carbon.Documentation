@@ -3,6 +3,8 @@ import { type Catalog, emptyCatalog, isInterfacePath, isSkinPath, type Sound, so
 import { type FontData, isTextMeshFont, readTextMeshFont } from '../font'
 import { AssetLibrary, type FoundTexture, type LibraryInfo } from '../library'
 import { type AssetKey, assetKey } from '../unity/asset-database'
+import { builtinMesh } from '../unity/builtin-meshes'
+import { shapeCable } from '../unity/cable-mesh'
 import type { ClipData } from '../unity/clip'
 import type { MaterialData } from '../unity/material'
 import type { MeshData } from '../unity/mesh'
@@ -334,13 +336,17 @@ export class FerriteLibrary extends AssetLibrary {
   }
 
   async mesh(key: AssetKey): Promise<MeshData | null> {
+    const builtin = builtinMesh(key)
+    if (builtin) {
+      return builtin
+    }
     const { guid, id } = splitKey(key)
     const drawn = await this.pack.findDerived(guid, id, Kind.RenderMesh, 'frms')
     if (drawn >= 0) {
-      return decodeRenderMesh(await this.pack.read(drawn))
+      return shapeCable(decodeRenderMesh(await this.pack.read(drawn)))
     }
     const plain = this.pack.find(guid, id, Kind.Mesh)
-    return plain >= 0 ? decodePlainMesh(await this.pack.read(plain)) : null
+    return plain >= 0 ? shapeCable(decodePlainMesh(await this.pack.read(plain))) : null
   }
 
   async material(key: AssetKey): Promise<MaterialData | null> {

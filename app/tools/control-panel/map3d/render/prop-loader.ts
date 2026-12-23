@@ -14,6 +14,8 @@ import type { ShaderWarmup } from './shader-warmup'
 import { mergedBytes, type MergeRequest, STATIC_CELL, staticCellKey } from '../../../rust-files/render/static-merge'
 import type { TerrainField } from './terrain-field'
 
+/** How long to wait before reading again what could not be read (ms). */
+const READ_WAITS = [300, 1500]
 /** Prefabs placed at least this many times are instanced; rarer ones (monuments) are merged. */
 const INSTANCE_THRESHOLD = 3
 /** ...except big ones, which would take thousands of draws of a few instances each: only from this many on. */
@@ -306,8 +308,7 @@ export class PropLoader implements PathResources {
     this.textureRefs.set(cacheKey, (this.textureRefs.get(cacheKey) ?? 0) + 1)
     let pending = this.textures.get(cacheKey)
     if (!pending) {
-      pending = this.client
-        .texture(key, this.textureSize)
+      pending = this.readTexture(key)
         .then((data) => {
           // Released again while it was being read: nobody is waiting for it.
           const texture = data && !this.cancelled && this.textureRefs.has(cacheKey) ? createTexture(data, this.caps, { linear }) : null
@@ -333,6 +334,32 @@ export class PropLoader implements PathResources {
     return pending
   }
 
+  /** At the size asked for, or else at whatever size can be read: without it, everything that shares it stays blank. */
+  private async readTexture(key: string) {
+    for (const size of new Set([this.textureSize, 512, 256, 2048])) {
+      const data = await this.read(() => this.client.texture(key, size)).catch(() => null)
+      if (data || this.cancelled) {
+        return data
+      }
+    }
+    return null
+  }
+
+  /** Reads can fail for a moment, like while Steam or the game has hold of a file, so they get more than one chance. */
+  private async read<T>(request: () => Promise<T>): Promise<T> {
+    for (const wait of READ_WAITS) {
+      try {
+        return await request()
+      } catch (ex) {
+        if (this.cancelled) {
+          throw ex
+        }
+        await new Promise((resolve) => setTimeout(resolve, wait))
+      }
+    }
+    return request()
+  }
+
   private releaseTexture(key: string, linear: boolean) {
     const cacheKey = `${key}|${linear ? 'l' : 's'}`
     const refs = (this.textureRefs.get(cacheKey) ?? 1) - 1
@@ -350,7 +377,7 @@ export class PropLoader implements PathResources {
   private mesh(key: string) {
     let pending = this.meshes.get(key)
     if (!pending) {
-      pending = this.client.mesh(key).catch(() => null)
+      pending = this.read(() => this.client.mesh(key)).catch(() => null)
       this.meshes.set(key, pending)
     }
     return pending
@@ -359,7 +386,7 @@ export class PropLoader implements PathResources {
   private material(key: string) {
     let pending = this.materialData.get(key)
     if (!pending) {
-      pending = this.client.material(key).catch(() => null)
+      pending = this.read(() => this.client.material(key)).catch(() => null)
       this.materialData.set(key, pending)
     }
     return pending
@@ -368,7 +395,7 @@ export class PropLoader implements PathResources {
   private prefab(path: string) {
     let pending = this.templates.get(path)
     if (!pending) {
-      pending = this.client.prefab(path).catch(() => null)
+      pending = this.read(() => this.client.prefab(path)).catch(() => null)
       this.templates.set(path, pending)
     }
     return pending
@@ -561,7 +588,7 @@ export class PropLoader implements PathResources {
 
   /** A collider mesh (not ref-counted: the collision world keeps its own cache). */
   collisionMesh(key: string) {
-    return this.client.mesh(key).catch(() => null)
+    return this.read(() => this.client.mesh(key)).catch(() => null)
   }
 
   /**
@@ -1293,6 +1320,7 @@ export class PropLoader implements PathResources {
       placements: matrices,
       visible,
       materials: [...materials].filter(([, entry]) => !!entry).map(([key]) => key),
+      tiled: [...materials].filter(([, entry]) => entry?.tiled).map(([key]) => key),
     }
   }
 

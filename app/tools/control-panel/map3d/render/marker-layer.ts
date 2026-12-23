@@ -6,7 +6,9 @@ import './marker-layer.css'
 /** Markers past this are not drawn at all (m). */
 const MAX_DISTANCE = 9000
 /** Labels show up to here; farther markers are just pins (unless hovered). */
-const LABEL_DISTANCE = 3200
+const LABEL_DISTANCE = 1800
+/** Pins closer together than this on screen: only the nearest one shows (px). */
+const PIN_SPACING = 22
 /** How high above the monument origin the pin sits (m). */
 const PIN_HEIGHT = 18
 /** Occlusion is re-tested for this many markers per frame (round robin). */
@@ -33,7 +35,7 @@ interface Marker {
 /**
  * Monument markers as persistent DOM elements positioned straight from the render loop (transforms
  * only, nothing re-created), so they track the camera every frame. Pins hide behind terrain, fade
- * with distance, and labels make room for nearer ones.
+ * with distance, and both pins and labels make room for nearer ones.
  */
 export class MarkerLayer {
   readonly element = document.createElement('div')
@@ -165,6 +167,14 @@ export class MarkerLayer {
     visible.sort((a, b) => a.d - b.d)
     this.placed.length = 0
     for (const { m, d } of visible) {
+      const isCovered = m !== this.hovered && this.placed.some((o) => m.x > o.x0 - PIN_SPACING / 2 && m.x < o.x1 + PIN_SPACING / 2 && m.y > o.y0 && m.y < o.y1 + PIN_SPACING)
+      if (isCovered) {
+        if (m.shown) {
+          m.root.style.display = 'none'
+          m.shown = false
+        }
+        continue
+      }
       if (!m.shown) {
         m.root.style.display = ''
         m.shown = true
@@ -181,6 +191,9 @@ export class MarkerLayer {
         } else {
           this.placed.push(box)
         }
+      }
+      if (!wantLabel) {
+        this.placed.push({ x0: m.x - 10, x1: m.x + 10, y0: m.y - 19, y1: m.y + 1 })
       }
       if (wantLabel !== m.labelShown) {
         m.label.style.display = wantLabel ? '' : 'none'

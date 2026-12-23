@@ -1,4 +1,5 @@
 import type { Reader, ServerConnection } from '../../../server/types'
+import { placeName } from './places'
 
 /** Version of Carbon's map calls this viewer speaks, Map3DVersion in WebControlPanel.Rpc.Map3D.cs. The WebPanelMap plugin has the same calls for older Carbon versions. */
 export const PROTOCOL_VERSION = 1
@@ -374,7 +375,7 @@ export class MapDataClient {
         }
         const monumentCount = read.int32()
         for (let i = 0; i < monumentCount; i++) {
-          info.monuments.push({ label: read.string(), prefab: read.string(), position: readVec3(read), rotation: readVec4(read) })
+          info.monuments.push({ label: placeName(read.string()), prefab: read.string(), position: readVec3(read), rotation: readVec4(read) })
         }
         info.time = readTime(read)
         return info
@@ -493,7 +494,7 @@ export class MapDataClient {
         readBlob(read)
         read.uint32() // world size
         return Array.from({ length: read.int32() }, (): Monument => ({
-          label: read.string(),
+          label: placeName(read.string()),
           prefab: '',
           position: [left + read.float() * width, 0, bottom + read.float() * depth],
           rotation: [0, 0, 0, 1],
