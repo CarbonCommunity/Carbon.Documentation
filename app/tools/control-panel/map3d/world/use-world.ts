@@ -18,8 +18,8 @@ export function useWorld(connection: () => ServerConnection, permissions: () => 
   const client = shallowRef<MapDataClient | null>(null)
   const step = ref<WorldStep>('world')
   const error = ref('')
-  /** The WebPanelMap plugin answered. Without it only Carbon's own two map calls are there. */
-  const hasPlugin = ref(true)
+  /** The server has all map calls. Older Carbon versions without the WebPanelMap plugin only have two. */
+  const hasWholeMap = ref(true)
   const isOutdated = ref(false)
   const serverHour = ref<number | null>(null)
 
@@ -41,7 +41,7 @@ export function useWorld(connection: () => ServerConnection, permissions: () => 
     world.value = null
     serverHour.value = null
     error.value = ''
-    hasPlugin.value = true
+    hasWholeMap.value = true
     isOutdated.value = false
     step.value = 'world'
 
@@ -49,7 +49,7 @@ export function useWorld(connection: () => ServerConnection, permissions: () => 
       const answer = isAllowed('map_view') ? await data.worldInfo().catch(allowSilence) : null
       if (isStale()) return
       step.value = 'heights'
-      hasPlugin.value = answer !== null
+      hasWholeMap.value = answer !== null
       isOutdated.value = answer !== null && answer.protocol !== PROTOCOL_VERSION
 
       const { info, height } = answer ? { info: answer, height: await data.terrainMap(TerrainMapKind.Height) } : await data.legacyTerrain()
@@ -98,7 +98,7 @@ export function useWorld(connection: () => ServerConnection, permissions: () => 
 
   async function followTime() {
     const data = client.value
-    if (!data || !world.value || !hasPlugin.value || !settings.followServerTime || !isOnline.value || document.hidden) return
+    if (!data || !world.value || !hasWholeMap.value || !settings.followServerTime || !isOnline.value || document.hidden) return
     const time = await data.time().catch(() => null)
     if (!time || data !== client.value || !settings.followServerTime) return
     serverHour.value = time.hour
@@ -109,7 +109,7 @@ export function useWorld(connection: () => ServerConnection, permissions: () => 
   async function resume() {
     const shown = world.value
     if (!shown || !client.value || error.value || step.value !== 'ready') return load()
-    if (!hasPlugin.value) return
+    if (!hasWholeMap.value) return
     const now = await client.value.worldInfo().catch(() => null)
     if (now && (now.size !== shown.size || now.seed !== shown.seed || now.worldName !== shown.worldName)) load()
     else followTime()
@@ -148,5 +148,5 @@ export function useWorld(connection: () => ServerConnection, permissions: () => 
     client.value?.dispose()
   })
 
-  return { world, client, step, error, hasPlugin, isOutdated, isOnline, isAllowed, serverHour, hour, load }
+  return { world, client, step, error, hasWholeMap, isOutdated, isOnline, isAllowed, serverHour, hour, load }
 }

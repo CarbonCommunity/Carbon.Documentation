@@ -28,7 +28,7 @@ const scene = shallowRef<MapScene | null>(null)
 const settings = loadSettings()
 
 const session = useWorld(() => props.connection, () => props.permissions, scene, settings)
-const { world, step, error, hasPlugin, isOutdated, isOnline, isAllowed, serverHour, hour, load } = session
+const { world, step, error, hasWholeMap, isOutdated, isOnline, isAllowed, serverHour, hour, load } = session
 const bundles = useBundles(session, scene, settings)
 const { step: bundleStep, progress } = bundles
 
@@ -186,7 +186,7 @@ const summary = computed(() => {
 
 const steps = computed<LoadStep[]>(() => {
   const ofWorld = ['world', 'heights', 'ground', 'ready'].indexOf(step.value)
-  const list: LoadStep[] = ['Ask for the world', 'Load the land', hasPlugin.value ? 'Load ground, water and biomes' : 'Load monuments'].map((text, i) => ({
+  const list: LoadStep[] = ['Ask for the world', 'Load the land', hasWholeMap.value ? 'Load ground, water and biomes' : 'Load monuments'].map((text, i) => ({
     text,
     state: i < ofWorld ? 'done' : i === ofWorld ? 'running' : 'waiting',
   }))
@@ -246,14 +246,14 @@ function setHour(event: Event) {
       </div>
     </header>
 
-    <div v-if="world && (!hasPlugin || isOutdated) && !isNoticeClosed" class="notice">
-      <p v-if="isOutdated"><strong>The server’s WebPanelMap plugin doesn’t match this page.</strong> Some things may be missing or wrong until it’s replaced with the current one.</p>
+    <div v-if="world && (!hasWholeMap || isOutdated) && !isNoticeClosed" class="notice">
+      <p v-if="isOutdated"><strong>The server’s map doesn’t match this page.</strong> Some things may be missing or wrong until Carbon is updated. If the server has the WebPanelMap plugin, remove it, Carbon doesn’t need it anymore.</p>
       <p v-else-if="!isAllowed('map_view')"><strong>Your account doesn’t have the map_view permission.</strong> You see the shape of the land. Monuments, ground colors, rivers, roads and the server’s time need it.</p>
       <p v-else>
-        <strong>The server doesn’t have the WebPanelMap plugin.</strong> You see the shape of the land and the monuments. For ground colors, rivers, roads, trees and the server’s time, put the plugin in <code>carbon/plugins</code>. It doesn’t run on
-        Carbon Vanilla.
+        <strong>The server’s Carbon is too old for the whole map.</strong> You see the shape of the land and the monuments. For ground colors, rivers, roads, trees and the server’s time, update Carbon. Until then the WebPanelMap plugin in
+        <code>carbon/plugins</code> does the same, except on Carbon Vanilla.
       </p>
-      <a v-if="isAllowed('map_view')" class="button small" :href="PLUGIN_URL" download="WebPanelMap.cs"><Download :size="15" /> WebPanelMap.cs</a>
+      <a v-if="isAllowed('map_view') && !isOutdated" class="button small" :href="PLUGIN_URL" download="WebPanelMap.cs"><Download :size="15" /> WebPanelMap.cs</a>
       <button v-if="isAllowed('map_view') && isOnline" type="button" class="button small quiet" @click="load"><RotateCw :size="15" /> Check again</button>
       <button type="button" class="button small quiet close" aria-label="Close this note" @click="isNoticeClosed = true"><X :size="16" /></button>
     </div>

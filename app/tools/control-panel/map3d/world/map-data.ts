@@ -1,6 +1,6 @@
 import type { Reader, ServerConnection } from '../../../server/types'
 
-/** Protocol version of the WebPanelMap plugin this viewer speaks. */
+/** Version of Carbon's map calls this viewer speaks, Map3DVersion in WebControlPanel.Rpc.Map3D.cs. The WebPanelMap plugin has the same calls for older Carbon versions. */
 export const PROTOCOL_VERSION = 1
 
 export const enum TerrainMapKind {
@@ -314,7 +314,7 @@ function readBlob(read: Reader): Uint8Array {
   return read.bytes(read.int32())
 }
 
-/** The map calls: the WebPanelMap plugin's, and Carbon's own two for servers without it. */
+/** The map calls, and the two that older Carbon versions have without the WebPanelMap plugin. */
 export class MapDataClient {
   private readonly terrainRequests = new Map<TerrainMapKind, { done: (map: Promise<TerrainMapData> | null) => void; fail: () => void }>()
   private stopListening: (() => void) | null = null
@@ -444,7 +444,7 @@ export class MapDataClient {
   }
 
   /**
-   * Carbon's built-in terrain RPC, for servers without the plugin: heights only, no splat / biome /
+   * The terrain RPC of older Carbon versions: heights only, no splat / biome /
    * water maps. Returned as a world info + height map pair so the rest of the viewer is unchanged.
    */
   legacyTerrain(): Promise<{ info: MapWorldInfo; height: TerrainMapData }> {
@@ -479,7 +479,7 @@ export class MapDataClient {
   }
 
   /**
-   * Monuments from the server's 2D map, for servers without the plugin. Positions are fractions of the
+   * Monuments from the server's 2D map, for older Carbon versions. Positions are fractions of the
    * terrain and have no height. Leaves out the image that comes with them.
    */
   legacyMonuments(info: MapWorldInfo): Promise<Monument[]> {
@@ -503,7 +503,7 @@ export class MapDataClient {
     )
   }
 
-  /** Carbon's built-in prefab list (WorldData), for servers without the plugin. */
+  /** The prefab list (WorldData) of older Carbon versions. */
   legacyPrefabs(): Promise<PrefabSet> {
     return this.call(
       'LoadMap',
