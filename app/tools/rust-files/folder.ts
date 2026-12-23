@@ -4,7 +4,7 @@ import type { BundleFile, ContentFolder } from './protocol'
 /**
  * Picking the Rust client's "Bundles" folder, or a Ferrite client's "data/content". Chromium browsers get the File System Access API (the
  * folder handle is remembered, so the next visit only needs a click to re-grant read access); other
- * browsers fall back to an <input webkitdirectory> picker each visit. Nothing is uploaded anywhere:
+ * browsers, and folders Chromium refuses such as those in Program Files, use an <input webkitdirectory> picker each visit. Nothing is uploaded anywhere:
  * the files are read locally, on demand, by the asset worker.
  */
 

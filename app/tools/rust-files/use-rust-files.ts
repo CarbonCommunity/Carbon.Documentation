@@ -15,6 +15,8 @@ const found = ref(0)
 const indexed = ref(0)
 const library = shallowRef<LibraryInfo | null>(null)
 const error = ref('')
+/** The folder picker closed without a folder. Chrome won't open anything in Program Files with it, and reports that as a cancel. */
+const refused = ref(false)
 /** A folder from an earlier visit that the browser wants a click for. */
 const remembered = shallowRef<RememberedFolder | null>(null)
 /** Reads the folder. There as soon as it starts to open, ready once `library` is set. */
@@ -43,6 +45,7 @@ function begin(name: string) {
   found.value = 0
   indexed.value = 0
   error.value = ''
+  refused.value = false
 }
 
 function fail(ex: unknown) {
@@ -92,10 +95,12 @@ async function open(picked: PickedFolder) {
 }
 
 async function pick() {
+  refused.value = false
   try {
     await open(await pickWithDirectoryPicker(onScan))
   } catch (ex) {
-    if (!(ex instanceof DOMException && ex.name === 'AbortError')) fail(ex)
+    if (ex instanceof DOMException && ex.name === 'AbortError') refused.value = true
+    else fail(ex)
   }
 }
 
@@ -143,7 +148,7 @@ export function useRustFiles(linger = 0, isOpening = true) {
     if (linger) resting = setTimeout(close, linger)
     else close()
   })
-  return { folder, step, found, indexed, library, known, error, remembered, client, pick, pickFromInput, reopen, forget }
+  return { folder, step, found, indexed, library, known, error, remembered, refused, client, pick, pickFromInput, reopen, forget }
 }
 
 export type RustFiles = ReturnType<typeof useRustFiles>
