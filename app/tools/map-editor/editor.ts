@@ -106,7 +106,13 @@ export class Editor {
     this.selection.value = new Set([...this.document.value!.objects.values()].filter((x) => ids.has(x.prefab)).map((x) => x.key))
   }
 
+  /** Takes the camera to what is selected: objects, or the road or route that is being changed. */
   focusSelection() {
+    const document = this.document.value
+    const path = this.tool.value === 'paths' && this.route.key !== null ? document?.paths.get(this.route.key) : null
+    if (path) return this.focus(path.nodes[path.nodes.length >> 1], 200)
+    const route = this.tool.value === 'logic' && this.logic.key !== null ? document?.logic.get(this.logic.key) : null
+    if (route?.kind === 'cargo' || route?.kind === 'bradley') return this.focus(route.nodes[0], route.kind === 'cargo' ? 600 : 120)
     const { value: selected } = this.selected
     if (!selected.length) return
     const middle = middleOf(selected)

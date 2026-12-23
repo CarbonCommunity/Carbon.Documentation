@@ -9,6 +9,7 @@ import { lengthOf, routeColor, routeKind, routeLabel } from '../model/routes'
 
 /** Everything on the map in folders: objects by what they are, then roads and rivers, then what Carbon adds. */
 const editor = inject(editorKey)!
+const GO = 'Double click, or F, to go there'
 const query = ref('')
 const isOpen = reactive<Record<string, boolean>>({ Monuments: true })
 
@@ -55,22 +56,21 @@ const folders = computed<Folder[]>(() => {
   for (const [kind, rows] of kinds.value) {
     if (!rows.length) continue
     out.push({ name: kind.name, icon: kind.icon, count: rows.reduce((sum, x) => sum + x.count, 0), rows: rows.map((x) => ({
-      id: `o${x.prefab}`, name: x.name, note: x.path.split('/').at(-2)?.replaceAll('_', ' ') ?? '', title: `${x.path}\nClick to go to the next one`, count: x.count, isPicked: chosen.value.has(x.prefab), pick: () => next(x.prefab), pickAll: () => selectAll(x.prefab),
+      id: `o${x.prefab}`, name: x.name, note: x.path.split('/').at(-2)?.replaceAll('_', ' ') ?? '', title: `${x.path}\n${x.count > 1 ? 'Click to select the next one. ' : ''}${GO}`, count: x.count, isPicked: chosen.value.has(x.prefab), pick: () => next(x.prefab), pickAll: () => selectAll(x.prefab),
     })) })
   }
   const paths = [...document.paths.values()]
   if (paths.length) {
     out.push({ name: 'Roads, rivers and tracks', icon: Route, count: paths.length, rows: paths.map((x) => ({
-      id: `p${x.key}`, name: x.name, note: `${routeLabel(routeKind(x))}, ${Math.round(lengthOf(x.nodes)).toLocaleString('en-US')} m`, title: 'Click to go there and change it', color: routeColor(routeKind(x)), isPicked: editor.tool.value === 'paths' && editor.route.key === x.key, pick: () => pickPath(x),
+      id: `p${x.key}`, name: x.name, note: `${routeLabel(routeKind(x))}, ${Math.round(lengthOf(x.nodes)).toLocaleString('en-US')} m`, title: GO, color: routeColor(routeKind(x)), isPicked: editor.tool.value === 'paths' && editor.route.key === x.key, pick: () => pickPath(x),
     })) })
   }
   const routes = [...document.logic.values()].flatMap((x) => (x.kind === 'cargo' || x.kind === 'bradley' ? [x] : []))
   if (routes.length) {
     out.push({ name: 'Ship and Bradley routes', icon: Waypoints, count: routes.length, rows: routes.map((x) => ({
-      id: `l${x.key}`, name: x.kind === 'cargo' ? 'Cargo ship' : x.name, note: x.kind === 'cargo' ? 'Route' : 'Patrol', title: 'Click to go there and change it', isPicked: editor.tool.value === 'logic' && editor.logic.key === x.key, pick: () => {
+      id: `l${x.key}`, name: x.kind === 'cargo' ? 'Cargo ship' : x.name, note: x.kind === 'cargo' ? 'Route' : 'Patrol', title: GO, isPicked: editor.tool.value === 'logic' && editor.logic.key === x.key, pick: () => {
         editor.tool.value = 'logic'
         Object.assign(editor.logic, { tab: x.kind, key: x.key })
-        editor.focus(x.nodes[0], x.kind === 'cargo' ? 600 : 120)
       },
     })) })
   }
@@ -96,7 +96,11 @@ function next(prefab: number) {
   const at = all[(all.findIndex((x) => x.key === key) + 1) % all.length]
   editor.tool.value = 'select'
   editor.select([at.key])
-  editor.focus(at.position, at.category === 'Monument' ? 160 : 35)
+}
+
+/** The second click of a double click is still about the same one. */
+function click(row: Row, event: MouseEvent) {
+  if (event.detail < 2) row.pick()
 }
 
 function selectAll(prefab: number) {
@@ -107,7 +111,6 @@ function selectAll(prefab: number) {
 function pickPath(path: MapPathItem) {
   editor.tool.value = 'paths'
   editor.route.key = path.key
-  editor.focus(path.nodes[Math.floor(path.nodes.length / 2)], 200)
 }
 </script>
 
@@ -119,9 +122,9 @@ function pickPath(path: MapPathItem) {
         <button type="button" class="folder" :aria-expanded="!!isOpen[folder.name] || !!words.length" @click="isOpen[folder.name] = !isOpen[folder.name]"><ChevronRight class="arrow" :size="12" /><component :is="folder.icon" class="kind" :size="13" /><span>{{ folder.name }}</span><small>{{ folder.count.toLocaleString('en-US') }}</small></button>
         <template v-if="isOpen[folder.name] || words.length">
           <div v-for="x in folder.rows.slice(0, MOST)" :key="x.id" class="row-item" :class="{ picked: x.isPicked }">
-            <button type="button" :title="x.title" @click="x.pick"><i v-if="x.color" :style="{ background: x.color }" /><span>{{ x.name }}</span><em>{{ x.note }}</em></button>
+            <button type="button" :title="x.title" @click="click(x, $event)" @dblclick="editor.focusSelection()"><i v-if="x.color" :style="{ background: x.color }" /><span>{{ x.name }}</span><em>{{ x.note }}</em></button>
             <button v-if="x.pickAll && x.count! > 1" type="button" class="all" :title="`Select all ${x.count}`" @click="x.pickAll">{{ x.count!.toLocaleString('en-US') }}</button>
-            <Crosshair v-else class="go" :size="12" />
+            <button v-else type="button" class="go" :aria-label="`Go to ${x.name}`" title="Go there" @click="x.pick(), editor.focusSelection()"><Crosshair :size="12" /></button>
           </div>
           <p v-if="folder.rows.length > MOST" class="more">{{ (folder.rows.length - MOST).toLocaleString('en-US') }} more. Search to find them.</p>
         </template>
@@ -272,12 +275,19 @@ em {
 
 .go {
   flex: none;
-  width: 12px;
-  margin: 0 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 20px;
   color: var(--faint);
   opacity: 0;
 }
 
+.go:hover {
+  color: var(--text);
+}
+
+.go:focus-visible,
 .row-item:hover .go {
   opacity: 1;
 }

@@ -537,7 +537,7 @@ export class MapScene {
     this.zoomPending = 0
   }
 
-  /** The terrain (or sea) point under a screen position, three.js space; null for sky. */
+  /** The terrain (or sea, or its floor from under water) point under a screen position, three.js space; null for sky, or from under the ground. */
   pickTerrain(ndc: THREE.Vector2): THREE.Vector3 | null {
     const field = this.field
     if (!field) {
@@ -546,7 +546,9 @@ export class MapScene {
     this.raycaster.setFromCamera(ndc, this.camera)
     const { origin, direction } = this.raycaster.ray
     const top = field.position[1] + field.size[1]
-    const ground = (x: number, z: number) => Math.max(field.heightAt(x, -z), field.oceanLevel)
+    if (origin.y <= field.heightAt(origin.x, -origin.z)) return null
+    const sea = origin.y > field.oceanLevel ? field.oceanLevel : -Infinity
+    const ground = (x: number, z: number) => Math.max(field.heightAt(x, -z), sea)
     const p = new THREE.Vector3()
     let t = 0
     let previous = 0
@@ -965,21 +967,21 @@ export class MapScene {
 
   /**
    * Keeps the orbit pivot on the ground and the camera above it. The pivot follows the ground by
-   * moving the whole rig up or down, so following hills never tilts the view.
+   * moving the whole rig up or down, so following hills never tilts the view. A pilot flies anywhere,
+   * through the ground and under water too.
    */
   private clampToTerrain() {
     const field = this.field
-    if (!field) return
+    if (!field || (this.pilot && !this.flight)) return
     const target = this.controls.target
     const targetGround = Math.max(field.heightAt(target.x, -target.z), field.oceanLevel)
-    if (!this.flight && !this.pilot) {
+    if (!this.flight) {
       const lift = (targetGround - target.y) * 0.15
       target.y += lift
       this.camera.position.y += lift
     }
     const cameraGround = Math.max(field.heightAt(this.camera.position.x, -this.camera.position.z), field.oceanLevel) + 1.6
     if (this.camera.position.y < cameraGround) {
-      if (this.pilot && !this.flight) target.y += cameraGround - this.camera.position.y
       this.camera.position.y = cameraGround
     }
   }

@@ -8,7 +8,7 @@ const SPEED = 0.0045
 const CLICK = 4
 /** As steep as the view gets, so it always knows which way is up. */
 const STEEPEST = 1.55
-const CURSORS: Record<Mode, string> = { orbit: 'grabbing', look: 'crosshair', pan: 'move', zoom: 'ns-resize' }
+const CURSORS: Record<Mode, string> = { orbit: 'grabbing', look: 'none', pan: 'move', zoom: 'ns-resize' }
 const UP = new THREE.Vector3(0, 1, 0)
 
 /**
@@ -91,8 +91,8 @@ export class Navigation {
     const x = this.last.x - this.start.x
     const y = this.last.y - this.start.y
     this.start.copy(this.last)
-    if (this.mode === 'orbit') this.turn(this.pivot, -x * SPEED, -y * SPEED, true)
-    else if (this.mode === 'look') this.turn(this.scene.camera.position, -x * this.lookSpeed, -y * this.lookSpeed, false)
+    if (this.mode === 'orbit') this.turn(this.pivot, -x * SPEED, -y * SPEED)
+    else if (this.mode === 'look') this.turn(this.scene.camera.position, -x * this.lookSpeed, -y * this.lookSpeed)
     else if (this.mode === 'pan') this.pan(x, y)
     else this.scene.zoomAbout(this.pivot, -(x - y) * 0.006)
   }
@@ -143,7 +143,7 @@ export class Navigation {
     const { camera } = this.scene
     const { target } = this.scene.controls
     const ground = this.scene.pickTerrain(new THREE.Vector2())
-    const height = Math.max(5, this.heightAt(camera.position))
+    const height = Math.max(5, Math.abs(this.heightAt(camera.position)))
     const far = Math.min(8000, Math.max(3.5, ground ? ground.distanceTo(camera.position) : Math.min(target.distanceTo(camera.position), height * 4)))
     target.copy(camera.position).addScaledVector(camera.getWorldDirection(this.ahead), far)
   }
@@ -154,7 +154,7 @@ export class Navigation {
   }
 
   /** Turns the camera and what it looks at around a place, which stays where it is on the screen. */
-  private turn(around: THREE.Vector3, sideways: number, down: number, moves: boolean) {
+  private turn(around: THREE.Vector3, sideways: number, down: number) {
     const { camera } = this.scene
     const { target } = this.scene.controls
     const center = around.clone()
@@ -163,8 +163,7 @@ export class Navigation {
     this.right.crossVectors(this.ahead, UP).normalize()
     const pitch = THREE.MathUtils.clamp(steep + down, -STEEPEST, STEEPEST) - steep
     const about = (v: THREE.Vector3, axis: THREE.Vector3, angle: number) => v.sub(center).applyAxisAngle(axis, angle).add(center)
-    const isUnder = moves && this.heightAt(about(camera.position.clone(), this.right, pitch)) < 1.7 && pitch > 0
-    if (!isUnder) for (const v of [camera.position, target]) about(v, this.right, pitch)
+    for (const v of [camera.position, target]) about(v, this.right, pitch)
     for (const v of [camera.position, target]) about(v, UP, sideways)
     // Not only once it's drawn: flying aims along the line of sight, and would undo the turn.
     camera.lookAt(target)
@@ -198,7 +197,7 @@ export class Navigation {
       this.right.crossVectors(this.ahead, UP).normalize()
       wanted.addScaledVector(this.ahead, along).addScaledVector(this.right, side).addScaledVector(UP, up)
       if (flat) wanted.addScaledVector(this.ahead.setY(0).normalize(), flat)
-      const speed = Math.min(450, Math.max(12, this.heightAt(camera.position) * 0.9)) * (held('ShiftLeft', 'ShiftRight') ? 4 : 1) * this.pace
+      const speed = Math.min(450, Math.max(12, Math.abs(this.heightAt(camera.position)) * 0.9)) * (held('ShiftLeft', 'ShiftRight') ? 4 : 1) * this.pace
       if (wanted.lengthSq()) wanted.normalize().multiplyScalar(speed)
       this.scene.halt()
     }

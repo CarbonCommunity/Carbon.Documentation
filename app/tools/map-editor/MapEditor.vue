@@ -73,7 +73,7 @@ const workspace = new Workspace()
 const { center, splits, target } = workspace
 const layer = useTemplateRef('layer')
 const WINDOWS: { id: WindowId; name: string; key?: string }[] = [
-  { id: 'objects', name: 'On this map' },
+  { id: 'objects', name: 'Hierarchy' },
   { id: 'prefabs', name: 'Prefabs', key: 'O' },
   { id: 'tool', name: 'Tool settings' },
   { id: 'properties', name: 'Properties' },
@@ -476,7 +476,7 @@ const KEYS: [string, string][] = [
         <p v-if="center.width > 420" class="hints" :style="{ left: `${center.x}px`, width: `${center.width}px`, top: `${center.height - 34}px` }"><span><template v-for="[key, what] in hints" :key="key"><kbd>{{ key }}</kbd>{{ what }}</template></span></p>
         <div v-if="isWalking" class="sight" :style="{ left: `${center.x + center.width / 2}px`, top: `${center.height / 2}px` }"><p v-if="prompt" role="status"><svg viewBox="0 0 26 38" aria-hidden="true"><path d="M2 2h21v33H2z" /><path class="leaf" d="M23 1v35l-9 2V7z" /><circle cx="17" cy="21" r="1.4" /></svg><span><kbd>[E]</kbd> {{ prompt }}</span></p></div>
         <HeadingStrip v-if="isWalking" ref="strip" :style="{ left: `${center.x + center.width / 2}px` }" />
-        <DockWindow id="objects" title="On this map" :workspace="workspace"><ObjectsPanel /></DockWindow>
+        <DockWindow id="objects" title="Hierarchy" :workspace="workspace"><ObjectsPanel /></DockWindow>
         <DockWindow id="prefabs" title="Prefabs" :workspace="workspace"><PrefabsPanel :thumbnails="thumbnails" :files="files" @open="showsFiles = true" /></DockWindow>
         <DockWindow id="map" title="Map settings" :workspace="workspace"><MapPanel /></DockWindow>
         <DockWindow id="tool" :title="current.name" :workspace="workspace"><KeepAlive><component :is="current.panel" @fit="fit" /></KeepAlive></DockWindow>
