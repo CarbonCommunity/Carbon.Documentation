@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { Dices, FileUp, FolderOpen, History, Trash2 } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
-import { gridOf } from '../../control-panel/map3d/world/places'
 import FolderPicker from '../../rust-files/FolderPicker.vue'
 import type { RustFiles } from '../../rust-files/use-rust-files'
 import { LandPainter } from '../format/files'
@@ -13,7 +12,6 @@ import type { LandModel } from '../render/land-model'
 import type { LandPicture } from '../terrain/land-picture'
 import type { LandOptions, LandShape } from '../terrain/landscape'
 import RangeField from './RangeField.vue'
-import ServerMap from './ServerMap.vue'
 
 /** What there is before a map is open. */
 const props = defineProps<{ files: RustFiles; busy: { text: string; part: number } | null; making: MakingProgress | null; canBuild: boolean; problem: string; canGoBack: boolean }>()
@@ -31,10 +29,6 @@ const PARTS: { id: keyof WorldParts; name: string }[] = [
   { id: 'rails', name: 'Train tracks' }, { id: 'power', name: 'Power lines' }, { id: 'rocks', name: 'Cliffs and rocks' },
 ]
 const parts = reactive<WorldParts>({ monuments: true, rivers: true, roads: true, rails: true, power: true, rocks: true })
-/** The map a server makes from a size and a seed, or land of one's own. */
-const isOwn = ref(false)
-const wanted = reactive({ size: 4000, seed: Math.floor(Math.random() * 1000000) })
-const squares = computed(() => gridOf(wanted.size).across)
 const fills = computed(() => props.canBuild && options.shape !== 'ocean' && Object.values(parts).some(Boolean))
 const draft = ref<DraftInfo | null>(null)
 const input = useTemplateRef('input')
@@ -88,17 +82,15 @@ let latest: LandPicture | null = null
 
 function paint() {
   if (!isUsable()) return
-  // Nobody knows a server's land before it is made: only the sea is there.
-  painter?.ask('model', isOwn.value ? options : { ...options, size: wanted.size, shape: 'ocean' }, CELLS)
+  painter?.ask('model', options, CELLS)
   for (const { id } of SHAPES) if (id !== 'ocean') painter?.ask(id, { ...options, shape: id }, SMALL)
 }
 
 function show(picture: LandPicture, id: string) {
   if (id !== 'model') return void (small.value[id as LandShape] = flatPicture(picture))
   latest = picture
-  facts.value = isOwn.value ? { land: picture.land, highest: picture.highest } : null
-  if (model) model.hasGrid = !isOwn.value
-  model?.show(picture, isOwn.value ? options.size : wanted.size)
+  facts.value = { land: picture.land, highest: picture.highest }
+  model?.show(picture, options.size)
 }
 
 /** Seen from above, with nothing where the sea is. */
@@ -120,14 +112,11 @@ function flatPicture({ res, heights, colors }: LandPicture) {
   return canvas.toDataURL()
 }
 
-watch([options, wanted, isOwn], paint)
+watch(options, paint)
 
 // The world grows on the model while it is made.
 watch(() => props.making, (now, before) => {
-  if (now?.picture && model) {
-    model.hasGrid = false
-    model.show((latest = now.picture), now.size ?? options.size)
-  }
+  if (now?.picture) model?.show((latest = now.picture), now.size ?? options.size)
   if (now?.pins || now?.lines) model?.mark(now.lines ?? [], now.pins ?? [])
   // Stopped, or it didn't work out: back to the bare land.
   if (!now && before) {
@@ -137,8 +126,7 @@ watch(() => props.making, (now, before) => {
 })
 
 function roll() {
-  const to = isOwn.value ? options : wanted
-  to.seed = Math.floor(Math.random() * 1000000)
+  options.seed = Math.floor(Math.random() * 1000000)
 }
 
 const when = (time: number) => new Date(time).toLocaleString('en-GB', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
@@ -157,24 +145,10 @@ const when = (time: number) => new Date(time).toLocaleString('en-GB', { day: 'nu
         <div class="stage">
           <canvas ref="stage" aria-hidden="true" />
           <div v-if="busy" class="busy" role="status"><p>{{ busy.text }} <button v-if="making && !making.size" type="button" class="link" @click="emit('stop')">Stop</button></p><div class="bar"><i :style="{ transform: `scaleX(${busy.part || 0.02})` }" /></div></div>
-          <p v-else-if="!isOwn" class="facts"><b>{{ squares }} × {{ squares }}</b> map squares, still all sea. The land rises here once your server has made it.</p>
           <p v-else-if="facts" class="facts"><b>{{ facts.land.toFixed(1) }} km²</b> of land <b>{{ Math.round(facts.highest) }} m</b> at the highest</p>
         </div>
         <div class="settings" :inert="!!busy">
           <h2>New map</h2>
-          <div class="segments wide" role="group" aria-label="Where the land comes from">
-            <button type="button" :aria-pressed="!isOwn" @click="isOwn = false">Procedural map</button>
-            <button type="button" :aria-pressed="isOwn" @click="isOwn = true">Your own land</button>
-          </div>
-          <template v-if="!isOwn">
-            <p class="hint">The same map a Rust server makes from this size and seed.</p>
-            <RangeField v-model="wanted.size" label="Size" :min="1000" :max="6000" :step="50" unit="m" />
-            <div class="named"><label for="map-seed">Seed</label>
-              <span class="seed"><input id="map-seed" v-model.number="wanted.seed" class="field" type="number" min="0" max="2147483647" step="1" /><button type="button" class="button" title="Another seed" aria-label="Another seed" @click="roll"><Dices :size="17" /></button></span>
-            </div>
-            <ServerMap :wanted="wanted" :is-busy="!!busy" @open="(file) => emit('open', file)" @choose="input?.click()" />
-          </template>
-          <template v-else>
           <div class="shapes" role="group" aria-label="Shape of the land">
             <button v-for="x in SHAPES" :key="x.id" type="button" :title="x.about" :aria-pressed="options.shape === x.id" @click="options.shape = x.id"><span><img v-if="small[x.id]" :src="small[x.id]" alt="" /></span>{{ x.name }}</button>
           </div>
@@ -197,7 +171,6 @@ const when = (time: number) => new Date(time).toLocaleString('en-GB', { day: 'nu
             <p v-else class="hint">{{ files.step.value || files.library.value ? 'Opening Rust’s folder. After that the editor can fill the land with monuments, roads and everything else.' : 'Open Rust’s folder below, and the editor can fill the land with monuments, roads and everything else.' }}</p>
           </div>
           <button type="button" class="button primary" @click="emit('create', { ...options }, fills ? { ...parts } : null)">Create map</button>
-          </template>
         </div>
       </section>
       <div class="others" :inert="!!busy">
