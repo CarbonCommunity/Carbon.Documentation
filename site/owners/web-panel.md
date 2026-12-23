@@ -50,7 +50,7 @@ The code of all three parts is public: [the relay](https://github.com/CarbonComm
 
 ### How signing in works
 
-There are no passwords, neither in your files nor in your browser.
+There is no password, neither in your files nor in your browser.
 
 1. Your browser makes a key for this server. It never gives the private half away, not even to the page.
 2. Steam sends your browser back with a signed answer that says who you are. It's made for this one server and this one key.
@@ -74,12 +74,17 @@ You should see:
 
 ```console
 Started Carbon.Bridge on port 28507 (WebControlPanel)
+ID of this server: abcdefghijklmnopqrstuvwxyz234567
 ```
 
 In the Control Panel, choose **Directly**. What the address is depends on where your server runs. The port and the relay can both be on.
 
-::: warning This connection is not encrypted
-Carbon's side of it is plain `ws://`. Whoever can listen in between can read everything you do, and someone who can change it can act as you while you're connected. They can't take your sign-in with them, there is no password to steal. That is also why a browser refuses to connect a page on `https://` to a server elsewhere. The ways below avoid both.
+The first time you connect, the panel shows the server's ID. If you're on a network you don't trust, check that it's the one from the console.
+
+What you do is encrypted here as well, the same way as through the relay. Someone in between can't read it, change it or act as you. The exception is an account that still [has a password](#accounts-that-still-have-a-password).
+
+::: warning Browsers don't know that
+The address still starts with `ws://`, and a browser refuses to open one of those from a page on `https://`, like this site, unless the server is on your own computer. The ways below get around that.
 :::
 
 ### The server is on this computer
@@ -94,7 +99,7 @@ Run this on your own computer and leave it open:
 ssh -L 28507:127.0.0.1:28507 you@your-server
 ```
 
-Then connect to `127.0.0.1:28507`. SSH carries the connection and encrypts it. You don't have to open the port to the internet at all. This works from Windows, macOS and Linux, and Safari is the one browser that may refuse it.
+Then connect to `127.0.0.1:28507`. SSH carries the connection. You don't have to open the port to the internet at all. This works from Windows, macOS and Linux, and Safari is the one browser that may refuse it.
 
 To make sure nobody reaches the port directly, set `Ip` to `127.0.0.1` in the config file. The value `localhost` that is there at first listens on every address of the machine, not only the local one.
 
@@ -108,13 +113,13 @@ panel.example.com {
 }
 ```
 
-Then connect to `panel.example.com` with the secure option on. Raise `MaxConnectionsPerIp` in the config file, because now everyone seems to come from the same address.
+Then connect to `panel.example.com` with **Connect with wss** on. Raise `MaxConnectionsPerIp` in the config file, because now everyone seems to come from the same address.
 
 ### You only have a hosting panel
 
-Use the relay if you can. Without it, ask your host for an extra TCP port and use it in `c.webpanel.setport`. The connection to it is plain, so your browser blocks it from this site.
+Use the relay if you can. Without it, ask your host for an extra TCP port and use it in `c.webpanel.setport`. The address is a `ws://` one, so your browser blocks it from this site.
 
-It does work from a copy of this site on your own computer. It is [open source](https://github.com/CarbonCommunity/Carbon.Documentation): with [Node.js](https://nodejs.org) installed, download it, run `npm install` and `npm run dev`, and open the Control Panel at the address it prints. What you do then crosses the internet unencrypted, so use an account with only the rights it needs.
+It does work from a copy of this site on your own computer. It is [open source](https://github.com/CarbonCommunity/Carbon.Documentation): with [Node.js](https://nodejs.org) installed, download it, run `npm install` and `npm run dev`, and open the Control Panel at the address it prints.
 
 ## Give each person their own account
 
@@ -147,11 +152,23 @@ Then load the file. This disconnects everyone for a moment:
 c.webpanel.loadcfg
 ```
 
-### Coming from passwords
+### Accounts that still have a password
 
-Older versions had a password for each account. When Carbon updates, it removes them from the config file, and nobody gets in with one anymore. Run `c.webpanel.setowner` once. Your other accounts keep their names and rights and show up under **Accounts**, where you add the Steam ID of each.
+Accounts used to have a password each. They're under `WebAccounts` in the config file, and they keep working after you update. Nothing in there changes by itself. To move to Steam:
 
-The panel still connects to servers with an older Carbon. Turn on **This server still has a password** for those.
+1. Run `c.webpanel.setowner` with your Steam ID and sign in with Steam. If your browser has the server in its list with a password, open its settings there and turn **Use a password instead of Steam** off first.
+2. Open **Accounts**. The ones with a password are at the end. Choose **Add Steam ID** for each. The rights stay, and that password stops working. Remove the one that was your own.
+3. Once nobody needs them, turn passwords off:
+
+```console
+c.webpanel.setpasswords false
+```
+
+::: warning A password without the relay isn't encrypted
+Whoever can listen in between can read it and use it from then on. Move those accounts first.
+:::
+
+Passwords will go away in a later version, so give new people a Steam ID.
 
 ### Rights that amount to full control
 

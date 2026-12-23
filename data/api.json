@@ -3769,56 +3769,56 @@
 		"declaration": "public sealed class BridgeClient",
 		"summary": "A simple client websocket connector. Designed to connect to BridgeServer infrastructure and easily understand/communicate Bridge messages back and forth.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-		"line": 362,
+		"line": 380,
 		"members": [
 			{
 				"kind": "field",
 				"name": "Socket",
 				"signature": "public ClientWebSocket Socket",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 364
+				"line": 382
 			},
 			{
 				"kind": "field",
 				"name": "CancellationToken",
 				"signature": "public CancellationTokenSource CancellationToken",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 365
+				"line": 383
 			},
 			{
 				"kind": "field",
 				"name": "Messages",
 				"signature": "public BridgeMessages Messages",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 366
+				"line": 384
 			},
 			{
 				"kind": "field",
 				"name": "MaxBufferSize",
 				"signature": "public int MaxBufferSize",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 367
+				"line": 385
 			},
 			{
 				"kind": "method",
 				"name": "Connect",
 				"signature": "public async ValueTask<BridgeClient> Connect(string ip, int port, string password, BridgeMessages messages, int maxBufferSize = 8192)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 369
+				"line": 387
 			},
 			{
 				"kind": "method",
 				"name": "Send",
 				"signature": "public async ValueTask Send(BridgeWrite write)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 390
+				"line": 408
 			},
 			{
 				"kind": "method",
 				"name": "Disconnect",
 				"signature": "public async ValueTask Disconnect()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 395
+				"line": 413
 			}
 		]
 	},
@@ -3834,63 +3834,63 @@
 		],
 		"summary": "Base Bridge.Server connection. It uses pooling as connections can turn on and off frequently so we're reusing memory up in here. Use BridgeConnection.Send to respond back to the other Bridge server.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-		"line": 463,
+		"line": 481,
 		"members": [
 			{
 				"kind": "field",
 				"name": "Id",
 				"signature": "public int Id",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 465
+				"line": 483
 			},
 			{
 				"kind": "field",
 				"name": "Socket",
 				"signature": "public IWebSocketConnection Socket",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 466
+				"line": 484
 			},
 			{
 				"kind": "field",
 				"name": "Messages",
 				"signature": "public BridgeMessages Messages",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 467
+				"line": 485
 			},
 			{
 				"kind": "field",
 				"name": "Reference",
 				"signature": "public object Reference",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 468
+				"line": 486
 			},
 			{
 				"kind": "method",
 				"name": "Init",
 				"signature": "public BridgeConnection Init(int id, IWebSocketConnection connection, BridgeMessages messages)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 470
+				"line": 488
 			},
 			{
 				"kind": "method",
 				"name": "Send",
 				"signature": "public void Send(BridgeWrite write)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 478
+				"line": 496
 			},
 			{
 				"kind": "method",
 				"name": "EnterPool",
 				"signature": "public void EnterPool()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 494
+				"line": 512
 			},
 			{
 				"kind": "method",
 				"name": "LeavePool",
 				"signature": "public void LeavePool()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 501
+				"line": 519
 			}
 		]
 	},
@@ -3994,56 +3994,56 @@
 		],
 		"summary": "A small wrapper of Rust's NetRead. Use BridgeRead.Rent and BridgeRead.Return to properly initialize it.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-		"line": 510,
+		"line": 528,
 		"members": [
 			{
 				"kind": "field",
 				"name": "Connection",
 				"signature": "public BridgeConnection Connection",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 512
+				"line": 530
 			},
 			{
 				"kind": "method",
 				"name": "Rent",
 				"signature": "public static BridgeRead Rent(BufferStream stream, BridgeConnection conn = null)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 514
+				"line": 532
 			},
 			{
 				"kind": "method",
 				"name": "Return",
 				"signature": "public static void Return(ref BridgeRead read)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 521
+				"line": 539
 			},
 			{
 				"kind": "method",
 				"name": "Init",
 				"signature": "public void Init(BufferStream stream, BridgeConnection conn = null)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 532
+				"line": 550
 			},
 			{
 				"kind": "method",
 				"name": "PeekBridgeMessage",
 				"signature": "public BridgeMessages.Channels PeekBridgeMessage()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 538
+				"line": 556
 			},
 			{
 				"kind": "method",
 				"name": "BridgeMessage",
 				"signature": "public BridgeMessages.Channels BridgeMessage()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 540
+				"line": 558
 			},
 			{
 				"kind": "method",
 				"name": "EnterPool",
 				"signature": "public new void EnterPool()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 542
+				"line": 560
 			}
 		]
 	},
@@ -4059,14 +4059,14 @@
 		],
 		"summary": "Connects a `BridgeServer` out to a relay, so panels can reach it without an open port or a certificate. Each panel becomes a socket on the server like any other. What goes through is encrypted between this and the panel, the relay can't read it. The other two parts are in the Carbon.Documentation repository: relay/ and tools/server/relay.ts.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
-		"line": 169,
+		"line": 167,
 		"members": [
 			{
 				"kind": "property",
 				"name": "Id",
 				"signature": "public string Id { get; }",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
-				"line": 212
+				"line": 209
 			},
 			{
 				"kind": "property",
@@ -4074,12 +4074,12 @@
 				"signature": "public bool IsConnected { get; }",
 				"summary": "If the relay knows this server right now.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
-				"line": 215
+				"line": 212
 			},
 			{
 				"kind": "constructor",
 				"name": "BridgeRelay",
-				"signature": "public BridgeRelay(string address, BridgeRelayKey key, Func<IWebSocketConnection, bool> accept, bool usesPassword = true)",
+				"signature": "public BridgeRelay(string address, BridgeRelayKey key, Func<IWebSocketConnection, bool> accept, bool usesPassword = true, bool signsInLater = false)",
 				"params": [
 					{
 						"name": "accept",
@@ -4087,25 +4087,29 @@
 					},
 					{
 						"name": "usesPassword",
-						"summary": "False when panels connect without one and sign in afterwards."
+						"summary": "If panels can connect with a password."
+					},
+					{
+						"name": "signsInLater",
+						"summary": "If they can connect without one and sign in afterwards."
 					}
 				],
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
-				"line": 219
+				"line": 217
 			},
 			{
 				"kind": "method",
 				"name": "Start",
 				"signature": "public void Start()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
-				"line": 227
+				"line": 226
 			},
 			{
 				"kind": "method",
 				"name": "Dispose",
 				"signature": "public void Dispose()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
-				"line": 232
+				"line": 231
 			}
 		]
 	},
@@ -4118,7 +4122,7 @@
 		"declaration": "public sealed class BridgeRelayKey",
 		"summary": "The key a server proves itself with. Its ID is made from the public half, so nobody else can take the ID and a panel can tell it reached the right server.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
-		"line": 26,
+		"line": 24,
 		"members": [
 			{
 				"kind": "property",
@@ -4126,7 +4130,7 @@
 				"signature": "public string Id { get; }",
 				"summary": "What the panel asks for: 32 letters and digits.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
-				"line": 39
+				"line": 37
 			},
 			{
 				"kind": "constructor",
@@ -4139,7 +4143,7 @@
 					}
 				],
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
-				"line": 44
+				"line": 42
 			},
 			{
 				"kind": "method",
@@ -4147,7 +4151,7 @@
 				"signature": "public static string Create()",
 				"summary": "Makes a new key, as text to save.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/BridgeRelay.cs",
-				"line": 52
+				"line": 50
 			}
 		]
 	},
@@ -4160,7 +4164,7 @@
 		"declaration": "public abstract class BridgeServer",
 		"summary": "At its core, it uses Fleck (AKA Facepunch RCon's listener). It's entirely independent to Rust's RCon system, it just uses the core components at base (connection and memory management, etc.).",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-		"line": 109,
+		"line": 111,
 		"members": [
 			{
 				"kind": "field",
@@ -4168,7 +4172,7 @@
 				"signature": "public Listener Listener",
 				"summary": "Null when it runs without a port of its own.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 112
+				"line": 114
 			},
 			{
 				"kind": "field",
@@ -4176,120 +4180,136 @@
 				"signature": "public BridgeRelay Relay",
 				"summary": "Null when it doesn't use a relay.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 114
+				"line": 116
 			},
 			{
 				"kind": "field",
 				"name": "OnNewConnection",
 				"signature": "public Action<BridgeConnection> OnNewConnection",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 115
+				"line": 117
 			},
 			{
 				"kind": "field",
 				"name": "OnClosedConnection",
 				"signature": "public Action<BridgeConnection> OnClosedConnection",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 116
+				"line": 118
 			},
 			{
 				"kind": "field",
 				"name": "Messages",
 				"signature": "public BridgeMessages Messages",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 117
+				"line": 119
 			},
 			{
 				"kind": "field",
 				"name": "Connections",
 				"signature": "public readonly Dictionary<int, BridgeConnection> Connections",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 118
+				"line": 120
 			},
 			{
 				"kind": "field",
 				"name": "ConnectionsList",
 				"signature": "public readonly ListHashSet<BridgeConnection> ConnectionsList",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 119
+				"line": 121
 			},
 			{
 				"kind": "method",
 				"name": "Start",
 				"signature": "public void Start(BridgeServerInfo serverInfo)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 130
+				"line": 132
 			},
 			{
 				"kind": "method",
 				"name": "Shutdown",
 				"signature": "public void Shutdown()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 226
+				"line": 237
 			},
 			{
 				"kind": "method",
 				"name": "IsConnected",
 				"signature": "public bool IsConnected()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 260
+				"line": 271
 			},
 			{
 				"kind": "method",
 				"name": "OnServerConnected",
 				"signature": "public virtual void OnServerConnected()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 265
+				"line": 276
 			},
 			{
 				"kind": "method",
 				"name": "OnServerDisconnected",
 				"signature": "public virtual void OnServerDisconnected()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 269
+				"line": 280
 			},
 			{
 				"kind": "method",
 				"name": "OnPasswordValidate",
 				"signature": "public virtual bool OnPasswordValidate(string password)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 277
+				"line": 288
 			},
 			{
 				"kind": "property",
 				"name": "UsesPassword",
 				"signature": "public virtual bool UsesPassword { get; }",
-				"summary": "If panels send a password through the relay. Without one, whoever connects has to prove who they are afterwards.",
+				"summary": "If panels can send a password through the relay.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 282
+				"line": 293
+			},
+			{
+				"kind": "property",
+				"name": "SignsInLater",
+				"signature": "public virtual bool SignsInLater { get; }",
+				"summary": "If panels can come through the relay without a password. Whoever does has to prove who they are afterwards.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
+				"line": 295
+			},
+			{
+				"kind": "method",
+				"name": "MayBePlain",
+				"signature": "protected virtual bool MayBePlain(IWebSocketConnection socket)",
+				"summary": "Sockets that get in without encryption on a server that has it.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
+				"line": 297
 			},
 			{
 				"kind": "method",
 				"name": "OnSocketValidate",
 				"signature": "public virtual bool OnSocketValidate(IWebSocketConnection socket)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 283
+				"line": 301
 			},
 			{
 				"kind": "method",
 				"name": "OnBridgeConnection",
 				"signature": "public abstract void OnBridgeConnection(BridgeConnection connection)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 287
+				"line": 305
 			},
 			{
 				"kind": "method",
 				"name": "OnBridgeDisconnection",
 				"signature": "public abstract void OnBridgeDisconnection(BridgeConnection connection)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 288
+				"line": 306
 			},
 			{
 				"kind": "method",
 				"name": "SetMessages",
 				"signature": "public void SetMessages(BridgeMessages messages)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 349
+				"line": 367
 			}
 		]
 	},
@@ -4366,6 +4386,14 @@
 				"signature": "public string relayAddress",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
 				"line": 103
+			},
+			{
+				"kind": "field",
+				"name": "encryption",
+				"signature": "public BridgeRelayKey encryption",
+				"summary": "Whoever connects to the port has to encrypt, with this key as the server's. Null leaves it plain.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
+				"line": 105
 			}
 		]
 	},
@@ -4381,35 +4409,35 @@
 		],
 		"summary": "A small wrapper of Rust's NetWrite. Use BridgeWrite.Rent and BridgeWrite.Return to properly initialize it.",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-		"line": 552,
+		"line": 570,
 		"members": [
 			{
 				"kind": "method",
 				"name": "Rent",
 				"signature": "public static BridgeWrite Rent()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 554
+				"line": 572
 			},
 			{
 				"kind": "method",
 				"name": "Return",
 				"signature": "public static void Return(ref BridgeWrite write)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 561
+				"line": 579
 			},
 			{
 				"kind": "method",
 				"name": "GetMemory",
 				"signature": "public MemoryBuffer GetMemory(bool fromPool = false)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 566
+				"line": 584
 			},
 			{
 				"kind": "method",
 				"name": "BridgeMessage",
 				"signature": "public void BridgeMessage(BridgeMessages.Channels message)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 572
+				"line": 590
 			}
 		]
 	},
@@ -4424,28 +4452,28 @@
 			"IDisposable"
 		],
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-		"line": 578,
+		"line": 596,
 		"members": [
 			{
 				"kind": "field",
 				"name": "write",
 				"signature": "public BridgeWrite write",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 580
+				"line": 598
 			},
 			{
 				"kind": "method",
 				"name": "Begin",
 				"signature": "public static BridgeWriter Begin()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 582
+				"line": 600
 			},
 			{
 				"kind": "method",
 				"name": "Dispose",
 				"signature": "public void Dispose()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/Components/Bridge.cs",
-				"line": 589
+				"line": 607
 			}
 		]
 	},
@@ -34798,35 +34826,35 @@
 				"signature": "public static void SetOwner(string steamId)",
 				"summary": "Makes someone the owner. The one before is out, unless there is an account for them too.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 170
+				"line": 184
 			},
 			{
 				"kind": "method",
 				"name": "FindAccount",
 				"signature": "public static Account FindAccount(string steamId)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 195
+				"line": 209
 			},
 			{
 				"kind": "method",
 				"name": "LoadConfig",
 				"signature": "public static void LoadConfig()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 9
+				"line": 8
 			},
 			{
 				"kind": "method",
 				"name": "SaveConfig",
 				"signature": "public static void SaveConfig()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 57
+				"line": 38
 			},
 			{
 				"kind": "method",
 				"name": "RestartServer",
 				"signature": "public static void RestartServer()",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 62
+				"line": 43
 			},
 			{
 				"kind": "method",
@@ -34834,7 +34862,7 @@
 				"signature": "public static BridgeRelayKey GetRelayKey()",
 				"summary": "The key of this server for the relay, made the first time it's needed. Null when the relay is off or can't be used.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 100
+				"line": 83
 			},
 			{
 				"kind": "field",
@@ -35052,7 +35080,7 @@
 		"kind": "class",
 		"declaration": "public class Account",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-		"line": 204,
+		"line": 218,
 		"members": [
 			{
 				"kind": "field",
@@ -35060,7 +35088,7 @@
 				"signature": "public string SteamId",
 				"summary": "Steam ID of the person, 17 digits. They prove it by signing in with Steam.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 207
+				"line": 221
 			},
 			{
 				"kind": "field",
@@ -35068,7 +35096,7 @@
 				"signature": "public string Name",
 				"summary": "Name of the account, for you to know who it is.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 209
+				"line": 223
 			},
 			{
 				"kind": "field",
@@ -35076,21 +35104,29 @@
 				"signature": "public Permissions Permissions",
 				"summary": "What the account can see and do. Anything not listed is off.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 211
+				"line": 225
 			},
 			{
 				"kind": "property",
 				"name": "IsOwner",
 				"signature": "public bool IsOwner { get; }",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 214
+				"line": 228
+			},
+			{
+				"kind": "method",
+				"name": "ShouldSerializeSteamId",
+				"signature": "public bool ShouldSerializeSteamId()",
+				"summary": "For Newtonsoft: the ones with a password have none.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
+				"line": 231
 			},
 			{
 				"kind": "method",
 				"name": "HasPermission",
 				"signature": "public static bool HasPermission(BridgeConnection connection, PermissionTypes permission)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 216
+				"line": 236
 			}
 		]
 	},
@@ -35102,7 +35138,7 @@
 		"kind": "class",
 		"declaration": "public class Config",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-		"line": 143,
+		"line": 126,
 		"members": [
 			{
 				"kind": "field",
@@ -35110,15 +35146,15 @@
 				"signature": "public bool Enabled",
 				"summary": "Turns the web control panel on. It also needs a port or the relay.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 146
+				"line": 129
 			},
 			{
 				"kind": "field",
 				"name": "Owner",
 				"signature": "public string Owner",
-				"summary": "Steam ID of the owner, who can do everything and manages the accounts in the panel. Nobody can sign in while it's empty.",
+				"summary": "Steam ID of the owner, who can do everything and manages the accounts in the panel. Set it with c.webpanel.setowner.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 148
+				"line": 131
 			},
 			{
 				"kind": "field",
@@ -35126,7 +35162,7 @@
 				"signature": "public PanelConfig Panel",
 				"summary": "What the panel shows.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 150
+				"line": 133
 			},
 			{
 				"kind": "field",
@@ -35134,7 +35170,7 @@
 				"signature": "public ServerConfig BridgeServer",
 				"summary": "Where the panel listens and how many can connect.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 152
+				"line": 135
 			},
 			{
 				"kind": "field",
@@ -35142,7 +35178,7 @@
 				"signature": "public RelayConfig Relay",
 				"summary": "Reaching the panel through a relay instead of a port.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 154
+				"line": 137
 			},
 			{
 				"kind": "field",
@@ -35150,7 +35186,7 @@
 				"signature": "public Account[] Accounts",
 				"summary": "Who can sign in besides the owner. Easier to change in the panel, under Accounts.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 156
+				"line": 139
 			},
 			{
 				"kind": "field",
@@ -35158,14 +35194,30 @@
 				"signature": "public string[] Pages",
 				"summary": "Sites the panel can be on when someone signs in with Steam. One on your own computer always works.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 158
+				"line": 141
 			},
 			{
 				"kind": "method",
 				"name": "ShouldStartServer",
 				"signature": "public bool ShouldStartServer(out string reason)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Config.cs",
-				"line": 160
+				"line": 143
+			},
+			{
+				"kind": "field",
+				"name": "AllowPasswords",
+				"signature": "public bool AllowPasswords",
+				"summary": "If the accounts in WebAccounts can connect with their password. Turn it off once everyone signs in with Steam.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Passwords.cs",
+				"line": 12
+			},
+			{
+				"kind": "field",
+				"name": "WebAccounts",
+				"signature": "public PasswordAccount[] WebAccounts",
+				"summary": "Accounts from before signing in with Steam. The password alone decides which one you get.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Passwords.cs",
+				"line": 14
 			}
 		]
 	},
@@ -35600,6 +35652,29 @@
 		]
 	},
 	{
+		"slug": "carbon-webcontrolpanel-passwordaccount",
+		"name": "WebControlPanel.PasswordAccount",
+		"namespace": "Carbon",
+		"assembly": "Carbon.Common",
+		"kind": "class",
+		"declaration": "public class PasswordAccount : Account",
+		"bases": [
+			"Account"
+		],
+		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Passwords.cs",
+		"line": 17,
+		"members": [
+			{
+				"kind": "field",
+				"name": "Password",
+				"signature": "public string Password",
+				"summary": "Password to connect with.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Passwords.cs",
+				"line": 20
+			}
+		]
+	},
+	{
 		"slug": "carbon-webcontrolpanel-permissiontypes",
 		"name": "WebControlPanel.PermissionTypes",
 		"namespace": "Carbon",
@@ -35607,175 +35682,175 @@
 		"kind": "enum",
 		"declaration": "public enum PermissionTypes",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-		"line": 370,
+		"line": 390,
 		"members": [
 			{
 				"kind": "value",
 				"name": "None",
 				"signature": "None = 0",
 				"summary": null,
-				"line": 372
+				"line": 392
 			},
 			{
 				"kind": "value",
 				"name": "ConsoleView",
 				"signature": "ConsoleView = 1",
 				"summary": null,
-				"line": 373
+				"line": 393
 			},
 			{
 				"kind": "value",
 				"name": "ConsoleInput",
 				"signature": "ConsoleInput = 2",
 				"summary": null,
-				"line": 374
+				"line": 394
 			},
 			{
 				"kind": "value",
 				"name": "ChatView",
 				"signature": "ChatView = 3",
 				"summary": null,
-				"line": 375
+				"line": 395
 			},
 			{
 				"kind": "value",
 				"name": "ChatInput",
 				"signature": "ChatInput = 4",
 				"summary": null,
-				"line": 376
+				"line": 396
 			},
 			{
 				"kind": "value",
 				"name": "PlayersView",
 				"signature": "PlayersView = 5",
 				"summary": null,
-				"line": 377
+				"line": 397
 			},
 			{
 				"kind": "value",
 				"name": "PlayersIp",
 				"signature": "PlayersIp = 6",
 				"summary": null,
-				"line": 378
+				"line": 398
 			},
 			{
 				"kind": "value",
 				"name": "PlayersInventory",
 				"signature": "PlayersInventory = 7",
 				"summary": null,
-				"line": 379
+				"line": 399
 			},
 			{
 				"kind": "value",
 				"name": "EntitiesView",
 				"signature": "EntitiesView = 8",
 				"summary": null,
-				"line": 380
+				"line": 400
 			},
 			{
 				"kind": "value",
 				"name": "EntitiesEdit",
 				"signature": "EntitiesEdit = 9",
 				"summary": null,
-				"line": 381
+				"line": 401
 			},
 			{
 				"kind": "value",
 				"name": "PermissionsView",
 				"signature": "PermissionsView = 10",
 				"summary": null,
-				"line": 382
+				"line": 402
 			},
 			{
 				"kind": "value",
 				"name": "PermissionsEdit",
 				"signature": "PermissionsEdit = 11",
 				"summary": null,
-				"line": 383
+				"line": 403
 			},
 			{
 				"kind": "value",
 				"name": "ProfilerView",
 				"signature": "ProfilerView = 12",
 				"summary": null,
-				"line": 384
+				"line": 404
 			},
 			{
 				"kind": "value",
 				"name": "ProfilerLoad",
 				"signature": "ProfilerLoad = 13",
 				"summary": null,
-				"line": 385
+				"line": 405
 			},
 			{
 				"kind": "value",
 				"name": "ProfilerEdit",
 				"signature": "ProfilerEdit = 14",
 				"summary": null,
-				"line": 386
+				"line": 406
 			},
 			{
 				"kind": "value",
 				"name": "PluginsView",
 				"signature": "PluginsView = 15",
 				"summary": null,
-				"line": 387
+				"line": 407
 			},
 			{
 				"kind": "value",
 				"name": "PluginsEdit",
 				"signature": "PluginsEdit = 16",
 				"summary": null,
-				"line": 388
+				"line": 408
 			},
 			{
 				"kind": "value",
 				"name": "MapView",
 				"signature": "MapView = 17",
 				"summary": null,
-				"line": 389
+				"line": 409
 			},
 			{
 				"kind": "value",
 				"name": "MapEntities",
 				"signature": "MapEntities = 18",
 				"summary": null,
-				"line": 390
+				"line": 410
 			},
 			{
 				"kind": "value",
 				"name": "MapTerrain",
 				"signature": "MapTerrain = 19",
 				"summary": null,
-				"line": 391
+				"line": 411
 			},
 			{
 				"kind": "value",
 				"name": "MapData",
 				"signature": "MapData = 20",
 				"summary": null,
-				"line": 392
+				"line": 412
 			},
 			{
 				"kind": "value",
 				"name": "DrawUi",
 				"signature": "DrawUi = 21",
 				"summary": null,
-				"line": 393
+				"line": 413
 			},
 			{
 				"kind": "value",
 				"name": "ContentView",
 				"signature": "ContentView = 22",
 				"summary": null,
-				"line": 394
+				"line": 414
 			},
 			{
 				"kind": "value",
 				"name": "ContentEdit",
 				"signature": "ContentEdit = 23",
 				"summary": null,
-				"line": 395
+				"line": 415
 			}
 		]
 	},
@@ -35787,7 +35862,7 @@
 		"kind": "class",
 		"declaration": "public class Permissions(bool enabled)",
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-		"line": 252,
+		"line": 272,
 		"members": [
 			{
 				"kind": "field",
@@ -35795,7 +35870,7 @@
 				"signature": "public bool console_view",
 				"summary": "Read the server console.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 255
+				"line": 275
 			},
 			{
 				"kind": "field",
@@ -35803,7 +35878,7 @@
 				"signature": "public bool console_input",
 				"summary": "Run any server console command.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 257
+				"line": 277
 			},
 			{
 				"kind": "field",
@@ -35811,7 +35886,7 @@
 				"signature": "public bool chat_view",
 				"summary": "Read the chat.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 259
+				"line": 279
 			},
 			{
 				"kind": "field",
@@ -35819,7 +35894,7 @@
 				"signature": "public bool chat_input",
 				"summary": "Send chat messages.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 261
+				"line": 281
 			},
 			{
 				"kind": "field",
@@ -35827,7 +35902,7 @@
 				"signature": "public bool players_view",
 				"summary": "See players, teams and clans.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 263
+				"line": 283
 			},
 			{
 				"kind": "field",
@@ -35835,7 +35910,7 @@
 				"signature": "public bool players_ip",
 				"summary": "See the IP addresses of players.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 265
+				"line": 285
 			},
 			{
 				"kind": "field",
@@ -35843,7 +35918,7 @@
 				"signature": "public bool players_inventory",
 				"summary": "See and move the items of players.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 267
+				"line": 287
 			},
 			{
 				"kind": "field",
@@ -35851,7 +35926,7 @@
 				"signature": "public bool entities_view",
 				"summary": "Search entities and see their details.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 269
+				"line": 289
 			},
 			{
 				"kind": "field",
@@ -35859,7 +35934,7 @@
 				"signature": "public bool entities_edit",
 				"summary": "Change and destroy entities.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 271
+				"line": 291
 			},
 			{
 				"kind": "field",
@@ -35867,7 +35942,7 @@
 				"signature": "public bool permissions_view",
 				"summary": "See groups, users and their permissions.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 273
+				"line": 293
 			},
 			{
 				"kind": "field",
@@ -35875,7 +35950,7 @@
 				"signature": "public bool permissions_edit",
 				"summary": "Change groups, users and their permissions.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 275
+				"line": 295
 			},
 			{
 				"kind": "field",
@@ -35883,7 +35958,7 @@
 				"signature": "public bool profiler_view",
 				"summary": "See the profiler's state and saved profiles.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 277
+				"line": 297
 			},
 			{
 				"kind": "field",
@@ -35891,7 +35966,7 @@
 				"signature": "public bool profiler_load",
 				"summary": "Open saved profiles.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 279
+				"line": 299
 			},
 			{
 				"kind": "field",
@@ -35899,7 +35974,7 @@
 				"signature": "public bool profiler_edit",
 				"summary": "Start and stop the profiler and delete profiles.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 281
+				"line": 301
 			},
 			{
 				"kind": "field",
@@ -35907,7 +35982,7 @@
 				"signature": "public bool plugins_view",
 				"summary": "See plugins and their details.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 283
+				"line": 303
 			},
 			{
 				"kind": "field",
@@ -35915,7 +35990,7 @@
 				"signature": "public bool plugins_edit",
 				"summary": "Load and unload plugins.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 285
+				"line": 305
 			},
 			{
 				"kind": "field",
@@ -35923,7 +35998,7 @@
 				"signature": "public bool map_view",
 				"summary": "See the map.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 287
+				"line": 307
 			},
 			{
 				"kind": "field",
@@ -35931,7 +36006,7 @@
 				"signature": "public bool map_entities",
 				"summary": "See entities on the map. Players also need players_view.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 289
+				"line": 309
 			},
 			{
 				"kind": "field",
@@ -35939,7 +36014,7 @@
 				"signature": "public bool map_terrain",
 				"summary": "Load the terrain of the map.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 291
+				"line": 311
 			},
 			{
 				"kind": "field",
@@ -35947,7 +36022,7 @@
 				"signature": "public bool map_data",
 				"summary": "Load the prefabs of the map.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 293
+				"line": 313
 			},
 			{
 				"kind": "field",
@@ -35955,7 +36030,7 @@
 				"signature": "public bool draw_ui",
 				"summary": "Show and remove UI on the screens of players.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 295
+				"line": 315
 			},
 			{
 				"kind": "field",
@@ -35963,7 +36038,7 @@
 				"signature": "public bool content_view",
 				"summary": "See what players painted, photographed, recorded and wrote.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 297
+				"line": 317
 			},
 			{
 				"kind": "field",
@@ -35971,14 +36046,14 @@
 				"signature": "public bool content_edit",
 				"summary": "Remove what players painted, photographed, recorded and wrote.",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 299
+				"line": 319
 			},
 			{
 				"kind": "method",
 				"name": "Serialize",
 				"signature": "public void Serialize(BridgeWrite write)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Accounts.cs",
-				"line": 304
+				"line": 324
 			}
 		]
 	},
@@ -36113,30 +36188,45 @@
 				"kind": "property",
 				"name": "UsesPassword",
 				"signature": "public override bool UsesPassword { get; }",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
+				"line": 156
+			},
+			{
+				"kind": "property",
+				"name": "SignsInLater",
+				"signature": "public override bool SignsInLater { get; }",
 				"summary": "Everyone may connect. Until they are signed in they can't do anything else, see WebControlPanel.Login.cs",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 157
+				"line": 159
 			},
 			{
 				"kind": "method",
 				"name": "OnSocketValidate",
 				"signature": "public override bool OnSocketValidate(IWebSocketConnection socket)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 159
+				"line": 166
+			},
+			{
+				"kind": "method",
+				"name": "MayBePlain",
+				"signature": "protected override bool MayBePlain(IWebSocketConnection socket)",
+				"summary": "Passwords come in the path. They are from before connections to the port were encrypted, and so are the panels that send them.",
+				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
+				"line": 174
 			},
 			{
 				"kind": "method",
 				"name": "OnBridgeConnection",
 				"signature": "public override void OnBridgeConnection(BridgeConnection connection)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 164
+				"line": 179
 			},
 			{
 				"kind": "method",
 				"name": "OnBridgeDisconnection",
 				"signature": "public override void OnBridgeDisconnection(BridgeConnection connection)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 170
+				"line": 191
 			}
 		]
 	},
@@ -36221,42 +36311,42 @@
 			"BridgeMessages"
 		],
 		"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-		"line": 176,
+		"line": 197,
 		"members": [
 			{
 				"kind": "property",
 				"name": "ShouldPool",
 				"signature": "public override bool ShouldPool { get; }",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 178
+				"line": 199
 			},
 			{
 				"kind": "method",
 				"name": "OnCommand",
 				"signature": "protected override void OnCommand(BridgeRead read)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 180
+				"line": 201
 			},
 			{
 				"kind": "method",
 				"name": "OnCustom",
 				"signature": "protected override void OnCustom(BridgeRead read)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 185
+				"line": 206
 			},
 			{
 				"kind": "method",
 				"name": "OnRpc",
 				"signature": "protected override void OnRpc(BridgeRead read)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 190
+				"line": 211
 			},
 			{
 				"kind": "method",
 				"name": "OnUnhandled",
 				"signature": "protected override void OnUnhandled(BridgeRead read)",
 				"file": "src/Carbon.Components/Carbon.Common/src/Carbon/WebControlPanel/WebControlPanel.Server.cs",
-				"line": 195
+				"line": 216
 			}
 		]
 	},

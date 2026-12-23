@@ -1,17 +1,25 @@
 import { shallowRef } from 'vue'
+import { BROKEN, EncryptedSocket, NO_CRYPTO, NOT_CARBON, WRONG_SERVER } from './encrypted'
 import { createNonce, deviceKey, deviceName, signerOf } from './keys'
-import { SocketLink, type Target } from './link'
+import { SocketLink, type SocketLike, type Target } from './link'
 import { BinaryReader, decodeMessage, encodeCall, rpcId } from './protocol'
-import { steamAddress } from './steam'
+import { steamAddress, steamIdIn } from './steam'
 import type { Reader, SignedIn, Writer } from './types'
 
 const LOGIN_VERSION = 1
-/** How the relay says that the server has no passwords anymore. */
+/** How the relay says that no password works on the server anymore. */
 export const NEEDS_STEAM = 4010
 
-const NO_CRYPTO = 'Signing in needs this page to be on https, or on this computer.'
-const WRONG_SERVER = 'Something answered that isn’t the server you connected to before. If it was set up again or got a new key, remove it from your list and add it again.'
-const NOT_CARBON = 'It answered, but not like Carbon’s panel.'
+/** Of the codes a direct connection closes with. */
+const REASONS: Record<number, string> = {
+  4031: 'The server had more to send than its connection could carry, so it ended this one.',
+  [NO_CRYPTO]: 'Signing in needs this page to be on https, or on this computer.',
+  [WRONG_SERVER]: 'Something answered that isn’t the server you connected to before, so nothing was sent to it. If it was set up again or got a new key, remove it from your list and add it again.',
+  [NOT_CARBON]: 'It answered, but not like Carbon’s panel.',
+  [BROKEN]: 'A message arrived damaged or changed, so the connection was closed.',
+}
+/** Trying again won't help until someone changes something. */
+const FINAL = new Set([WRONG_SERVER, NO_CRYPTO, NOT_CARBON])
 
 /** In the order of the server's LoginResult. */
 const RESULTS = ['ok', 'needsSteam', 'invalid', 'noAccess', 'noOwner', 'steamUnreachable', 'tooManyTries', 'wrongTime'] as const
@@ -21,7 +29,7 @@ const readResult = (r: Reader) => ({ result: RESULTS[r.int32()] ?? 'invalid', st
 
 /**
  * Carbon's own panel connection: binary messages, every feature. The server's WebControlPanel.Login.cs describes how signing in works.
- * Carbon from before that takes a password in the address, and this still can too.
+ * Accounts from before that, and older servers, take a password in the address. This still can too.
  */
 export class BridgeConnection extends SocketLink {
   readonly kind = 'bridge'
@@ -37,6 +45,8 @@ export class BridgeConnection extends SocketLink {
   private steamAnswer = ''
   /** Goes up with every new socket, so what belongs to an old one stops. */
   private round = 0
+  /** Null with a password: those go to the port as they did before it was encrypted. */
+  private encrypted: EncryptedSocket | null = null
   private isLoggingIn = false
   private expected: { id: number; resolve: (reader: Reader) => void } | null = null
 
@@ -51,6 +61,16 @@ export class BridgeConnection extends SocketLink {
 
   protected override get path() {
     return this.password
+  }
+
+  protected override createSocket(): SocketLike {
+    this.encrypted = this.createEncrypted()
+    return this.encrypted ?? super.createSocket()
+  }
+
+  protected createEncrypted(): EncryptedSocket | null {
+    if (this.usesPassword) return null
+    return new EncryptedSocket(`${this.target.secure ? 'wss' : 'ws'}://${this.target.address}/`, this.target.serverId || this.serverId)
   }
 
   protected greet() {
@@ -123,8 +143,6 @@ export class BridgeConnection extends SocketLink {
   private async logIn(round: number) {
     const isOver = () => round !== this.round || this.state.value.status === 'idle'
     try {
-      if (!globalThis.crypto?.subtle) return this.stop({ status: 'failed', reason: NO_CRYPTO })
-
       const mine = createNonce()
       const hello = await this.request('LoginHello', (w) => {
         w.int32(LOGIN_VERSION)
@@ -133,7 +151,8 @@ export class BridgeConnection extends SocketLink {
       const [publicKey, theirs, signature] = [hello.string(), hello.string(), hello.string()]
       const serverId = await signerOf(publicKey, `carbon-panel-1 hello ${mine} ${theirs}`, signature)
       if (isOver()) return
-      if (!serverId || (this.target.serverId && this.target.serverId !== serverId)) return this.stop({ status: 'failed', reason: WRONG_SERVER })
+      // It has to be the server this is encrypted with. Someone in between could encrypt with a key of their own and pass on what the real one says.
+      if (!serverId || serverId !== this.encrypted?.serverId) return this.stop({ status: 'failed', reason: REASONS[WRONG_SERVER] })
       this.serverId = serverId
 
       const device = await deviceKey(serverId)
@@ -143,6 +162,8 @@ export class BridgeConnection extends SocketLink {
       if (isOver()) return
       const steamAnswer = this.steamAnswer
       this.steamAnswer = ''
+      // From Steam and not from the server, or a false one could get someone to make a stranger the owner of the real one.
+      const steamId = steamIdIn(steamAnswer)
       const answer = readResult(
         await this.request('Login', (w) => {
           w.string(device.id)
@@ -163,11 +184,12 @@ export class BridgeConnection extends SocketLink {
       this.stop({
         status: 'signin',
         address,
-        reason: this.reasonFor(answer.result, answer.steamId),
-        command: answer.result === 'noOwner' ? `c.webpanel.setowner ${answer.steamId}` : undefined,
+        reason: this.reasonFor(answer.result, steamId),
+        command: answer.result === 'noOwner' && steamId ? `c.webpanel.setowner ${steamId}` : undefined,
+        newServer: this.target.serverId ? undefined : serverId,
       })
     } catch {
-      if (!isOver()) this.stop({ status: 'failed', reason: NOT_CARBON })
+      if (!isOver()) this.stop({ status: 'failed', reason: REASONS[NOT_CARBON] })
     }
   }
 
@@ -184,9 +206,10 @@ export class BridgeConnection extends SocketLink {
     return reasons[result]
   }
 
-  protected override explain(_code: number) {
+  protected override explain(code: number) {
+    if (REASONS[code]) return { reason: REASONS[code], isFinal: FINAL.has(code) }
     return {
-      reason: this.usesPassword ? 'The server didn’t answer, or it refused the password.' : 'The server didn’t answer. If its Carbon is older, it still needs a password.',
+      reason: this.usesPassword ? 'The server didn’t answer, or it refused the password.' : 'The server didn’t answer. If its Carbon is older, it only takes a password.',
       isFinal: false,
     }
   }

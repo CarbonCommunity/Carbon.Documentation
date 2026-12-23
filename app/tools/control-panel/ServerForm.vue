@@ -3,17 +3,17 @@ import { Eye, EyeOff } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { usesRelay, warningsFor, type Target } from './address'
 
-/** Address of a server, and its password where there still is one. */
+/** Address of a server, and a password for accounts that still have one. */
 const model = defineModel<Target & { AutoConnect: boolean }>({ required: true })
 /** Set where the page already asks if it goes through the relay. */
 defineProps<{ isReachPicked?: boolean }>()
 const isVisible = ref(false)
-/** Bridge only has one on older servers, so it's out of the way there. */
-const isOlder = ref(model.value.Bridge && model.value.Password !== '')
+/** Only accounts from before signing in with Steam have one on Bridge, so it's out of the way there. */
+const hasPassword = ref(model.value.Bridge && model.value.Password !== '')
 
-function toggleOlder() {
-  isOlder.value = !isOlder.value
-  if (!isOlder.value) model.value.Password = ''
+function togglePassword() {
+  hasPassword.value = !hasPassword.value
+  if (!hasPassword.value) model.value.Password = ''
 }
 const warnings = computed(() => warningsFor(model.value))
 </script>
@@ -33,10 +33,10 @@ const warnings = computed(() => warningsFor(model.value))
       <input v-model.trim="model.Address" class="field" required :placeholder="model.Bridge ? '1.2.3.4:28507' : '1.2.3.4:28016'" autocomplete="off" autocapitalize="off" spellcheck="false" />
     </label>
     <label v-if="model.Bridge" class="check"
-      ><input type="checkbox" :checked="isOlder" @change="toggleOlder" />
-      <span>This server still has a password<small>Only on an older Carbon. Newer ones let you sign in with Steam.</small></span></label
+      ><input type="checkbox" :checked="hasPassword" @change="togglePassword" />
+      <span>Use a password instead of Steam<small>For accounts that still have one, and for servers with an older Carbon.</small></span></label
     >
-    <div v-if="!model.Bridge || isOlder" class="labeled">
+    <div v-if="!model.Bridge || hasPassword" class="labeled">
       <label for="server-password">{{ model.Bridge ? 'Password' : 'WebRCON password' }}</label>
       <span class="secret">
         <input id="server-password" v-model="model.Password" class="field" required :type="isVisible ? 'text' : 'password'" autocomplete="off" />
@@ -46,7 +46,7 @@ const warnings = computed(() => warningsFor(model.value))
     <label class="check"><input v-model="model.AutoConnect" type="checkbox" /> <span>Connect when this page opens</span></label>
     <label v-if="!usesRelay(model)" class="check"
       ><input v-model="model.Secure" type="checkbox" />
-      <span>Use an encrypted connection (wss)<small>Only works when the server is behind a proxy with TLS. Carbon itself doesn’t have it.</small></span></label
+      <span>Connect with wss<small>Only works when the server is behind a proxy with a certificate. Carbon itself doesn’t have one.</small></span></label
     >
     <p v-for="warning in warnings" :key="warning" class="warning" role="status">{{ warning }}</p>
   </div>

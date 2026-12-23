@@ -30,8 +30,9 @@ export type ConnectionState =
   | { status: 'online' }
   | { status: 'reconnecting'; attempt: number; at: number }
   | { status: 'failed'; reason: string }
-  /** The server doesn't know this browser yet. The address is Steam's, the reason why it didn't work before, the command one for the server console. */
-  | { status: 'signin'; address: string; reason: string; command?: string }
+  /** The server doesn't know this browser yet. The address is Steam's, the reason why it didn't work before, the command one for the server console.
+   * newServer is the ID of a server this browser never signed in on, so nothing vouches for it yet. */
+  | { status: 'signin'; address: string; reason: string; command?: string; newServer?: string }
 
 /** Who is signed in on a server. */
 export interface SignedIn {

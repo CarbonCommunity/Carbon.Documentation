@@ -45,6 +45,9 @@ export function openSteam(address: string, onAnswer: (answer: string) => void) {
   return () => channel.close()
 }
 
+/** The Steam ID in what Steam gave. Only the server finds out if it's real. */
+export const steamIdIn = (answer: string) => /\/openid\/id\/(7656119\d{10})$/.exec(new URLSearchParams(answer).get('openid.claimed_id') ?? '')?.[1] ?? ''
+
 /** On the page Steam returns to: hands the answer to the window that asked. */
 export function deliverAnswer(answer: string, onReceived: () => void) {
   const state = new URLSearchParams(answer).get('state') ?? ''

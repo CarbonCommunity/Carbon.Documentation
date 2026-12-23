@@ -57,7 +57,7 @@ function saved() {
 <template>
   <div class="scroll accounts">
     <div class="toolbar">
-      <p class="muted">Everyone signs in with Steam. Only the Steam IDs here get in.</p>
+      <p class="muted">Only the accounts here get in. They sign in with Steam.</p>
       <button type="button" class="button small primary end" @click="edited = 'new'"><Plus :size="15" /> Add an account</button>
     </div>
     <Notice v-if="!list && problem" title="The accounts didn’t load" :text="problem">
@@ -71,18 +71,18 @@ function saved() {
             <b class="ellipsis">{{ account.name }}</b>
             <span v-if="account.isOwner" class="tag ember">Owner</span>
             <span v-if="account.isConnected" class="tag good">Connected</span>
-            <span v-if="!account.steamId" class="tag warn">Needs a Steam ID</span>
+            <span v-if="!account.steamId" class="tag warn">Password</span>
           </p>
           <p class="small-text">
             <a v-if="account.steamId" class="link numbers" :href="`https://steamcommunity.com/profiles/${account.steamId}`" target="_blank" rel="noopener">{{ account.steamId }}</a>
-            <template v-else>It had a password before. It works again once you add the Steam ID.</template>
+            <template v-else>From before signing in with Steam. Its password works until you add a Steam ID or turn passwords off.</template>
           </p>
           <p class="small-text">{{ account.isOwner ? 'Can do everything' : `${rightsOf(account)} of ${PERMISSIONS.length} rights` }}</p>
           <p v-for="(device, i) in account.devices" :key="i" class="small-text">{{ device.name || 'A browser' }}, last used {{ date(device.lastUsed) }}</p>
           <p v-if="account.steamId && !account.devices.length" class="small-text">Not signed in anywhere</p>
         </div>
         <div class="tools">
-          <button v-if="!account.isOwner" type="button" class="button small" @click="edited = account">Change</button>
+          <button v-if="!account.isOwner" type="button" class="button small" @click="edited = account">{{ account.steamId ? 'Change' : 'Add Steam ID' }}</button>
           <button v-if="account.devices.length" type="button" class="button small quiet" :title="`Signs out ${plural(account.devices.length, 'browser')}`" @click="signOut(account)">Sign out</button>
           <button v-if="!account.isOwner" type="button" class="button small danger" @click="drop(account)">Remove</button>
         </div>
