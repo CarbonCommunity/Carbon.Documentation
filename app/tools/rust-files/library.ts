@@ -22,6 +22,8 @@ export interface LibraryInfo {
   unityRevision: string
   hasManifest: boolean
   prefabCount: number
+  /** Monuments come with the recyclers, doors and other entities the server spawns in them. */
+  hasEntities: boolean
 }
 
 /** A picture and, for a sprite, the edges that keep their size when it is sliced. */

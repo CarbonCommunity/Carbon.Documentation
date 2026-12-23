@@ -46,6 +46,34 @@ const BOX_CORNERS = [
 ]
 const BOX_TRIS = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5]
 
+/** Sides of a round collider, and rings from its middle to its top. */
+const ROUND_SIDES = 12
+const ROUND_RINGS = 3
+
+/** Corners each side takes: two triangles for the straight part, the rest for the round ends. */
+const ROUND_SIDE_CORNERS = 6 + 2 * 3 * (2 * ROUND_RINGS - 1)
+
+/** A sphere one across, as triangle corners. Those of the upper half say so, for capsules to move them apart. */
+const ROUND_TRIS = (() => {
+  const out: [x: number, y: number, z: number, half: number][] = []
+  const at = (ring: number, side: number, half: number): [number, number, number, number] => {
+    const up = (ring / ROUND_RINGS) * (Math.PI / 2)
+    const around = (side / ROUND_SIDES) * Math.PI * 2
+    return [Math.cos(up) * Math.cos(around) * 0.5, Math.sin(up) * 0.5 * half, Math.cos(up) * Math.sin(around) * 0.5, half]
+  }
+  for (let side = 0; side < ROUND_SIDES; side++) {
+    // The straight part, flat for a sphere.
+    out.push(at(0, side, -1), at(0, side, 1), at(0, side + 1, 1), at(0, side, -1), at(0, side + 1, 1), at(0, side + 1, -1))
+    for (const half of [-1, 1]) {
+      for (let ring = 0; ring < ROUND_RINGS; ring++) {
+        out.push(at(ring, side, half), at(ring + 1, side, half), at(ring, side + 1, half))
+        if (ring + 1 < ROUND_RINGS) out.push(at(ring, side + 1, half), at(ring + 1, side, half), at(ring + 1, side + 1, half))
+      }
+    }
+  }
+  return out
+})()
+
 /** A built triangle set: positions (9 floats a triangle) and a uniform grid over them, in Unity space. */
 class TriangleGrid {
   readonly cells = new Map<number, number[]>()
@@ -166,7 +194,7 @@ function set(x: number, y: number, z: number) {
 }
 
 /**
- * Prefab collision for walking: the box and mesh colliders of the loaded prefabs around the walker,
+ * Prefab collision for walking: the colliders of the loaded prefabs around the walker,
  * as triangles in a grid (Unity space). Gathering runs in the background; until the first gather
  * is in, queries find nothing and the walker stands on the terrain only.
  */
@@ -293,6 +321,20 @@ export class CollisionWorld {
               p[k * 3 + 2] = corner[ci + 2]
             }
             push()
+          }
+          continue
+        }
+        if (c.kind === 'round') {
+          const { length = 0 } = c
+          // Without a straight part its sides would have no area.
+          for (let t = 0; t < ROUND_TRIS.length; t++) {
+            const [vx, y, vz, half] = ROUND_TRIS[t]
+            const vy = y + (half * length) / 2
+            const k = t % 3
+            p[k * 3] = m[0] * vx + m[4] * vy + m[8] * vz + m[12]
+            p[k * 3 + 1] = m[1] * vx + m[5] * vy + m[9] * vz + m[13]
+            p[k * 3 + 2] = m[2] * vx + m[6] * vy + m[10] * vz + m[14]
+            if (k === 2 && (length > 0 || t % ROUND_SIDE_CORNERS >= 6)) push()
           }
           continue
         }

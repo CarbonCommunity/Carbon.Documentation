@@ -69,7 +69,7 @@ export class UnityLibrary extends AssetLibrary {
   }
 
   get info(): LibraryInfo {
-    return { ...this.db.stats, hasManifest: this.manifest.size > 0, prefabCount: [...this.manifest.keys()].filter((x) => x.endsWith('.prefab')).length }
+    return { ...this.db.stats, hasManifest: this.manifest.size > 0, prefabCount: [...this.manifest.keys()].filter((x) => x.endsWith('.prefab')).length, hasEntities: false }
   }
 
   private sceneRootsOf(sceneNode: string): Promise<Map<string, AssetObject> | null> {
