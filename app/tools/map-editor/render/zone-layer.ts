@@ -107,11 +107,12 @@ export class ZoneLayer {
     return this.known.get(path)?.box ?? null
   }
 
-  private materialOf(zone: Zone) {
+  private materialOf(zone: Zone, isLarge: boolean) {
     const lines = zone.shape === 'mesh' ? '' : zone.shape === 'box' ? '1.0' : '4.0, 2.0'
-    let material = this.materials.get(lines)
+    const name = `${lines}|${isLarge}`
+    let material = this.materials.get(name)
     if (!material) {
-      material = new THREE.MeshBasicMaterial({ transparent: true, opacity: lines ? 0.1 : 0.22, side: THREE.DoubleSide, depthWrite: false, fog: false, toneMapped: false })
+      material = new THREE.MeshBasicMaterial({ transparent: true, opacity: (lines ? 0.1 : 0.22) * (isLarge ? 0.15 : 1), side: THREE.DoubleSide, depthWrite: false, fog: false, toneMapped: false })
       if (lines) {
         material.defines = { USE_UV: '' }
         // Edges of the same width from near and far.
@@ -126,22 +127,29 @@ export class ZoneLayer {
         }
         material.customProgramCacheKey = () => `zone ${lines}`
       }
-      this.materials.set(lines, material)
+      this.materials.set(name, material)
     }
     return material
   }
 
+  private sizeOf(zone: Zone, matrix: THREE.Matrix4) {
+    return matrix.getMaxScaleOnAxis() * (zone.shape === 'mesh' ? this.boundsOf(zone).getSize(new THREE.Vector3()).length() / 2 : 0.5)
+  }
+
   private build(items: { zone: Zone; matrix: THREE.Matrix4 }[]) {
-    const sets = new Map<THREE.BufferGeometry, typeof items>()
+    const sets = new Map<string, typeof items>()
     for (const item of items) {
-      const geometry = this.geometryOf(item.zone)
-      const set = sets.get(geometry)
+      // Whole monuments are in some of these: filled, they would tint everything in and behind them.
+      const isLarge = this.sizeOf(item.zone, item.matrix) > SOLID
+      const name = `${item.zone.mesh ?? item.zone.shape}|${isLarge}`
+      const set = sets.get(name)
       if (set) set.push(item)
-      else sets.set(geometry, [item])
+      else sets.set(name, [item])
     }
     const color = new THREE.Color()
-    return [...sets].map(([geometry, set]) => {
-      const mesh = new THREE.InstancedMesh(geometry, this.materialOf(set[0].zone), set.length)
+    return [...sets].map(([name, set]) => {
+      const { zone: first } = set[0]
+      const mesh = new THREE.InstancedMesh(this.geometryOf(first), this.materialOf(first, name.endsWith('true')), set.length)
       set.forEach(({ zone, matrix }, i) => {
         mesh.setMatrixAt(i, matrix)
         mesh.setColorAt(i, color.set(COLORS[zone.kind]))
@@ -167,7 +175,7 @@ export class ZoneLayer {
         const matrix = new THREE.Matrix4().multiplyMatrices(place, new THREE.Matrix4().fromArray(zone.matrix))
         items.push({ zone, matrix })
         const box = zone.shape === 'ball' ? null : zone.shape === 'box' ? UNIT : this.boundsOf(zone)
-        this.shown.push({ key, kind: zone.kind, matrix, box, size: matrix.getMaxScaleOnAxis() * (zone.shape === 'mesh' ? this.boundsOf(zone).getSize(new THREE.Vector3()).length() / 2 : 0.5) })
+        this.shown.push({ key, kind: zone.kind, matrix, box, size: this.sizeOf(zone, matrix) })
       }
     }
     if (items.length) this.group.add(...this.build(items))

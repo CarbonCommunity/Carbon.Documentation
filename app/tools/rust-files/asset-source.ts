@@ -25,6 +25,8 @@ export interface ResolvedAsset {
 export interface AssetSource {
   resolve(from: AssetFile, pptr: PPtr | null | undefined): Promise<ResolvedAsset | null>
   resolveKey(key: string): Promise<ResolvedAsset | null>
+  /** What an asset is called, or the path of its file where that is what's known. Empty if neither is. */
+  nameOf(asset: ResolvedAsset): Promise<string>
   /** Class name of a MonoBehaviour's script. */
   scriptName(file: AssetFile, info: AssetObject): Promise<string>
 }

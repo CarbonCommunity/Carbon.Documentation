@@ -176,6 +176,10 @@ export class AssetDatabase {
     })()
   }
 
+  async nameOf({ file, info }: ResolvedObject): Promise<string> {
+    return (await file.read<{ m_Name?: string }>(info).catch(() => null))?.m_Name ?? ''
+  }
+
   /** Class name of a MonoBehaviour's script ("RendererLOD", "UnityEngine.Rendering.Volume"…). */
   scriptName(file: SerializedFile, info: ObjectInfo): Promise<string> {
     const ref = file.scriptOf(info)
