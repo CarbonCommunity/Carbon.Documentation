@@ -118,24 +118,35 @@ export function settle(nodes: Vec3[], heightAt: (x: number, z: number) => number
   return out
 }
 
-/** Moves a point and, less and less, those around it. */
-export function pull(nodes: Vec3[], index: number, by: Vec3, reach: number): Vec3[] {
-  const loop = isLoop(nodes)
-  const count = loop ? nodes.length - 1 : nodes.length
+/** How many points there are to take hold of: where a path ends in its first point, that is one. */
+export const countOf = (nodes: Vec3[]) => (isLoop(nodes) ? nodes.length - 1 : nodes.length)
+
+/** How much each point follows the picked ones: those wholly, and the ones around them less and less. */
+export function weightsOf(nodes: Vec3[], picked: ReadonlySet<number>, reach: number) {
+  const count = countOf(nodes)
+  const weights = nodes.map((_, i) => (picked.has(i % count) ? 1 : 0))
+  if (reach <= 0) return weights
   const along = [0]
   for (let i = 1; i < nodes.length; i++) along.push(along[i - 1] + distance(nodes[i - 1], nodes[i]))
   const total = along.at(-1)!
-  const at = loop && index === count ? 0 : index
-  const out = nodes.slice(0, count).map((node, i) => {
-    let far = Math.abs(along[i] - along[at])
-    if (loop) far = Math.min(far, total - far)
-    if (i !== at && far >= reach) return node
-    const t = i === at ? 1 : 1 - far / reach
-    const weight = t * t * (3 - 2 * t)
-    return [node[0] + by[0] * weight, node[1] + by[1] * weight, node[2] + by[2] * weight] as Vec3
+  return weights.map((weight, i) => {
+    if (weight) return weight
+    let far = reach
+    for (const at of picked) {
+      const apart = Math.abs(along[i] - along[at])
+      far = Math.min(far, apart, count < nodes.length ? total - apart : Infinity)
+    }
+    const t = 1 - far / reach
+    return t * t * (3 - 2 * t)
   })
-  if (loop) out.push([...out[0]])
-  return out
+}
+
+/** Without some points. Null when too few would be left. */
+export function without(nodes: Vec3[], picked: ReadonlySet<number>, isClosed: boolean): Vec3[] | null {
+  const count = countOf(nodes)
+  const left = nodes.slice(0, count).filter((_, i) => !picked.has(i))
+  if (left.length < (isClosed ? 3 : 2)) return null
+  return count < nodes.length ? [...left, [...left[0]] as Vec3] : left
 }
 
 const noise = new Noise(5)

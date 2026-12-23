@@ -57,8 +57,8 @@ const look = (path: MapPathItem) => {
 
     <section v-if="chosen">
       <h3>{{ chosen.path.name }}</h3>
-      <p class="note">{{ routeLabel(chosen.kind) }}, {{ Math.round(chosen.length).toLocaleString('en-US') }} m. Drag its points to move it.</p>
-      <RangeField v-model="route.reach" label="Pull along" :min="0" :max="300" :step="5" unit="m" />
+      <p class="note">{{ routeLabel(chosen.kind) }}, {{ Math.round(chosen.length).toLocaleString('en-US') }} m. {{ editor.nodes.value.size ? `${editor.nodes.value.size.toLocaleString('en-US')} of its points picked.` : 'Click a point to move it, or drag a box around several.' }}</p>
+      <RangeField v-model="route.reach" label="Pull others along" :min="0" :max="300" :step="5" unit="m" />
       <RangeField :model-value="chosen.path.width" label="Width" :min="1" :max="60" :step="0.5" unit="m" @update:model-value="(x) => set({ width: x }, 'path-width')" />
       <RangeField :model-value="chosen.path.outerFade" label="Blend over" :min="0" :max="100" :step="1" unit="m" @update:model-value="(x) => set({ outerFade: x }, 'path-fade')" />
       <div class="row">

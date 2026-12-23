@@ -1,0 +1,101 @@
+import type { Editor, ToolId } from '../editor'
+import type { MapDocument } from './document'
+
+/** How the editor was left: the camera, what is selected and how the tools are set. The map itself is in the draft. */
+export interface Session {
+  /** The map it belongs to, and the state of its lists that the numbers below count in. */
+  id: string
+  revision: number
+  camera: Pose | null
+  tool: ToolId
+  settings: Record<string, unknown>
+  /** From, how many, from, how many... */
+  objects: number[]
+  path: number
+  route: { kind: string; index: number } | null
+  wired: number
+  nodes: number[]
+}
+
+/** Where the camera is and what it goes around, in three.js space. */
+export interface Pose {
+  position: [number, number, number]
+  target: [number, number, number]
+}
+
+const KEY = 'map-editor-session'
+
+export function loadSession(): Session | null {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) ?? 'null')
+  } catch {
+    return null
+  }
+}
+
+export function saveSession(session: Session) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(session))
+  } catch {
+    // Private windows may not keep anything.
+  }
+}
+
+/** What isn't about one map. Tools that were in the middle of something start over. */
+const settingsOf = ({ gizmo, snap, brush, limits, sculpt, paint, view, place, route, logic }: Editor) => {
+  const { path: _, custom: __, ...placing } = place
+  const { kind, reach, shape, ground, topology } = route
+  return { gizmo: gizmo.value, snap, brush, limits, sculpt, paint, view, place: placing, route: { kind, reach, shape, ground, topology }, logic: { tab: logic.tab, color: logic.color } }
+}
+
+/** The routes that can be picked, in the order the map file has them. */
+const routesOf = (document: MapDocument, kind: string) => [...document.logic.values()].filter((x) => x.kind === kind && (x.kind !== 'bradley' || x.nodes.length > 1))
+const placeIn = (keys: Iterable<number>, key: number | null) => (key === null ? -1 : [...keys].indexOf(key))
+
+export function sessionOf(editor: Editor, document: MapDocument, camera: Pose | null): Session {
+  const objects: number[] = []
+  let i = 0
+  for (const key of document.objects.keys()) {
+    if (editor.selection.value.has(key)) {
+      if (objects.length && objects.at(-2)! + objects.at(-1)! === i) objects[objects.length - 1]++
+      else objects.push(i, 1)
+    }
+    i++
+  }
+  const item = editor.logic.key === null ? undefined : document.logic.get(editor.logic.key)
+  return {
+    id: document.id,
+    revision: document.revision.value,
+    camera,
+    tool: editor.tool.value,
+    settings: settingsOf(editor),
+    objects,
+    path: placeIn(document.paths.keys(), editor.route.key),
+    route: item ? { kind: item.kind, index: routesOf(document, item.kind).indexOf(item) } : null,
+    wired: placeIn(document.objects.keys(), editor.logic.object),
+    nodes: [...editor.nodes.value],
+  }
+}
+
+/** Puts everything back but the camera. */
+export function restoreSession(editor: Editor, document: MapDocument, session: Session) {
+  const { gizmo, ...groups } = session.settings
+  if (gizmo === 'move' || gizmo === 'turn' || gizmo === 'scale') editor.gizmo.value = gizmo
+  for (const [name, values] of Object.entries(groups)) {
+    const group = editor[name as 'snap'] as unknown as Record<string, unknown> | undefined
+    // Settings can have other names and kinds in a later version.
+    for (const [key, value] of Object.entries(values ?? {})) if (group && typeof group[key] === typeof value) group[key] = value
+  }
+  editor.tool.value = session.tool
+  // The numbers only mean the same things in the same lists.
+  if (session.revision !== document.revision.value) return
+  const keys = [...document.objects.keys()]
+  const selected = new Set<number>()
+  for (let i = 0; i < session.objects.length; i += 2) for (const key of keys.slice(session.objects[i], session.objects[i] + session.objects[i + 1])) selected.add(key)
+  editor.selection.value = selected
+  editor.route.key = [...document.paths.keys()][session.path] ?? null
+  editor.logic.key = session.route ? routesOf(document, session.route.kind)[session.route.index]?.key ?? null : null
+  editor.logic.object = keys[session.wired] ?? null
+  // Picking a road lets go of points, so they come last.
+  editor.nodes.value = new Set(session.nodes)
+}

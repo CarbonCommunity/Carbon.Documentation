@@ -1,4 +1,6 @@
 import { computed, type InjectionKey, reactive, ref, shallowRef } from 'vue'
+import type { FrameStats } from '../control-panel/map3d/render/map-scene'
+import { loadSettings } from '../control-panel/map3d/settings'
 import { Matrix4, Vector3 } from 'three'
 import type { PrefabFacts } from '../rust-files/catalog'
 import type { AssetClient } from '../rust-files/client'
@@ -36,10 +38,14 @@ export class Editor {
   readonly tool = ref<ToolId>('select')
   readonly selection = shallowRef<ReadonlySet<number>>(new Set())
   readonly spot = shallowRef<Spot | null>(null)
+  /** Which points of the road or route that is being changed are picked. */
+  readonly nodes = shallowRef<ReadonlySet<number>>(new Set())
   /** Set by the view. */
   focus: (position: Vec3, distance?: number) => void = () => {}
   finishDrawing: () => void = () => {}
   cancelDrawing: () => void = () => {}
+  removeNodes: () => void = () => {}
+  pickAllNodes: () => void = () => {}
   /** Shows what is about to be placed under the mouse. False as long as there is nothing to see. */
   dragOver: (event: PointerEvent | null) => boolean = () => false
   /** Places it there. Gives the keys of what is new. */
@@ -52,9 +58,12 @@ export class Editor {
   readonly sculpt = reactive({ mode: 'raise' as SculptMode | 'ramp', height: 10, movesObjects: true })
   readonly paint = reactive({ layer: 'splat' as PaintLayer, splat: 4, biome: 1, topology: 1 << 5, isErasing: false, waterLevel: 5, opacity: 0.55 })
   readonly place = reactive({ path: '', custom: null as CustomPrefab | null, category: 'Decor', isScatter: false, randomTurn: true, leans: false, minScale: 1, maxScale: 1, offset: 0, turn: 0, spacing: 8, density: 0.5 })
-  readonly route = reactive({ kind: 'road' as Exclude<RouteKind, 'other' | 'powerline'>, key: null as number | null, isDrawing: false, points: 0, reach: 40, shape: true, ground: true, topology: true })
+  readonly route = reactive({ kind: 'road' as Exclude<RouteKind, 'other' | 'powerline'>, key: null as number | null, isDrawing: false, points: 0, reach: 0, shape: true, ground: true, topology: true })
   readonly logic = reactive({ tab: 'cargo' as LogicTab, key: null as number | null, isDrawing: false, points: 0, object: null as number | null, from: null as { object: number; output: number } | null, color: 'Yellow' as WireColor })
-  readonly view = reactive({ grid: false, contours: false, wireless: false, labels: true, hour: 11 })
+  readonly view = reactive({ grid: false, contours: false, wireless: false, labels: true, hour: 11, fog: 0 })
+  /** Shared with the 3D map, but for the fog: that is in the way of work. */
+  readonly graphics = loadSettings()
+  readonly stats = shallowRef<FrameStats | null>(null)
 
   private clipboard: Copied = { objects: [], logic: [] }
   readonly canPaste = ref(false)
@@ -110,8 +119,14 @@ export class Editor {
   focusSelection() {
     const document = this.document.value
     const path = this.tool.value === 'paths' && this.route.key !== null ? document?.paths.get(this.route.key) : null
-    if (path) return this.focus(path.nodes[path.nodes.length >> 1], 200)
     const route = this.tool.value === 'logic' && this.logic.key !== null ? document?.logic.get(this.logic.key) : null
+    const nodes = path?.nodes ?? (route && 'nodes' in route ? route.nodes : [])
+    const picked = [...this.nodes.value].flatMap((i) => (nodes[i] ? [nodes[i]] : []))
+    if (picked.length) {
+      const middle = [0, 1, 2].map((axis) => picked.reduce((sum, x) => sum + x[axis], 0) / picked.length) as Vec3
+      return this.focus(middle, Math.max(35, ...picked.map((x) => Math.hypot(x[0] - middle[0], x[2] - middle[2]) * 2.5)))
+    }
+    if (path) return this.focus(path.nodes[path.nodes.length >> 1], 200)
     if (route?.kind === 'cargo' || route?.kind === 'bradley') return this.focus(route.nodes[0], route.kind === 'cargo' ? 600 : 120)
     const { value: selected } = this.selected
     if (!selected.length) return

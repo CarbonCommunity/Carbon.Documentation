@@ -840,3 +840,13 @@
     display: none;
   }
 }
+
+.map-editor .reopening {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  background: var(--panel);
+  color: var(--muted);
+}

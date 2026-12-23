@@ -127,7 +127,7 @@ function look(key: number) {
 
     <section v-if="logic.tab === 'cargo' && cargo">
       <h3>Ship route</h3>
-      <p class="note">{{ (lengthOf([...cargo.nodes, cargo.nodes[0]]) / 1000).toFixed(1) }} km around. Click it on the map, then drag its points.</p>
+      <p class="note">{{ (lengthOf([...cargo.nodes, cargo.nodes[0]]) / 1000).toFixed(1) }} km around. Click it on the map, then its points to move them.</p>
       <div class="row">
         <button type="button" class="button small" :aria-pressed="logic.key === cargo.key" @click="logic.key = cargo.key">Edit points</button>
         <button type="button" class="button small danger" @click="remove('Delete ship route', cargo.key)"><Trash2 :size="15" /> Delete</button>
