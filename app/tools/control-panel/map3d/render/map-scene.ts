@@ -208,6 +208,15 @@ export class MapScene {
     this.camera = new THREE.PerspectiveCamera(60, 1, reversed ? 0.3 : 1, 60000)
     this.camera.position.set(0, 400, 400)
 
+    // A press while the mouse is still locked, or on its way out of that, can't be captured. Controls would fail over it.
+    const canvas = this.renderer.domElement
+    canvas.setPointerCapture = (id) => {
+      try {
+        Element.prototype.setPointerCapture.call(canvas, id)
+      } catch {
+        // They go on without: only a drag that leaves the picture ends early.
+      }
+    }
     this.controls = new MapControls(this.camera, this.renderer.domElement)
     this.controls.enableDamping = true
     this.controls.dampingFactor = 0.12
