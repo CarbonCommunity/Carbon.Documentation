@@ -15,7 +15,8 @@ const props = defineProps<{ store: FileStore; active: string }>()
 const emit = defineEmits<{ open: [path: string]; moved: [from: string, to: string]; removed: [path: string] }>()
 
 const ROW = 27
-const OVERSCAN = 8
+/** Rows get swapped this many at a time, so most of the scrolling redraws nothing. */
+const STEP = 8
 
 type Row = { path: string; depth: number; entry?: FileEntry; note?: string; isProblem?: boolean; isDraft?: boolean }
 
@@ -68,8 +69,11 @@ const titleOf = (x: FileEntry) => [x.name, KIND_NOTES[x.kind], x.kind === 'folde
 const box = useTemplateRef('box')
 const top = ref(0)
 const height = ref(600)
-const first = computed(() => Math.max(0, Math.floor(top.value / ROW) - OVERSCAN))
-const visible = computed(() => rows.value.slice(first.value, Math.ceil((top.value + height.value) / ROW) + OVERSCAN).map((row, i) => ({ row, index: first.value + i })))
+/** A whole screen more above and below: the browser scrolls on before the new rows are drawn. */
+const spare = computed(() => Math.ceil(height.value / ROW))
+const first = computed(() => Math.max(0, Math.floor((top.value / ROW - spare.value) / STEP) * STEP))
+const last = computed(() => Math.ceil(((top.value + height.value) / ROW + spare.value) / STEP) * STEP)
+const visible = computed(() => rows.value.slice(first.value, last.value).map((row, i) => ({ row, index: first.value + i })))
 const size = new ResizeObserver(([entry]) => (height.value = entry.contentRect.height))
 onMounted(() => size.observe(box.value!))
 onUnmounted(() => size.disconnect())
@@ -468,6 +472,8 @@ async function refresh() {
   min-height: 0;
   padding: 6px 0;
   overflow-y: auto;
+  /* Swapping rows would make the browser move the list by itself. */
+  overflow-anchor: none;
 }
 
 .rows:focus-visible {
