@@ -80,6 +80,9 @@ export interface PlaybackEvents {
 /** Metres. */
 export type Size = [width: number, height: number, depth: number]
 
+/** Browsers scroll the page with the middle button. */
+const keepFromScrolling = (event: MouseEvent) => event.button === 1 && event.preventDefault()
+
 /** Draws prefabs the way the game does, to look at from all sides. It only draws when something changed. */
 export class PrefabView {
   private readonly renderer: THREE.WebGLRenderer
@@ -132,7 +135,8 @@ export class PrefabView {
     this.scene.add(this.stage, this.ground, this.sun, this.sun.target, this.rim, this.rim.target)
 
     this.controls = new OrbitControls(this.camera, canvas)
-    this.controls.enablePan = false
+    this.controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN
+    canvas.addEventListener('mousedown', keepFromScrolling)
     this.controls.addEventListener('change', () => this.draw())
     this.resize()
   }
@@ -281,6 +285,9 @@ export class PrefabView {
     this.sun.shadow.normalBias = radius * 0.006
 
     this.controls.target.copy(center)
+    // Dragged further than this, the model would be out of sight.
+    this.controls.cursor.copy(center)
+    this.controls.maxTargetRadius = radius * 1.2
     // Fronts face the other way than in three.js.
     this.camera.position.set(-0.75, 0.45, -1).setLength(this.distance()).add(center)
     this.fitCamera()
@@ -550,6 +557,7 @@ export class PrefabView {
 
   dispose() {
     this.isDisposed = true
+    this.canvas.removeEventListener('mousedown', keepFromScrolling)
     this.controls.dispose()
     this.clear()
     this.assets.dispose()

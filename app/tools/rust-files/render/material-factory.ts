@@ -1208,10 +1208,11 @@ function furFamily(b: Builder) {
     b.line('vec4 base = vec4(1.0);')
   }
   // Vertex colour: RGB how far out this copy is, A how long the fur is there. The map's alpha is how high its strands are.
+  // The copy at 0 is the skin itself. Hats don't have one: close to the skin, strands leave hardly any gaps.
   b.line(
     'float height = vRustColor.r;',
-    `float needed = height * mix(0.5, 1.0, saturate(${b.float('_TipThinning', 0.5)})) * mix(1.3, 0.8, saturate(${b.float('_Density', 0.75)}));`,
-    's.alpha = saturate(0.5 + (base.a * vRustColor.a - needed) * 2.0);',
+    `float needed = height * height * mix(0.5, 1.0, saturate(${b.float('_TipThinning', 0.5)})) * mix(1.3, 0.8, saturate(${b.float('_Density', 0.75)}));`,
+    's.alpha = height < 0.02 ? 1.0 : saturate(0.5 + (base.a * vRustColor.a - needed) * 2.0);',
     `s.albedo = base.rgb * ${b.color('_BaseColor', [1, 1, 1, 1])}.rgb;`,
     `s.occlusion = mix(1.0 - ${b.float('_RootShadow', 0.5)}, 1.0, height);`
   )
