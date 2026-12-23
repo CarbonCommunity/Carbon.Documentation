@@ -616,6 +616,9 @@ export class PostProcessing {
   setSize(width: number, height: number) {
     this.width = width
     this.height = height
+    // A target only gives its depth the new size once it is drawn into. The clouds look at it before that, which would
+    // make it at the old size again, and then nothing draws at all.
+    Object.assign(this.sceneTarget.depthTexture!.image, { width, height })
     this.sceneTarget.setSize(width, height)
     const hw = Math.max(1, Math.ceil(width / 2))
     const hh = Math.max(1, Math.ceil(height / 2))
