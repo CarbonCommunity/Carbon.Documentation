@@ -1,7 +1,7 @@
 import type { EditorState, Text, TransactionSpec } from '@codemirror/state'
 import type { EditorView, ViewUpdate } from '@codemirror/view'
 import { markRaw, reactive, ref, shallowReactive, watch } from 'vue'
-import { ChangedOnServer, fileState, listFiles, readFile, saveFile, type FileEntry, type FileFacts } from '../../server/files'
+import { ChangedOnServer, createFile, deleteFile, fileState, listFiles, moveFile, readFile, saveFile, type FileEntry, type FileFacts } from '../../server/files'
 import type { ServerEntry } from '../../server/servers'
 import type { ServerLink } from '../../server/types'
 import { messageOf, toast } from '../toasts'
@@ -48,6 +48,8 @@ export const nameOfPath = (path: string) => path.slice(path.lastIndexOf('/') + 1
 export const folderOfPath = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')))
 /** The folders on the way to it, the outermost first. */
 export const parentsOf = (path: string) => path.split('/').slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join('/'))
+
+export const isInside = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`)
 
 const WRAP_KEY = 'panel-files-wrap'
 export const isWrapping = ref(typeof localStorage !== 'undefined' && localStorage.getItem(WRAP_KEY) === '1')
@@ -103,6 +105,43 @@ export class FileStore {
       this.expanded.add(path)
       if (!this.folders.get(path)?.entries) void this.loadFolder(path)
     }
+  }
+
+  // ---------- Making, moving and deleting ----------
+
+  async create(folder: string, name: string, isFolder: boolean) {
+    const path = await createFile(this.link, folder, name, isFolder)
+    if (isFolder) this.expanded.add(path)
+    await Promise.all([this.loadFolder(folder), isFolder && this.loadFolder(path)])
+    return path
+  }
+
+  /** What is open or unfolded there goes along, with everything that isn't saved. */
+  async move(from: string, folder: string, name: string) {
+    const to = await moveFile(this.link, from, folder, name)
+    if (to === from) return to
+    const pathNow = (path: string) => to + path.slice(from.length)
+    for (const path of [...this.expanded].filter((x) => isInside(x, from))) {
+      this.expanded.delete(path)
+      this.expanded.add(pathNow(path))
+    }
+    for (const path of [...this.folders.keys()].filter((x) => isInside(x, from))) this.folders.delete(path)
+    for (const file of this.files.filter((x) => isInside(x.path, from))) {
+      const before = languageOf(file.name)
+      file.path = pathNow(file.path)
+      file.name = nameOfPath(file.path)
+      if (languageOf(file.name) !== before) void this.setLanguage(file, languageOf(file.name))
+    }
+    await Promise.all([...new Set([folderOfPath(from), folder])].map((x) => this.loadFolder(x)))
+    void this.refreshFolders()
+    return to
+  }
+
+  async remove(path: string) {
+    await deleteFile(this.link, path)
+    for (const file of this.files.filter((x) => isInside(x.path, path))) this.close(file)
+    for (const list of [this.expanded, this.folders]) for (const x of [...list.keys()]) if (isInside(x, path)) list.delete(x)
+    await this.loadFolder(folderOfPath(path))
   }
 
   // ---------- Files ----------
@@ -199,6 +238,13 @@ export class FileStore {
     if (file.view) file.view.dispatch(spec)
     else if (file.state) file.state = markRaw(file.state.update(spec).state)
     await this.checkDirty(file)
+  }
+
+  /** The colors, also of a file in another tab. */
+  private async setLanguage(file: OpenFile, id: string) {
+    file.language = id
+    const [{ languagePart }, language] = await Promise.all([loadEditor(), LANGUAGES.find((x) => x.id === id)!.load()])
+    if (file.language === id) await this.change(file, { effects: languagePart.reconfigure(language ?? []) })
   }
 
   setLineEnd(file: OpenFile, lineEnd: LineEnd) {

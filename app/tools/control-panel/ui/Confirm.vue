@@ -19,7 +19,10 @@ watch(question, (next) => {
       <p>{{ question.text }}</p>
       <label v-if="question.input">
         {{ question.input.label }}
-        <input v-model="text" class="field" maxlength="150" autocomplete="off" autofocus />
+        <input v-model="text" class="field" :maxlength="question.input.maxLength ?? 150" :list="question.input.suggestions && 'question-suggestions'" autocomplete="off" autofocus />
+        <datalist v-if="question.input.suggestions" id="question-suggestions">
+          <option v-for="x in question.input.suggestions" :key="x" :value="x" />
+        </datalist>
       </label>
       <label v-if="question.typed">
         <span

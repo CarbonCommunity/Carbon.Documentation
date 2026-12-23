@@ -71,7 +71,7 @@ export class DemoConnection extends Link {
   private readonly logs: LogLine[] = []
   private readonly chat: ChatMessage[] = []
   /** The server loads a plugin again when its file changes. */
-  private readonly files = demoFiles(this.logs, (plugin) => this.after(700, () => this.load(plugin)))
+  private readonly files = demoFiles(this.logs, (plugin) => this.after(700, () => this.load(plugin)), (plugin) => this.after(300, () => this.unload(plugin)))
   /** The files that are loaded, and since when. */
   private readonly loaded = new Map(DEMO_PLUGINS.slice(0, 5).map((x) => [x.file, BOOTED]))
   private readonly groups = new Map<string, Set<string>>([
@@ -331,9 +331,16 @@ export class DemoConnection extends Link {
     if (result) this.log('Log', result)
   }
 
+  /** Its file is gone. */
+  private unload(file: string) {
+    const plugin = DEMO_PLUGINS.find((x) => x.file === file)
+    if (!plugin || this.files.hasPlugin(file)) return
+    if (this.loaded.delete(file)) this.log('Log', `Unloaded plugin ${plugin.name} v${plugin.version} by ${plugin.author}`)
+    this.pushPlugins()
+  }
   private load(file: string) {
     const plugin = DEMO_PLUGINS.find((x) => x.file === file)
-    if (!plugin) return
+    if (!plugin || !this.files.hasPlugin(file)) return
     const errors = this.files.errorsIn(file)
     if (errors.length) {
       this.log('Error', `Failed compiling '${file}':\n${errors.map((x, i) => `  ${i + 1}. ${x.message} [${x.code}]`).join('\n')}`)
@@ -696,7 +703,7 @@ export class DemoConnection extends Link {
     },
     Plugins: (w) => {
       writeList(w, DEMO_PLUGINS.filter((x) => this.loaded.has(x.file)), (_, x) => [x.name, x.file, x.version, x.author, x.description].forEach((value) => w.string(value)))
-      writeStrings(w, DEMO_PLUGINS.filter((x) => !this.loaded.has(x.file) && !this.files.errorsIn(x.file).length).map((x) => plain(x.file)))
+      writeStrings(w, DEMO_PLUGINS.filter((x) => !this.loaded.has(x.file) && this.files.hasPlugin(x.file) && !this.files.errorsIn(x.file).length).map((x) => plain(x.file)))
       const failed = DEMO_PLUGINS.filter((x) => this.files.errorsIn(x.file).length)
       writeList(w, failed, (_, x) => {
         w.string(plain(x.file))

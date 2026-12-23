@@ -1,23 +1,30 @@
 <script setup lang="ts">
-import { ChevronRight, ChevronsDownUp, Folder, FolderOpen, RotateCw } from '@lucide/vue'
+import { ChevronRight, ChevronsDownUp, Copy, Ellipsis, FilePlus, FileText, Folder, FolderInput, FolderOpen, FolderPlus, Pencil, RotateCw, Trash2 } from '@lucide/vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import type { FileEntry } from '../../server/files'
+import { copyText } from '../../layout-designer/model/clipboard'
+import { ask } from '../ask'
 import { bytes, date } from '../format'
+import { messageOf, toast } from '../toasts'
+import FileMenu, { type MenuItem } from './FileMenu.vue'
 import { lookOf } from './icons'
-import { folderOfPath, type FileStore } from './store'
+import { folderOfPath, isInside, nameOfPath, type FileStore } from './store'
 
 /** The folders of the server. Loads each one when it is unfolded, and only draws the rows on screen. */
 const props = defineProps<{ store: FileStore; active: string }>()
-const emit = defineEmits<{ open: [path: string] }>()
+const emit = defineEmits<{ open: [path: string]; moved: [from: string, to: string]; removed: [path: string] }>()
 
 const ROW = 27
 const OVERSCAN = 8
 
-type Row = { path: string; depth: number; entry?: FileEntry; note?: string; isProblem?: boolean }
+type Row = { path: string; depth: number; entry?: FileEntry; note?: string; isProblem?: boolean; isDraft?: boolean }
 
 const search = ref('')
 const needle = computed(() => search.value.trim().toLowerCase())
 const isRefreshing = ref(false)
+/** The name that is being typed: of something new in `folder`, or of what is at `path`. */
+const naming = ref<{ what: 'file' | 'folder' | 'name'; folder: string; path: string; value: string } | null>(null)
+const DRAFT = '<new>'
 
 const rows = computed(() => {
   const result: Row[] = []
@@ -25,7 +32,9 @@ const rows = computed(() => {
     const folder = props.store.folders.get(path)
     if (!folder || (!folder.entries && !folder.problem)) return void (needle.value || result.push({ path: `${path}/…`, depth, note: 'Loading' }))
     if (folder.problem) return void result.push({ path: `${path}/…`, depth, note: folder.problem, isProblem: true })
-    if (!folder.entries!.length && !needle.value) result.push({ path: `${path}/…`, depth, note: 'Empty' })
+    const isDrafting = naming.value && naming.value.what !== 'name' && naming.value.folder === path
+    if (isDrafting) result.push({ path: DRAFT, depth, isDraft: true })
+    if (!folder.entries!.length && !needle.value && !isDrafting) result.push({ path: `${path}/…`, depth, note: 'Empty' })
     for (const entry of folder.entries!) {
       const at = result.length
       const isFolder = entry.kind === 'folder'
@@ -130,6 +139,10 @@ function onKey(event: KeyboardEvent) {
       if (isFolder && !needle.value && isOpen(row.entry!)) props.store.toggle(row.path, false)
       else if (row) moveTo(Math.max(0, rows.value.findIndex((x) => x.path === folderOfPath(row.path))))
     },
+    F2: () => row?.entry && rename(row.entry),
+    Delete: () => row?.entry && void remove(row.entry),
+    ContextMenu: () => openMenuByKey(),
+    F10: () => event.shiftKey && openMenuByKey(),
     Enter: () => row && press(row),
     ' ': () => row && press(row),
   }
@@ -145,6 +158,178 @@ function onKey(event: KeyboardEvent) {
   const next = [...rows.value.keys()].map((i) => (i + index + 1) % rows.value.length).find((i) => rows.value[i].entry?.name.toLowerCase().startsWith(wanted))
   if (next !== undefined) moveTo(next)
 }
+
+// ---------- Making, renaming, moving, deleting ----------
+
+const mayChange = (entry: FileEntry) => entry.kind !== 'link' && entry.kind !== 'closed'
+/** Where something new goes: into the folder that is chosen, or next to the file that is. */
+const folderHere = computed(() => {
+  const entry = rows.value[cursorIndex.value]?.entry
+  return !entry ? '' : entry.kind === 'folder' ? entry.path : folderOfPath(entry.path)
+})
+const placeOf = (folder: string) => folder || 'the server’s folder'
+
+function startNew(what: 'file' | 'folder', folder = folderHere.value) {
+  search.value = ''
+  if (folder) props.store.toggle(folder, true)
+  naming.value = { what, folder, path: '', value: '' }
+}
+function rename(entry: FileEntry) {
+  if (!mayChange(entry)) return toast('bad', `${entry.name} can’t be renamed here.`)
+  search.value = ''
+  naming.value = { what: 'name', folder: folderOfPath(entry.path), path: entry.path, value: entry.name }
+}
+
+let nameInput: unknown = null
+/** A new folder can still be loading, so the input shows up later. Vue hands it over before it is on the page. */
+async function startTyping(input: unknown) {
+  if (input === nameInput) return
+  nameInput = input
+  await nextTick()
+  if (!(input instanceof HTMLInputElement) || !naming.value) return
+  input.focus({ preventScroll: true })
+  const end = naming.value.what === 'name' ? naming.value.value.lastIndexOf('.') : 0
+  input.setSelectionRange(0, end > 0 ? end : input.value.length)
+}
+watch(naming, async (now, before) => {
+  if (!now || before) return
+  await nextTick()
+  show(rows.value.findIndex((x) => x.isDraft || x.path === now.path))
+})
+
+let isNaming = false
+function stopNaming(isFocusKept = true) {
+  naming.value = null
+  if (isFocusKept) box.value?.focus({ preventScroll: true })
+}
+async function finishNaming(isByKey: boolean) {
+  const now = naming.value
+  if (!now || isNaming) return
+  const name = now.value.trim()
+  if (!name || (now.what === 'name' && name === nameOfPath(now.path))) return stopNaming(isByKey)
+  isNaming = true
+  try {
+    if (now.what === 'name') {
+      const to = await props.store.move(now.path, now.folder, name)
+      cursor.value = to
+      emit('moved', now.path, to)
+    } else {
+      const path = await props.store.create(now.folder, name, now.what === 'folder')
+      cursor.value = path
+      if (now.what === 'file') emit('open', path)
+    }
+    stopNaming(isByKey && now.what !== 'file')
+  } catch (error) {
+    toast('bad', messageOf(error))
+    // Typed another name right away, or clicked somewhere else.
+    if (!isByKey) stopNaming(false)
+  } finally {
+    isNaming = false
+  }
+}
+
+async function move(from: string, folder: string) {
+  try {
+    const to = await props.store.move(from, folder, nameOfPath(from))
+    if (to === from) return
+    if (folder) props.store.toggle(folder, true)
+    cursor.value = to
+    emit('moved', from, to)
+    toast('good', `Moved ${nameOfPath(from)} to ${placeOf(folder)}`)
+  } catch (error) {
+    toast('bad', `${nameOfPath(from)} didn’t move. ${messageOf(error)}`)
+  }
+}
+async function askWhere(entry: FileEntry) {
+  const suggestions = [...props.store.folders.values()].flatMap((x) => x.entries ?? []).filter((x) => x.kind === 'folder' && !isInside(x.path, entry.path)).map((x) => x.path)
+  const answer = await ask({ title: `Move ${entry.name}`, text: 'Type the folder it goes to, like carbon/plugins. Empty is the folder the server runs in.', confirm: 'Move', input: { label: 'Folder', value: folderOfPath(entry.path), maxLength: 1000, suggestions: suggestions.sort() } })
+  if (answer === null) return
+  const folder = answer.trim().replaceAll('\\', '/').replace(/^\/+|\/+$/g, '')
+  if (folder !== folderOfPath(entry.path)) await move(entry.path, folder)
+}
+
+async function remove(entry: FileEntry) {
+  if (!mayChange(entry)) return toast('bad', `${entry.name} can’t be deleted here.`)
+  const isFolder = entry.kind === 'folder'
+  const unsaved = props.store.files.some((x) => x.isDirty && isInside(x.path, entry.path)) ? ' What you haven’t saved goes with it.' : ''
+  const text = `${isFolder ? 'Everything in it goes too, and nothing' : 'It'} ${isFolder ? 'comes back' : 'doesn’t come back'}: the server has no recycle bin.${unsaved}`
+  if ((await ask({ title: `Delete ${entry.name}?`, text, confirm: 'Delete for good', isDangerous: true, typed: isFolder ? entry.name : undefined })) === null) return
+  try {
+    const index = cursorIndex.value
+    await props.store.remove(entry.path)
+    emit('removed', entry.path)
+    moveTo(Math.min(index, rows.value.length - 1))
+    toast('good', `Deleted ${entry.name}`)
+  } catch (error) {
+    toast('bad', `${entry.name} isn’t deleted. ${messageOf(error)}`)
+    void props.store.loadFolder(folderOfPath(entry.path))
+  }
+}
+
+// ---------- Menu ----------
+
+const menu = ref<{ x: number; y: number; label: string; items: MenuItem[] } | null>(null)
+
+function openMenu(x: number, y: number, entry?: FileEntry) {
+  if (entry) cursor.value = entry.path
+  const folder = !entry ? '' : entry.kind === 'folder' ? entry.path : folderOfPath(entry.path)
+  const items: MenuItem[] = []
+  if (entry?.kind === 'text') items.push({ label: 'Open', icon: FileText, keys: 'Enter', run: () => emit('open', entry.path) })
+  items.push({ label: 'New file', icon: FilePlus, isApart: items.length > 0, run: () => startNew('file', folder) }, { label: 'New folder', icon: FolderPlus, run: () => startNew('folder', folder) })
+  if (entry) {
+    if (mayChange(entry)) items.push({ label: 'Rename', icon: Pencil, keys: 'F2', isApart: true, run: () => rename(entry) }, { label: 'Move to…', icon: FolderInput, run: () => void askWhere(entry) })
+    items.push({ label: 'Copy path', icon: Copy, isApart: !mayChange(entry), run: async () => void ((await copyText(entry.path)) && toast('good', `Copied ${entry.path}`)) })
+    if (mayChange(entry)) items.push({ label: 'Delete', icon: Trash2, keys: 'Del', isDangerous: true, isApart: true, run: () => void remove(entry) })
+  }
+  menu.value = { x, y, label: entry?.name ?? 'The server’s folder', items }
+}
+function openMenuByKey() {
+  const entry = rows.value[cursorIndex.value]?.entry
+  const { left, bottom } = (document.getElementById(`file-${cursorIndex.value}`) ?? box.value!).getBoundingClientRect()
+  openMenu(left + 40, bottom, entry)
+}
+function openMenuBelow(event: MouseEvent, entry: FileEntry) {
+  const { left, bottom } = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  openMenu(left, bottom + 2, entry)
+}
+
+// ---------- Dragging ----------
+
+const dragged = ref<FileEntry | null>(null)
+/** The folder it would go to. */
+const target = ref<string | null>(null)
+let unfold: ReturnType<typeof setTimeout> | undefined
+
+function onDragStart(event: DragEvent, entry: FileEntry) {
+  dragged.value = entry
+  event.dataTransfer!.effectAllowed = 'move'
+  event.dataTransfer!.setData('text/plain', entry.path)
+}
+function onDragOver(event: DragEvent, entry?: FileEntry) {
+  const from = dragged.value
+  if (!from) return
+  const folder = !entry ? '' : entry.kind === 'folder' ? entry.path : folderOfPath(entry.path)
+  const isPossible = folder !== folderOfPath(from.path) && !isInside(folder, from.path)
+  if (isPossible) event.preventDefault()
+  const next = isPossible ? folder : null
+  if (target.value !== next) {
+    target.value = next
+    clearTimeout(unfold)
+    if (next && !props.store.expanded.has(next)) unfold = setTimeout(() => props.store.toggle(next, true), 700)
+  }
+}
+function endDrag() {
+  clearTimeout(unfold)
+  dragged.value = target.value = null
+}
+async function onDrop() {
+  const from = dragged.value
+  const folder = target.value
+  endDrag()
+  if (!from || folder === null) return
+  if ((await ask({ title: `Move ${from.name}?`, text: `It goes from ${placeOf(folderOfPath(from.path))} to ${placeOf(folder)}.`, confirm: 'Move' })) !== null) await move(from.path, folder)
+}
+const isTarget = (row: Row) => !!target.value && isInside(row.path, target.value)
 
 async function reveal(path: string) {
   cursor.value = path
@@ -165,21 +350,28 @@ async function refresh() {
 <template>
   <div class="tree">
     <div class="top">
-      <input v-model="search" type="search" class="field" placeholder="Find in open folders" aria-label="Find a file in the folders that are open" @keydown.down.prevent="box?.focus(), needle && step(1)" @keydown.up.prevent="needle && step(-1)" @keydown.enter.prevent="pressFound" @keydown.esc="search = ''" />
+      <input v-model="search" type="search" class="field" placeholder="Find a file" aria-label="Find a file in the folders that are open" @keydown.down.prevent="box?.focus(), needle && step(1)" @keydown.up.prevent="needle && step(-1)" @keydown.enter.prevent="pressFound" @keydown.esc="search = ''" />
+      <button type="button" class="tool" :title="`New file in ${placeOf(folderHere)}`" aria-label="New file" @click="startNew('file')"><FilePlus :size="16" /></button>
+      <button type="button" class="tool" :title="`New folder in ${placeOf(folderHere)}`" aria-label="New folder" @click="startNew('folder')"><FolderPlus :size="16" /></button>
       <button type="button" class="tool" title="Close all folders" aria-label="Close all folders" @click="store.expanded.clear()"><ChevronsDownUp :size="16" /></button>
       <button type="button" class="tool" title="Refresh" aria-label="Refresh" :disabled="isRefreshing" @click="refresh"><RotateCw :size="15" :class="{ spinning: isRefreshing }" /></button>
     </div>
     <p v-if="needle && !rows.length" class="none small-text">No name in the open folders has “{{ search.trim() }}” in it.</p>
-    <div ref="box" class="rows" role="tree" tabindex="0" aria-label="Files of the server" :aria-activedescendant="cursorIndex >= 0 ? `file-${cursorIndex}` : undefined" @scroll.passive="top = box!.scrollTop" @keydown="onKey">
+    <div ref="box" class="rows" role="tree" tabindex="0" aria-label="Files of the server" :aria-activedescendant="cursorIndex >= 0 ? `file-${cursorIndex}` : undefined" :class="{ target: target === '' }" @scroll.passive="top = box!.scrollTop" @keydown="onKey" @contextmenu.prevent="openMenu($event.clientX, $event.clientY)" @dragover="onDragOver($event)" @drop.prevent="onDrop" @dragleave.self="target = null">
       <div :style="{ height: `${rows.length * ROW}px` }">
         <div :style="{ transform: `translateY(${first * ROW}px)` }">
           <template v-for="{ row, index } in visible" :key="row.path">
-            <div v-if="!row.entry" :id="`file-${index}`" class="row note" :class="{ bad: row.isProblem }" role="treeitem" :aria-level="row.depth + 1" :style="{ '--depth': row.depth }" :title="row.note"><span class="ellipsis">{{ row.note }}</span></div>
+            <div v-if="row.isDraft || (row.entry && naming?.path === row.path)" class="row naming" :style="{ '--depth': row.depth }" @click.stop @contextmenu.stop>
+              <span class="chevron" />
+              <component :is="(row.entry ? row.entry.kind === 'folder' : naming!.what === 'folder') ? Folder : lookOf({ name: naming!.value, kind: 'text' }).icon" class="icon" :size="16" :style="{ color: (row.entry ? row.entry.kind === 'folder' : naming!.what === 'folder') ? '#c9a46a' : lookOf({ name: naming!.value, kind: 'text' }).color }" />
+              <input :ref="startTyping" v-model="naming!.value" class="field" maxlength="255" autocomplete="off" autocapitalize="off" spellcheck="false" :aria-label="row.entry ? `New name of ${row.entry.name}` : naming!.what === 'folder' ? 'Name of the new folder' : 'Name of the new file'" :placeholder="row.entry ? '' : naming!.what === 'folder' ? 'Name' : 'Name, like Plugin.cs'" @keydown.stop @keydown.enter.prevent="finishNaming(true)" @keydown.esc.prevent="stopNaming()" @blur="finishNaming(false)" />
+            </div>
+            <div v-else-if="!row.entry" :id="`file-${index}`" class="row note" :class="{ bad: row.isProblem }" role="treeitem" :aria-level="row.depth + 1" :style="{ '--depth': row.depth }" :title="row.note"><span class="ellipsis">{{ row.note }}</span></div>
             <div
               v-else
               :id="`file-${index}`"
               class="row"
-              :class="[`is-${row.entry.kind}`, { active: row.path === active, cursor: row.path === cursor, open: openFiles.has(row.path) }]"
+              :class="[`is-${row.entry.kind}`, { active: row.path === active, cursor: row.path === cursor, open: openFiles.has(row.path), target: isTarget(row), dragged: row.path === dragged?.path }]"
               role="treeitem"
               :aria-level="row.depth + 1"
               :aria-expanded="row.entry.kind === 'folder' ? isOpen(row.entry) : undefined"
@@ -187,7 +379,12 @@ async function refresh() {
               :aria-disabled="row.entry.kind !== 'folder' && row.entry.kind !== 'text'"
               :style="{ '--depth': row.depth }"
               :title="titleOf(row.entry)"
+              :draggable="mayChange(row.entry)"
               @click="press(row)"
+              @contextmenu.prevent.stop="openMenu($event.clientX, $event.clientY, row.entry)"
+              @dragstart="onDragStart($event, row.entry)"
+              @dragover.stop="onDragOver($event, row.entry)"
+              @dragend="endDrag"
             >
               <template v-if="row.entry.kind === 'folder'">
                 <ChevronRight class="chevron" :class="{ turned: isOpen(row.entry) }" :size="14" />
@@ -200,11 +397,13 @@ async function refresh() {
               <span class="name ellipsis">{{ partsOf(row.entry.name)[0] }}<mark v-if="partsOf(row.entry.name)[1]">{{ partsOf(row.entry.name)[1] }}</mark>{{ partsOf(row.entry.name)[2] }}</span>
               <span v-if="openFiles.get(row.path)?.isDirty || (!isOpen(row.entry) && changedFolders.has(row.path))" class="dot" title="Not saved" />
               <span v-else-if="row.entry.kind !== 'folder'" class="size numbers">{{ bytes(row.entry.size) }}</span>
+              <button type="button" class="more" tabindex="-1" :aria-label="`What to do with ${row.entry.name}`" @click.stop="openMenuBelow($event, row.entry)"><Ellipsis :size="15" /></button>
             </div>
           </template>
         </div>
       </div>
     </div>
+    <FileMenu v-if="menu" :key="`${menu.x} ${menu.y}`" v-bind="menu" @close="menu = null" />
   </div>
 </template>
 
@@ -321,6 +520,49 @@ async function refresh() {
   opacity: 0.7;
 }
 
+.row.target,
+.rows.target {
+  background-color: var(--ember-tint);
+}
+
+.row.dragged {
+  opacity: 0.45;
+}
+
+.naming {
+  padding-right: 6px;
+  cursor: default;
+}
+
+.naming .field {
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+  height: 24px;
+  padding: 0 6px;
+  font-size: 13.5px;
+}
+
+.more {
+  display: none;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-right: -5px;
+  border-radius: var(--radius);
+  color: var(--faint);
+}
+
+.more:hover {
+  background: var(--line-strong);
+  color: var(--text);
+}
+
+.row:is(:hover, .cursor) .more {
+  display: grid;
+}
+
 .note {
   padding-left: calc(28px + var(--depth) * 14px);
   font-size: 13px;
@@ -384,6 +626,10 @@ mark {
 @media (max-width: 800px) {
   .size {
     opacity: 1;
+  }
+
+  .more {
+    display: grid;
   }
 }
 
