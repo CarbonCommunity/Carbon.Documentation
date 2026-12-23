@@ -10,13 +10,13 @@ export interface MapSettings extends ViewerSettings {
   hour: number
 }
 
-type Quality = Pick<ViewerSettings, 'shadows' | 'grass' | 'detail' | 'textureSize' | 'viewDistance' | 'postProcessing' | 'volumetricFog'>
+type Quality = Pick<ViewerSettings, 'shadows' | 'grass' | 'detail' | 'textureSize' | 'viewDistance' | 'postProcessing' | 'volumetricFog' | 'clouds'>
 
 export const QUALITY: { name: string; values: Quality }[] = [
-  { name: 'Low', values: { shadows: false, grass: false, detail: 0.6, textureSize: 256, viewDistance: 1500, postProcessing: false, volumetricFog: false } },
-  { name: 'Medium', values: { shadows: true, grass: true, detail: 0.8, textureSize: 512, viewDistance: 2500, postProcessing: true, volumetricFog: false } },
-  { name: 'High', values: { shadows: true, grass: true, detail: 1, textureSize: 512, viewDistance: 4000, postProcessing: true, volumetricFog: true } },
-  { name: 'Max', values: { shadows: true, grass: true, detail: 1.8, textureSize: 1024, viewDistance: 8000, postProcessing: true, volumetricFog: true } },
+  { name: 'Low', values: { shadows: false, grass: false, detail: 0.6, textureSize: 256, viewDistance: 1500, postProcessing: false, volumetricFog: false, clouds: false } },
+  { name: 'Medium', values: { shadows: true, grass: true, detail: 0.8, textureSize: 512, viewDistance: 2500, postProcessing: true, volumetricFog: false, clouds: true } },
+  { name: 'High', values: { shadows: true, grass: true, detail: 1, textureSize: 512, viewDistance: 4000, postProcessing: true, volumetricFog: true, clouds: true } },
+  { name: 'Max', values: { shadows: true, grass: true, detail: 1.8, textureSize: 1024, viewDistance: 8000, postProcessing: true, volumetricFog: true, clouds: true } },
 ]
 
 export const isQuality = (settings: MapSettings, values: Quality) => (Object.keys(values) as (keyof Quality)[]).every((key) => settings[key] === values[key])
@@ -31,6 +31,8 @@ export function loadSettings(): MapSettings {
   } catch {
     // Unreadable or blocked storage counts as nothing saved.
   }
+  // Saved before there were such clouds: where the rest is off they stay off too.
+  saved.clouds ??= saved.postProcessing
   for (const [key, value] of Object.entries(settings)) {
     if (typeof saved[key] === typeof value) Object.assign(settings, { [key]: saved[key] })
   }
@@ -45,7 +47,7 @@ export function saveSettings(settings: MapSettings) {
   }
 }
 
-export const viewerSettings = ({ shadows, grass, detail, textureSize, viewDistance, postProcessing, volumetricFog, fog }: MapSettings): ViewerSettings => ({
+export const viewerSettings = ({ shadows, grass, detail, textureSize, viewDistance, postProcessing, volumetricFog, clouds, fog }: MapSettings): ViewerSettings => ({
   shadows,
   grass,
   detail,
@@ -53,5 +55,6 @@ export const viewerSettings = ({ shadows, grass, detail, textureSize, viewDistan
   viewDistance,
   postProcessing,
   volumetricFog,
+  clouds,
   fog,
 })

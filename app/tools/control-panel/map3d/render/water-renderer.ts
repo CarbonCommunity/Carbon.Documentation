@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { CLOUD_SHADOW_PARS, CLOUD_SHADOW_UNIFORMS } from './clouds'
 import { SceneCopy } from './scene-copy'
 import { CLOUD_GLSL } from './sky-environment'
 import { drawNoise, RIPPLE_NOISE } from './noise-texture'
@@ -30,6 +31,7 @@ uniform vec2 screenSize;
 uniform mat4 worldToClip;
 varying float vAhead;
 ${CLOUD_GLSL}
+${CLOUD_SHADOW_PARS}
 
 float behindAt(vec2 uv) {
   return min(abs(unproject.w) / max(abs(texture2D(tBehindDepth, uv).r + unproject.z), 1e-7), 20000.0);
@@ -80,6 +82,7 @@ vec4 shadeWater(vec3 at, float depth, vec3 waves, vec3 viewDir, float viewDistan
   through /= max(1.0, max(through.r, max(through.g, through.b)) * (below ? 0.5 : 2.6));
 
   float light = clamp(dot(skyColor, vec3(0.2126, 0.7152, 0.0722)) / 0.2, 0.002, 1.0);
+  light *= mix(1.0, cloudLight(vec3(at.x, at.y, -at.z)), 0.7);
   // Sunlight gathered by the ripples dances over the bottom.
   if (under < 6.0 && !below) {
     vec2 c = bottom.xz + sunDirection.xz * under;
@@ -277,6 +280,7 @@ export class WaterRenderer {
       ...terrainUniforms(field),
       time: { value: 0 },
       ...clouds,
+      ...CLOUD_SHADOW_UNIFORMS,
       tBehind: { value: this.copy.target.texture },
       tBehindDepth: { value: this.copy.target.depthTexture },
       unproject: { value: new THREE.Vector4() },

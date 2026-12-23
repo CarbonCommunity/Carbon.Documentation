@@ -34,6 +34,8 @@ export interface ViewerSettings {
   postProcessing: boolean
   /** Ray-marched, shadowed haze near the camera. */
   volumetricFog: boolean
+  /** Clouds with a body, and their shadows. Off leaves flat ones on the sky. */
+  clouds: boolean
   /** Strength of all fog (ground fog and distance / valley haze): 0 = none, 1 = default, 2 = double. */
   fog: number
 }
@@ -69,7 +71,9 @@ function shaderLabel(program: { name: string; cacheKey: string }) {
 }
 /** Main-thread time per frame for putting loaded content into the scene and uploading textures (ms). */
 const FRAME_WORK_BUDGET = 4
-const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyC'])
+const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'])
+/** Only on foot: elsewhere they are part of the browser's own shortcuts. */
+const WALK_KEYS = new Set(['ControlLeft', 'KeyC'])
 
 const FLASHLIGHT_POWER = 5
 /** This far under the ground (m), in a place without daylight, nothing of the surface can be seen. */
@@ -244,6 +248,7 @@ export class MapScene {
     this.renderer.domElement.addEventListener('pointercancel', this.onTouchEnd)
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLoss)
     document.addEventListener('mousemove', this.onMouseMove)
+    window.addEventListener('beforeunload', this.onLeave)
     frameProfiler.start()
     this.markers = new MarkerLayer(container, (monument) => this.focus(monument.position, 220))
     this.frameHandle = requestAnimationFrame(this.frame)
@@ -272,11 +277,11 @@ export class MapScene {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
-    if (e.code === 'KeyL' && this.walking && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (e.code === 'KeyL' && this.walking && !e.repeat && (!e.ctrlKey || this.keys.has('ControlLeft')) && !e.metaKey && !e.altKey) {
       this.toggleFlashlight()
       e.preventDefault()
     }
-    if (KEYS.has(e.code)) {
+    if (KEYS.has(e.code) || (this.walking && WALK_KEYS.has(e.code))) {
       this.keys.add(e.code)
       e.preventDefault()
     }
@@ -291,6 +296,13 @@ export class MapScene {
   }
 
   private onBlur = () => this.keys.clear()
+
+  /** Walking on while crouched is Ctrl+W, which no page can take from the browser unless it fills the screen: it asks first. */
+  private onLeave = (e: BeforeUnloadEvent) => {
+    if (this.walking && this.keys.has('ControlLeft')) {
+      e.preventDefault()
+    }
+  }
 
   private onPointerDown = (e: PointerEvent) => {
     this.renderer.domElement.focus({ preventScroll: true })
@@ -412,7 +424,7 @@ export class MapScene {
     input.forward = held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown')
     input.right = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft')
     input.run = !!held('ShiftLeft', 'ShiftRight')
-    input.duck = !!held('KeyC')
+    input.duck = !!held('ControlLeft', 'KeyC')
     input.jump = !!held('Space')
     input.yaw = -this.walkYaw
     input.pitch = this.walkPitch
@@ -960,7 +972,9 @@ export class MapScene {
       this.props.updateCasters(shadowView)
       this.terrain?.caster.place(shadowView.center.x, shadowView.center.z, shadowView.radius)
     }
-    this.water?.beforeDraw(this.post.sceneTarget)
+    const { sceneTarget } = this.post
+    this.environment.updateClouds(this.settings.clouds, this.camera, time, sceneTarget.width, sceneTarget.height, sceneTarget.depthTexture)
+    this.water?.beforeDraw(sceneTarget)
     this.renderer.setRenderTarget(this.post.sceneTarget)
     this.renderer.render(this.scene, this.camera)
     if (this.isInShadowPass) {
@@ -1021,6 +1035,7 @@ export class MapScene {
     this.impostors.dispose()
     this.markers.dispose()
     document.removeEventListener('mousemove', this.onMouseMove)
+    window.removeEventListener('beforeunload', this.onLeave)
     if (document.pointerLockElement === this.renderer.domElement) {
       document.exitPointerLock()
     }

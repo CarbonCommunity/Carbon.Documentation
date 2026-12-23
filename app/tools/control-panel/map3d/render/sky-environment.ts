@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { FOG_VALUES, installAtmosphere } from './atmosphere'
+import { type CloudLight, VolumetricClouds } from './clouds'
 import { ambientLeft, isSunless, VolumeType } from './environment-volumes'
 import { BiomeGrading } from './grading'
 import { CLOUD_NOISE, drawNoise } from './noise-texture'
@@ -108,6 +109,9 @@ uniform float day;
 uniform float sunset;
 uniform float time;
 uniform float brightness;
+uniform sampler2D tCloudView;
+uniform vec2 cloudViewSize;
+uniform float hasCloudView;
 varying vec3 vDir;
 
 float hash12(vec2 p) {
@@ -159,7 +163,12 @@ void main() {
 
   // Clouds on a plane overhead, drifting with the wind.
   float cloudAlpha = 0.0;
-  if (h > 0.0) {
+  if (hasCloudView > 0.5) {
+    vec4 view = texture2D(tCloudView, gl_FragCoord.xy / cloudViewSize);
+    view.a = min(view.a, 1.0);
+    sky = sky * view.a + view.rgb;
+    cloudAlpha = 1.0 - view.a * view.a;
+  } else if (h > 0.0) {
     vec2 uv = cloudUv(d);
     float density = cloudDensity(uv);
     if (density > 0.001) {
@@ -310,6 +319,9 @@ void main() {
           time: { value: 0 },
           cloudCover: { value: 0.52 },
           tClouds: { value: this.cloudNoise.texture },
+          tCloudView: { value: null },
+          cloudViewSize: { value: new THREE.Vector2(1, 1) },
+          hasCloudView: { value: 0 },
         },
         vertexShader: SKY_VERTEX,
         fragmentShader: SKY_FRAGMENT,
@@ -581,6 +593,37 @@ void main() {
     return v
   }
 
+  private volume: VolumetricClouds | null = null
+  private readonly cloudLight: CloudLight = { direction: new THREE.Vector3(), color: new THREE.Color(), sky: new THREE.Color(), ground: new THREE.Color(), haze: new THREE.Color() }
+
+  /** Clouds with a body instead of a layer painted on the sky, and their shadows. Before the scene is drawn. */
+  updateClouds(isOn: boolean, camera: THREE.PerspectiveCamera, time: number, width: number, height: number, depth: THREE.Texture | null) {
+    const u = this.sky.material.uniforms
+    const { direction, color, sky, ground, haze } = this.cloudLight
+    direction.set(FOG_VALUES.sun.x, FOG_VALUES.sun.y, FOG_VALUES.sun.z)
+    VolumetricClouds.castShadows(isOn, direction, time)
+    u.hasCloudView.value = isOn ? 1 : 0
+    if (!isOn) {
+      this.volume?.dispose()
+      this.volume = null
+      return
+    }
+    this.volume ??= new VolumetricClouds(this.renderer)
+    // Nothing of the sky shows down there.
+    if (!this.sky.visible || this.inside.dark >= 1) {
+      this.volume.forget()
+      return
+    }
+    const day = this.dayFactor
+    color.copy(this.sun.color).multiplyScalar(day > 0.02 ? 0.95 * day : 0.003)
+    sky.copy(this.horizon).lerp(this.zenith, 0.4).multiplyScalar(0.8)
+    ground.copy(this.horizon).multiplyScalar(0.5).lerp(this.hemisphere.groundColor, 0.3)
+    haze.copy(this.horizon).lerp(this.fog.color, 0.6)
+    this.volume.update(camera, this.cloudLight, time, width, height, depth)
+    u.tCloudView.value = this.volume.texture
+    u.cloudViewSize.value.set(width, height)
+  }
+
   /** What the sky's shader has of its clouds. */
   get clouds() {
     const { cloudCover, tClouds } = this.sky.material.uniforms
@@ -696,6 +739,7 @@ void main() {
     this.envCube.dispose()
     this.pmrem.dispose()
     this.cloudNoise.dispose()
+    this.volume?.dispose()
     this.grading.dispose()
     this.sky.geometry.dispose()
     this.sky.material.dispose()

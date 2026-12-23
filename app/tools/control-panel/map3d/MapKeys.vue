@@ -15,7 +15,7 @@ const WALK = [
   [['W', 'A', 'S', 'D'], 'Walk'],
   [['Shift'], 'Run straight ahead'],
   [['Space'], 'Jump, or swim up'],
-  [['C'], 'Crouch'],
+  [['Left Ctrl', 'C'], 'Crouch'],
   [['L'], 'Flashlight'],
   [['Esc'], 'Let go of the mouse'],
   [['V'], 'Back to the map'],
@@ -43,7 +43,7 @@ const TOUCH = [
         </dl>
       </div>
     </template>
-    <p class="mouse">The keys work after a click on the map.</p>
+    <p class="mouse">The keys work after a click on the map. Ctrl and W together close a browser tab, so crouch with C to walk, or fill the screen first.</p>
   </section>
 </template>
 

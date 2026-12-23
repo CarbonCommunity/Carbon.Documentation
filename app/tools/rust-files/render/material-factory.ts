@@ -121,8 +121,8 @@ const WHITE_ON_UV1 = (() => {
   return t
 })()
 
-/** Texture units every prop program needs besides its own maps: sun shadow map, environment map, environment volumes, three.js's DFG LUT. */
-const RESERVED_UNITS = 4
+/** Texture units every prop program needs besides its own maps: sun shadow map, environment map, environment volumes, shadows of the clouds, three.js's DFG LUT. */
+const RESERVED_UNITS = 5
 
 // ---------------------------------------------------------------------------------------------------
 // GLSL shared by every generated program

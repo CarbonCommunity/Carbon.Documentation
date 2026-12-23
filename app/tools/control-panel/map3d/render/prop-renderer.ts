@@ -316,6 +316,8 @@ interface OwnerRecord extends Owner {
   isBuried: boolean
   statics: StaticGroup[]
   staticCells: Map<number, StaticCell>
+  /** The cell all of its merged content is in. */
+  whole: StaticCell | null
   /** Merged groups not on the GPU yet. */
   waiting: number
   order: number
@@ -517,7 +519,7 @@ export class PropRenderer {
   }
 
   private own(owner: Owner): OwnerRecord {
-    const record: OwnerRecord = { ...owner, x: 0, y: 0, z: 0, radius: -1, reach: 0, minBand: Infinity, maxBand: 0, segments: [], cards: null, isBuried: true, statics: [], staticCells: new Map(), waiting: 0, order: 0 }
+    const record: OwnerRecord = { ...owner, x: 0, y: 0, z: 0, radius: -1, reach: 0, minBand: Infinity, maxBand: 0, segments: [], cards: null, isBuried: true, statics: [], staticCells: new Map(), whole: null, waiting: 0, order: 0 }
     this.owners.set(owner.id, record)
     this.ownerList.push(record)
     return record
@@ -724,6 +726,7 @@ export class PropRenderer {
     const created: StaticGroup[] = []
     const [minX, minY, minZ, maxX, maxY, maxZ] = owner.area ?? [-1e9, -1e9, -1e9, 1e9, 1e9, 1e9]
     const area: StaticCell = { minX, minY, minZ, maxX, maxY, maxZ, frame: -1, distance: 0 }
+    record.whole = area
     for (const g of groups) {
       const entry = materials.get(g.material)
       const item = template.items[g.item]
@@ -1008,7 +1011,7 @@ export class PropRenderer {
     const stretch = this.stretch
     for (const o of this.ownerList) {
       const near = Math.hypot(o.x - cx, o.y - cy, o.z - cz) - o.radius
-      if (near > Math.min(maxDistance, o.reach * detailFactor) || near > o.maxBand * stretch || (o.isBuried && !isBelow && near > BURIED_RANGE)) {
+      if (near > Math.min(maxDistance, o.reach * detailFactor) || this.bandDistance(o, near, cx, cy, cz) > o.maxBand * stretch || (o.isBuried && !isBelow && near > BURIED_RANGE)) {
         continue
       }
       const seen = this.inView(o.x, o.y, o.z, o.radius)
@@ -1080,6 +1083,14 @@ export class PropRenderer {
     const until = band.isBeforeLast ? s.area : cell
     const d = this.cellDistance(from, cx, cy, cz)
     return (until === from ? d : this.cellDistance(until, cx, cy, cz)) < band.max * stretch && d >= bandStart(band, s.owner.lod) * stretch && d <= Math.min(this.settings.maxDistance, s.radius * this.settings.detailFactor)
+  }
+
+  /**
+   * The least distance the detail levels of an owner go by. For merged content that is the one to its cell, which can be
+   * much closer than what is in it: going by that instead would leave out one level before the next one takes over.
+   */
+  private bandDistance(o: OwnerRecord, near: number, cx: number, cy: number, cz: number) {
+    return o.whole ? Math.min(near, this.cellDistance(o.whole, cx, cy, cz)) : near
   }
 
   private cellDistance(cell: StaticCell, cx: number, cy: number, cz: number) {
@@ -1203,7 +1214,7 @@ export class PropRenderer {
         continue
       }
       const near = Math.max(0, Math.hypot(o.x - cx, o.y - cy, o.z - cz) - o.radius)
-      if (o.reach < near * SHADOW_SIZE || near > o.maxBand * stretch) {
+      if (o.reach < near * SHADOW_SIZE || this.bandDistance(o, near, cx, cy, cz) > o.maxBand * stretch) {
         continue
       }
       for (const segment of o.segments) {
