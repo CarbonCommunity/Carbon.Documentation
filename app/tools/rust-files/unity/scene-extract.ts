@@ -705,7 +705,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
         }
         const max = Math.min(i + 1 < states.length ? states[i + 1].distance : Infinity, node.cullDistance)
         const own = await materialsOf(states[i].materials)
-        const isGlow = lights.length > 0 && i > 0 && (await isGlowCard(resolved))
+        const isGlow = lights.length > 0 && i > 0 && (await isGlowCard(db, resolved))
         items.push({ ...base, ...(isGlow ? { isGlow } : {}), ...(own.length ? { materials: own } : {}), mesh: drawnMesh(assetKey(resolved.file, resolved.info.pathID)), lodMin: states[i].distance, lodMax: max, lodLevel: i, lodChain: chain, lodCenter: position })
       }
       if (hlod) {
@@ -835,11 +835,11 @@ function lightOf(lamp: any, flicker: any, matrix: Mat4): LightData | null {
 
 const glowCards = new Map<string, boolean>()
 
-async function isGlowCard({ file, info }: { file: AssetFile; info: AssetObject }) {
-  const key = assetKey(file, info.pathID)
+async function isGlowCard(db: AssetSource, asset: { file: AssetFile; info: AssetObject }) {
+  const key = assetKey(asset.file, asset.info.pathID)
   let is = glowCards.get(key)
   if (is === undefined) {
-    is = /glowcard/i.test((await file.read(info)).m_Name ?? '')
+    is = /glowcard/i.test(await db.nameOf(asset).catch(() => ''))
     glowCards.set(key, is)
   }
   return is

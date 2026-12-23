@@ -123,6 +123,12 @@ class FerriteSource implements AssetSource {
     return info ? { file, info } : null
   }
 
+  async nameOf({ file, info }: ResolvedAsset): Promise<string> {
+    // The file of a drawn thing is named after its GUID.
+    const entry = this.pack.entriesOf(file.name).find((x) => this.pack.idOf(x) === info.pathID)
+    return entry === undefined ? '' : this.pack.pathOf(entry)
+  }
+
   async scriptName(file: AssetFile, info: AssetObject): Promise<string> {
     const guid = file instanceof CookedFile ? file.scriptOf(info) : null
     this.scripts ??= this.readScripts()
