@@ -6,7 +6,7 @@ import type { RustFiles } from './use-rust-files'
 
 /** The buttons that open Rust's folder, in any browser. */
 const props = defineProps<{ files: RustFiles }>()
-const { library, remembered, pick, pickFromInput, reopen } = props.files
+const { library, remembered, refused, pick, pickFromInput, reopen } = props.files
 const input = useTemplateRef('input')
 
 function choose() {
@@ -29,6 +29,10 @@ function takeFiles() {
       <button type="button" class="button small" :class="{ quiet: remembered }" @click="choose"><FolderOpen v-if="!remembered" :size="15" /> {{ remembered ? 'Another folder' : 'Choose folder' }}</button>
     </template>
     <slot />
+    <p v-if="refused" class="refused" role="status">
+      Did the browser say the folder contains system files? It does that for anything in Program Files.
+      <button type="button" @click="input?.click()">Pick it the other way</button> and choose the <b>Bundles</b> folder inside Rust’s. The browser may call it an upload, but the files stay on this computer. You’ll have to pick it again on your next visit.
+    </p>
     <input ref="input" type="file" webkitdirectory multiple hidden @change="takeFiles" />
   </div>
 </template>
@@ -38,5 +42,18 @@ function takeFiles() {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.refused {
+  flex-basis: 100%;
+  max-width: 38em;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.refused button {
+  color: var(--text);
+  text-decoration: underline;
 }
 </style>
