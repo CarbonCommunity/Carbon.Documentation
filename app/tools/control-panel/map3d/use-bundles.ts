@@ -46,15 +46,15 @@ export function useBundles(session: ReturnType<typeof useWorld>, scene: ShallowR
     buildError.value = ''
     problems.value = []
     missing.value = 0
-    const hasPlugin = session.hasPlugin.value
+    const hasWholeMap = session.hasWholeMap.value
     const hasObjects = session.isAllowed('map_data')
     try {
       await target.loadAssets(
         assets,
         info,
-        async () => (!hasObjects ? null : hasPlugin ? data.prefabs() : data.legacyPrefabs()),
-        async () => (hasPlugin && hasObjects ? data.resources() : null),
-        async () => (hasPlugin ? data.paths() : null),
+        async () => (!hasObjects ? null : hasWholeMap ? data.prefabs() : data.legacyPrefabs()),
+        async () => (hasWholeMap && hasObjects ? data.resources() : null),
+        async () => (hasWholeMap ? data.paths() : null),
         (value) => {
           if (!isCurrent()) return
           progress.value = value.label ? value : null
