@@ -81,14 +81,15 @@ export class Navigation {
   private readonly onMove = (event: PointerEvent) => {
     if (!this.mode) return
     event.stopImmediatePropagation()
-    if (!this.isDrag && this.start.distanceTo(this.last.set(event.clientX, event.clientY)) < CLICK) return
+    this.last.set(event.clientX, event.clientY)
+    if (!this.isDrag && this.start.distanceTo(this.last) < CLICK) return
     if (!this.isDrag) {
       this.isDrag = true
       this.start.copy(this.last)
       return
     }
-    const x = event.clientX - this.start.x
-    const y = event.clientY - this.start.y
+    const x = this.last.x - this.start.x
+    const y = this.last.y - this.start.y
     this.start.copy(this.last)
     if (this.mode === 'orbit') this.turn(this.pivot, -x * SPEED, -y * SPEED, true)
     else if (this.mode === 'look') this.turn(this.scene.camera.position, -x * this.lookSpeed, -y * this.lookSpeed, false)
@@ -165,6 +166,9 @@ export class Navigation {
     const isUnder = moves && this.heightAt(about(camera.position.clone(), this.right, pitch)) < 1.7 && pitch > 0
     if (!isUnder) for (const v of [camera.position, target]) about(v, this.right, pitch)
     for (const v of [camera.position, target]) about(v, UP, sideways)
+    // Not only once it's drawn: flying aims along the line of sight, and would undo the turn.
+    camera.lookAt(target)
+    camera.updateMatrixWorld()
   }
 
   /** What was under the pointer stays under it. */
