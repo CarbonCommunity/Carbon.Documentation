@@ -114,6 +114,27 @@ export class AssetClient {
     return this.request(this.textures, { type: 'texture', key, maxSize })
   }
 
+  /** Everything there is. The worker that made this list finds pictures and sounds the fastest. */
+  catalog() {
+    return this.request(this.textures, { type: 'catalog' })
+  }
+
+  picture(path: string, maxSize: number) {
+    return this.request(this.textures, { type: 'picture', path, maxSize })
+  }
+
+  sound(path: string) {
+    return this.request(this.textures, { type: 'sound', path })
+  }
+
+  materialKey(path: string) {
+    return this.request(this.geometry, { type: 'materialKey', path })
+  }
+
+  prefabFacts(path: string) {
+    return this.request(this.geometry, { type: 'prefabFacts', path })
+  }
+
   terrainTextures(bundle: string, albedo: string[], normal: string[], maxSize: number) {
     return this.request(this.textures, { type: 'terrainTextures', bundle, albedo, normal, maxSize })
   }

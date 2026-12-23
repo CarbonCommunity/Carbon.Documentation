@@ -6,7 +6,7 @@ import { useRustFiles } from '../../rust-files/use-rust-files'
 import { number } from '../format'
 import { usePanel } from '../panel'
 import { messageOf } from '../toasts'
-import { PrefabView, type PrefabPart, type Size } from './prefab-view'
+import { PrefabView, type PrefabPart, type Size } from '../../rust-files/render/prefab-view'
 
 /** An entity in 3D, out of the Rust files on this computer. Shows a picture of it until then, or when there is no model. */
 const props = defineProps<{ parts: PrefabPart[]; name: string; prefabId: number }>()

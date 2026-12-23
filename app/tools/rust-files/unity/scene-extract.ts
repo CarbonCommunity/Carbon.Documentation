@@ -189,6 +189,8 @@ export interface ExtractOptions {
   keepRootTransform: boolean
   /** Also what follows a skeleton, like animals and people. The map has no use for those. */
   withSkinned?: boolean
+  /** Keeps meshes none of whose materials are in the game's files. */
+  withBare?: boolean
 }
 
 /**
@@ -510,7 +512,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     // oil rig deck markings), often mixed with ordinary submeshes: MaterialFactory draws their decal
     // submeshes as depth-offset overlays. Dropping them loses the roads, which only the far LOD bakes in.
     const materials = await materialsOf(renderer.data.m_Materials)
-    if (materials.every((m) => m === null)) {
+    if (!options.withBare && materials.every((m) => m === null)) {
       continue
     }
     const matrix = Array.from(node.matrix)

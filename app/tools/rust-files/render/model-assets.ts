@@ -5,7 +5,8 @@ import type { MeshData } from '../unity/mesh'
 import { createTexture, detectCaps, type GpuCaps } from './gpu-textures'
 import { createTerrainSharedUniforms, MaterialFactory } from './material-factory'
 
-const TEXTURE_SIZE = 1024
+/** Enough for one model that fills a panel. */
+export const TEXTURE_SIZE = 1024
 
 /** Stands in for submeshes that aren't drawn. */
 export const HIDDEN = new THREE.MeshBasicMaterial({ visible: false })
@@ -24,7 +25,8 @@ export class ModelAssets {
 
   constructor(
     renderer: THREE.WebGLRenderer,
-    private readonly client: AssetClient
+    private readonly client: AssetClient,
+    private readonly textureSize = TEXTURE_SIZE
   ) {
     this.caps = detectCaps(renderer)
     this.materials = new MaterialFactory((key, linear) => this.texture(key, linear), createTerrainSharedUniforms(), true, this.caps.maxTextures)
@@ -56,7 +58,7 @@ export class ModelAssets {
     const id = `${key}|${linear}`
     let entry = this.textures.get(id)
     if (!entry) {
-      const loaded = this.client.texture(key, TEXTURE_SIZE).then(
+      const loaded = this.client.texture(key, this.textureSize).then(
         (data) => data && createTexture(data, this.caps, { linear }),
         () => null
       )

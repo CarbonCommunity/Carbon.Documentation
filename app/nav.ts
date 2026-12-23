@@ -167,6 +167,7 @@ export function counterpart(path: string, audience: Audience) {
 export const tools: (NavLink & { summary: string })[] = [
   { text: 'Control Panel', link: '/tools/control-panel/', summary: 'Run your server from a browser: console, players, plugins, permissions, map.' },
   { text: 'Layout Designer', link: '/tools/layout-designer/', summary: 'Draw an in-game interface and copy the C# for it.' },
+  { text: 'Asset Explorer', link: '/tools/asset-explorer/', summary: 'Look through Rust’s prefabs, textures, sounds and sprites, and copy their paths.' },
   { text: 'Profiler', link: '/tools/profiler-panel/', summary: 'Open a recording and see which plugin costs you frames.' },
   { text: 'Server Browser', link: '/tools/server-browser/', summary: 'Look through servers running Carbon.' },
   { text: 'Changelog Generator', link: '/tools/changelog-generator/', summary: 'Write release notes in the format Carbon uses.' },
