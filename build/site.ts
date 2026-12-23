@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { addDevServerHandler, addServerHandler, addVitePlugin, defineNuxtModule } from '@nuxt/kit'
 import { eventHandler, getRequestHeader, setResponseHeader } from 'h3'
@@ -28,16 +28,25 @@ export default defineNuxtModule({
     // Each one is a JSON file. The page itself is the same for all of them, so the browser only gets it once.
     const made: Record<string, MadePage[]> = {}
     const madeDir = join(root, 'node_modules/.cache/carbon-pages')
-    rmSync(madeDir, { recursive: true, force: true })
+    const madeFiles = new Set<string>()
     for (const file of files.filter((x) => x.includes('[slug]'))) {
       const { module, files: sources } = await runFile<{ default: { paths: () => MadePage[] } }>(`${siteDir}/${file.replace(/\.md$/, '.paths.ts')}`)
       made[file] = module.default.paths()
       if (isDev) nuxt.options.watch.push(...sources)
       for (const page of made[file]) {
         const path = join(madeDir, `${addressOf(file).replace('[slug]', page.slug)}.json`)
+        const content = JSON.stringify(page)
+        madeFiles.add(path)
+        if (existsSync(path) && readFileSync(path, 'utf8') === content) continue
         mkdirSync(dirname(path), { recursive: true })
-        writeFileSync(path, JSON.stringify(page))
+        writeFileSync(path, content)
       }
+    }
+    // The folder itself stays: "npm run check" gets here too, while the dev server reads from it or fills it.
+    mkdirSync(madeDir, { recursive: true })
+    for (const entry of readdirSync(madeDir, { recursive: true, withFileTypes: true })) {
+      const path = join(entry.parentPath, entry.name)
+      if (entry.isFile() && !madeFiles.has(path)) rmSync(path, { force: true })
     }
     addServerHandler({ route: '/_data/**', handler: join(root, 'server/page-data.ts') })
 
