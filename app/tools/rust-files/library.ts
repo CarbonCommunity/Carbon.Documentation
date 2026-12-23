@@ -2,7 +2,8 @@ import type { AssetFile, AssetObject, AssetSource } from './asset-source'
 import { type AnimationInfo, fitClip, movesAny, pathsOfRig, pointsAlike, readAnimators } from './animations'
 import type { Catalog, Picture, PrefabFacts, Socket, Sound } from './catalog'
 import { type AssetKey, assetKey } from './unity/asset-database'
-import { type EffectData, readEffect } from './effect'
+import { backwards, type DoorData, type DoorMove, pickDoorClips, readDoorEffects } from './door'
+import { type EffectData, type EffectSound, readEffect } from './effect'
 import type { FontData } from './font'
 import type { ClipData } from './unity/clip'
 import type { MaterialData } from './unity/material'
@@ -272,6 +273,49 @@ export abstract class AssetLibrary {
     const named = await Promise.all(clips.map(async (x) => ({ ...x, name: await this.clipName(x.key) })))
     // Some animators still name clips the game no longer comes with.
     return named.filter((x) => x.name)
+  }
+
+  /** How a door, gate or hatch opens and closes. Null for what doesn't. */
+  async door(path: string): Promise<DoorData | null> {
+    const lower = path.toLowerCase()
+    const clips = await this.animations(lower)
+    const { open, close } = pickDoorClips(clips)
+    const found = open && (await this.prefabRoot(lower))
+    if (!found) {
+      return null
+    }
+    const effects = await readDoorEffects(this.db, found.file, found.root)
+    const sounds = new Map<string, EffectSound[]>()
+    for (const [name, guid] of Object.entries(effects)) {
+      const effect = await this.prefabOfGuid(guid, '')
+      sounds.set(name.toLowerCase(), (effect && (await this.effect(effect).catch(() => null))?.sounds) || [])
+    }
+    const move = async (from: AnimationInfo | null, opens: boolean, isBackwards = false): Promise<DoorMove | null> => {
+      const read = from && (await this.clip(from.key))
+      if (!read) {
+        return null
+      }
+      const clip = isBackwards ? backwards(read) : read
+      const events = isBackwards ? [] : await this.clipEvents(from.key)
+      const heard = events.flatMap(({ name, time }) => {
+        const list = sounds.get(name.toLowerCase().replace(/^door/, ''))
+        return list?.length ? [{ time, sounds: list }] : []
+      })
+      const first = sounds.get(opens ? 'openstart' : 'closestart')
+      const last = sounds.get(opens ? 'openend' : 'closeend')
+      const otherwise = [...(first?.length ? [{ time: 0, sounds: first }] : []), ...(last?.length ? [{ time: clip.duration, sounds: last }] : [])]
+      return { clip, sounds: heard.length ? heard : otherwise }
+    }
+    const opening = await move(open, true)
+    const closing = (await move(close, false)) ?? (await move(open, false, true))
+    return opening && closing && { below: open.below, open: opening, close: closing }
+  }
+
+  /** What a clip tells the game about, and when. */
+  private async clipEvents(key: AssetKey): Promise<{ name: string; time: number }[]> {
+    const found = await this.db.resolveKey(key)
+    const data = found && (await found.file.read(found.info).catch(() => null))
+    return (data?.m_Events ?? []).map((x: any) => ({ name: String(x.functionName), time: Number(x.time) }))
   }
 
   /** The first of these that a clip can move, if possible one with its textures on. Null when none of them has its bones. */

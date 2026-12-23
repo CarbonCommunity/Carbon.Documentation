@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { PropLoader } from '../../control-panel/map3d/render/prop-loader'
 import type { AssetClient } from '../../rust-files/client'
 import { type MeshData, packColors } from '../../rust-files/unity/mesh'
+import { Rig } from '../../rust-files/render/rig'
 import type { RenderItem } from '../../rust-files/unity/scene-extract'
 
 /** Bigger prefabs are only known by the middles of their parts. */
@@ -13,6 +14,18 @@ export interface Shape {
   box: THREE.Box3
   /** Parts to test a click against. Empty for whole monuments. */
   parts: { matrix: THREE.Matrix4; mesh: MeshData }[]
+}
+
+/** One level of everything in a prefab: the finest or the coarsest. */
+function shownItems(items: RenderItem[], isCoarse: boolean): RenderItem[] {
+  const chains = new Map<number, number>()
+  const shown = items.filter((x) => x.lodLevel < 100)
+  for (const { lodChain, lodLevel } of shown) {
+    if (lodChain < 0) continue
+    const best = chains.get(lodChain)
+    if (best === undefined || (isCoarse ? lodLevel > best : lodLevel < best)) chains.set(lodChain, lodLevel)
+  }
+  return shown.filter((x) => x.lodChain < 0 || chains.get(x.lodChain) === x.lodLevel)
 }
 
 /** How large prefabs are and what they look like, for selecting and moving them. */
@@ -28,16 +41,7 @@ export class Shapes {
 
   /** The finest level of everything in it. */
   private async items(path: string, isCoarse: boolean): Promise<RenderItem[]> {
-    const template = await this.client.prefab(path)
-    if (!template) return []
-    const chains = new Map<number, number>()
-    const shown = template.items.filter((x) => x.lodLevel < 100)
-    for (const { lodChain, lodLevel } of shown) {
-      if (lodChain < 0) continue
-      const best = chains.get(lodChain)
-      if (best === undefined || (isCoarse ? lodLevel > best : lodLevel < best)) chains.set(lodChain, lodLevel)
-    }
-    return shown.filter((x) => x.lodChain < 0 || chains.get(x.lodChain) === x.lodLevel)
+    return shownItems((await this.client.prefab(path))?.items ?? [], isCoarse)
   }
 
   of(path: string) {
@@ -90,6 +94,10 @@ export class Shapes {
     geometry.setAttribute('uv', uv)
     geometry.setAttribute('uv1', mesh.uv1 ? new THREE.BufferAttribute(mesh.uv1, 2) : uv)
     geometry.setAttribute('color', new THREE.BufferAttribute(mesh.colors8 ?? packColors(mesh), 4, true))
+    if (mesh.skin) {
+      geometry.setAttribute('skinIndex', new THREE.BufferAttribute(mesh.skin.indices, 4))
+      geometry.setAttribute('skinWeight', new THREE.BufferAttribute(mesh.skin.weights, 4))
+    }
     geometry.setIndex(new THREE.BufferAttribute(mesh.indices, 1))
     mesh.submeshes.forEach((x, i) => geometry!.addGroup(x.start, x.count, i))
     if (!mesh.normals) geometry.computeVertexNormals()
@@ -106,32 +114,87 @@ export class Shapes {
     // The parts that make up most of it.
     items = items.slice(0, MOST_PARTS)
     if (!items.length) return null
-    const meshKeys = [...new Set(items.map((x) => x.mesh))]
-    const materialKeys = [...new Set(items.flatMap((x) => x.materials).filter((x): x is string => !!x))]
-    const [meshes, materials] = await Promise.all([loader.holdMeshes(meshKeys), loader.holdMaterials(materialKeys)])
+    const { parts, drop } = await this.holdParts(loader, items)
     const object = new THREE.Group()
-    for (const item of items) {
-      const mesh = meshes.get(item.mesh)
-      if (!mesh) continue
-      const list = mesh.submeshes.map((_, i) => materials.get(item.materials[Math.min(i, item.materials.length - 1)] ?? '')?.material)
-      if (!list.some(Boolean)) continue
-      const part = new THREE.Mesh(this.geometry(item.mesh, mesh), list.map((x) => x ?? NOTHING))
+    for (const { item, geometry, materials } of parts) {
+      const part = new THREE.Mesh(geometry, materials)
       part.matrixAutoUpdate = false
       part.matrix.fromArray(item.matrix)
       part.receiveShadow = true
       object.add(part)
     }
     object.matrixAutoUpdate = false
-    let isHeld = true
     const release = () => {
-      if (!isHeld) return
-      isHeld = false
       object.removeFromParent()
-      loader.dropMeshes(meshKeys)
-      loader.dropMaterials(materialKeys)
+      drop()
     }
     await loader.prepare([object])
     return { object, release }
+  }
+
+  private async holdParts(loader: PropLoader, items: RenderItem[]) {
+    const meshKeys = [...new Set(items.map((x) => x.mesh))]
+    const materialKeys = [...new Set(items.flatMap((x) => x.materials).filter((x): x is string => !!x))]
+    const [meshes, materials] = await Promise.all([loader.holdMeshes(meshKeys), loader.holdMaterials(materialKeys)])
+    const parts = items.flatMap((item) => {
+      const mesh = meshes.get(item.mesh)
+      if (!mesh) return []
+      const list = mesh.submeshes.map((_, i) => materials.get(item.materials[Math.min(i, item.materials.length - 1)] ?? '')?.material)
+      return list.some(Boolean) ? [{ item, mesh, geometry: this.geometry(item.mesh, mesh), materials: list.map((x) => x ?? NOTHING) }] : []
+    })
+    let isHeld = true
+    const drop = () => {
+      if (!isHeld) return
+      isHeld = false
+      loader.dropMeshes(meshKeys)
+      loader.dropMaterials(materialKeys)
+    }
+    return { parts, drop }
+  }
+
+  /** The same, with bones for clips to move. */
+  async holdRig(path: string): Promise<{ group: THREE.Group; rig: Rig; release: () => void } | null> {
+    const loader = this.loader()
+    const template = loader && (await this.client.prefab(path, true))
+    if (!template?.nodes) return null
+    const { parts, drop } = await this.holdParts(loader!, shownItems(template.items, false))
+    const group = new THREE.Group()
+    const rig = new Rig(template.nodes, group)
+    const skeletons: THREE.Skeleton[] = []
+    for (const { item: { node, boneNodes, matrix, castShadows }, mesh: { skin }, geometry, materials } of parts) {
+      let part: THREE.Mesh
+      if (node !== undefined && skin && boneNodes && boneNodes.length * 16 >= skin.bindPoses.length) {
+        const skinned = new THREE.SkinnedMesh(geometry, materials)
+        const skeleton = new THREE.Skeleton(
+          // Without its bone, that part follows the object the mesh is on.
+          boneNodes.map((x) => rig.bones[x < 0 ? node : x]),
+          boneNodes.map((_, i) => new THREE.Matrix4().fromArray(skin.bindPoses, i * 16))
+        )
+        // Before the group has a place of its own: the bones bring that along.
+        skinned.bind(skeleton, new THREE.Matrix4())
+        skeletons.push(skeleton)
+        group.add((part = skinned))
+      } else {
+        part = new THREE.Mesh(geometry, materials)
+        if (node !== undefined) rig.bones[node].add(part)
+        else {
+          part.matrixAutoUpdate = false
+          part.matrix.fromArray(matrix)
+          group.add(part)
+        }
+      }
+      part.castShadow = castShadows
+      part.receiveShadow = true
+      part.frustumCulled = false
+    }
+    group.matrixAutoUpdate = false
+    const release = () => {
+      group.removeFromParent()
+      for (const skeleton of skeletons) skeleton.dispose()
+      drop()
+    }
+    await loader!.prepare([group])
+    return { group, rig, release }
   }
 
   dispose() {

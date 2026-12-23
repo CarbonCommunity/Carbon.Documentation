@@ -1,0 +1,68 @@
+import type { AssetFile, AssetObject, AssetSource } from './asset-source'
+import type { EffectSound } from './effect'
+import type { ClipData } from './unity/clip'
+
+/** One way a door moves, and what is heard at which time (s). */
+export interface DoorMove {
+  clip: ClipData
+  sounds: { time: number; sounds: EffectSound[] }[]
+}
+
+/** How something opens and closes. */
+export interface DoorData {
+  /** The path of the object its clips move things below. */
+  below: string
+  open: DoorMove
+  close: DoorMove
+}
+
+const EVENTS = ['openStart', 'openEnd', 'closeStart', 'closeEnd'] as const
+export type DoorEvent = (typeof EVENTS)[number]
+/** Which effect prefab a door has for each of its moments. */
+export type DoorEffects = Partial<Record<DoorEvent, string>>
+
+const CLASS_TRANSFORM = 4
+const CLASS_MONOBEHAVIOUR = 114
+const NO_GUID = /^0*$/
+
+/** The GUIDs of the effects a door plays, from the script that the moments in its clips go to. */
+export async function readDoorEffects(db: AssetSource, file: AssetFile, root: AssetObject): Promise<DoorEffects> {
+  const out: DoorEffects = {}
+  const visit = async (info: AssetObject): Promise<void> => {
+    if (info.classID !== CLASS_TRANSFORM) return
+    const transform = await file.read(info)
+    const owner = transform.m_GameObject && file.getObject(transform.m_GameObject.m_PathID)
+    for (const { component } of (owner && (await file.read(owner)).m_Component) ?? []) {
+      const part = component.m_FileID === 0 ? file.getObject(component.m_PathID) : undefined
+      if (part?.classID !== CLASS_MONOBEHAVIOUR || (await db.scriptName(file, part)) !== 'DoorAnimEvents') continue
+      const data = await file.read(part)
+      for (const name of EVENTS) {
+        const guid = data[name]?.guid
+        if (guid && !NO_GUID.test(guid)) out[name] ??= guid
+      }
+    }
+    for (const child of transform.m_Children ?? []) {
+      const next = child.m_FileID === 0 ? file.getObject(child.m_PathID) : undefined
+      if (next) await visit(next)
+    }
+  }
+  await visit(root)
+  return out
+}
+
+/** For what only has a clip for opening. */
+export const backwards = (clip: ClipData): ClipData => ({
+  ...clip,
+  tracks: clip.tracks.map((track) => {
+    const size = track.kind === 'rotation' ? 4 : 3
+    const values = new Float32Array(track.values.length)
+    for (let i = 0; i < clip.samples; i++) values.set(track.values.subarray(i * size, i * size + size), (clip.samples - 1 - i) * size)
+    return { ...track, values }
+  }),
+})
+
+/** Which of an animator's clips open and close. Every artist had other names for them, and those that go the other way aren't used by any door. */
+export function pickDoorClips<T extends { name: string }>(clips: T[]) {
+  const find = (word: RegExp) => clips.find((x) => word.test(x.name) && !/reverse/i.test(x.name)) ?? null
+  return { open: find(/open/i), close: find(/clos/i) }
+}

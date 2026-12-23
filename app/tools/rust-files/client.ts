@@ -155,6 +155,11 @@ export class AssetClient {
     return this.request(this.geometry, { type: 'effect', path })
   }
 
+  /** How a door, gate or hatch opens and closes. Null for what doesn't. */
+  door(path: string) {
+    return this.request(this.textures, { type: 'door', path })
+  }
+
   /** What a prefab's animators can play, or the clips in a file. */
   animations(path: string) {
     return this.request(this.textures, { type: 'animations', path })

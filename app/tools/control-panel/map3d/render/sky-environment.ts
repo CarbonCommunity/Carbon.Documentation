@@ -6,6 +6,7 @@ import { BiomeGrading } from './grading'
 import { CLOUD_NOISE, drawNoise } from './noise-texture'
 import type { VolumetricInput } from './post-processing'
 import type { ShadowView } from './prop-renderer'
+import { SHADOW_RATIO, useShadowTiles } from './shadow-tiles'
 import type { WaterLighting } from './water-renderer'
 
 /** The sun at noon: sunlit dirt, sand and grass come out as bright as in the game. */
@@ -15,11 +16,11 @@ const HAZE_SHARE = 0.72
 
 installAtmosphere()
 
-/** Sizes of the box shadows are drawn in (half its width, m): sharp close to the ground, wide from above. */
-const SHADOW_RADII = [100, 140, 200, 300, 450, 700]
+/** Sizes of the box shadows are drawn in (half its width, m): small close to the ground, wide from above. In the middle they're finer (see shadow-tiles). */
+const SHADOW_RADII = [140, 200, 300, 450, 700, 1000]
 const SHADOW_MAP = 4096
 /** The box moves along once the camera's focus is this far off its middle (part of its size). */
-const SHADOW_SLACK = 0.12
+const SHADOW_SLACK = 0.06
 /** While content comes in, its shadows follow this often (ms). */
 const SHADOW_NEWS = 300
 const SKY_RADIUS = 40000
@@ -343,14 +344,16 @@ void main() {
     scene.add(this.sky, this.sun, this.sun.target, this.hemisphere)
     scene.fog = this.fog
 
-    this.sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP)
+    // Two of them have to fit next to each other.
+    this.sun.shadow.mapSize.setScalar(Math.min(SHADOW_MAP, renderer.capabilities.maxTextureSize / 2))
     const cam = this.sun.shadow.camera
     cam.near = 1
     cam.far = 3000
     // Drawn only when something about it changed (see updateShadow), and otherwise kept.
     this.sun.shadow.autoUpdate = false
-    // A tenth of a metre towards the light. With depth reversed that is up: the other way, everything shades itself.
-    this.sun.shadow.bias = renderer.capabilities.reversedDepthBuffer ? 0.00003 : -0.00003
+    useShadowTiles(renderer, this.sun)
+    // With depth reversed, up is towards the light.
+    this.shadowLift = (renderer.capabilities.reversedDepthBuffer ? 1 : -1) / cam.far
     this.apply()
   }
 
@@ -683,14 +686,16 @@ void main() {
   private readonly lightView = new THREE.Matrix4()
   private readonly lightViewInverse = new THREE.Matrix4()
   private shadowVersion = -1
+  /** A metre towards the light, as depth. */
+  private readonly shadowLift: number
   private shadowTime = -Infinity
 
   /**
    * Shadows of a world that stands still only change when the sun does, when content comes in, or when the
    * box they are drawn in moves along with the camera. Returns that box when they have to be drawn again,
-   * and null when the ones there are still right.
+   * and null when the ones there are still right. Without a version something moves all the time.
    */
-  updateShadow(focus: THREE.Vector3, camera: THREE.Vector3, version: number): ShadowView | null {
+  updateShadow(focus: THREE.Vector3, camera: THREE.Vector3, version: number | null): ShadowView | null {
     if (!this.sun.castShadow) {
       return null
     }
@@ -702,23 +707,26 @@ void main() {
     const direction = unityToThree(this.lighting.sunDirection, this.tmp).normalize()
     const now = performance.now()
     const isOff = this.shadowCenter.distanceTo(focus) > radius * SHADOW_SLACK
-    const hasNews = version !== this.shadowVersion && now - this.shadowTime > SHADOW_NEWS
+    const hasNews = version === null || (version !== this.shadowVersion && now - this.shadowTime > SHADOW_NEWS)
     if (radius === view.radius && !isOff && !hasNews && this.shadowSun.dot(direction) > 0.999998) {
       return null
     }
-    this.shadowVersion = version
+    this.shadowVersion = version ?? -1
     this.shadowTime = now
     this.shadowSun.copy(direction)
     this.shadowCenter.copy(focus)
 
     const { shadow } = this.sun
     const cam = shadow.camera
-    const texel = (radius * 2) / SHADOW_MAP
+    const texel = (radius * 2) / shadow.mapSize.x
     if (cam.right !== radius) {
       cam.left = cam.bottom = -radius
       cam.right = cam.top = radius
       cam.updateProjectionMatrix()
-      shadow.normalBias = 0.05 + texel * 3
+      // Just enough that nothing shades itself: any more, and shadows come away from what they belong to.
+      const fine = texel / SHADOW_RATIO
+      shadow.normalBias = 0.01 + fine * 2
+      shadow.bias = this.shadowLift * (0.02 + fine * 2)
     }
     // On the shadow map's own grid, so shadows don't shimmer as the box moves.
     this.lightView.lookAt(direction, ORIGIN, UP)

@@ -20,6 +20,7 @@ import { matrixOf, mirrored, placeOfMatrix } from '../model/transform'
 import { type Paint, paintDab, sample, SculptStroke, buildRamp, weightAt } from '../terrain/brush'
 import { applyRoadbed } from '../terrain/roadbed'
 import { DepthProbe } from './depth-probe'
+import { Doors } from './doors'
 import { fieldOf, GroundLayer, placeOf } from './ground-layer'
 import { Dots, type Line, Lines } from './lines'
 import { Navigation } from './navigation'
@@ -100,13 +101,15 @@ export class EditorView {
   constructor(
     container: HTMLElement,
     private readonly editor: Editor,
-    readonly events: { onLoad: (text: string, part: number) => void; onProblem: (text: string) => void; onLost: () => void; onTurn: (heading: number, pitch: number) => void }
+    readonly events: { onLoad: (text: string, part: number) => void; onProblem: (text: string) => void; onLost: () => void; onTurn: (heading: number, pitch: number) => void; onWalk: (isOn: boolean) => void; onAim: (text: string) => void }
   ) {
     const settings = loadSettings()
     this.scene = new MapScene(container, viewerSettings({ ...settings, fog: 0 }), openMemory())
     this.scene.terrainOverlay = this.overlay
     this.scene.onFrame = this.update
     this.scene.onContextLost = () => events.onLost()
+    this.scene.onWalkChange = this.onWalk
+    document.addEventListener('pointerlockchange', this.onLock)
     this.probe = new DepthProbe(this.scene)
     const { controls, renderer, camera } = this.scene
     this.navigation = new Navigation(this.scene, { middle: () => this.middle(), altClick: (event) => this.pickUp(event) })
@@ -162,7 +165,7 @@ export class EditorView {
       const size = editor.document.value?.size ?? 0
       u.editorGrid.value = editor.view.grid && size ? gridOf(size).square : 0
       u.editorContours.value = editor.view.contours ? 5 : 0
-      this.scene.setMarkersEnabled(editor.view.labels)
+      this.scene.setMarkersEnabled(editor.view.labels && !this.isWalking)
     })
     watchEffect(() => {
       const { layer, topology, opacity } = editor.paint
@@ -181,6 +184,7 @@ export class EditorView {
   // ---------- The map ----------
 
   private open(document: MapDocument | null) {
+    this.walk(false)
     this.stopListening()
     this.objects?.dispose()
     this.objects = null
@@ -207,6 +211,8 @@ export class EditorView {
     if (!client || !this.editor.prefabs.isKnown.value) return
     const isCurrent = () => !this.isDisposed && this.document === document && this.editor.client.value === client
     this.isMonumentsDirty = true
+    // Doors belong to the files that were open.
+    this.walk(false)
     try {
       this.events.onLoad('Reading what the ground looks like', 0)
       this.procedural = await client.procedural()
@@ -288,6 +294,8 @@ export class EditorView {
     this.showGhost(spot)
     this.ground?.update()
     this.objects?.update()
+    if (this.isWalking && !this.doors) this.findDoors()
+    this.doors?.update(seconds)
     const { camera } = this.scene
     camera.getWorldDirection(this.looking)
     this.events.onTurn(Math.atan2(this.looking.x, -this.looking.z), Math.asin(Math.min(1, Math.max(-1, -this.looking.y))))
@@ -298,6 +306,59 @@ export class EditorView {
     if (this.isRoutesDirty) this.showRoutes()
     if (this.isWiresDirty) void this.showWires()
     this.showSketch(spot)
+  }
+
+  // ---------- Walking ----------
+
+  private doors: Doors | null = null
+  private wasLocked = false
+
+  get isWalking() {
+    return this.scene.walking
+  }
+
+  /** On foot from the middle of the view, or back to looking from above. */
+  walk(isOn: boolean) {
+    if (isOn === this.scene.walking || !this.document) return
+    if (isOn) {
+      this.editor.cancelDrawing()
+      this.editor.tool.value = 'select'
+      this.editor.select([])
+      this.navigation.settle()
+    }
+    this.scene.setWalking(isOn)
+  }
+
+  /** Opens or closes the door in front. */
+  useDoor() {
+    this.doors?.use()
+  }
+
+  /** The game's files may still be opening when someone starts to walk. */
+  private findDoors() {
+    const client = this.editor.client.value
+    if (!client || !this.objects || !this.shapes || !this.editor.prefabs.isKnown.value) return
+    this.doors = new Doors(this.document!, this.scene, this.editor.prefabs, client, this.objects, this.shapes, this.events.onAim)
+  }
+
+  private readonly onWalk = (isOn: boolean) => {
+    this.isOver = this.wasLocked = false
+    this.editor.spot.value = null
+    this.doors?.dispose()
+    this.doors = null
+    // On foot the map looks the way it does in the game, without names and what only helps editing.
+    this.scene.setMarkersEnabled(this.editor.view.labels && !isOn)
+    const { boxes, routes, sketch, wires, objects } = this
+    for (const group of [boxes.group, routes.group, sketch.group, wires.group, objects?.markers]) if (group) group.visible = !isOn
+    this.scene.props.version++
+    this.events.onWalk(isOn)
+  }
+
+  /** The browser gives the mouse back on Escape and doesn't tell of the key. */
+  private readonly onLock = () => {
+    const isLocked = document.pointerLockElement === this.scene.renderer.domElement
+    if (this.wasLocked && !isLocked && document.hasFocus()) this.walk(false)
+    this.wasLocked = isLocked
   }
 
   /** Turns the view to a side of the map, as steep as it was, or lets it look straight down. */
@@ -379,7 +440,7 @@ export class EditorView {
   }
 
   private readonly onDown = (event: PointerEvent) => {
-    if (event.button !== 0 || event.pointerType === 'touch' || !this.document) return
+    if (event.button !== 0 || event.pointerType === 'touch' || !this.document || this.scene.walking) return
     this.aim(event)
     if (this.gizmo.object && this.gizmo.axis) return
     this.scene.renderer.domElement.setPointerCapture(event.pointerId)
@@ -406,6 +467,7 @@ export class EditorView {
   }
 
   private readonly onMove = (event: PointerEvent) => {
+    if (this.scene.walking) return
     this.aim(event)
     this.isOver = true
     const { press } = this
@@ -1115,6 +1177,8 @@ export class EditorView {
   }
 
   dispose() {
+    document.removeEventListener('pointerlockchange', this.onLock)
+    this.doors?.dispose()
     this.navigation.dispose()
     this.isDisposed = true
     this.scope.stop()

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { Brush, Cable, CircleCheck, FolderOpen, Magnet, MousePointer2, Move3d, Package, Redo2, Rotate3d, Route, Save, Scale3d, Shovel, Undo2, X } from '@lucide/vue'
+import { Brush, Cable, CircleCheck, FolderOpen, Footprints, Magnet, MousePointer2, Move3d, Package, Redo2, Rotate3d, Route, Save, Scale3d, Shovel, Undo2, X } from '@lucide/vue'
 import { type Component, computed, onBeforeUnmount, onMounted, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import '../layout-designer/fonts/fonts.css'
 import { Thumbnails } from '../asset-explorer/thumbnails'
 import { gridSquare } from '../control-panel/map3d/world/places'
 import FolderPicker from '../rust-files/FolderPicker.vue'
@@ -15,6 +16,7 @@ import { keepDraft, openDraft } from './model/draft'
 import type { EditorView } from './render/view'
 import type { LandOptions } from './terrain/landscape'
 import Compass from './ui/Compass.vue'
+import HeadingStrip from './ui/HeadingStrip.vue'
 import DockWindow from './ui/DockWindow.vue'
 import LogicPanel from './ui/LogicPanel.vue'
 import MapPanel from './ui/MapPanel.vue'
@@ -39,6 +41,7 @@ const { client, library, step } = files
 const root = useTemplateRef('root')
 const canvas = useTemplateRef('canvas')
 const compass = useTemplateRef('compass')
+const strip = useTemplateRef('strip')
 const thumbnails = shallowRef<Thumbnails | null>(null)
 const isStarting = ref(true)
 const busy = ref<{ text: string; part: number } | null>(null)
@@ -46,6 +49,10 @@ const problem = ref('')
 const loading = ref({ text: '', part: 0 })
 const graphics = ref<'fine' | 'missing' | 'lost'>('fine')
 const showsFiles = ref(false)
+const isWalking = ref(false)
+/** What E does while walking. */
+const prompt = ref('')
+const walk = (isOn: boolean) => view?.walk(isOn)
 /** Not deep: it's a whole 3D scene. */
 let view: EditorView | null = null
 let isGone = false
@@ -108,7 +115,12 @@ async function draw() {
     onLoad: (text, part) => (loading.value = { text, part }),
     onProblem: (text) => (problem.value = text),
     onLost: () => (graphics.value = 'lost'),
-    onTurn: (heading, pitch) => compass.value?.turn(heading, pitch),
+    onTurn: (heading, pitch) => {
+      compass.value?.turn(heading, pitch)
+      strip.value?.turn(heading)
+    },
+    onWalk: (isOn) => (isWalking.value = isOn),
+    onAim: (text) => (prompt.value = text),
   })
   return true
 }
@@ -204,9 +216,13 @@ const open = (picked: File | null) => mayLeave() && attempt('Reading the map', a
     ;[next] = await (window as unknown as { showOpenFilePicker(options: object): Promise<SaveHandle[]> }).showOpenFilePicker({ types: TYPES })
     from = await next.getFile()
   }
-  const file = await readFile(from)
-  handle = next
-  await show(file, from.name.replace(/\.map$/i, ''), false)
+  try {
+    const file = await readFile(from, onMaking)
+    handle = next
+    await show(file, from.name.replace(/\.map$/i, ''), false)
+  } finally {
+    making.value = null
+  }
 })
 
 const resume = () => mayLeave() && attempt('Reading the map', async () => {
@@ -276,6 +292,16 @@ function onKey(event: KeyboardEvent) {
   // Else the browser goes to its menu when Alt comes up again.
   if (event.key === 'Alt') return event.preventDefault()
   if (view?.isFlying) return
+  if (isWalking.value) {
+    // Everything else moves who walks. With Ctrl held to crouch, letters would be shortcuts of the browser.
+    if (event.ctrlKey || event.metaKey) event.preventDefault()
+    if (event.repeat) return
+    if (event.code === 'KeyE') view?.useDoor()
+    else if (event.key === 'Escape' || event.code === 'KeyG') walk(false)
+    else return
+    event.preventDefault()
+    return event.stopImmediatePropagation()
+  }
   const { route, logic, brush } = editor
   const isDrawing = route.isDrawing || logic.isDrawing
   let isDone = true
@@ -303,6 +329,7 @@ function onKey(event: KeyboardEvent) {
   else if (event.key === '[') brush.radius = Math.max(1, Math.round(brush.radius * 0.85))
   else if (event.key === ']') brush.radius = Math.min(400, Math.ceil(brush.radius * 1.15))
   else if (event.code === 'KeyF') editor.focusSelection()
+  else if (event.code === 'KeyG') walk(true)
   else if (event.code === 'KeyN') editor.snap.isOn = !editor.snap.isOn
   else if (event.code === 'KeyR' && tool.value === 'place') place.turn = (place.turn + (event.shiftKey ? 345 : 15)) % 360
   else if (HANDLE_KEYS[event.code]) (editor.gizmo.value = HANDLE_KEYS[event.code]!), (tool.value = 'select')
@@ -326,7 +353,8 @@ function onPick() {
   if (activeElement instanceof HTMLButtonElement && root.value?.contains(activeElement)) activeElement.blur()
 }
 
-watch(tool, () => editor.cancelDrawing())
+// At once, as starting to walk picks a tool itself.
+watch(tool, () => (editor.cancelDrawing(), walk(false)), { flush: 'sync' })
 
 function fit(path: MapPathItem) {
   document.value!.edit('Fit the land', () => view!.fitLand(path))
@@ -377,6 +405,7 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
     ] },
     { name: 'View', items: [
       { name: 'Look at the selection', key: 'F', isOff: !has, run: () => editor.focusSelection() },
+      { name: 'Walk around', key: 'G', isOff: isWalking.value, run: () => walk(true) },
       { name: 'Whole map from above', run: () => (editor.focus([0, 0, 0], map.size * 0.95), view?.lookTo('top')) },
       { name: 'Map squares', isOn: editor.view.grid, starts: true, run: () => (editor.view.grid = !editor.view.grid) },
       { name: 'Height lines', isOn: editor.view.contours, run: () => (editor.view.contours = !editor.view.contours) },
@@ -396,6 +425,7 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
 /** What the mouse does right now, along the bottom of the map. */
 const hints = computed<[string, string][]>(() => {
   const { route, logic, sculpt, paint } = editor
+  if (isWalking.value) return [['W A S D', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['C', 'crouch'], ['L', 'light'], ['E', 'open doors'], ['Esc', 'stop walking']]
   if (route.isDrawing || logic.isDrawing) return [['Click', 'next point'], ['Backspace', 'one back'], ['Enter', 'finish'], ['Esc', 'cancel']]
   const look: [string, string] = ['Right button', 'look and fly with W A S D']
   if (tool.value === 'place') {
@@ -413,7 +443,7 @@ const hints = computed<[string, string][]>(() => {
 
 const KEYS: [string, string][] = [
   ['Alt + left button', 'Go around the selection'], ['Right button', 'Look around'], ['… and W A S D, Q E', 'Fly, down and up. Shift is faster, the wheel sets the speed'], ['Middle button', 'Move the view'], ['Wheel, Alt + right button', 'Zoom'], ['Arrow keys', 'Move over the map'],
-  ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S', 'Save'], ['W E R', 'Move, turn, scale'], ['N', 'Snap'], ['F', 'Look at the selection'],
+  ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S', 'Save'], ['W E R', 'Move, turn, scale'], ['N', 'Snap'], ['F', 'Look at the selection'], ['G', 'Walk around. E opens doors, L is a light'],
   ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl G', 'Group'], ['Del', 'Delete'], ['End', 'Drop to the ground'], ['[ ]', 'Brush size'], ['Shift, Ctrl', 'Smooth, reverse the brush'], ['Esc', 'Stop or deselect'], ['V P T B L I', 'Tools'], ['O, M', 'Prefabs, map'],
 ]
 </script>
@@ -433,6 +463,7 @@ const KEYS: [string, string][] = [
       <div class="handles" role="group" aria-label="What the handles do">
         <button v-for="x in GIZMOS" :key="x.id" type="button" :title="`${x.name} what is selected (${x.key})`" :aria-pressed="tool === 'select' && gizmo === x.id" @click="(gizmo = x.id), (tool = 'select')"><component :is="x.icon" :size="14" /> <span>{{ x.name }}</span></button>
         <button type="button" title="Move and turn in even steps (N)" :aria-pressed="snap.isOn" @click="snap.isOn = !snap.isOn"><Magnet :size="14" /> <span>Snap</span> <small v-if="snap.isOn">{{ snap.move }} m, {{ snap.turn }}°</small></button>
+        <button type="button" class="walk" title="Walk around the map on foot (G)" :aria-pressed="isWalking" @click="walk(!isWalking)"><Footprints :size="14" /> <span>Walk</span></button>
       </div>
     </header>
 
@@ -440,9 +471,11 @@ const KEYS: [string, string][] = [
       <div ref="canvas" class="canvas" :style="{ left: `${center.x}px`, width: `${center.width}px`, height: `${center.height}px` }" />
       <p v-if="graphics !== 'fine'" class="lost" role="alert">{{ graphics === 'missing' ? 'This browser can’t draw in 3D. Turn on hardware acceleration in its settings, or try another one.' : 'The graphics card stopped drawing. Your map is still here: save it, then reload the page.' }}</p>
       <template v-if="document">
-        <Compass ref="compass" :style="{ left: `${center.x + center.width - 90}px` }" @look="(side) => view?.lookTo(side)" />
+        <Compass v-if="!isWalking" ref="compass" :style="{ left: `${center.x + center.width - 90}px` }" @look="(side) => view?.lookTo(side)" />
         <button v-if="!editor.prefabs.isKnown.value" type="button" class="rust" :style="{ left: `${center.x + 10}px` }" :disabled="!!step" @click="showsFiles = !showsFiles"><FolderOpen :size="14" /> {{ step || library ? 'Opening Rust’s folder' : 'Show Rust’s models' }}</button>
         <p v-if="center.width > 420" class="hints" :style="{ left: `${center.x}px`, width: `${center.width}px`, top: `${center.height - 34}px` }"><span><template v-for="[key, what] in hints" :key="key"><kbd>{{ key }}</kbd>{{ what }}</template></span></p>
+        <div v-if="isWalking" class="sight" :style="{ left: `${center.x + center.width / 2}px`, top: `${center.height / 2}px` }"><p v-if="prompt" role="status"><svg viewBox="0 0 26 38" aria-hidden="true"><path d="M2 2h21v33H2z" /><path class="leaf" d="M23 1v35l-9 2V7z" /><circle cx="17" cy="21" r="1.4" /></svg><span><kbd>[E]</kbd> {{ prompt }}</span></p></div>
+        <HeadingStrip v-if="isWalking" ref="strip" :style="{ left: `${center.x + center.width / 2}px` }" />
         <DockWindow id="objects" title="On this map" :workspace="workspace"><ObjectsPanel /></DockWindow>
         <DockWindow id="prefabs" title="Prefabs" :workspace="workspace"><PrefabsPanel :thumbnails="thumbnails" :files="files" @open="showsFiles = true" /></DockWindow>
         <DockWindow id="map" title="Map settings" :workspace="workspace"><MapPanel /></DockWindow>

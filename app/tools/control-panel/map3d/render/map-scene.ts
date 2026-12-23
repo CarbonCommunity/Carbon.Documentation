@@ -34,6 +34,8 @@ export interface ViewerSettings {
   postProcessing: boolean
   /** Ray-marched, shadowed haze near the camera. */
   volumetricFog: boolean
+  /** Edges smoothed over several frames, on top of the smoothing within one. */
+  temporalSmoothing: boolean
   /** Clouds with a body, and their shadows. Off leaves flat ones on the sky. */
   clouds: boolean
   /** Strength of all fog (ground fog and distance / valley haze): 0 = none, 1 = default, 2 = double. */
@@ -233,7 +235,7 @@ export class MapScene {
     const { shadow } = this.environment.sun
     const updateMatrices = shadow.updateMatrices.bind(shadow)
     shadow.updateMatrices = (light) => {
-      this.props.beginShadows()
+      if (!this.isInShadowPass) this.props.beginShadows()
       this.isInShadowPass = true
       if (this.terrain?.canCast) {
         this.terrain.caster.mesh.visible = true
@@ -337,6 +339,22 @@ export class MapScene {
   private readonly eye = { x: 0, y: 0, z: 0 }
   /** Prefab colliders around the walker; built from the loaded props. */
   private collision: CollisionWorld | null = null
+  private isShut: CollisionWorld['isShut'] = null
+  /** Something that casts a shadow moves: shadows follow every frame. */
+  isShadowMoving = false
+
+  /** Says which placed prefabs have a door that is shut. With null people walk through all of them. */
+  setDoors(isShut: CollisionWorld['isShut']) {
+    this.isShut = isShut
+    if (this.collision) this.collision.isShut = isShut
+    this.refreshCollision()
+  }
+
+  /** What is solid around the walker changed. */
+  refreshCollision() {
+    this.collision?.invalidate()
+  }
+
   private isSurfaceHidden = false
   /** Lamps go by the clock. */
   private hour = 12
@@ -636,7 +654,7 @@ export class MapScene {
   }
 
   private postSettings(settings: ViewerSettings) {
-    return { enabled: settings.postProcessing !== false, volumetric: settings.volumetricFog !== false, fog: settings.fog ?? 1 }
+    return { enabled: settings.postProcessing !== false, volumetric: settings.volumetricFog !== false, temporal: settings.temporalSmoothing !== false, fog: settings.fog ?? 1 }
   }
 
   private pathSettings() {
@@ -750,6 +768,7 @@ export class MapScene {
     const loader = new PropLoader(client, this.props, field, this.caps, this.shared, this.settings.textureSize, this.memoryBudget, this.renderer, this.budget, this.warmup, onProgress)
     this.loader = loader
     this.collision = new CollisionWorld(loader)
+    this.collision.isShut = this.isShut
 
     const config = info.config
     if (config && this.terrain) {
@@ -1039,7 +1058,7 @@ export class MapScene {
     const programs = programList.length
     this.gpuTimer.begin()
     this.renderer.info.reset()
-    const shadowView = this.environment.updateShadow(this.walking ? this.camera.position : this.controls.target, this.camera.position, this.props.version)
+    const shadowView = this.environment.updateShadow(this.walking ? this.camera.position : this.controls.target, this.camera.position, this.isShadowMoving ? null : this.props.version)
     if (shadowView) {
       this.props.updateCasters(shadowView)
       this.terrain?.caster.place(shadowView.center.x, shadowView.center.z, shadowView.radius)
@@ -1048,6 +1067,7 @@ export class MapScene {
     this.environment.updateClouds(this.settings.clouds, this.camera, time, sceneTarget.width, sceneTarget.height, sceneTarget.depthTexture)
     this.water?.beforeDraw(sceneTarget)
     this.renderer.setRenderTarget(this.post.sceneTarget)
+    this.post.begin(this.camera)
     this.renderer.render(this.scene, this.camera)
     if (this.isInShadowPass) {
       this.isInShadowPass = false

@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import type { PrefabStamp, WorldRules } from '../../rust-files/world-rules'
 import { buildWorld, type WorldParts } from '../generate/world'
-import { mapsOf } from '../model/grids'
+import { gridsOf, mapsOf } from '../model/grids'
 import { createLand, type LandOptions } from '../terrain/landscape'
 import { type LandPicture, pictureLand, pictureOf } from '../terrain/land-picture'
 import type { Pin } from '../render/land-model'
@@ -14,6 +14,8 @@ export type FileRequest = { type: 'read'; file: Blob } | { type: 'write'; world:
 export interface MakingProgress {
   part: number
   text?: string
+  /** Metres along each side, for a map that is only being opened. */
+  size?: number
   picture?: LandPicture
   pins?: Pin[]
   lines?: Float32Array[]
@@ -39,7 +41,12 @@ const askStamp = (path: string) => new Promise<PrefabStamp | null>((resolve) => 
 self.onmessage = async ({ data }: MessageEvent<FileRequest>) => {
   try {
     if (data.type === 'stamp') giveStamp(data.stamp)
-    else if (data.type === 'read') send(readWorld(new Uint8Array(await data.file.arrayBuffer())))
+    else if (data.type === 'read') {
+      const world = readWorld(new Uint8Array(await data.file.arrayBuffer()))
+      const picture = pictureOf(gridsOf(world.maps, world.size).grids, world.size, 256)
+      reply({ type: 'progress', part: 0.6, size: world.size, picture })
+      send(world)
+    }
     else if (data.type === 'write') reply({ type: 'file', file: new Blob(writeWorld(data.world) as BlobPart[], { type: 'application/octet-stream' }) })
     else if (data.type === 'picture') {
       const picture = pictureLand(data.options, data.cells)

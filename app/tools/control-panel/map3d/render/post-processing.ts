@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { SHADOW_TILES_GLSL } from './shadow-tiles'
+import { TemporalSmoothing } from './temporal-smoothing'
 import type { Grading } from './grading'
 import { TERRAIN_GLSL } from './terrain-renderer'
 
@@ -23,6 +25,8 @@ export interface PostSettings {
   /** Shaded corners, bloom, sharpening and Rust's colour grading. Off leaves plain ACES tone mapping. */
   enabled: boolean
   volumetric: boolean
+  /** Smooths edges over several frames. */
+  temporal: boolean
   /** Fog strength multiplier (0 turns the pass off). */
   fog: number
 }
@@ -68,7 +72,7 @@ uniform float anisotropy;
 uniform float useShadow;
 uniform float reversed;
 varying vec2 vUv;
-
+${SHADOW_TILES_GLSL}
 const float PI = 3.141592653589793;
 
 float ign(vec2 p) {
@@ -115,7 +119,7 @@ void main() {
       vec4 sc = shadowMatrix * vec4(p, 1.0);
       sc.xyz /= sc.w;
       if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && sc.z < 1.0) {
-        visible = texture(tShadow, sc.xyz);
+        visible = sunlight(tShadow, sc.xyz);
       }
     }
     vec3 scatter = sunColor * (phase * visible) + ambient;
@@ -363,6 +367,7 @@ uniform float saturation;
 uniform vec3 lift;
 uniform vec3 inverseGamma;
 uniform float vignette;
+uniform vec2 sharpness;
 uniform vec2 texel;
 varying vec2 vUv;
 
@@ -385,8 +390,8 @@ vec3 sharp(vec3 c) {
   vec3 low = min(c, min(min(n, s), min(e, w)));
   vec3 high = max(c, max(max(n, s), max(e, w)));
   // Never far past what is next to it, so edges don't get a line around them.
-  vec3 room = (high - low) * 0.12;
-  return clamp(c + (c - (n + s + e + w) * 0.25) * 0.32, max(low - room, 0.0), high + room);
+  vec3 room = (high - low) * sharpness.y;
+  return clamp(c + (c - (n + s + e + w) * 0.25) * sharpness.x, max(low - room, 0.0), high + room);
 }
 vec3 curved(vec3 c) {
   vec3 at = sqrt(clamp(c / curveEnd, 0.0, 1.0)) * (255.0 / 256.0) + 0.5 / 256.0;
@@ -458,6 +463,7 @@ function pass(fragmentShader: string, uniforms: Record<string, THREE.IUniform>, 
 export class PostProcessing {
   /** What MapScene renders the scene into. */
   readonly sceneTarget: THREE.WebGLRenderTarget
+  private readonly smoothing: TemporalSmoothing
   private readonly fogTarget = target(1, 1)
   private readonly fogBlurTarget = target(1, 1)
   private readonly occlusionTarget = target(1, 1)
@@ -503,6 +509,7 @@ export class PostProcessing {
     const depthTexture = new THREE.DepthTexture(1, 1, THREE.FloatType)
     this.sceneTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true, depthTexture })
     this.sceneTarget.texture.generateMipmaps = false
+    this.smoothing = new TemporalSmoothing(this.sceneTarget)
     for (let i = 0; i < BLOOM_LEVELS; i++) {
       this.bloomDown.push(target(1, 1))
       this.bloomUp.push(target(1, 1))
@@ -572,6 +579,7 @@ export class PostProcessing {
       lift: { value: new THREE.Vector3() },
       inverseGamma: { value: new THREE.Vector3(1, 1, 1) },
       vignette: { value: 0 },
+      sharpness: { value: new THREE.Vector2() },
       texel: { value: new THREE.Vector2() },
     })
 
@@ -610,6 +618,9 @@ export class PostProcessing {
     u.exposure.value = isGraded ? EXPOSURE : 1
     u.bloomStrength.value = 0.05
     u.vignette.value = 0.24
+    // Smoothed over time the picture is a little softer, and has fewer jagged edges to make worse.
+    if (this.settings.temporal) u.sharpness.value.set(0.6, 0.2)
+    else u.sharpness.value.set(0.32, 0.12)
   }
 
   /** Drawing-buffer size, in pixels. */
@@ -620,6 +631,7 @@ export class PostProcessing {
     // make it at the old size again, and then nothing draws at all.
     Object.assign(this.sceneTarget.depthTexture!.image, { width, height })
     this.sceneTarget.setSize(width, height)
+    this.smoothing.setSize(width, height)
     const hw = Math.max(1, Math.ceil(width / 2))
     const hh = Math.max(1, Math.ceil(height / 2))
     this.fogTarget.setSize(hw, hh)
@@ -643,6 +655,13 @@ export class PostProcessing {
     this.renderer.render(this.quadScene, this.quadCamera)
   }
 
+  /** Call right before the scene is rendered into sceneTarget. */
+  begin(camera: THREE.PerspectiveCamera) {
+    // The first time a camera draws, three.js may turn its depth around. That matrix is the one to keep.
+    const isReady = camera.reversedDepth === this.renderer.capabilities.reversedDepthBuffer
+    if (this.settings.temporal && isReady) this.smoothing.shift(camera)
+  }
+
   /**
    * Call after the scene was rendered into sceneTarget: draws the finished frame to the canvas.
    * groundHeight is the ground (or sea) right under the camera.
@@ -651,6 +670,8 @@ export class PostProcessing {
     this.frame = (this.frame + 1) % 64
     // What shaders get as the camera's place is that of the one that draws.
     this.quadCamera.position.copy(camera.position)
+    const scene = this.smoothing.resolve(camera, (material, output) => this.draw(material, output)) ?? this.sceneTarget.texture
+    this.composite.uniforms.tScene.value = this.prefilter.uniforms.tScene.value = scene
 
     // Ground fog is for walking around and low flights: it fades out as the camera climbs, and the
     // pass is skipped altogether over the map.
@@ -742,9 +763,11 @@ export class PostProcessing {
     }
 
     this.draw(this.composite, null)
+    this.smoothing.restore(camera)
   }
 
   dispose() {
+    this.smoothing.dispose()
     this.sceneTarget.depthTexture?.dispose()
     this.sceneTarget.dispose()
     this.fogTarget.dispose()

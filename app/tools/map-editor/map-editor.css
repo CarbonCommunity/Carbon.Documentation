@@ -246,6 +246,84 @@
   margin-left: 14px;
 }
 
+/* The middle of the view on foot, and what can be done with what is there. */
+.map-editor .sight {
+  position: absolute;
+  z-index: 1;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+  pointer-events: none;
+}
+
+.map-editor .sight p {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  color: #fff;
+  font: 700 17px/1 'Roboto Condensed', sans-serif;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.8);
+  transform: translateX(-50%);
+}
+
+.map-editor .sight svg {
+  width: 20px;
+  height: 30px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.7));
+}
+
+.map-editor .sight .leaf {
+  fill: #fff;
+  stroke: none;
+}
+
+.map-editor .sight circle {
+  fill: #333;
+  stroke: none;
+}
+
+.map-editor .sight kbd {
+  color: #ff8a1f;
+  font: inherit;
+}
+
+.map-editor .heading {
+  position: absolute;
+  z-index: 1;
+  top: 6px;
+  width: 480px;
+  max-width: 60vw;
+  pointer-events: none;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.7));
+}
+
+.map-editor .heading text {
+  fill: #fff;
+  font: 700 12px 'Roboto Condensed', sans-serif;
+  text-anchor: middle;
+}
+
+.map-editor .heading .point {
+  font-size: 15px;
+}
+
+.map-editor .heading line {
+  stroke: #fff;
+  stroke-width: 1.5;
+}
+
 .map-editor .split {
   position: absolute;
   z-index: 3;

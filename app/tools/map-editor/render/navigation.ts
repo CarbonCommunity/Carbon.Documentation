@@ -57,7 +57,7 @@ export class Navigation {
   }
 
   private readonly onDown = (event: PointerEvent) => {
-    if (event.pointerType === 'touch') return
+    if (event.pointerType === 'touch' || this.scene.walking) return
     if (this.mode) return event.stopImmediatePropagation()
     const mode: Mode | null = event.button === 1 ? 'pan' : event.button === 2 ? (event.altKey ? 'zoom' : 'look') : event.button === 0 && event.altKey ? 'orbit' : null
     // The left button is busy with something: that goes on.

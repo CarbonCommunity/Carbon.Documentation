@@ -23,8 +23,8 @@ function run(request: FileRequest, onProgress?: (progress: MakingProgress) => vo
 
 const worldOf = async (reply: Promise<FileReply>) => ((await reply) as { world: WorldFile }).world
 
-export const readFile = (file: Blob) => worldOf(run({ type: 'read', file }))
-/** What a whole world needs besides its land: the game's rules, and what its monuments do to the land. */
+export const readFile = (file: Blob, onProgress?: (progress: MakingProgress) => void) => worldOf(run({ type: 'read', file }, onProgress))
+/** What filled land needs besides its land: the game's rules, and what its monuments do to the land. */
 export interface WorldSource {
   parts: WorldParts
   rules: WorldRules

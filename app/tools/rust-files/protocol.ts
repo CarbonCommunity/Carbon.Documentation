@@ -1,4 +1,5 @@
 import type { AnimationInfo } from './animations'
+import type { DoorData } from './door'
 import type { Catalog, Picture, PrefabFacts, Sound } from './catalog'
 import type { EffectData } from './effect'
 import type { FontData } from './font'
@@ -44,6 +45,7 @@ export type AssetRequest =
   | { type: 'worldRules' }
   | { type: 'stamp'; path: string }
   | { type: 'effect'; path: string }
+  | { type: 'door'; path: string }
   | { type: 'animations'; path: string }
   | { type: 'clip'; key: string }
   | { type: 'soundOf'; key: string }
@@ -69,6 +71,7 @@ export interface AssetResults {
   worldRules: WorldRules
   stamp: PrefabStamp | null
   effect: EffectData | null
+  door: DoorData | null
   animations: AnimationInfo[]
   clip: ClipData | null
   soundOf: Sound | null

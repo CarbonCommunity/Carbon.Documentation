@@ -39,6 +39,7 @@ const megabytes = (bytes: number) => Math.round(bytes / 1024 / 1024).toLocaleStr
       <label class="check"><input v-model="settings.grass" type="checkbox" /> Grass</label>
       <label class="check"><input v-model="settings.postProcessing" type="checkbox" /> Glow and color grading</label>
       <label class="check"><input v-model="settings.volumetricFog" type="checkbox" /> Light through fog</label>
+      <label class="check"><input v-model="settings.temporalSmoothing" type="checkbox" /> Extra smooth edges</label>
       <label class="check"><input v-model="settings.clouds" type="checkbox" /> Volumetric clouds</label>
     </div>
 

@@ -1,0 +1,189 @@
+import * as THREE from 'three'
+import type { MapScene } from '../../control-panel/map3d/render/map-scene'
+import type { AssetClient } from '../../rust-files/client'
+import type { DoorData, DoorMove } from '../../rust-files/door'
+import { Rig } from '../../rust-files/render/rig'
+import type { MapDocument } from '../model/document'
+import type { MapObject } from '../model/objects'
+import type { Prefabs } from '../model/prefabs'
+import { matrixOf } from '../model/transform'
+import type { ObjectLayer } from './object-layer'
+import type { Shapes } from './shapes'
+import { SpatialSounds } from './spatial-sounds'
+
+/** From how far a door can be opened, in metres from the eyes. */
+const REACH = 3
+const NAMES = /door|gate|hatch|shutter/
+/** No door is further from its own middle than this. */
+const LARGEST = 14
+/** So one that swings doesn't slip out from under the eyes. */
+const SLACK = 0.15
+
+interface Moving {
+  object: MapObject
+  data: DoorData
+  model: { group: THREE.Group; rig: Rig; release: () => void }
+  isOpen: boolean
+  move: DoorMove | null
+  time: number
+  /** How many of the move's sounds were started. */
+  heard: number
+  middle: THREE.Vector3
+}
+
+const placeKey = (x: number, y: number, z: number) => `${x.toFixed(1)}|${y.toFixed(1)}|${z.toFixed(1)}`
+
+/** Opens and closes placed doors for who walks around. Only in the picture: the map stays as it is. */
+export class Doors {
+  private readonly near: { object: MapObject; path: string }[] = []
+  private readonly places = new Set<string>()
+  private readonly moving = new Map<number, Moving>()
+  private readonly known = new Map<string, DoorData | null>()
+  private readonly asked = new Set<string>()
+  private readonly loading = new Set<number>()
+  private readonly sounds: SpatialSounds
+  private isGone = false
+  private readonly ray = new THREE.Ray()
+  private readonly local = new THREE.Ray()
+  private readonly inverse = new THREE.Matrix4()
+  private readonly hit = new THREE.Vector3()
+  /** What E would do something with. */
+  aimed: { object: MapObject; path: string; data: DoorData } | null = null
+
+  constructor(
+    document: MapDocument,
+    private readonly scene: MapScene,
+    prefabs: Prefabs,
+    private readonly client: AssetClient,
+    private readonly objects: ObjectLayer,
+    private readonly shapes: Shapes,
+    private readonly onAim: (text: string) => void
+  ) {
+    for (const object of document.objects.values()) {
+      const path = prefabs.pathOf(object.prefab)
+      if (!path || !NAMES.test(path.slice(path.lastIndexOf('/')))) continue
+      this.near.push({ object, path })
+      this.places.add(placeKey(...object.position))
+    }
+    this.sounds = new SpatialSounds(client)
+    scene.setDoors((matrix) => this.places.has(placeKey(matrix[12], matrix[13], matrix[14])))
+  }
+
+  update(seconds: number) {
+    const { camera } = this.scene
+    this.sounds.listen(camera)
+    this.aim()
+    let isMoving = false
+    for (const door of this.moving.values()) {
+      const { move } = door
+      if (!move) continue
+      isMoving = true
+      door.time += seconds
+      door.model.rig.pose(door.time)
+      while (door.heard < move.sounds.length && move.sounds[door.heard].time <= door.time) this.sounds.play(move.sounds[door.heard++].sounds, door.middle)
+      if (door.time < move.clip.duration) continue
+      door.move = null
+      // Shut for good: the map draws it again, and it's solid.
+      if (!door.isOpen) void this.settle(door)
+    }
+    this.scene.isShadowMoving = isMoving
+  }
+
+  private aim() {
+    const { camera } = this.scene
+    // The map's space has z the other way.
+    this.ray.origin.set(camera.position.x, camera.position.y, -camera.position.z)
+    camera.getWorldDirection(this.ray.direction).z *= -1
+    let best = REACH
+    let found: Doors['aimed'] = null
+    for (const { object, path } of this.near) {
+      const [x, y, z] = object.position
+      const size = Math.max(...object.scale.map(Math.abs))
+      if (Math.hypot(x - this.ray.origin.x, y - this.ray.origin.y, z - this.ray.origin.z) > REACH + LARGEST * size) continue
+      if (!this.asked.has(path)) {
+        this.asked.add(path)
+        void this.shapes.of(path)
+        void this.client.door(path).catch(() => null).then((data) => {
+          this.known.set(path, data)
+          if (data) void this.sounds.prepare([data.open, data.close].flatMap((move) => move.sounds.flatMap((x) => x.sounds)))
+        })
+      }
+      const data = this.known.get(path)
+      const shape = this.shapes.peek(path)
+      if (!data || !shape) continue
+      const matrix = matrixOf(object)
+      if (Math.abs(matrix.determinant()) < 1e-9) continue
+      this.local.copy(this.ray).applyMatrix4(this.inverse.copy(matrix).invert())
+      const box = shape.box.clone().expandByScalar(SLACK)
+      const far = box.containsPoint(this.local.origin) ? 0 : (this.local.intersectBox(box, this.hit)?.applyMatrix4(matrix).distanceTo(this.ray.origin) ?? Infinity)
+      if (far > best) continue
+      best = far
+      found = { object, path, data }
+    }
+    this.aimed = found
+    this.onAim(!found ? '' : this.moving.get(found.object.key)?.isOpen ? 'Close door' : 'Open door')
+  }
+
+  /** Opens or closes the one in front. One on its way finishes first, like in the game. */
+  use() {
+    const { aimed } = this
+    if (!aimed || this.loading.has(aimed.object.key)) return
+    this.sounds.wake()
+    const door = this.moving.get(aimed.object.key)
+    if (!door) void this.open(aimed)
+    else if (!door.move) this.start(door, false)
+  }
+
+  private async open({ object, path, data }: NonNullable<Doors['aimed']>) {
+    this.loading.add(object.key)
+    const matrix = matrixOf(object)
+    try {
+      const model = await this.shapes.holdRig(path)
+      if (!model) return
+      if (this.isGone) return model.release()
+      model.group.matrix.copy(matrix)
+      this.scene.root.add(model.group)
+      const middle = (this.shapes.peek(path)?.box.getCenter(new THREE.Vector3()) ?? new THREE.Vector3()).applyMatrix4(matrix)
+      const door: Moving = { object, data, model, isOpen: false, move: null, time: 0, heard: 0, middle }
+      this.moving.set(object.key, door)
+      this.start(door, true)
+      await this.objects.lift(this.moving.keys())
+      this.scene.refreshCollision()
+    } finally {
+      this.loading.delete(object.key)
+    }
+  }
+
+  private start(door: Moving, opens: boolean) {
+    const { data } = door
+    const move = opens ? data.open : data.close
+    door.isOpen = opens
+    door.move = move
+    door.time = door.heard = 0
+    door.model.rig.use(move.clip, data.below)
+    door.model.rig.pose(0)
+  }
+
+  private async settle(door: Moving) {
+    const { key } = door.object
+    this.moving.delete(key)
+    this.loading.add(key)
+    // The copy goes once the map has drawn its own, so there is no gap.
+    await this.objects.lift(this.moving.keys())
+    door.model.release()
+    this.scene.props.version++
+    this.scene.refreshCollision()
+    this.loading.delete(key)
+  }
+
+  dispose() {
+    this.isGone = true
+    this.scene.isShadowMoving = false
+    this.scene.setDoors(null)
+    this.onAim('')
+    const all = [...this.moving.values()]
+    this.moving.clear()
+    if (all.length) void this.objects.lift([]).finally(() => all.forEach((x) => x.model.release()))
+    this.sounds.dispose()
+  }
+}

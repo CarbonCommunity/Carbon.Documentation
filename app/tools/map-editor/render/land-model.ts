@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { gridOf } from '../../control-panel/map3d/world/places'
 import type { LandPicture } from '../terrain/land-picture'
 
 const FLOOR = -62
@@ -26,7 +27,7 @@ void main() {
   gl_FragColor = vec4(color, 1.0);
 }`
 const seaFragment = /* glsl */ `
-uniform sampler2D before; uniform sampler2D after; uniform float part; uniform float time;
+uniform sampler2D before; uniform sampler2D after; uniform float part; uniform float time; uniform vec2 squares;
 varying vec2 at;
 void main() {
   float deep = max(0.0, -mix(texture2D(before, at).r, texture2D(after, at).r, part));
@@ -34,7 +35,14 @@ void main() {
   float wave = smoothstep(0.72, 1.0, sin(deep * 0.55 + time * 1.3 + sin(at.x * 60.0) * 0.5 + sin(at.y * 47.0) * 0.5));
   float foam = max(smoothstep(2.6, 0.2, deep), wave * smoothstep(20.0, 3.0, deep) * 0.5);
   vec3 color = mix(vec3(0.13, 0.42, 0.47), vec3(0.05, 0.23, 0.33), smoothstep(0.0, 34.0, deep));
-  gl_FragColor = vec4(mix(color, vec3(0.86, 0.94, 0.94), foam * 0.75), mix(0.42, 0.78, smoothstep(0.0, 26.0, deep)) + foam * 0.3);
+  // Before there is any land: long swell, and the squares the map will have.
+  vec2 far = at * 46.0;
+  float swell = sin(far.x + time * 0.5 + sin(far.y * 0.7 + time * 0.3) * 1.6) * sin(far.y * 1.3 - time * 0.4 + sin(far.x * 0.6 - time * 0.2) * 1.4);
+  color += vec3(0.05, 0.13, 0.15) * (smoothstep(0.1, 1.0, swell) + smoothstep(0.86, 1.0, swell)) * squares.y;
+  vec2 cell = vec2(at.x, 1.0 - at.y) * squares.x;
+  vec2 line = abs(fract(cell - 0.5) - 0.5) / fwidth(cell);
+  float grid = (1.0 - min(1.0, min(line.x, line.y))) * squares.y;
+  gl_FragColor = vec4(mix(color, vec3(0.86, 0.94, 0.94), max(foam * 0.75, grid * 0.34)), mix(0.42, 0.78, smoothstep(0.0, 26.0, deep)) + foam * 0.3 + grid * 0.2);
 }`
 
 const depths = (picture: LandPicture) => {
@@ -62,7 +70,7 @@ export class LandModel {
   private readonly scene = new THREE.Scene()
   private readonly camera = new THREE.PerspectiveCamera(30, 1, 1, 2000)
   private readonly root = new THREE.Group()
-  private readonly uniforms = { before: { value: null as THREE.Texture | null }, after: { value: null as THREE.Texture | null }, colorBefore: { value: null as THREE.Texture | null }, colorAfter: { value: null as THREE.Texture | null }, part: { value: 1 }, tall: { value: 1 }, time: { value: 0 } }
+  private readonly uniforms = { before: { value: null as THREE.Texture | null }, after: { value: null as THREE.Texture | null }, colorBefore: { value: null as THREE.Texture | null }, colorAfter: { value: null as THREE.Texture | null }, part: { value: 1 }, tall: { value: 1 }, time: { value: 0 }, squares: { value: new THREE.Vector2() } }
   private readonly made: { dispose(): void }[] = []
   private readonly extras = new THREE.Group()
   private picture: LandPicture | null = null
@@ -76,6 +84,8 @@ export class LandModel {
   private frame = 0
   private last = 0
   private isStill: boolean
+  /** Draws the squares of the map on the sea, for when nobody knows the land yet. */
+  hasGrid = false
   private readonly observer: ResizeObserver
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -222,13 +232,15 @@ export class LandModel {
     this.shownSize += (this.size - this.shownSize) * Math.min(1, seconds * 7)
     const scale = EDGE / this.shownSize
     uniforms.tall.value = scale * TALL
+    const { squares } = uniforms
+    squares.value.set(gridOf(this.size).across, squares.value.y + (Number(this.hasGrid) - squares.value.y) * Math.min(1, seconds * 5))
     if (this.walls) {
       this.walls.scale.y = -FLOOR * scale * TALL
       this.walls.position.y = FLOOR * scale * TALL
     }
     // Bigger maps look bigger.
     this.root.scale.setScalar(0.72 + 0.28 * Math.min(1, (this.shownSize - 1000) / 5000))
-    const far = 152 * Math.max(1, 1.5 / camera.aspect)
+    const far = 160 * Math.max(1, 1.85 / camera.aspect)
     camera.position.set(Math.sin(this.turn) * Math.cos(this.tilt) * far, Math.sin(this.tilt) * far, Math.cos(this.turn) * Math.cos(this.tilt) * far)
     camera.lookAt(0, -2, 0)
     this.renderer.render(this.scene, camera)

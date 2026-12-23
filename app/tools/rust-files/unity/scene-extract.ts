@@ -72,6 +72,8 @@ export interface ColliderData {
   matrix: number[]
   mesh?: AssetKey
   length?: number
+  /** Part of a door: only solid where something can open it. */
+  isDoor?: boolean
 }
 
 /** An EnvironmentVolume: where less of the sky's light comes in. */
@@ -126,7 +128,7 @@ const CLASS_CAPSULECOLLIDER = 136
  */
 const SOLID_LAYERS = new Set([0, 8, 12, 15, 16, 21, 27, 28, 30])
 const LAYER_TRIGGER = 18
-/** Doors and hatches: they are shut in the files, and nobody opens them here, so they are walked through. */
+/** Doors and hatches: they are shut in the files, so where nobody can open them they are walked through. */
 const DOORS = new Set(['Door', 'Gate', 'LadderHatch', 'DoorWithLock', 'GestureDoor', 'ApartmentDoor', 'DoorOneWayHandOpen', 'SiegeTowerDoor'])
 const NO_ROTATION = { x: 0, y: 0, z: 0, w: 1 }
 const CLASS_LODGROUP = 205
@@ -530,7 +532,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
       lightPlaces.push({ light, chain: [...chain] })
     }
     if (isInDoor) {
-      colliders.length = solidBefore
+      for (const collider of colliders.slice(solidBefore)) collider.isDoor = true
     }
     if (!dormant) {
       const unit = (of: any) => Array.from(mat4Multiply(matrix, mat4FromTRS(of.Center ?? { x: 0, y: 0, z: 0 }, NO_ROTATION, of.Size ?? { x: 1, y: 1, z: 1 })))
