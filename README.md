@@ -20,8 +20,8 @@ It runs on [Nuxt](https://nuxt.com). `npm run host` is `dev` for other devices i
 | `app/shell` | Top bar, sidebar, search and page layouts |
 | `app/content` | Components for pages. Each one works in any Markdown file by its file name. |
 | `app/reference` | Pages made from data: modules, API, hooks, commands |
-| `app/tools` | Control Panel, Layout Designer, Profiler and the others |
-| `app/tools/rust-files` | Reads models, textures and animations from the visitor's own Rust folder. For any page that shows something from the game. |
+| `app/tools` | Control Panel, Layout Designer, Asset Explorer, Profiler and the others |
+| `app/tools/rust-files` | Reads models, textures, sounds and animations from the visitor's own Rust folder. For any page that shows something from the game. |
 | `app/nav.ts` | Sidebars, menus and which pages belong together |
 | `app/styles` | Colors, sizes and what all pages share |
 | `build/` | Turns the Markdown into pages, and makes the search, redirects, feed and sitemap |

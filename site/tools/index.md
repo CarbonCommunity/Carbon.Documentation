@@ -35,11 +35,6 @@ Looking for item names, prefabs or the game’s own commands? Those are on [Rust
   margin: 0;
 }
 
-/* Five tools fill two rows. */
-.tools li:first-child {
-  grid-column: span 2;
-}
-
 .tools a {
   display: grid;
   align-content: end;
@@ -73,10 +68,6 @@ Looking for item names, prefabs or the game’s own commands? Those are on [Rust
 @media (max-width: 600px) {
   .tools {
     grid-template-columns: 1fr;
-  }
-
-  .tools li:first-child {
-    grid-column: auto;
   }
 
   .tools a {

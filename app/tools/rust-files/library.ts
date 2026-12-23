@@ -1,10 +1,11 @@
 import type { AssetFile, AssetObject, AssetSource } from './asset-source'
+import type { Catalog, Picture, PrefabFacts, Sound } from './catalog'
 import { type AssetKey, assetKey } from './unity/asset-database'
 import type { ClipData } from './unity/clip'
 import type { MaterialData } from './unity/material'
 import type { MeshData } from './unity/mesh'
 import { extractHierarchy, sceneRoots, type TemplateData } from './unity/scene-extract'
-import type { TextureData } from './unity/texture'
+import { mipByteSize, type TextureData } from './unity/texture'
 
 /** Level scene roots that the viewer draws itself (terrain, water, sky) or that hold no visuals. */
 const LEVEL_SKIP_ROOTS = new Set(['Main Camera', 'Sky Dome', 'Ocean', 'Water System', 'Terrain', 'Spawn Points', 'Game Setup', 'World Setup', 'Water Bodies'])
@@ -17,6 +18,12 @@ export interface LibraryInfo {
   unityRevision: string
   hasManifest: boolean
   prefabCount: number
+}
+
+/** A picture and, for a sprite, the edges that keep their size when it is sliced. */
+export interface FoundTexture {
+  texture: TextureData
+  border: Picture['border']
 }
 
 export interface TerrainTextureSet {
@@ -87,6 +94,11 @@ export abstract class AssetLibrary {
   abstract itemAssets(): Promise<AssetKey[]>
   /** The clips of these names in an animation file, by name. */
   abstract clips(path: string, names: string[]): Promise<Map<string, ClipData>>
+  /** The path of everything there is, by what it is. */
+  abstract catalog(): Promise<Catalog>
+  abstract materialKey(path: string): Promise<AssetKey | null>
+  abstract sound(path: string): Promise<Sound | null>
+  protected abstract findTexture(path: string, maxSize: number): Promise<FoundTexture | null>
   protected abstract levelFile(name: string): Promise<AssetFile | null>
   /** The prefab a GameObjectRef leads to. `from` is the prefab that has it. */
   protected abstract prefabOfGuid(guid: string, from: string): Promise<string | undefined>
@@ -142,9 +154,50 @@ export abstract class AssetLibrary {
     return { name: template.name, items, refs: [], colliders }
   }
 
+  /** A picture by its path, no larger than `maxSize` where it has smaller levels. */
+  async picture(path: string, maxSize: number): Promise<Picture | null> {
+    const found = await this.findTexture(path, maxSize)
+    if (!found) {
+      return null
+    }
+    const { format, width, height, mips, fullWidth, fullHeight } = found.texture
+    // Of an array of pictures only the first.
+    return { pixels: mips[0].subarray(0, mipByteSize(format, width, height)), format, width, height, fullWidth, fullHeight, border: found.border }
+  }
+
+  /** What a prefab is, by the scripts on its root object. */
+  async prefabFacts(path: string): Promise<PrefabFacts | null> {
+    const found = await this.prefabRoot(path.toLowerCase())
+    if (!found) {
+      return null
+    }
+    const transform = await found.file.read(found.root)
+    const owner = await this.db.resolve(found.file, transform.m_GameObject)
+    const facts: PrefabFacts = { scripts: [], entity: null, isEffect: false }
+    for (const { component } of owner ? (await owner.file.read(owner.info)).m_Component : []) {
+      const script = await this.db.resolve(owner!.file, component)
+      if (script?.info.classID !== CLASS_MONOBEHAVIOUR) {
+        continue
+      }
+      const name = (await this.db.scriptName(script.file, script.info)).split('.').pop()!
+      if (!name) {
+        continue
+      }
+      facts.scripts.push(name)
+      facts.isEffect ||= name === 'EffectRecycle'
+      // A field of BaseNetworkable, which everything a server spawns is made from.
+      if (!facts.entity && 'enableSaving' in (await script.file.read(script.info))) {
+        facts.entity = name
+      }
+    }
+    return facts
+  }
+
   private async extractPrefab(lower: string, withSkinned: boolean): Promise<TemplateData | null> {
     const found = await this.prefabRoot(lower)
-    return found ? extractHierarchy(this.db, found.file, [found.root], lower, { keepRootTransform: false, withSkinned }) : null
+    // Ferrite leaves out the plain material models come with. Someone looking at one still wants to see its shape.
+    const withBare = withSkinned && !lower.endsWith('.prefab')
+    return found ? extractHierarchy(this.db, found.file, [found.root], lower, { keepRootTransform: false, withSkinned, withBare }) : null
   }
 
   /** A hand-built level (e.g. a test island), already in world space. */

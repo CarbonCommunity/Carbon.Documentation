@@ -93,6 +93,7 @@ const PAGES: Record<string, string> = {
   tools: 'toolbox',
   'tools/control-panel': 'control-room',
   'tools/layout-designer': 'blueprint',
+  'tools/asset-explorer': 'loot',
   'tools/profiler-panel': 'graphs',
   'tools/server-browser': 'map',
   'tools/changelog-generator': 'spotlight',

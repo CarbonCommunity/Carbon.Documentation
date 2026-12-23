@@ -1,5 +1,6 @@
 import type { AssetFile, AssetObject, AssetSource, ResolvedAsset } from '../asset-source'
-import { AssetLibrary, type LibraryInfo } from '../library'
+import { type Catalog, emptyCatalog, isInterfacePath, isSkinPath, type Sound, sortCatalog } from '../catalog'
+import { AssetLibrary, type FoundTexture, type LibraryInfo } from '../library'
 import { type AssetKey, assetKey } from '../unity/asset-database'
 import type { ClipData } from '../unity/clip'
 import type { MaterialData } from '../unity/material'
@@ -12,6 +13,7 @@ import { decodeClip } from './clip'
 import { CookedFile } from './cooked-file'
 import { decodeMaterial } from './material'
 import { decodePlainMesh, decodeRenderMesh } from './mesh'
+import { decodeSound } from './sound'
 import { ContentPack, type ContentStore, Kind } from './pack'
 import { decodeTexture } from './texture'
 
@@ -140,6 +142,8 @@ function splitKey(key: AssetKey) {
 export class FerriteLibrary extends AssetLibrary {
   readonly db: FerriteSource
   readonly info: LibraryInfo
+  /** What the pack's own list of paths leaves out: pictures, materials and sounds. */
+  private drawn: Promise<Map<string, number>> | null = null
 
   private constructor(private readonly pack: ContentPack) {
     super()
@@ -157,9 +161,79 @@ export class FerriteLibrary extends AssetLibrary {
   }
 
   async prefabRoot(path: string) {
-    const file = path.toLowerCase().endsWith('.prefab') ? await this.fileAt(path) : null
+    const file = path.toLowerCase().endsWith('.prefab') ? await this.fileAt(path) : await this.modelAt(path)
     const root = file?.rootTransform
     return file && root ? { file, root } : null
+  }
+
+  private async modelAt(path: string): Promise<CookedFile | null> {
+    const found = this.pack.findPath(path)
+    const guid = found >= 0 ? this.pack.guidOf(found) : ''
+    const entry = this.pack.entriesOf(guid).find((x) => this.pack.kindOf(x) === Kind.Model)
+    return entry === undefined ? null : new CookedFile(guid, await this.pack.read(entry))
+  }
+
+  async catalog(): Promise<Catalog> {
+    const catalog = emptyCatalog(false)
+    const { paths } = catalog
+    const others = new Set<string>()
+    const known = new Set<string>()
+    const add = (list: string[], path: string) => {
+      list.push(path)
+      known.add(path)
+    }
+    await this.pack.listPaths((entry, path) => {
+      switch (this.pack.kindOf(entry)) {
+        case Kind.Prefab:
+          return add(paths.prefab, path)
+        case Kind.Model:
+          return add(paths.model, path)
+        case Kind.RenderMaterial:
+          return add(paths.material, path)
+        case Kind.Sound:
+          return add(paths.sound, path)
+        case Kind.GpuTexture:
+          if (isInterfacePath(path)) paths.sprite.push(path)
+          return add(isSkinPath(path) ? paths.skin : paths.texture, path)
+        case Kind.Scene:
+        case Kind.Data:
+        case Kind.Text:
+        case Kind.Video:
+          others.add(path)
+      }
+    })
+    paths.other = [...others].filter((x) => !known.has(x))
+    return sortCatalog(catalog)
+  }
+
+  private async drawnAt(path: string, kind: Kind): Promise<number> {
+    this.drawn ??= (async () => {
+      const out = new Map<string, number>()
+      await this.pack.listPaths((entry, path) => {
+        const kind = this.pack.kindOf(entry)
+        if (kind === Kind.GpuTexture || kind === Kind.RenderMaterial || kind === Kind.Sound) {
+          out.set(`${kind}|${path}`, entry)
+        }
+      })
+      return out
+    })()
+    return (await this.drawn).get(`${kind}|${path.toLowerCase()}`) ?? -1
+  }
+
+  protected async findTexture(path: string, maxSize: number): Promise<FoundTexture | null> {
+    const entry = await this.drawnAt(path, Kind.GpuTexture)
+    const texture = entry >= 0 ? await decodeTexture((offset, length) => this.pack.read(entry, offset, length), maxSize) : null
+    return texture && { texture, border: null }
+  }
+
+  async materialKey(path: string): Promise<AssetKey | null> {
+    const entry = await this.drawnAt(path, Kind.RenderMaterial)
+    return entry >= 0 ? assetKey({ name: this.pack.guidOf(entry) }, MATERIAL_ID) : null
+  }
+
+  async sound(path: string): Promise<Sound | null> {
+    const entry = await this.drawnAt(path, Kind.Sound)
+    return entry >= 0 ? decodeSound(await this.pack.read(entry)) : null
   }
 
   protected levelFile(name: string) {

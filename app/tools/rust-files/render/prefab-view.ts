@@ -1,15 +1,19 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import type { AssetClient } from '../../rust-files/client'
-import { HIDDEN, ModelAssets, type LoadedMesh } from '../../rust-files/render/model-assets'
-import { studio } from '../../rust-files/render/studio'
-import type { RenderItem } from '../../rust-files/unity/scene-extract'
+import type { AssetClient } from '../client'
+import { HIDDEN, ModelAssets, TEXTURE_SIZE, type LoadedMesh } from './model-assets'
+import { studio } from './studio'
+import type { RenderItem } from '../unity/scene-extract'
 
 const FIELD_OF_VIEW = 30
 /** TerrainBiome.Temperate. Some prefabs look different in every biome. */
 const TEMPERATE = 2
 /** LOD levels from here on are stand-ins for whole monuments. */
 const STAND_IN = 1000
+/** For a model whose own material isn't in the game's files. */
+const PLAIN = new THREE.MeshStandardMaterial({ color: 0xb8b4ae, roughness: 0.75 })
+/** Stands for the ball a material is shown on, where a mesh of the game has its key. */
+const BALL = 'ball'
 
 /** A prefab and where it goes, in Unity's axes and angles. */
 export interface PrefabPart {
@@ -25,6 +29,14 @@ interface Model {
   own: THREE.BufferGeometry[]
   materials: Set<string>
   meshes: Set<string>
+}
+
+export interface ViewOptions {
+  /** For a view that isn't on the page, which has no size of its own. */
+  size?: [width: number, height: number]
+  textureSize?: number
+  /** Prefabs with more different meshes than this count as having nothing to draw. */
+  maxMeshes?: number
 }
 
 /** Metres. */
@@ -48,16 +60,18 @@ export class PrefabView {
   /** Goes up with everything asked for, so what took longer can't replace something newer. */
   private asked = 0
   private isDisposed = false
+  private ball: LoadedMesh | null = null
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    private readonly client: AssetClient
+    private readonly client: AssetClient,
+    private readonly options: ViewOptions = {}
   ) {
     this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' })
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.1
     this.renderer.shadowMap.enabled = true
-    this.assets = new ModelAssets(this.renderer, client)
+    this.assets = new ModelAssets(this.renderer, client, options.textureSize ?? TEXTURE_SIZE)
     this.environment = studio(this.renderer)
     this.scene.environment = this.environment.texture
     this.scene.environmentIntensity = 0.85
@@ -91,13 +105,25 @@ export class PrefabView {
       const place = placeOf(parts[i])
       return finest(x?.items ?? []).map((item) => ({ item, place }))
     })
-    if (items.length === 0) {
+    const isModel = parts.every((x) => x.paths.every((path) => !path.toLowerCase().endsWith('.prefab')))
+    return this.present(current, items, onProgress, isModel ? PLAIN : HIDDEN)
+  }
+
+  /** A material on a ball. Null when it is one that can't be drawn. */
+  async showMaterial(key: string, onProgress: (done: number, total: number) => void = () => {}): Promise<Size | null | undefined> {
+    const item: RenderItem = { ...BALL_ITEM, materials: [key] }
+    return this.present(++this.asked, [{ item, place: new THREE.Matrix4() }], onProgress)
+  }
+
+  private async present(current: number, items: { item: RenderItem; place: THREE.Matrix4 }[], onProgress: (done: number, total: number) => void, missing: THREE.Material = HIDDEN): Promise<Size | null | undefined> {
+    const isStale = () => this.isDisposed || current !== this.asked
+    const meshKeys = new Set(items.map((x) => x.item.mesh))
+    if (items.length === 0 || meshKeys.size > (this.options.maxMeshes ?? Infinity)) {
       this.clear()
       this.draw()
       return null
     }
 
-    const meshKeys = new Set(items.map((x) => x.item.mesh))
     const materialKeys = new Set(items.flatMap((x) => x.item.materials.filter((m) => m !== null)))
     let done = 0
     let total = meshKeys.size + materialKeys.size
@@ -109,14 +135,14 @@ export class PrefabView {
         return x
       })
     const [meshes, materials] = await Promise.all([
-      Promise.all([...meshKeys].map(async (key) => [key, await count(this.assets.mesh(key))] as const)),
+      Promise.all([...meshKeys].map(async (key) => [key, await count(key === BALL ? Promise.resolve((this.ball ??= ball())) : this.assets.mesh(key))] as const)),
       Promise.all([...materialKeys].map(async (key) => [key, await count(this.client.material(key).catch(() => null))] as const)),
     ])
     if (isStale()) {
       return undefined
     }
-    const drawn = new Map(materials.map(([key, data]) => [key, this.assets.material(key, data)]))
-    const next = build(items, new Map(meshes), drawn)
+    const drawn = new Map(materials.map(([key, data]) => [key, data ? this.assets.material(key, data) : missing]))
+    const next = build(items, new Map(meshes), drawn, missing)
 
     const textures = this.assets.loadingTextures
     total += textures.length
@@ -205,12 +231,18 @@ export class PrefabView {
     this.controls.update()
   }
 
+  /** What is on screen as a picture. */
+  picture(): Promise<Blob | null> {
+    this.draw()
+    return new Promise((resolve) => this.canvas.toBlob(resolve, 'image/webp', 0.86))
+  }
+
   resize() {
-    const { clientWidth: width, clientHeight: height } = this.canvas
+    const [width, height] = this.options.size ?? [this.canvas.clientWidth, this.canvas.clientHeight]
     if (width === 0 || height === 0) {
       return
     }
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    this.renderer.setPixelRatio(this.options.size ? 1 : Math.min(devicePixelRatio, 2))
     this.renderer.setSize(width, height, false)
     this.camera.aspect = width / height
     this.fitCamera()
@@ -236,6 +268,7 @@ export class PrefabView {
     this.controls.dispose()
     this.clear()
     this.assets.dispose()
+    this.ball?.geometry.dispose()
     this.ground.geometry.dispose()
     this.ground.material.dispose()
     this.environment.dispose()
@@ -243,6 +276,30 @@ export class PrefabView {
     // Browsers only allow a few at a time, and wait long before they clean up.
     this.renderer.forceContextLoss()
   }
+}
+
+const BALL_ITEM: RenderItem = {
+  mesh: BALL,
+  materials: [],
+  matrix: new THREE.Matrix4().toArray(),
+  lodMin: 0,
+  lodMax: Infinity,
+  lodLevel: 0,
+  lodChain: -1,
+  lodCenter: [0, 0, 0],
+  biome: 0,
+  biomeCenter: [0, 0, 0],
+  castShadows: true,
+}
+
+/** With everything a mesh of the game has, for the shaders that ask for it. */
+function ball(): LoadedMesh {
+  const geometry = new THREE.SphereGeometry(0.5, 64, 48)
+  const { uv, position } = geometry.attributes
+  geometry.setAttribute('uv1', uv.clone())
+  geometry.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(position.count * 4).fill(255), 4, true))
+  geometry.addGroup(0, geometry.index!.count, 0)
+  return { geometry, data: { skin: null } as unknown as LoadedMesh['data'] }
 }
 
 /** Up close, in the temperate biome. */
@@ -260,7 +317,7 @@ function placeOf({ position, rotation }: PrefabPart) {
   return new THREE.Matrix4().compose(new THREE.Vector3(...position), new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z, 'YXZ')), new THREE.Vector3(1, 1, 1))
 }
 
-function build(items: { item: RenderItem; place: THREE.Matrix4 }[], meshes: Map<string, LoadedMesh | null>, materials: Map<string, THREE.Material | null>): Model {
+function build(items: { item: RenderItem; place: THREE.Matrix4 }[], meshes: Map<string, LoadedMesh | null>, materials: Map<string, THREE.Material | null>, missing: THREE.Material): Model {
   const model: Model = { root: new THREE.Group(), own: [], materials: new Set(), meshes: new Set() }
   for (const { item, place } of items) {
     const loaded = meshes.get(item.mesh)
@@ -268,8 +325,8 @@ function build(items: { item: RenderItem; place: THREE.Matrix4 }[], meshes: Map<
       continue
     }
     const drawn = item.materials.map((key) => {
-      const material = key && materials.get(key)
-      if (material) {
+      const material = key ? materials.get(key) : missing
+      if (key && material) {
         model.materials.add(key)
       }
       return material || HIDDEN

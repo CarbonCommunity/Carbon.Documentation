@@ -1,3 +1,4 @@
+import type { Catalog, Picture, PrefabFacts, Sound } from './catalog'
 import type { FigureData, FigureRequest } from './figure'
 import type { LibraryInfo, ProceduralAssets, TerrainTextureSet } from './library'
 import type { MaterialData } from './unity/material'
@@ -29,6 +30,11 @@ export type AssetRequest =
   | { type: 'procedural' }
   | { type: 'figure'; request: FigureRequest }
   | { type: 'merge'; request: MergeRequest }
+  | { type: 'catalog' }
+  | { type: 'picture'; path: string; maxSize: number }
+  | { type: 'materialKey'; path: string }
+  | { type: 'sound'; path: string }
+  | { type: 'prefabFacts'; path: string }
 
 export interface AssetResults {
   open: LibraryInfo
@@ -41,6 +47,11 @@ export interface AssetResults {
   procedural: ProceduralAssets
   figure: FigureData
   merge: MergeResult
+  catalog: Catalog
+  picture: Picture | null
+  materialKey: string | null
+  sound: Sound | null
+  prefabFacts: PrefabFacts | null
 }
 
 export type AssetMessage = { id: number } & AssetRequest
