@@ -97,8 +97,8 @@ interface Node {
  * texture arrays when the client bundles are loaded.
  */
 export class TerrainRenderer {
-  readonly mesh: THREE.Mesh
-  readonly material: THREE.MeshStandardMaterial
+  readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.MeshStandardMaterial>
+  private material: THREE.MeshStandardMaterial
   private readonly geometry: THREE.InstancedBufferGeometry
   private readonly chunkAttribute: THREE.InstancedBufferAttribute
   private readonly chunkData: Float32Array
@@ -109,7 +109,15 @@ export class TerrainRenderer {
   private readonly frustum = new THREE.Frustum()
   private readonly box = new THREE.Box3()
 
-  constructor(private readonly field: TerrainField) {
+  /** Shader variant shown now, and the one asked for: a new one is built in the background first. */
+  private shown = ''
+  private wanted = ''
+  private disposed = false
+
+  constructor(
+    private readonly field: TerrainField,
+    private readonly prepare: (objects: THREE.Object3D[]) => Promise<void>
+  ) {
     this.geometry = buildPatchGeometry()
     const maxNodes = 4096
     this.chunkData = new Float32Array(maxNodes * 4)
@@ -142,15 +150,12 @@ export class TerrainRenderer {
       oceanLevel: { value: field.oceanLevel },
     }
 
-    this.material = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, side: THREE.DoubleSide })
-    this.material.onBeforeCompile = (shader) => this.patchShader(shader)
-    this.material.customProgramCacheKey = () => `terrain:${this.material.defines?.USE_ARRAYS ? 1 : 0}:${this.material.defines?.USE_SPLAT ? 1 : 0}:${this.material.defines?.USE_HOLES ? 1 : 0}`
-    this.material.defines = {}
-
+    this.material = this.createMaterial([])
     this.mesh = new THREE.Mesh(this.geometry, this.material)
     this.mesh.frustumCulled = false
     this.mesh.receiveShadow = true
     this.mesh.name = 'Terrain'
+    this.mesh.visible = false
     this.refreshMaps()
   }
 
@@ -162,8 +167,7 @@ export class TerrainRenderer {
     this.uniforms.tBiome.value = f.biomeTexture
     this.uniforms.tMacro.value = f.macroTexture
     this.uniforms.tAlpha.value = f.alphaTexture
-    this.setDefine('USE_SPLAT', !!(f.splatTextures && f.macroTexture))
-    this.setDefine('USE_HOLES', !!f.alphaTexture)
+    this.refreshVariant()
   }
 
   setSplats(splats: SplatType[] | null) {
@@ -188,19 +192,46 @@ export class TerrainRenderer {
   setTextureArrays(albedo: THREE.Texture | null, normal: THREE.Texture | null) {
     this.uniforms.tAlbedoArray.value = albedo
     this.uniforms.tNormalArray.value = normal
-    this.setDefine('USE_ARRAYS', !!(albedo && normal))
+    this.refreshVariant()
   }
 
-  private setDefine(name: string, on: boolean) {
-    const defines = this.material.defines!
-    if (!!defines[name] !== on) {
-      if (on) {
-        defines[name] = ''
-      } else {
-        delete defines[name]
-      }
-      this.material.needsUpdate = true
+  private createMaterial(defines: string[]) {
+    const material = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, side: THREE.DoubleSide })
+    material.onBeforeCompile = (shader) => this.patchShader(shader)
+    material.customProgramCacheKey = () => `terrain:${defines.join()}`
+    material.defines = Object.fromEntries(defines.map((name) => [name, '']))
+    return material
+  }
+
+  /** Swaps to the shader for the maps there are now, once it is built. */
+  private refreshVariant() {
+    const u = this.uniforms
+    const defines: string[] = []
+    if (u.tAlbedoArray.value && u.tNormalArray.value) defines.push('USE_ARRAYS')
+    if (u.tSplat0.value && u.tMacro.value) defines.push('USE_SPLAT')
+    if (u.tAlpha.value) defines.push('USE_HOLES')
+    const variant = `v:${defines.join()}`
+    if (variant === this.wanted) {
+      return
     }
+    this.wanted = variant
+    if (variant === this.shown) {
+      return
+    }
+    const material = this.createMaterial(defines)
+    const probe = new THREE.Mesh(this.geometry, material)
+    probe.receiveShadow = true
+    this.prepare([probe]).then(() => {
+      if (this.disposed || this.wanted !== variant) {
+        material.dispose()
+        return
+      }
+      this.shown = variant
+      this.material.dispose()
+      this.material = material
+      this.mesh.material = material
+      this.mesh.visible = true
+    })
   }
 
   /** Min / max heights per quadtree node, from the leaves up, for frustum culling. */
@@ -500,6 +531,7 @@ TerrainSurface terrainSurface(vec2 xz, vec3 baseNormal, float viewDistance) {
   }
 
   dispose() {
+    this.disposed = true
     this.geometry.dispose()
     this.material.dispose()
   }

@@ -8,14 +8,20 @@ import { type FrameBudget, WorkPriority } from './frame-budget'
 import { createTexture, dropPixels, type GpuCaps, textureBytes } from '../../../rust-files/render/gpu-textures'
 import { type MaterialEntry, MaterialFactory, type TerrainSharedUniforms } from '../../../rust-files/render/material-factory'
 import type { PathResources } from './path-renderer'
-import type { PendingContent, Placement, PropRenderer } from './prop-renderer'
+import { createLodState, indexLods, isStandIn, lodBand, type LodState, TIER_STANDIN, TIERS } from './prop-lod'
+import { BURIED_RANGE, type Owner, type PendingContent, type Placement, type PropRenderer } from './prop-renderer'
 import type { ShaderWarmup } from './shader-warmup'
-import { mergedBytes, type MergeRequest } from '../../../rust-files/render/static-merge'
+import { mergedBytes, type MergeRequest, STATIC_CELL, staticCellKey } from '../../../rust-files/render/static-merge'
 import type { TerrainField } from './terrain-field'
 
 /** Prefabs placed at least this many times are instanced; rarer ones (monuments) are merged. */
 const INSTANCE_THRESHOLD = 3
+/** ...except big ones, which would take thousands of draws of a few instances each: only from this many on. */
+const BIG_PREFAB = 60
+const BIG_THRESHOLD = 30
 const CONCURRENCY = 6
+/** More of what is loaded already has nothing to read, so many go in at a time. */
+const COPIES = 96
 /** With little of the memory budget left, fewer load at once: what is on its way isn't counted yet. */
 const CONCURRENCY_TIGHT = 2
 const TIGHT = 0.8
@@ -48,10 +54,22 @@ const UNLOAD_PAD = 100
 /** Off-screen content waits behind on-screen content as if it were this much farther away. */
 const OFFSCREEN_WEIGHT = 2.5
 const OFFSCREEN_PAD = 150
+/** Close-up detail waits for coarser content as if it were this much farther away, so everything is there first. */
+const TIER_PAD = [250, 100, 0, 0]
+/** Placements worked into cells at a time. */
+const PLACE_STEP = 1500
 /** How often the load order is worked out again (ms): when the camera moves, while loading, after news. */
 const PLAN_MOVED = 150
 const PLAN_ACTIVE = 500
 const PLAN_DIRTY = 250
+const PLAN_STEP = 12
+/** Turning a prefab into chunks gets this long at a time (ms). */
+const EXPAND_TIME = 2
+/** Chunks looked at between checks of the time, and the most a frame spends on it (ms). */
+const PLAN_BATCH = 512
+const PLAN_TIME = 1.2
+/** With its parts' middles this far under the ground, a chunk not loaded yet is taken to be under it. */
+const BURIED_DEPTH = 9
 /** Meshes nothing holds stay cached up to this many bytes, newest kept, for the next cells that use them. */
 const IDLE_MESH_BYTES = 96 * 1024 * 1024
 /**
@@ -77,32 +95,47 @@ export interface MemoryUse {
 const STREAM_LABEL = 'Loading nearby objects'
 const IDENTITY = new THREE.Matrix4().elements
 
-/** One prefab's content: its template, and the cells its placements fall in. */
+/** One prefab's content: its template, and where it is placed. */
 interface StreamGroup {
-  /** Prefab path, or null for a cell of a level scene (whose template is known up front). */
+  /** Prefab path, or null for a level scene (whose template is known up front). */
   path: string | null
   template: TemplateData | null
   instanced: boolean
-  /** Farthest any item sits from the template origin, at unit scale (0 for level scene cells). */
-  extent: number
-  /** Bumped whenever something that changes the group's draw range becomes known. */
-  version: number
   missing: boolean
-  /** A chunk is fetching the group's template or first meshes; the others wait for what it learns. */
+  /** Bumped whenever something that changes its chunks' draw range becomes known. */
+  version: number
+  /** Its template is being read. */
   busy: boolean
-  chunks: Chunk[]
-  /** Farness of its chunk nearest to the camera, as of the last plan. */
-  nearest: number
+  /** Its placements per cell, before the template is known. */
+  seeds: Chunk[]
+  /** Tiers one chunk of which was loaded: more of the same only takes placing. */
+  seen: boolean[]
+  /** How many of its chunks were loaded, and how many of those turned out to be under the ground. */
+  known: number
+  buried: number
+  /** Farness of its chunk nearest to the camera, per tier, as of the last plan. */
+  nearest: number[]
 }
 
-/** The placements of one group within one stream cell: the unit content is loaded and unloaded in. */
+/**
+ * The unit content is loaded and unloaded in: one tier (see prop-lod.ts) of what one group has in one
+ * stream cell. Before the group's template is known, a seed: the placements in that cell.
+ */
 interface Chunk {
   /** Owner id in the prop renderer. */
   id: number
   group: StreamGroup
+  /** The items of its tier, null for a seed. */
+  template: TemplateData | null
+  tier: number
+  lod: LodState
   placements: Placement[]
+  /** Merged chunks: lowest and highest LOD centre per static cell, the same for every tier. */
+  cells?: Map<number, [number, number]>
   min: THREE.Vector3
   max: THREE.Vector3
+  /** How far content can sit outside min..max. */
+  extent: number
   maxScale: number
   state: 'pending' | 'loading' | 'loaded' | 'gone'
   /** Its shaders are compiled. Until then it can't be unloaded: three.js never finishes compiling for a disposed material. */
@@ -111,6 +144,10 @@ interface Chunk {
   bytes: number
   /** Doesn't fit in the memory budget next to anything else. */
   tooBig: boolean
+  /** Merged chunks: the box its parts' LOD centres are in, as wide as its cell. */
+  area?: number[]
+  /** All of it is under the ground, so it only matters close by. Known once it was loaded, null before. */
+  isBuried: boolean | null
   /** In the pending list (pending or loading chunks). */
   listed: boolean
   /** Meshes and materials a loaded chunk holds on to. */
@@ -119,6 +156,15 @@ interface Chunk {
   range: number
   rangeVersion: number
   rangeSettings: number
+}
+
+/** Placed prefabs with colliders. */
+interface Solid {
+  template: TemplateData
+  placements: Placement[]
+  min: THREE.Vector3
+  max: THREE.Vector3
+  extent: number
 }
 
 function itemScale(item: RenderItem) {
@@ -143,7 +189,7 @@ function meshBytes(mesh: MeshData) {
 }
 
 const meshKeysOf = (template: TemplateData) => [...new Set(template.items.map((i) => i.mesh))]
-/** Materials of the items that show (a visibilityMask): the other biomes' and coarser LODs' textures stay unread. */
+/** Materials of the items that show (a visibilityMask): the other biomes' textures stay unread. */
 const materialKeysOf = ({ items }: TemplateData, visible: Uint8Array) => {
   const shown = new Set<RenderItem>()
   visible.forEach((v, i) => v && shown.add(items[i % items.length]))
@@ -200,10 +246,17 @@ export class PropLoader implements PathResources {
   private loaded: Chunk[] = []
   private queue: Chunk[] = []
   private cursor = 0
+  /** Copies of what is loaded: they go in beside the queue, as they have nothing to wait for. */
+  private copies: Chunk[] = []
+  private copyCursor = 0
   private inFlight = 0
+  /** How many of those are copies of what was loaded before. */
+  private copying = 0
   private nextId = 1
   private settingsVersion = 0
   private planDirty = false
+  /** A plan being worked out, a little every frame. */
+  private planning: Generator<void, void> | null = null
   private planTime = -Infinity
   private readonly planCamera = new THREE.Vector3(Infinity, 0, 0)
   private readonly camera = new THREE.Vector3()
@@ -211,6 +264,7 @@ export class PropLoader implements PathResources {
   private idleWaiters: (() => void)[] = []
   /** A level scene's colliders, already in world space. */
   private levelColliders: ColliderData[] = []
+  private solids: Solid[] = []
   stats = { loaded: 0, unloaded: 0, materials: 0, textures: 0, meshes: 0 }
 
   constructor(
@@ -465,57 +519,35 @@ export class PropLoader implements PathResources {
       return !!template
     }
     this.levelColliders = template.colliders
-    const cells = new Map<number, RenderItem[]>()
-    for (const item of template.items) {
-      // Biome variants share their BiomeVisuals' sample point, so they always land in the same cell.
-      const at = item.biome !== 0 ? item.biomeCenter : item.lodCenter
-      const key = cellKey(at[0], at[2])
-      let list = cells.get(key)
-      if (!list) {
-        list = []
-        cells.set(key, list)
-      }
-      list.push(item)
-    }
-    const point = new THREE.Vector3()
-    for (const items of cells.values()) {
-      const group = this.createGroup(null, false)
-      group.template = { name: template.name, items, refs: [], colliders: [] }
-      const chunk = this.createChunk(group)
-      chunk.placements.push({ matrix: IDENTITY, biome: -1 })
-      chunk.maxScale = 1
-      for (const item of items) {
-        point.fromArray(item.lodCenter)
-        chunk.min.min(point)
-        chunk.max.max(point)
-      }
-      this.list(chunk)
-    }
+    const group = this.createGroup(null)
+    const seed = this.createChunk(group)
+    seed.placements.push({ matrix: IDENTITY, biome: -1 })
+    seed.maxScale = 1
+    seed.min.set(0, 0, 0)
+    seed.max.set(0, 0, 0)
+    group.seeds.push(seed)
+    await this.runExpand(group, { ...template, colliders: [] })
     return true
   }
 
   /**
-   * Colliders of the loaded prefabs within `radius` of (x, z) (Unity space), each with the placement
-   * matrix that takes it to world space. Only loaded chunks count: the walker is always among them.
+   * Colliders of the prefabs read so far within `radius` of (x, z) (Unity space), each with the placement
+   * matrix that takes it to world space.
    */
   collisionSources(x: number, z: number, radius: number) {
     const out: { matrix: ArrayLike<number>; colliders: ColliderData[] }[] = []
     if (this.levelColliders.length > 0) {
       out.push({ matrix: IDENTITY, colliders: this.levelColliders })
     }
-    for (const chunk of this.loaded) {
-      const template = chunk.group.template
-      if (!template || template.colliders.length === 0 || chunk.state !== 'loaded') {
+    for (const solid of this.solids) {
+      const reach = radius + solid.extent
+      if (x < solid.min.x - reach || x > solid.max.x + reach || z < solid.min.z - reach || z > solid.max.z + reach) {
         continue
       }
-      const reach = radius + chunk.group.extent * Math.max(1, chunk.maxScale)
-      if (x < chunk.min.x - reach || x > chunk.max.x + reach || z < chunk.min.z - reach || z > chunk.max.z + reach) {
-        continue
-      }
-      for (const placement of chunk.placements) {
+      for (const placement of solid.placements) {
         const m = placement.matrix
         if (Math.hypot(m[12] - x, m[14] - z) <= reach) {
-          out.push({ matrix: m, colliders: template.colliders })
+          out.push({ matrix: m, colliders: solid.template.colliders })
         }
       }
     }
@@ -532,67 +564,79 @@ export class PropLoader implements PathResources {
     return this.client.mesh(key).catch(() => null)
   }
 
-  /** Placed prefabs (WorldData) or resources: indexed per prefab and cell, loaded as the camera nears them. */
-  addPlacements(set: PrefabSet) {
-    if (this.cancelled) {
-      return
-    }
-    const counts = new Map<number, number>()
-    for (let i = 0; i < set.count; i++) {
-      counts.set(set.pathIndex[i], (counts.get(set.pathIndex[i]) ?? 0) + 1)
-    }
+  /**
+   * Placed prefabs (WorldData) or resources: indexed per prefab and cell, loaded as the camera nears them.
+   * There can be hundreds of thousands, so they go in a few at a time.
+   */
+  async addPlacements(set: PrefabSet) {
     const groups = new Map<number, StreamGroup>()
-    const chunks = new Map<number, Chunk>()
+    const seeds = new Map<number, Chunk>()
     const matrix = new THREE.Matrix4()
     const position = new THREE.Vector3()
     const rotation = new THREE.Quaternion()
     const scale = new THREE.Vector3()
-    for (let i = 0; i < set.count; i++) {
-      const pathIndex = set.pathIndex[i]
-      const path = set.paths[pathIndex]
-      if (!path) {
-        continue
+    const add = (from: number, to: number) => {
+      for (let i = from; i < to; i++) {
+        const pathIndex = set.pathIndex[i]
+        const path = set.paths[pathIndex]
+        if (!path) {
+          continue
+        }
+        position.fromArray(set.positions, i * 3)
+        rotation.fromArray(set.rotations, i * 4)
+        scale.fromArray(set.scales, i * 3)
+        matrix.compose(position, rotation, scale)
+        let group = groups.get(pathIndex)
+        if (!group) {
+          group = this.createGroup(path)
+          groups.set(pathIndex, group)
+        }
+        const key = pathIndex * 4194304 + cellKey(position.x, position.z)
+        let seed = seeds.get(key)
+        if (!seed) {
+          seed = this.createChunk(group)
+          seeds.set(key, seed)
+          group.seeds.push(seed)
+        }
+        seed.placements.push({ matrix: matrix.toArray(new Float32Array(16)), biome: this.field.dominantBiome(position.x, position.z) })
+        seed.min.min(position)
+        seed.max.max(position)
+        seed.maxScale = Math.max(seed.maxScale, Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z))
       }
-      position.fromArray(set.positions, i * 3)
-      rotation.fromArray(set.rotations, i * 4)
-      scale.fromArray(set.scales, i * 3)
-      matrix.compose(position, rotation, scale)
-      let group = groups.get(pathIndex)
-      if (!group) {
-        group = this.createGroup(path, (counts.get(pathIndex) ?? 0) >= INSTANCE_THRESHOLD)
-        groups.set(pathIndex, group)
-      }
-      const key = pathIndex * 4194304 + cellKey(position.x, position.z)
-      let chunk = chunks.get(key)
-      if (!chunk) {
-        chunk = this.createChunk(group)
-        chunks.set(key, chunk)
-        this.list(chunk)
-      }
-      chunk.placements.push({ matrix: matrix.toArray(new Float32Array(16)), biome: this.field.dominantBiome(position.x, position.z) })
-      chunk.min.min(position)
-      chunk.max.max(position)
-      chunk.maxScale = Math.max(chunk.maxScale, Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z))
+    }
+    for (let i = 0; i < set.count && !this.cancelled; i += PLACE_STEP) {
+      await this.budget.schedule(WorkPriority.Geometry, () => add(i, Math.min(set.count, i + PLACE_STEP)))
+    }
+    if (this.cancelled) {
+      return
+    }
+    for (const seed of seeds.values()) {
+      this.list(seed)
     }
     this.planDirty = true
   }
 
-  private createGroup(path: string | null, instanced: boolean): StreamGroup {
-    return { path, template: null, instanced, extent: 0, version: 0, missing: false, busy: false, chunks: [], nearest: 0 }
+  private createGroup(path: string | null): StreamGroup {
+    return { path, template: null, instanced: false, version: 0, missing: false, busy: false, seeds: [], seen: [], known: 0, buried: 0, nearest: new Array(TIERS).fill(Infinity) }
   }
 
   private createChunk(group: StreamGroup): Chunk {
-    const chunk: Chunk = {
+    return {
       id: this.nextId++,
       group,
+      template: null,
+      tier: TIERS - 1,
+      lod: createLodState(),
       placements: [],
       min: new THREE.Vector3(Infinity, Infinity, Infinity),
       max: new THREE.Vector3(-Infinity, -Infinity, -Infinity),
+      extent: 0,
       maxScale: 0,
       state: 'pending',
       ready: false,
       bytes: 0,
       tooBig: false,
+      isBuried: null,
       listed: false,
       meshKeys: [],
       materialKeys: [],
@@ -600,8 +644,116 @@ export class PropLoader implements PathResources {
       rangeVersion: -1,
       rangeSettings: -1,
     }
-    group.chunks.push(chunk)
-    return chunk
+  }
+
+  /** The template is known: its placements turn into chunks, one per tier and, for merged ones, per cell their parts are in. */
+  private async runExpand(group: StreamGroup, template: TemplateData) {
+    const steps = this.expand(group, template)
+    let isDone = false
+    while (!isDone && !this.cancelled) {
+      await this.budget.schedule(WorkPriority.Geometry, () => {
+        const until = performance.now() + EXPAND_TIME
+        while (!isDone && performance.now() < until) {
+          isDone = !!steps.next().done
+        }
+      })
+    }
+  }
+
+  /** Turns a group's seeds into chunks. Big prefabs take a while, so it stops now and then. */
+  private *expand(group: StreamGroup, template: TemplateData): Generator<void> {
+    indexLods(template)
+    yield
+    group.template = template
+    group.version++
+    this.planDirty = true
+    const extent = templateExtent(template)
+    const count = group.seeds.reduce((sum, seed) => sum + seed.placements.length, 0)
+    group.instanced = count >= (template.items.length > BIG_PREFAB ? BIG_THRESHOLD : INSTANCE_THRESHOLD)
+    const sub = (items: RenderItem[]): TemplateData => ({ name: template.name, items, refs: [], colliders: [] })
+    const add = (tier: number, items: TemplateData, placements: Placement[], maxScale: number, lod: LodState) => {
+      const chunk = this.createChunk(group)
+      chunk.tier = tier
+      chunk.template = items
+      chunk.placements = placements
+      chunk.maxScale = maxScale
+      chunk.lod = lod
+      this.list(chunk)
+      return chunk
+    }
+    const tiers = Array.from({ length: TIERS }, (_, tier) => sub(template.items.filter((item) => lodBand(item)?.tier === tier)))
+    const hasStandIn = tiers[TIER_STANDIN].items.length > 0
+    const at = new THREE.Vector3()
+    const matrix = new THREE.Matrix4()
+    for (const seed of group.seeds) {
+      seed.state = 'gone'
+      if (template.colliders.length > 0) {
+        this.solids.push({ template, placements: seed.placements, min: seed.min, max: seed.max, extent: extent * Math.max(1, seed.maxScale) })
+      }
+      if (group.instanced) {
+        const lod = createLodState(hasStandIn ? { parts: 1, ready: 0 } : null)
+        tiers.forEach((items, tier) => {
+          if (items.items.length > 0) {
+            const chunk = add(tier, items, seed.placements, seed.maxScale, lod)
+            chunk.min.copy(seed.min)
+            chunk.max.copy(seed.max)
+            chunk.extent = extent * seed.maxScale
+          }
+        })
+        continue
+      }
+      for (const placement of seed.placements) {
+        matrix.fromArray(placement.matrix as number[])
+        const whole = hasStandIn ? { parts: 0, ready: 0 } : null
+        const cells = new Map<number, { lod: LodState; items: RenderItem[][]; statics: Map<number, [number, number]>; min: THREE.Vector3; max: THREE.Vector3 }>()
+        let count = 0
+        for (const item of template.items) {
+          if (++count % 256 === 0) {
+            yield
+          }
+          const band = lodBand(item)
+          if (!band) {
+            continue
+          }
+          at.fromArray(item.lodCenter).applyMatrix4(matrix)
+          const key = isStandIn(item) ? -1 : cellKey(at.x, at.z)
+          let cell = cells.get(key)
+          if (!cell) {
+            cell = { lod: createLodState(whole), items: [[], [], [], []], statics: new Map(), min: at.clone(), max: at.clone() }
+            cells.set(key, cell)
+            if (whole && key >= 0) {
+              whole.parts++
+            }
+          }
+          cell.items[band.tier].push(item)
+          cell.min.min(at)
+          cell.max.max(at)
+          const staticKey = staticCellKey(at.x, at.z)
+          const heights = cell.statics.get(staticKey)
+          if (!heights) {
+            cell.statics.set(staticKey, [at.y, at.y])
+          } else {
+            heights[0] = Math.min(heights[0], at.y)
+            heights[1] = Math.max(heights[1], at.y)
+          }
+        }
+        for (const cell of cells.values()) {
+          cell.items.forEach((items, tier) => {
+            if (items.length > 0) {
+              const chunk = add(tier, sub(items), [placement], seed.maxScale, cell.lod)
+              chunk.cells = cell.statics
+              const cx = Math.floor(cell.min.x / STREAM_CELL) * STREAM_CELL
+              const cz = Math.floor(cell.min.z / STREAM_CELL) * STREAM_CELL
+              chunk.area = [cx, cell.min.y, cz, cx + STREAM_CELL, cell.max.y, cz + STREAM_CELL]
+              chunk.min.copy(cell.min)
+              chunk.max.copy(cell.max)
+              chunk.extent = STATIC_CELL
+            }
+          })
+        }
+      }
+    }
+    group.seeds = []
   }
 
   private list(chunk: Chunk) {
@@ -638,26 +790,44 @@ export class PropLoader implements PathResources {
     if (chunk.rangeVersion === group.version && chunk.rangeSettings === this.settingsVersion) {
       return chunk.range
     }
-    const limit = this.props.maxDistance
-    let range = limit
-    const template = group.template
-    if (template) {
+    let range = this.props.maxDistance
+    if (chunk.template) {
       range = 0
-      for (const item of template.items) {
+      for (const item of chunk.template.items) {
         const radius = this.meshRadius.get(item.mesh)
         if (radius === undefined) {
-          // Size unknown until the mesh is read: its LOD / cull distance is the most it can be.
-          range = Math.max(range, Math.min(item.lodMax, limit))
+          // Size unknown until the mesh is read: where its detail level ends is the most it can be.
+          range = Math.max(range, this.props.drawDistance(item, Infinity))
         } else if (radius >= 0) {
           range = Math.max(range, this.props.drawDistance(item, radius * itemScale(item) * chunk.maxScale))
         }
       }
-      range += group.extent * chunk.maxScale
+      range = range > 0 ? range + chunk.extent : 0
+      if (range > BURIED_RANGE && this.isBuried(chunk)) {
+        range = BURIED_RANGE
+      }
     }
     chunk.range = range
     chunk.rangeVersion = group.version
     chunk.rangeSettings = this.settingsVersion
     return range
+  }
+
+  /** Whether a chunk is under the ground, as far as can be told before it is loaded. */
+  private isBuried(chunk: Chunk) {
+    if (chunk.isBuried !== null) {
+      return chunk.isBuried
+    }
+    const { group, min, max } = chunk
+    // More of what is under the ground everywhere else (train tunnels). Always looked at again close by.
+    const isUsual = group.known >= 2 && group.buried === group.known
+    const depth = isUsual ? 0 : BURIED_DEPTH
+    if (!isUsual && group.instanced) {
+      return false
+    }
+    const x = (min.x + max.x) / 2
+    const z = (min.z + max.z) / 2
+    return [this.field.heightAt(x, z), this.field.heightAt(min.x, min.z), this.field.heightAt(max.x, max.z), this.field.heightAt(min.x, max.z), this.field.heightAt(max.x, min.z)].every((ground) => ground > max.y + depth)
   }
 
   private distanceTo(chunk: Chunk, camera: THREE.Vector3) {
@@ -670,29 +840,17 @@ export class PropLoader implements PathResources {
   /** How far out the chunk is within the range it loads in: 0 at the camera, 1 where it starts to load. */
   private farness(chunk: Chunk, camera: THREE.Vector3) {
     const distance = this.distanceTo(chunk, camera) - LOAD_PAD
-    return distance <= 0 ? 0 : distance / (this.chunkRange(chunk) * LOAD_MARGIN)
+    const range = this.chunkRange(chunk)
+    return range <= 0 ? Infinity : distance <= 0 ? 0 : distance / (range * LOAD_MARGIN)
   }
 
   /** What the reach is held against: one more copy of a prefab that is loaded anyway costs next to nothing. */
   private cost(chunk: Chunk, camera: THREE.Vector3) {
-    return chunk.group.instanced ? chunk.group.nearest : this.farness(chunk, camera)
+    return chunk.group.instanced ? chunk.group.nearest[chunk.tier] : this.farness(chunk, camera)
   }
 
   private inRange(chunk: Chunk, camera: THREE.Vector3) {
     return this.farness(chunk, camera) <= 1 && this.cost(chunk, camera) <= this.reach
-  }
-
-  private findNearest(camera: THREE.Vector3) {
-    for (const list of [this.pending, this.loaded]) {
-      for (const chunk of list) {
-        chunk.group.nearest = Infinity
-      }
-    }
-    for (const list of [this.pending, this.loaded]) {
-      for (const chunk of list) {
-        chunk.group.nearest = Math.min(chunk.group.nearest, this.farness(chunk, camera))
-      }
-    }
   }
 
   /** Call every frame with the camera (Unity space) and its view frustum (Unity space). */
@@ -702,16 +860,33 @@ export class PropLoader implements PathResources {
     }
     this.camera.copy(camera)
     const now = performance.now()
+    if (this.planning) {
+      this.stepPlan(now)
+      return
+    }
     const since = now - this.planTime
     const moved = this.planCamera.distanceToSquared(camera) > 16
     const unused = this.unusedMaterials.size > 0 && since > PLAN_ACTIVE
     if ((this.planDirty && since > PLAN_DIRTY) || (moved && since > PLAN_MOVED) || ((this.inFlight > 0 || this.canGrow(now)) && since > PLAN_ACTIVE) || unused) {
-      this.plan(camera, frustum, now)
+      this.planning = this.plan(camera.clone(), frustum.clone(), now)
+      this.stepPlan(now)
     }
   }
 
-  /** Unloads what the camera left far behind, then orders everything in range: on screen first, nearest first. */
-  private plan(camera: THREE.Vector3, frustum: THREE.Frustum, now: number) {
+  private stepPlan(start: number) {
+    while (!this.planning!.next().done) {
+      if (performance.now() - start > PLAN_TIME) {
+        return
+      }
+    }
+    this.planning = null
+  }
+
+  /**
+   * Unloads what the camera left far behind, then orders everything in range: on screen first,
+   * nearest first. There can be tens of thousands of chunks, so it takes a few frames.
+   */
+  private *plan(camera: THREE.Vector3, frustum: THREE.Frustum, now: number): Generator<void, void> {
     this.planDirty = false
     this.planTime = now
     this.planCamera.copy(camera)
@@ -726,16 +901,33 @@ export class PropLoader implements PathResources {
       }
     }
     this.pending.length = write
-    this.findNearest(camera)
+    const nearest = new Map<StreamGroup, number[]>()
+    let n = 0
+    for (const list of [this.pending.slice(), this.loaded.slice()]) {
+      for (const chunk of list) {
+        let near = nearest.get(chunk.group)
+        if (!near) {
+          near = new Array(TIERS).fill(Infinity) as number[]
+          nearest.set(chunk.group, near)
+        }
+        near[chunk.tier] = Math.min(near[chunk.tier], this.farness(chunk, camera))
+        if (++n % PLAN_BATCH === 0) yield
+      }
+    }
+    for (const [group, near] of nearest) {
+      group.nearest = near
+    }
     this.unloadFar(camera)
     this.disposeUnusedMaterials()
     this.trim(camera, now)
 
-    const candidates: { chunk: Chunk; priority: number }[] = []
-    for (const chunk of this.pending) {
+    // In steps of PLAN_STEP metres rather than sorted: there can be tens of thousands.
+    const candidates: Chunk[][] = []
+    for (const chunk of this.pending.slice()) {
       if (this.full) {
         break
       }
+      if (++n % PLAN_BATCH === 0) yield
       if (chunk.state !== 'pending') {
         continue
       }
@@ -744,31 +936,39 @@ export class PropLoader implements PathResources {
       }
       const d = this.distanceTo(chunk, camera)
       this.sphere.center.addVectors(chunk.min, chunk.max).multiplyScalar(0.5)
-      this.sphere.radius = chunk.min.distanceTo(chunk.max) * 0.5 + chunk.group.extent * chunk.maxScale + 20
+      this.sphere.radius = chunk.min.distanceTo(chunk.max) * 0.5 + chunk.extent + 20
       const onScreen = frustum.intersectsSphere(this.sphere)
-      candidates.push({ chunk, priority: onScreen ? d : d * OFFSCREEN_WEIGHT + OFFSCREEN_PAD })
+      const priority = (onScreen ? d : d * OFFSCREEN_WEIGHT + OFFSCREEN_PAD) + (chunk.template ? TIER_PAD[chunk.tier] : 0)
+      ;(candidates[Math.floor(priority / PLAN_STEP)] ??= []).push(chunk)
     }
-    candidates.sort((a, b) => a.priority - b.priority)
     // How far a prefab can be seen from is unknown until one of it was read, and most of the map turns
     // out to be out of range then. So only the first of each such prefab goes in.
     const unread = new Set<StreamGroup>()
+    yield
+    if (this.cancelled) {
+      return
+    }
     this.queue = []
-    for (const { chunk } of candidates) {
-      if (!chunk.group.template) {
-        if (chunk.group.busy || unread.has(chunk.group)) {
-          continue
+    this.copies = []
+    this.copyCursor = 0
+    for (const step of candidates) {
+      for (const chunk of step ?? []) {
+        if (!chunk.template) {
+          if (chunk.group.busy || unread.has(chunk.group)) {
+            continue
+          }
+          unread.add(chunk.group)
         }
-        unread.add(chunk.group)
+        ;(chunk.group.instanced && chunk.group.seen[chunk.tier] ? this.copies : this.queue).push(chunk)
       }
-      this.queue.push(chunk)
     }
     this.cursor = 0
     this.pump()
-    if (this.inFlight === 0 && this.cursor >= this.queue.length) {
+    if (this.inFlight === 0 && this.waiting === 0) {
       this.settle()
       this.grow(now)
     } else {
-      this.progress.total = this.progress.done + this.inFlight + (this.queue.length - this.cursor)
+      this.progress.total = this.progress.done + this.inFlight + this.waiting
       this.report(STREAM_LABEL)
     }
   }
@@ -875,56 +1075,65 @@ export class PropLoader implements PathResources {
     }
   }
 
-  private next(): Chunk | null {
-    while (this.cursor < this.queue.length) {
-      const chunk = this.queue[this.cursor++]
-      // Chunks of a group whose size is still being found out wait for the next plan, which knows it.
-      if (chunk.state === 'pending' && !chunk.group.busy) {
-        return chunk
-      }
-    }
-    return null
+  private get waiting() {
+    return this.queue.length - this.cursor + this.copies.length - this.copyCursor
   }
 
   private pump() {
-    while (this.inFlight < (this.used > this.memoryBudget * TIGHT ? CONCURRENCY_TIGHT : CONCURRENCY) && !this.cancelled) {
-      if (this.used >= this.memoryBudget) {
-        // The next plan makes room, or finds that there is none to make.
-        this.planDirty ||= !this.full
-        break
-      }
-      const chunk = this.next()
-      if (!chunk) {
-        break
-      }
-      this.inFlight++
-      chunk.state = 'loading'
-      this.load(chunk)
-        .catch(() => {
-          chunk.state = 'gone'
-          this.progress.missing++
-        })
-        .finally(() => {
-          this.inFlight--
-          if (this.cancelled) {
-            return
-          }
-          this.progress.done++
-          this.pump()
-          if (this.inFlight === 0 && this.cursor >= this.queue.length) {
-            // Out of work for now; the next plan either finds more or settles.
-            this.planDirty = true
-            this.planTime = -Infinity
-          } else {
-            this.report(STREAM_LABEL)
-          }
-        })
+    if (this.cancelled || this.waiting === 0) {
+      return
     }
+    if (this.used >= this.memoryBudget) {
+      // The next plan makes room, or finds that there is none to make.
+      this.planDirty ||= !this.full
+      return
+    }
+    const isTight = this.used > this.memoryBudget * TIGHT
+    while (this.copying < (isTight ? CONCURRENCY : COPIES) && this.copyCursor < this.copies.length) {
+      const chunk = this.copies[this.copyCursor++]
+      if (chunk.state === 'pending') {
+        this.start(chunk, true)
+      }
+    }
+    while (this.inFlight - this.copying < (isTight ? CONCURRENCY_TIGHT : CONCURRENCY) && this.cursor < this.queue.length) {
+      const chunk = this.queue[this.cursor++]
+      // While its template is being read, the rest of a group waits for what comes out of it.
+      if (chunk.state === 'pending' && (chunk.template || !chunk.group.busy)) {
+        this.start(chunk, false)
+      }
+    }
+  }
+
+  private start(chunk: Chunk, isCopy: boolean) {
+    this.inFlight++
+    this.copying += isCopy ? 1 : 0
+    chunk.state = 'loading'
+    this.load(chunk)
+      .catch(() => {
+        chunk.state = 'gone'
+        this.progress.missing++
+      })
+      .finally(() => {
+        this.inFlight--
+        this.copying -= isCopy ? 1 : 0
+        if (this.cancelled) {
+          return
+        }
+        this.progress.done++
+        this.pump()
+        if (this.inFlight === 0 && this.waiting === 0) {
+          // Out of work for now; the next plan either finds more or settles.
+          this.planDirty = true
+          this.planTime = -Infinity
+        } else {
+          this.report(STREAM_LABEL)
+        }
+      })
   }
 
   private async load(chunk: Chunk) {
     const group = chunk.group
-    if (!group.template) {
+    if (!chunk.template) {
       group.busy = true
       try {
         const template = await this.prefab(group.path!)
@@ -933,35 +1142,34 @@ export class PropLoader implements PathResources {
           if (!template) {
             this.progress.missing++
           }
-          for (const c of group.chunks) {
-            c.state = 'gone'
+          for (const seed of group.seeds) {
+            seed.state = 'gone'
           }
-          return
+        } else {
+          await this.runExpand(group, template)
         }
-        group.template = template
-        group.extent = templateExtent(template)
       } finally {
         group.busy = false
-        group.version++
         this.planDirty = true
       }
-    }
-    if (this.cancelled) {
       return
     }
     // What is known of its size may already put it out of range.
-    if (!this.inRange(chunk, this.camera)) {
+    if (this.cancelled || !this.inRange(chunk, this.camera)) {
       chunk.state = 'pending'
       return
     }
-    const template = group.template
+    const template = chunk.template
+    const owner: Owner = { id: chunk.id, lod: chunk.lod, tier: chunk.tier, cells: chunk.cells, area: chunk.area }
     const meshKeys = meshKeysOf(template)
     const visible = this.props.visibilityMask(template, chunk.placements)
+    if (!visible.includes(1)) {
+      // Another biome's.
+      chunk.state = 'gone'
+      return
+    }
     const materialKeys = materialKeysOf(template, visible)
     const learning = meshKeys.some((k) => !this.meshRadius.has(k))
-    if (learning) {
-      group.busy = true
-    }
     let content: PendingContent | null
     if (group.instanced) {
       let meshes: Map<string, MeshData | null>
@@ -989,7 +1197,7 @@ export class PropLoader implements PathResources {
         return
       }
       chunk.meshKeys = meshKeys
-      content = await this.budget.schedule(WorkPriority.Geometry, () => this.commit(chunk, materialKeys, () => this.props.addInstanced(template, meshes, materials, chunk.placements, chunk.id)))
+      content = await this.budget.schedule(WorkPriority.Geometry, () => this.commit(chunk, materialKeys, () => this.props.addInstanced(template, meshes, materials, chunk.placements, owner)))
     } else {
       // Merged content: decoded and baked in the merge worker by mesh key, so its meshes never
       // pass through the render thread; only the finished buffers come back.
@@ -1020,7 +1228,7 @@ export class PropLoader implements PathResources {
       }
       const groups = result.groups
       chunk.bytes = mergedBytes(groups)
-      content = await this.budget.schedule(WorkPriority.Geometry, () => this.commit(chunk, materialKeys, () => this.props.addMerged(template, groups, materials, chunk.placements, chunk.id)))
+      content = await this.budget.schedule(WorkPriority.Geometry, () => this.commit(chunk, materialKeys, () => this.props.addMerged(template, groups, materials, chunk.placements, owner)))
     }
     if (!content) {
       return
@@ -1028,6 +1236,7 @@ export class PropLoader implements PathResources {
     // Hidden until its programs are compiled; the textures it samples catch up on their own.
     await this.warmup.prepare(content.objects)
     chunk.ready = true
+    group.seen[chunk.tier] = true
     content.reveal()
     // Now that it can be taken out, the next plan may find room.
     this.planDirty ||= this.used > this.memoryBudget
@@ -1036,7 +1245,6 @@ export class PropLoader implements PathResources {
   /** Mesh sizes became known: what is in range has to be worked out again. */
   private learned(group: StreamGroup, learning: boolean) {
     if (learning) {
-      group.busy = false
       group.version++
       this.planDirty = true
     }
@@ -1051,6 +1259,15 @@ export class PropLoader implements PathResources {
     chunk.materialKeys = materialKeys
     chunk.state = 'loaded'
     this.loaded.push(chunk)
+    if (chunk.isBuried === null) {
+      chunk.isBuried = content.isBuried
+      chunk.rangeVersion = -1
+      chunk.group.known++
+      chunk.group.buried += content.isBuried ? 1 : 0
+      if (content.isBuried && chunk.group.known === 2) {
+        chunk.group.version++
+      }
+    }
     this.stats.loaded++
     this.updateStats()
     return content
@@ -1065,8 +1282,8 @@ export class PropLoader implements PathResources {
         mesh: meshIndex.get(item.mesh) ?? -1,
         matrix: item.matrix,
         lodCenter: item.lodCenter,
-        lodMin: item.lodMin,
-        lodMax: item.lodMax,
+        lodMin: lodBand(item)?.min ?? 0,
+        lodMax: lodBand(item)?.max ?? 0,
         castShadows: item.castShadows,
         materials: item.materials,
         hlodMax: item.hlodMax,
@@ -1091,6 +1308,8 @@ export class PropLoader implements PathResources {
     this.pending = []
     this.loaded = []
     this.queue = []
+    this.copies = []
+    this.solids = []
     this.materials.dispose()
     for (const pending of this.textures.values()) {
       pending.then((t) => t?.dispose())

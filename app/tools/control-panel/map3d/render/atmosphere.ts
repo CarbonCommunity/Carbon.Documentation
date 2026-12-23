@@ -99,6 +99,13 @@ export function installAtmosphere() {
   chunks.fog_vertex = FOG_VERTEX
   chunks.fog_pars_fragment = FOG_PARS_FRAGMENT
   chunks.fog_fragment = FOG_FRAGMENT
+  // Shadows fade out towards the edge of the box they are drawn in, instead of ending in a line.
+  chunks.shadowmap_pars_fragment = chunks.shadowmap_pars_fragment.replace(
+    'if ( frustumTest ) {',
+    `if ( frustumTest ) {
+				vec2 fromMiddle = abs( shadowCoord.xy - 0.5 ) * 2.0;
+				shadowIntensity *= 1.0 - smoothstep( 0.82, 1.0, max( fromMiddle.x, fromMiddle.y ) );`
+  )
   Object.assign(THREE.UniformsLib.fog, EXTRA_UNIFORMS)
   for (const shader of Object.values(THREE.ShaderLib) as { uniforms: Record<string, THREE.IUniform> }[]) {
     if (shader.uniforms && 'fogColor' in shader.uniforms) {

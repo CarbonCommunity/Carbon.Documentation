@@ -5,7 +5,9 @@ import type { MapPath, MapWorldInfo, Monument, PrefabSet } from '../world/map-da
 import { FrameBudget, WorkPriority } from './frame-budget'
 import { emptyProfile, frameProfiler, GpuTimer, type ProfileReport } from '../../../rust-files/render/frame-profiler'
 import { createTexture, detectCaps, dropPixels, type GpuCaps } from '../../../rust-files/render/gpu-textures'
+import { GeometryPool } from './geometry-pool'
 import { GrassRenderer } from './grass-renderer'
+import { Impostors } from './impostors'
 import { createTerrainSharedUniforms, type TerrainSharedUniforms } from '../../../rust-files/render/material-factory'
 import { MarkerLayer } from './marker-layer'
 import { PathRenderer } from './path-renderer'
@@ -98,6 +100,7 @@ export class MapScene {
   private readonly post: PostProcessing
   readonly shared: TerrainSharedUniforms = createTerrainSharedUniforms()
   readonly props: PropRenderer
+  private readonly impostors: Impostors
   field: TerrainField | null = null
   terrain: TerrainRenderer | null = null
   water: WaterRenderer | null = null
@@ -131,8 +134,6 @@ export class MapScene {
   private readonly cameraUnity = new THREE.Vector3()
   private readonly viewProjection = new THREE.Matrix4()
   private readonly frustum = new THREE.Frustum()
-  /** The camera in Unity space, for culling props (shares the frustum the loader uses). */
-  private readonly cullView = { frustum: this.frustum, position: this.cameraUnity }
   private frameHandle = 0
   private frames = 0
   private fpsTime = 0
@@ -154,6 +155,7 @@ export class MapScene {
   private readonly gpuTimer: GpuTimer
   private workTime = 0
   private lastFrame = 0
+  private isInShadowPass = false
 
   constructor(
     private readonly container: HTMLElement,
@@ -182,12 +184,16 @@ export class MapScene {
     container.appendChild(this.renderer.domElement)
     this.caps = detectCaps(this.renderer)
 
+    // A material shared by instanced and plain meshes needs a program for each, and every change between them
+    // costs time: so all of one kind first.
+    const kind = (item: THREE.RenderItem) => ((item.object as THREE.InstancedMesh).isInstancedMesh ? 1 : 0)
+    const program = (item: THREE.RenderItem) => (item.material.userData.program as number | undefined) ?? 0
     const reversed = this.renderer.capabilities.reversedDepthBuffer
     if (reversed) {
       // With a reversed depth buffer three.js reverses each sorted render list whole, which flips
       // renderOrder as well as depth. Sort into the mirror of the wanted order so it ends up right:
       // opaque front to back, transparent back to front, renderOrder ascending in both.
-      this.renderer.setOpaqueSort((a, b) => b.groupOrder - a.groupOrder || b.renderOrder - a.renderOrder || b.material.id - a.material.id || a.z - b.z || b.id - a.id)
+      this.renderer.setOpaqueSort((a, b) => b.groupOrder - a.groupOrder || b.renderOrder - a.renderOrder || program(b) - program(a) || kind(b) - kind(a) || b.material.id - a.material.id || a.z - b.z || b.id - a.id)
       this.renderer.setTransparentSort((a, b) => b.groupOrder - a.groupOrder || b.renderOrder - a.renderOrder || b.z - a.z || b.id - a.id)
     }
     this.camera = new THREE.PerspectiveCamera(60, 1, reversed ? 0.3 : 1, 60000)
@@ -215,8 +221,18 @@ export class MapScene {
     this.environment.setFogAmount(settings.fog ?? 1)
     this.warmup = new ShaderWarmup(this.renderer, this.scene, this.camera, this.budget)
 
-    this.props = new PropRenderer({ detailFactor: 160 * settings.detail, maxDistance: settings.viewDistance, shadows: settings.shadows })
+    this.props = new PropRenderer({ detailFactor: 160 * settings.detail, maxDistance: settings.viewDistance, shadows: settings.shadows }, new GeometryPool(this.renderer))
     this.root.add(this.props.group)
+    this.impostors = new Impostors(this.renderer, this.shared, this.budget, this.renderOnly, (objects) => this.warmup.prepare(objects))
+    this.props.setImpostors(this.impostors)
+    // What casts shadows isn't what is in view, so props are swapped for the shadow pass.
+    const { shadow } = this.environment.sun
+    const updateMatrices = shadow.updateMatrices.bind(shadow)
+    shadow.updateMatrices = (light) => {
+      this.props.beginShadows()
+      this.isInShadowPass = true
+      updateMatrices(light)
+    }
 
     this.resizeObserver = new ResizeObserver(() => this.resize())
     this.resizeObserver.observe(container)
@@ -235,6 +251,28 @@ export class MapScene {
     frameProfiler.start()
     this.markers = new MarkerLayer(container, (monument) => this.focus(monument.position, 220))
     this.frameHandle = requestAnimationFrame(this.frame)
+  }
+
+  /** Draws just these objects, in the scene's own light, into whatever target is set. */
+  private renderOnly = (objects: THREE.Object3D[], camera: THREE.Camera) => {
+    const { shadow } = this.environment.sun
+    const { needsUpdate } = shadow
+    const children = this.root.children
+    const only = new THREE.Group()
+    only.children = objects
+    for (const object of objects) {
+      object.parent = only
+    }
+    only.parent = this.root
+    shadow.needsUpdate = false
+    this.root.children = [only]
+    this.environment.sky.visible = false
+    this.renderer.autoClear = false
+    this.renderer.render(this.scene, camera)
+    this.renderer.autoClear = true
+    this.environment.sky.visible = true
+    this.root.children = children
+    shadow.needsUpdate = needsUpdate
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
@@ -599,12 +637,13 @@ export class MapScene {
     this.clearWorld()
     this.field = field
     this.markers.setMonuments(info.monuments, field)
-    this.terrain = new TerrainRenderer(field)
+    this.terrain = new TerrainRenderer(field, (objects) => this.warmup.prepare(objects))
     this.terrain.setSplats(info.config?.splats ?? null)
     this.root.add(this.terrain.mesh)
-    this.water = new WaterRenderer(field)
+    this.water = new WaterRenderer(field, this.renderer, this.environment.clouds)
     this.root.add(this.water.group)
     this.props.biomeAt = (x, z) => field.dominantBiome(x, z)
+    this.props.groundAt = (x, z) => field.heightAt(x, z)
     this.shared.terrainRectShared.value.set(field.position[0], field.position[2], field.size[0], field.size[2])
     this.shared.tTerrainHeightShared.value = field.heightTexture
     this.post.setTerrain(field)
@@ -652,9 +691,9 @@ export class MapScene {
         shared.splatTilingShared.value[layer] = splat.tiling > 0 ? splat.tiling : 5
         for (let b = 0; b < 5; b++) {
           const biome = splat.biomes[b]
-          shared.splatTintShared.value[layer * 5 + b].set(toLinear(biome.color[0]), toLinear(biome.color[1]), toLinear(biome.color[2]))
-          shared.splatOverlayShared.value[layer * 5 + b].set(toLinear(biome.overlay[0]), toLinear(biome.overlay[1]), toLinear(biome.overlay[2]), biome.overlay[3])
-          shared.splatOverlayParamsShared.value[layer * 5 + b].set(biome.smoothness, biome.normalIntensity, biome.blendFactor, biome.blendFalloff)
+          shared.splatTintShared.value.set([toLinear(biome.color[0]), toLinear(biome.color[1]), toLinear(biome.color[2])], (layer * 5 + b) * 3)
+          shared.splatOverlayShared.value.set([toLinear(biome.overlay[0]), toLinear(biome.overlay[1]), toLinear(biome.overlay[2]), biome.overlay[3]], (layer * 5 + b) * 4)
+          shared.splatOverlayParamsShared.value.set([biome.smoothness, biome.normalIntensity, biome.blendFactor, biome.blendFalloff], (layer * 5 + b) * 4)
         }
       }
     }
@@ -721,9 +760,9 @@ export class MapScene {
 
     // Hand-built levels keep their content in a scene of their own; procedural / custom maps place prefabs.
     const level = !info.procedural && !info.custom && info.level ? info.level : null
-    const addSet = (set: PrefabSet | null) => {
+    const addSet = async (set: PrefabSet | null) => {
       if (set && set.count > 0 && this.loader === loader) {
-        loader.addPlacements(set)
+        await loader.addPlacements(set)
       }
     }
     // Roads, rails and grass come from the procedural map scene's generators and the server's paths.
@@ -745,8 +784,8 @@ export class MapScene {
       }
     })
     await Promise.all([
-      level ? loader.loadLevel(level).catch(() => false) : prefabs().then(addSet, () => null),
-      resources().then(addSet, () => null),
+      level ? loader.loadLevel(level).catch(() => false) : prefabs().then(addSet).catch(() => null),
+      resources().then(addSet).catch(() => null),
       extras.catch(() => {
         if (this.loader === loader) {
           onProblem('Some roads, rails or grass could not be read from the game files.')
@@ -903,12 +942,14 @@ export class MapScene {
     this.frustum.setFromProjectionMatrix(this.viewProjection, THREE.WebGLCoordinateSystem, reversed)
     this.terrain?.update(this.cameraUnity, this.viewProjection, reversed)
     profiler.lap('terrain')
-    this.props.update(this.cullView, this.viewProjection)
+    this.props.update(this.camera, this.cameraUnity)
     profiler.lap('props')
     this.loader?.update(this.cameraUnity, this.frustum)
     profiler.lap('loader')
     this.environment.update(this.camera, this.controls.target, time, dt)
     this.water?.update(time, this.environment.waterLighting)
+    this.shared.rustWind.value.z = 1
+    this.shared.rustWind.value.w = time
     profiler.lap('sky')
 
     // All main-thread streaming work shares one budget a frame, in order of what matters most:
@@ -931,8 +972,17 @@ export class MapScene {
     const programs = programList.length
     this.gpuTimer.begin()
     this.renderer.info.reset()
+    const shadowView = this.environment.updateShadow(this.walking ? this.camera.position : this.controls.target, this.camera.position, this.props.version)
+    if (shadowView) {
+      this.props.updateCasters(shadowView)
+    }
+    this.water?.beforeDraw(this.post.sceneTarget)
     this.renderer.setRenderTarget(this.post.sceneTarget)
     this.renderer.render(this.scene, this.camera)
+    if (this.isInShadowPass) {
+      this.isInShadowPass = false
+      this.props.endShadows()
+    }
     const sceneCalls = this.renderer.info.render.calls
     const sceneTriangles = this.renderer.info.render.triangles
     const field = this.field
@@ -981,6 +1031,7 @@ export class MapScene {
     this.gpuTimer.dispose()
     this.warmup.dispose()
     this.post.dispose()
+    this.impostors.dispose()
     this.markers.dispose()
     document.removeEventListener('mousemove', this.onMouseMove)
     if (document.pointerLockElement === this.renderer.domElement) {

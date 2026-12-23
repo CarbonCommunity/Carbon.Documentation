@@ -9,6 +9,8 @@ export interface MaterialEntry {
   kind: MaterialKind
   /** The generated shader reads vertex colours. */
   vertexColors: boolean
+  /** Resolves once its textures are in (or failed). */
+  loaded: Promise<unknown>
 }
 
 /** Loads (and caches) a texture by asset key; `linear` forces non-sRGB sampling. */
@@ -20,6 +22,10 @@ export type TextureLoader = (key: string, linear: boolean) => Promise<THREE.Text
  * terrain's own albedo where they meet it.
  */
 export interface TerrainSharedUniforms {
+  /** 0: lit as usual. 1: plain colour, 2: normal (see map3d/render/impostors.ts). */
+  rustBake: { value: number }
+  /** Where the wind blows (Unity x and z), how strong it is (0 = everything stands still), and seconds. */
+  rustWind: { value: THREE.Vector4 }
   tTerrainMacro: THREE.IUniform<THREE.Texture | null>
   tTerrainBiome: THREE.IUniform<THREE.Texture | null>
   tTerrainHeightShared: THREE.IUniform<THREE.Texture | null>
@@ -29,16 +35,18 @@ export interface TerrainSharedUniforms {
   terrainRectShared: THREE.IUniform<THREE.Vector4>
   /** x: splat maps present, y: terrain albedo arrays present, z: ocean level, w: heightmap resolution. */
   terrainInfoShared: THREE.IUniform<THREE.Vector4>
-  splatTintShared: THREE.IUniform<THREE.Vector3[]>
+  splatTintShared: THREE.IUniform<Float32Array>
   /** Linear overlay colour (rgb) and opacity (a). */
-  splatOverlayShared: THREE.IUniform<THREE.Vector4[]>
+  splatOverlayShared: THREE.IUniform<Float32Array>
   /** Overlay smoothness, normal intensity, blend factor, blend falloff. */
-  splatOverlayParamsShared: THREE.IUniform<THREE.Vector4[]>
+  splatOverlayParamsShared: THREE.IUniform<Float32Array>
   splatTilingShared: THREE.IUniform<number[]>
 }
 
 export function createTerrainSharedUniforms(): TerrainSharedUniforms {
   return {
+    rustBake: { value: 0 },
+    rustWind: { value: new THREE.Vector4(0.83, 0.56, 0, 0) },
     tTerrainMacro: { value: null },
     tTerrainBiome: { value: null },
     tTerrainHeightShared: { value: null },
@@ -47,9 +55,9 @@ export function createTerrainSharedUniforms(): TerrainSharedUniforms {
     tAlbedoArrayShared: { value: null },
     terrainRectShared: { value: new THREE.Vector4(0, 0, 1, 1) },
     terrainInfoShared: { value: new THREE.Vector4(0, 0, 0, 1) },
-    splatTintShared: { value: Array.from({ length: 40 }, () => new THREE.Vector3(1, 1, 1)) },
-    splatOverlayShared: { value: Array.from({ length: 40 }, () => new THREE.Vector4(1, 1, 1, 0)) },
-    splatOverlayParamsShared: { value: Array.from({ length: 40 }, () => new THREE.Vector4(0, 1, 0, 1)) },
+    splatTintShared: { value: new Float32Array(40 * 3).fill(1) },
+    splatOverlayShared: { value: Float32Array.from({ length: 40 * 4 }, (_, i) => (i % 4 === 3 ? 0 : 1)) },
+    splatOverlayParamsShared: { value: Float32Array.from({ length: 40 * 4 }, (_, i) => i % 2) },
     splatTilingShared: { value: new Array(8).fill(5) },
   }
 }
@@ -158,6 +166,11 @@ attribute vec2 uv2;
 #endif
 ${VARYINGS_GLSL}
 ${TERRAIN_HEIGHT_GLSL}
+#ifdef RUST_WIND
+uniform vec4 rustWind;
+uniform vec4 rustWindBend;
+uniform vec4 rustWindShake;
+#endif
 `
 
 const VERTEX_BODY = /* glsl */ `
@@ -182,7 +195,7 @@ const VERTEX_BODY = /* glsl */ `
   vRustExtra = vec2( 0.5, 0.0 );
   #ifdef USE_INSTANCING
     vec3 rustOrigin = ( rustModel * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz;
-    vRustExtra.x = fract( sin( dot( mod( floor( rustOrigin * 2.0 ), 4096.0 ), vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 );
+    if ( dot( rustOrigin, rustOrigin ) > 1e-6 ) vRustExtra.x = fract( sin( dot( mod( floor( rustOrigin * 2.0 ), 4096.0 ), vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 );
   #endif
   #ifdef RUST_TERRAIN_DELTA
     vRustExtra.y = vUnityWorld.y - rustTerrainHeight( vUnityWorld.xz );
@@ -195,6 +208,61 @@ const VERTEX_BODY = /* glsl */ `
 }
 `
 
+/**
+ * Wind, with the settings the material has in Rust. Plants (RUST_WIND 1): the whole plant bends more the
+ * higher up, branches sway by the vertex colour's green and leaf edges flutter by its red. Cloth
+ * (RUST_WIND 2): ripples run through it, held back where its red is dark.
+ */
+const VERTEX_WIND = /* glsl */ `
+#ifdef RUST_WIND
+if ( rustWind.z > 0.0 ) {
+  mat4 windModel = modelMatrix;
+  #ifdef USE_INSTANCING
+    windModel = windModel * instanceMatrix;
+  #endif
+  vec3 windOrigin = windModel[ 3 ].xyz;
+  vec3 windAt = ( windModel * vec4( transformed, 1.0 ) ).xyz;
+  // Merged pieces have no place of their own: they go by where each point is.
+  bool windMerged = dot( windOrigin, windOrigin ) < 1e-6;
+  float windTime = rustWind.w;
+  vec3 windDir = vec3( rustWind.x, 0.0, -rustWind.y );
+  // Gusts roll over the land.
+  float along = dot( windAt.xz, windDir.xz );
+  float across = dot( windAt.xz, vec2( -windDir.z, windDir.x ) );
+  float gust = 0.5 + 0.5 * sin( along * 0.09 - windTime * 1.1 + 1.7 * sin( across * 0.045 + windTime * 0.23 ) );
+  gust = 0.35 + 0.65 * gust * gust;
+  vec3 windMove = vec3( 0.0 );
+  #if RUST_WIND == 1
+    float windScale = windMerged ? 1.0 : length( windModel[ 1 ].xyz );
+    float windHeight = windMerged ? color.g * 1.5 : max( transformed.y, 0.0 ) * windScale;
+    float windPhase = windMerged ? 0.0 : fract( dot( windOrigin.xz, vec2( 0.137, 0.271 ) ) ) * 6.2831853;
+    float windBend = min( rustWindBend.x * pow( windHeight + 1e-4, rustWindBend.y ), windHeight * 3.0 );
+    float windLean = min( windBend * rustWindBend.w * 0.3, windHeight * 0.12 );
+    float windSwing = sin( windTime * rustWindBend.z * 6.2831853 * 0.6 + windPhase + along * 0.05 );
+    windMove += windDir * windLean * gust * ( 1.0 + 0.45 * windSwing );
+    windMove += vec3( -windDir.z, 0.0, windDir.x ) * windLean * 0.3 * sin( windTime * rustWindBend.z * 4.1 + windPhase * 1.7 );
+    float windBranch = clamp( rustWindShake.x, -1.5, 1.5 ) * color.g * 0.22 * clamp( windHeight * 0.4, 0.08, 1.0 ) * gust;
+    windMove += ( windDir * 0.6 + vec3( 0.0, 0.55, 0.0 ) ) * windBranch * sin( windTime * rustWindShake.y * 6.2831853 + windPhase + dot( windAt, vec3( 0.55, 0.35, 0.45 ) ) );
+    float windLeaf = rustWindShake.z * color.r * 0.12 * clamp( windHeight, 0.1, 1.0 ) * ( 0.4 + 0.6 * gust );
+    windMove += vec3( 0.5, 0.8, 0.5 ) * windLeaf * sin( windTime * ( 2.0 + rustWindShake.w * 9.0 ) + dot( windAt, vec3( 5.1, 3.7, 4.3 ) ) );
+  #else
+    float clothMask = color.r * gust * 0.01;
+    float clothTime = windTime * ( 1.0 + rustWindBend.z * 6.0 ) + rustWindBend.w;
+    float clothWave = sin( dot( windAt, vec3( 1.3, 0.9, 1.1 ) ) * rustWindShake.x - clothTime * 1.7 ) * rustWindBend.x
+      + sin( dot( windAt, vec3( -2.9, 3.3, 2.3 ) ) * rustWindShake.x - clothTime * 3.1 ) * rustWindBend.y * 0.4;
+    windMove += normalize( mat3( windModel ) * objectNormal + 1e-5 ) * clothWave * clothMask;
+  #endif
+  // Back into the mesh's own space; an instance's axes are at right angles to each other.
+  windMove *= rustWind.z;
+  mat3 windAxes = mat3( windModel );
+  transformed += vec3(
+    dot( windAxes[ 0 ], windMove ) / max( dot( windAxes[ 0 ], windAxes[ 0 ] ), 1e-8 ),
+    dot( windAxes[ 1 ], windMove ) / max( dot( windAxes[ 1 ], windAxes[ 1 ] ), 1e-8 ),
+    dot( windAxes[ 2 ], windMove ) / max( dot( windAxes[ 2 ], windAxes[ 2 ] ), 1e-8 ) );
+}
+#endif
+`
+
 const FRAGMENT_LIB = /* glsl */ `
 ${VARYINGS_GLSL}
 ${TERRAIN_HEIGHT_GLSL}
@@ -203,6 +271,7 @@ uniform sampler2D tTerrainBiome;
 uniform sampler2D tSplat0Shared;
 uniform sampler2D tSplat1Shared;
 uniform sampler2DArray tAlbedoArrayShared;
+uniform float rustBake;
 uniform vec3 splatTintShared[40];
 uniform vec4 splatOverlayShared[40];
 uniform vec4 splatOverlayParamsShared[40];
@@ -402,6 +471,15 @@ reflectedLight.indirectDiffuse *= rustSurf.occlusion;
 #endif
 `
 
+// A picture of the surface itself instead of how it is lit. Colours are stored as their square root.
+const BAKE = /* glsl */ `
+if ( rustBake > 0.5 ) {
+  gl_FragColor = rustBake < 1.5
+    ? vec4( sqrt( diffuseColor.rgb * mix( 0.5, 1.0, rustSurf.occlusion ) ), 1.0 )
+    : vec4( ( vec4( normal, 0.0 ) * viewMatrix ).xyz * 0.5 + 0.5, 1.0 );
+}
+`
+
 // Sunlight passing through leaves: lit from behind, strongest looking towards the sun.
 const TRANSLUCENCY = /* glsl */ `
 #if NUM_DIR_LIGHTS > 0
@@ -498,23 +576,48 @@ class Builder {
     return name
   }
 
+  /**
+   * Values sit packed in one array: a uniform each costs more than anything else in switching materials.
+   * The order they come in depends only on the material's features, like the code.
+   */
+  readonly values: number[] = []
+  private floatsAt = 0
+
+  private pack(name: string, value: number | THREE.Vector4) {
+    if (this.declared.has(name)) {
+      return name
+    }
+    this.declared.add(name)
+    if (typeof value !== 'number') {
+      this.decls.push(`#define ${name} rustValues[${this.values.length / 4}]`)
+      this.values.push(value.x, value.y, value.z, value.w)
+      return name
+    }
+    if (this.floatsAt % 4 === 0) {
+      this.floatsAt = this.values.length
+      this.values.push(0, 0, 0, 0)
+    }
+    this.decls.push(`#define ${name} rustValues[${Math.floor(this.floatsAt / 4)}].${'xyzw'[this.floatsAt % 4]}`)
+    this.values[this.floatsAt++] = value
+    return name
+  }
+
   float(prop: string, fallback: number) {
-    const value = prop in this.data.floats ? this.data.floats[prop] : fallback
-    return this.declare(`rp_${glslName(prop)}`, `uniform float rp_${glslName(prop)};`, value)
+    return this.pack(`rp_${glslName(prop)}`, prop in this.data.floats ? this.data.floats[prop] : fallback)
   }
 
   /** A colour property, converted from Unity's stored sRGB to linear (alpha untouched). */
   color(prop: string, fallback: [number, number, number, number], linear = false) {
     const c = this.data.colors[prop] ?? fallback
     const value = linear ? new THREE.Vector4(c[0], c[1], c[2], c[3]) : new THREE.Vector4(srgbToLinear(c[0]), srgbToLinear(c[1]), srgbToLinear(c[2]), c[3])
-    return this.declare(`rp_${glslName(prop)}`, `uniform vec4 rp_${glslName(prop)};`, value)
+    return this.pack(`rp_${glslName(prop)}`, value)
   }
 
   /** GLSL sampling a granted map at `uv` with its tiling / offset. */
   tex(prop: string, uv: string, options: TexOptions = {}) {
     const name = glslName(prop)
     const stTexture: MaterialTexture | undefined = (options.st && this.data.textures[options.st]) || this.data.textures[prop]
-    const st = this.declare(`rt_${name}_ST`, `uniform vec4 rt_${name}_ST;`, new THREE.Vector4(stTexture?.scale[0] ?? 1, stTexture?.scale[1] ?? 1, stTexture?.offset[0] ?? 0, stTexture?.offset[1] ?? 0))
+    const st = this.pack(`rt_${name}_ST`, new THREE.Vector4(stTexture?.scale[0] ?? 1, stTexture?.scale[1] ?? 1, stTexture?.offset[0] ?? 0, stTexture?.offset[1] ?? 0))
     let sampler = 'map'
     if (prop !== this.albedoProp) {
       sampler = `rt_${name}`
@@ -905,11 +1008,26 @@ function foliageFamily(b: Builder) {
   // Core/Foliage's colours are HDR properties, used as stored (linear): decoding them as sRGB turns the swamp
   // trees' 0.33 grey into 0.09, near black, and the icicles' 5.5 into 40.
   const linear = d.shader === 'Core/Foliage'
-  const color = ignoreBase ? 'vec4(1.0)' : b.color(firstColor(d, '_BaseColor', '_Color'), [1, 1, 1, 1], linear)
-  b.line(`s.albedo = base.rgb * ${color}.rgb;`, 's.alpha = base.a;')
+  const color = b.color(firstColor(d, '_BaseColor', '_Color'), [1, 1, 1, 1], linear)
+  if (ignoreBase) {
+    // Its hue still counts: olive in the temperate biome, straw in the desert. Blades are dark down at the
+    // roots, where the others keep the light out (the vertex colour's red is the height along the blade).
+    b.line(
+      `vec3 grassHue = ${color}.rgb / max(rustMax3(${color}.rgb), 1e-3);`,
+      // Frosted plants are cold, not purple.
+      'grassHue = min(grassHue, vec3(1.0, 1.0, grassHue.g * 1.06));',
+      'grassHue.r = max(grassHue.r, grassHue.b * 0.8);',
+      'float grassOpen = smoothstep(0.0, 0.75, vRustColor.r);',
+      's.albedo = base.rgb * mix(vec3(1.0), grassHue, 0.7) * mix(0.22, 0.52, grassOpen);',
+      's.alpha = base.a;'
+    )
+  } else {
+    // Snow on trees has colours past white.
+    b.line(`s.albedo = min(base.rgb * ${color}.rgb, vec3(0.62));`, 's.alpha = base.a;')
+  }
   // Translucency map: RGB the colour light picks up passing through, A the leaf's thickness.
   b.line(b.has('_TranslucencyMap', 2) ? `vec4 trans = ${b.tex('_TranslucencyMap', 'vRustUv.xy', { st })};` : 'vec4 trans = vec4(0.5, 0.5, 0.5, 0.5);')
-  b.line(`s.translucency = trans.rgb * ${b.color('_Translucency', [0.5, 0.5, 0.5, 1], linear)}.rgb;`)
+  b.line(`s.translucency = trans.rgb * ${b.color('_Translucency', [0.5, 0.5, 0.5, 1], linear)}.rgb${ignoreBase ? ' * mix(vec3(1.0), grassHue, 0.7) * grassOpen * 0.55' : ''};`)
   const normal = firstTexture(d, '_NormalMap', '_BumpMap')
   if (b.has(normal, 1)) {
     const scale = b.float(firstFloat(d, '_NormalScale', '_BumpScale'), 1)
@@ -1173,6 +1291,7 @@ function sharedUnits(b: Builder) {
 
 function surfaceFunction(b: Builder) {
   return [
+    ...(b.values.length > 0 ? [`uniform vec4 rustValues[${b.values.length / 4}];`] : []),
     ...b.decls,
     'RustSurface rustSurface(mat3 tbn, vec3 geoNormal) {',
     '  RustSurface s;',
@@ -1204,6 +1323,22 @@ interface MaterialHolds {
   textures: [key: string, linear: boolean][]
   map: THREE.Texture | null
   released: boolean
+}
+
+/** How the wind moves a material, from its settings in Rust. Null for what stands still. */
+function windOf(data: MaterialData) {
+  const f = data.floats
+  if (data.shader === 'Core/Foliage' && data.keywords.includes('_WINDENABLED_ON')) {
+    const bend = new THREE.Vector4(f._WindHeightBendAmplitude ?? 0, f._WindHeightBendExponent ?? 1, f._WindHeightBendFrequency ?? 0, f._WindHeightBendDirAdherence ?? 0)
+    const shake = new THREE.Vector4(f._WindBranchAmplitude ?? 0, f._WindBranchFrequency ?? 0, f._WindFlutterAmplitude ?? 0, f._WindFlutterFrequency ?? 0)
+    return { kind: 1, bend, shake }
+  }
+  if (data.shader.includes('+ Wind') && (f._Wind ?? 0) > 0.5) {
+    // Amplitudes are centimetres.
+    const bend = new THREE.Vector4(f._WindAmplitude1 ?? 2, f._WindAmplitude2 ?? 5, f._WindFrequency ?? 0.33, f._WindPhase ?? 1)
+    return { kind: 2, bend, shake: new THREE.Vector4(f._WindNoiseScale ?? 1, 0, 0, 0) }
+  }
+  return null
 }
 
 export class MaterialFactory {
@@ -1257,9 +1392,12 @@ export class MaterialFactory {
     }
     const holds: MaterialHolds = { textures: [], map: null, released: false }
     this.holds.set(key, holds)
+    const loads: Promise<unknown>[] = []
     const load = (textureKey: string, linear: boolean) => {
       holds.textures.push([textureKey, linear])
-      return this.loadTexture(textureKey, linear)
+      const loading = this.loadTexture(textureKey, linear)
+      loads.push(loading)
+      return loading
     }
     const family = familyOf(data, kind)
 
@@ -1348,6 +1486,7 @@ export class MaterialFactory {
     }
 
     const surface = surfaceFunction(b)
+    b.uniforms.rustValues = { value: new Float32Array(b.values) }
     const defines: Record<string, string> = {}
     if (b.terrainDelta) {
       defines.RUST_TERRAIN_DELTA = ''
@@ -1358,17 +1497,25 @@ export class MaterialFactory {
     if (kind === 'decal') {
       defines.RUST_DECAL = ''
     }
+    const wind = windOf(data)
+    if (wind) {
+      defines.RUST_WIND = String(wind.kind)
+      b.uniforms.rustWindBend = { value: wind.bend }
+      b.uniforms.rustWindShake = { value: wind.shake }
+    }
     material.defines = defines
-    const signature = [surface, b.terrainNormal, b.backFace, b.specular, b.translucency, b.terrainDelta, kind === 'decal'].join('|')
+    const signature = [surface, b.terrainNormal, b.backFace, b.specular, b.translucency, b.terrainDelta, kind === 'decal', wind?.kind ?? 0].join('|')
     let programId = this.programIds.get(signature)
     if (programId === undefined) {
       programId = this.programIds.size
       this.programIds.set(signature, programId)
     }
     material.customProgramCacheKey = () => `rust:${programId}`
+    // Drawing by program saves switching back and forth (see map-scene.ts).
+    material.userData.program = programId + 1
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.shared, b.uniforms)
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${VERTEX_DECLS}`).replace('#include <fog_vertex>', `#include <fog_vertex>\n${VERTEX_BODY}`)
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${VERTEX_DECLS}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERTEX_WIND}`).replace('#include <fog_vertex>', `#include <fog_vertex>\n${VERTEX_BODY}`)
       shader.fragmentShader = shader.fragmentShader
         // After every *_pars_fragment chunk, so three.js's own uniforms (map, lights) are declared.
         .replace('void main() {', `${FRAGMENT_LIB}\n${surface}\nvoid main() {`)
@@ -1380,8 +1527,11 @@ export class MaterialFactory {
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${b.specular ? SPECULAR_SETUP : ''}`)
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${b.translucency ? TRANSLUCENCY : ''}`)
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${OCCLUSION}`)
+        .replace('#include <dithering_fragment>', `#include <dithering_fragment>\n${BAKE}`)
     }
-    return { material, kind, vertexColors: surface.includes('vRustColor') }
+    // Settles after the ones above put the textures in place.
+    const loaded = Promise.allSettled(loads).then(() => undefined)
+    return { material, kind, vertexColors: wind !== null || surface.includes('vRustColor'), loaded }
   }
 
   dispose() {

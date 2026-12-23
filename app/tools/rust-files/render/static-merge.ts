@@ -8,6 +8,8 @@ import type { MeshData } from '../unity/mesh'
 
 /** Static (merged) batches are split into cells this big, so LOD and culling stay local. */
 export const STATIC_CELL = 48
+/** The coarsest detail level (lodMax Infinity) in bigger ones: it has few triangles, and every group is a draw. */
+export const COARSE_CELL = 96
 
 export interface MergeItem {
   /** Index into MergeInput.meshes. */
@@ -60,9 +62,18 @@ export interface MergedGroup {
   radius: number
   /** Bounding sphere of the merged vertices (x, y, z, r), so the render thread never scans them. */
   sphere: [number, number, number, number]
+  /** The STATIC_CELL it is in (staticCellKey), or COARSE_CELL. */
+  cell: number
+  /** Its highest point. */
+  top: number
 }
 
-function boundingSphere(positions: Float32Array): [number, number, number, number] {
+/** One number per cell, from a world position. */
+export function staticCellKey(x: number, z: number, size = STATIC_CELL) {
+  return (Math.floor(x / size) + 1024) * 2048 + Math.floor(z / size) + 1024
+}
+
+function bounds(positions: Float32Array): { sphere: [number, number, number, number]; top: number } {
   let minX = Infinity, minY = Infinity, minZ = Infinity
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity
   for (let i = 0; i < positions.length; i += 3) {
@@ -80,7 +91,7 @@ function boundingSphere(positions: Float32Array): [number, number, number, numbe
     const dx = positions[i] - cx, dy = positions[i + 1] - cy, dz = positions[i + 2] - cz
     r2 = Math.max(r2, dx * dx + dy * dy + dz * dz)
   }
-  return [cx, cy, cz, Math.sqrt(r2)]
+  return { sphere: [cx, cy, cz, Math.sqrt(r2)], top: maxY }
 }
 
 class Grow<T extends Float32Array | Uint8Array | Uint32Array> {
@@ -124,7 +135,8 @@ class Builder {
   constructor(
     readonly material: string,
     readonly item: number,
-    readonly placement: number
+    readonly placement: number,
+    readonly cell: number
   ) {}
 }
 
@@ -192,9 +204,9 @@ export function mergeStatic(input: MergeInput): MergedGroup[] {
       const cy = placement[1] * lc[0] + placement[5] * lc[1] + placement[9] * lc[2] + placement[13]
       const cz = placement[2] * lc[0] + placement[6] * lc[1] + placement[10] * lc[2] + placement[14]
       const radius = Math.hypot(...mesh.boundsExtent) * maxScale(world)
-      const sizeClass = Math.max(-2, Math.min(9, Math.floor(Math.log2(Math.max(radius, 0.01)))))
-      const cellX = Math.floor(cx / STATIC_CELL)
-      const cellZ = Math.floor(cz / STATIC_CELL)
+      // Draw distances go by size, so what is merged is within a factor of four.
+      const sizeClass = Math.max(-1, Math.min(3, Math.floor(Math.log2(Math.max(radius, 0.01)) / 2)))
+      const cell = staticCellKey(cx, cz, item.lodMax === Infinity ? COARSE_CELL : STATIC_CELL)
       const hlod = item.hlodMax !== undefined && item.hlodCenter ? `${item.hlodMax}|${item.hlodCenter.join(',')}|${p}` : '-'
       const pos = mesh.positions
       const nrm = mesh.normals
@@ -212,10 +224,10 @@ export function mergeStatic(input: MergeInput): MergedGroup[] {
         if (!materialKey || !valid.has(materialKey)) {
           continue
         }
-        const key = `${materialKey}|${item.lodMin}|${item.lodMax}|${sizeClass}|${cellX}|${cellZ}|${item.castShadows}|${hlod}`
+        const key = `${materialKey}|${item.lodMin}|${item.lodMax}|${sizeClass}|${cell}|${item.castShadows}|${hlod}`
         let b = builders.get(key)
         if (!b) {
-          b = new Builder(materialKey, it, p)
+          b = new Builder(materialKey, it, p, cell)
           builders.set(key, b)
         }
         b.cx += cx
@@ -308,7 +320,8 @@ export function mergeStatic(input: MergeInput): MergedGroup[] {
       indices: b.vertices > 65535 ? indices32 : Uint16Array.from(indices32),
       center: [b.cx / b.items, b.cy / b.items, b.cz / b.items],
       radius: b.radius,
-      sphere: boundingSphere(positions),
+      ...bounds(positions),
+      cell: b.cell,
     })
   }
   return out

@@ -7,12 +7,12 @@ const SHADOW_SIDE: Record<THREE.Side, THREE.Side> = { [THREE.FrontSide]: THREE.B
 /**
  * Compiles the shader programs new objects need before they are first drawn. three.js otherwise
  * compiles (and links) on the first frame an object shows up, which stalls that frame; with
- * KHR_parallel_shader_compile, compileAsync lets the driver build programs in the background.
+ * KHR_parallel_shader_compile, the driver builds programs in the background.
  *
  * Programs are keyed by material and by what changes the program variant (instancing, vertex
  * attributes), so each variant is warmed once; an object whose variant is already warm resolves at once.
  *
- * Shadow casters also need the shadow pass's depth program, which compileAsync never builds: three.js
+ * Shadow casters also need the shadow pass's depth program, which compiling the scene never builds: three.js
  * links it synchronously the first time the variant casts a shadow, a stall of ~100 ms per program
  * on Windows/ANGLE. So each caster also warms a stand-in depth material set up the way
  * WebGLShadowMap.getDepthMaterial sets its own; equal parameters make an equal program key, so the
@@ -103,6 +103,36 @@ export class ShaderWarmup {
     return id
   }
 
+  /**
+   * Builds the object's program and resolves once it is ready. three.js's own compileAsync only watches the
+   * program a material was given last, so with a plain and an instanced one under way it can resolve too early.
+   */
+  private async compile(object: THREE.Object3D, isDepth: boolean) {
+    // The scene renders into PostProcessing's HDR target (no tone mapping, linear output), so compile with
+    // a target bound too: any target gives the same program key. The shadow pass draws with an empty scene
+    // (no fog) but the scene's lights: lights stay, fog goes for the moment of the compile.
+    const { renderer, scene } = this
+    const previous = renderer.getRenderTarget()
+    const fog = scene.fog
+    renderer.setRenderTarget(this.depthTarget)
+    if (isDepth) {
+      scene.fog = null
+    }
+    const programs: { isReady(): boolean }[] = []
+    try {
+      for (const material of renderer.compile(object, this.camera, scene)) {
+        const built = (renderer.properties.get(material) as { programs?: Map<string, { isReady(): boolean }> }).programs
+        programs.push(...(built?.values() ?? []))
+      }
+    } finally {
+      scene.fog = fog
+      renderer.setRenderTarget(previous)
+    }
+    while (!programs.every((program) => program.isReady())) {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+  }
+
   private warm(key: string, compile: () => Promise<unknown>) {
     let pending = this.done.get(key)
     if (!pending) {
@@ -127,17 +157,7 @@ export class ShaderWarmup {
         continue
       }
       waits.push(
-        this.warm(this.key(mesh, mesh.material), () => {
-          // The scene renders into PostProcessing's HDR target (no tone mapping, linear output), so
-          // compile with a target bound too: any target gives the same program key.
-          const previous = this.renderer.getRenderTarget()
-          this.renderer.setRenderTarget(this.depthTarget)
-          try {
-            return this.renderer.compileAsync(mesh, this.camera, this.scene)
-          } finally {
-            this.renderer.setRenderTarget(previous)
-          }
-        })
+        this.warm(this.key(mesh, mesh.material), () => this.compile(mesh, false))
       )
       const shadow = this.depthStandIn(mesh, mesh.material)
       if (shadow) {
@@ -147,21 +167,7 @@ export class ShaderWarmup {
           if (existing) waits.push(existing)
         } else {
           waits.push(
-            this.warm(shadow.key, () => {
-              // compileAsync builds the program synchronously, then polls: bind the target just for that.
-              // The shadow pass also draws with an empty scene (no fog) but the scene's lights:
-              // lights stay, fog goes for the moment of the compile.
-              const previous = this.renderer.getRenderTarget()
-              const fog = this.scene.fog
-              this.renderer.setRenderTarget(this.depthTarget)
-              this.scene.fog = null
-              try {
-                return this.renderer.compileAsync(proxy, this.camera, this.scene)
-              } finally {
-                this.scene.fog = fog
-                this.renderer.setRenderTarget(previous)
-              }
-            })
+            this.warm(shadow.key, () => this.compile(proxy, true))
           )
         }
       }
