@@ -10,6 +10,10 @@ import VectorField from './VectorField.vue'
 const editor = inject(editorKey)!
 const { selected, prefabs } = editor
 
+/** The game's scripts for things with an inventory anyone can look into. */
+const CONTAINERS = /^(LootContainer|LootContainerAchievement|FreeableLootContainer|HackableLockedCrate|LockedByEntCrate|SupplyDrop|WhitelistLootContainer|StorageContainer|BoxStorage|DisplayingBoxStorage|VisualStorageContainer|StashContainer|Locker)$/
+const SHOPS = /^(NPCVendingMachine|InvisibleVendingMachine)$/
+
 const same = (key: 'position' | 'rotation' | 'scale') =>
   [0, 1, 2].map((i) => {
     const first = selected.value[0]?.[key][i]
@@ -39,6 +43,17 @@ const options = computed(() => {
 })
 const isOn = computed(() => (options.value?.isOn === undefined ? '' : options.value.isOn ? 'on' : 'off'))
 const isSpawned = computed(() => !!facts.value?.entity)
+const profiles = (kind: 'loot' | 'shop') => {
+  void editor.document.value?.revision.value
+  return [...(editor.document.value?.logic.values() ?? [])].flatMap((x) => (x.kind === kind ? [x.name] : []))
+}
+const isShop = computed(() => !!facts.value?.scripts.some((x) => SHOPS.test(x)))
+const holds = computed(() => !isShop.value && !!facts.value?.scripts.some((x) => CONTAINERS.test(x)))
+
+function open(tab: 'loot' | 'shops') {
+  editor.logic.tab = tab
+  editor.tool.value = 'logic'
+}
 
 function option(change: Parameters<typeof editor.setOptions>[1]) {
   if (one.value) editor.setOptions([one.value.key], change, `options-${one.value.key}`)
@@ -77,7 +92,25 @@ function saveAs() {
 
       <section v-if="isSpawned && one">
         <h3>On a Carbon server</h3>
-        <label class="check"><input type="checkbox" :checked="options?.isInvincible" @change="option({ isInvincible: ($event.target as HTMLInputElement).checked || undefined })" /> Can’t be damaged</label>
+        <label v-if="holds || isShop" class="named">{{ holds ? 'What is in it' : 'What it sells' }}
+          <span class="pick">
+            <select class="field" :value="(holds ? options?.loot : options?.shop) ?? ''" @change="option({ [holds ? 'loot' : 'shop']: ($event.target as HTMLSelectElement).value || undefined })">
+              <option value="">As the game has it</option>
+              <option v-for="x in profiles(holds ? 'loot' : 'shop')" :key="x" :value="x">{{ x }}</option>
+            </select>
+            <button type="button" class="button small" @click="open(holds ? 'loot' : 'shops')">{{ holds ? 'Loot' : 'Shops' }}</button>
+          </span>
+        </label>
+        <label class="named">Comes back after, in minutes
+          <input class="field" type="number" min="0" max="10000" :value="options?.respawnMinutes ?? ''" placeholder="As the map’s rules say" @change="option({ respawnMinutes: ($event.target as HTMLInputElement).value === '' ? undefined : Math.max(0, Number(($event.target as HTMLInputElement).value)) })" />
+        </label>
+        <label class="named">Damage
+          <select class="field" :value="options?.isInvincible === undefined ? '' : options.isInvincible ? 'no' : 'yes'" @change="option({ isInvincible: ($event.target as HTMLSelectElement).value === '' ? undefined : ($event.target as HTMLSelectElement).value === 'no' })">
+            <option value="">As the map’s rules say</option>
+            <option value="no">Can’t be damaged</option>
+            <option value="yes">Can be damaged</option>
+          </select>
+        </label>
         <label class="check"><input type="checkbox" :checked="options?.isLocked" @change="option({ isLocked: ($event.target as HTMLInputElement).checked || undefined })" /> Players can’t pick it up or rewire it</label>
         <label v-if="facts?.inputs" class="check"><input type="checkbox" :checked="options?.isPowered" @change="option({ isPowered: ($event.target as HTMLInputElement).checked || undefined })" /> Runs without power</label>
         <label class="named">Starts
@@ -113,6 +146,16 @@ function saveAs() {
 </template>
 
 <style scoped>
+.pick {
+  display: flex;
+  gap: 4px;
+}
+
+.pick .field {
+  flex: 1;
+  min-width: 0;
+}
+
 .path {
   margin-bottom: 4px;
   color: var(--faint);

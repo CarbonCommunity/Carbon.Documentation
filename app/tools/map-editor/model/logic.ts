@@ -55,9 +55,69 @@ export interface ObjectOptions {
   isPowered?: boolean
   code?: string
   skin?: string
+  /** Minutes until it's back after it's gone, 0 is never. Left out, the rules of the map say it. */
+  respawnMinutes?: number
+  /** The name of a loot profile. */
+  loot?: string
+  /** The name of a shop. */
+  shop?: string
 }
 
-export type LogicItem = CargoPath | BradleyPath | Connection | ObjectOptions
+/** What holds for everything placed on the map. The minutes are how long it takes to come back, 0 is never. */
+export interface MapRules {
+  lootMinutes: number
+  resourceMinutes: number
+  junkPileMinutes: number
+  npcMinutes: number
+  vehicleMinutes: number
+  /** Nothing damages the rest: doors, furniture, lights. */
+  protect: boolean
+}
+
+export const RULES: Readonly<MapRules> = { lootMinutes: 10, resourceMinutes: 15, junkPileMinutes: 30, npcMinutes: 10, vehicleMinutes: 30, protect: true }
+
+export interface LootEntry {
+  item: number
+  min: number
+  max: number
+  /** How likely it is, compared to the others. */
+  weight: number
+  blueprint: boolean
+}
+
+export interface LootProfile {
+  key: number
+  kind: 'loot'
+  name: string
+  /** How many different items there are, at least and at most. */
+  min: number
+  max: number
+  refreshMinutes: number
+  /** It's still there after someone took everything. */
+  stays: boolean
+  items: LootEntry[]
+}
+
+export interface ShopOrder {
+  item: number
+  amount: number
+  blueprint: boolean
+  currency: number
+  price: number
+  stock: number
+  refillMinutes: number
+}
+
+export interface Shop {
+  key: number
+  kind: 'shop'
+  name: string
+  /** Prices stay the same, no matter how much is sold. */
+  fixedPrices: boolean
+  orders: ShopOrder[]
+}
+
+export type LogicItem = CargoPath | BradleyPath | Connection | ObjectOptions | LootProfile | Shop | ({ key: number; kind: 'rules' } & MapRules)
 
 interface ObjectRef {
   /** Its place in the file's list. */
@@ -72,7 +132,10 @@ export interface LogicFile {
   cargo?: Vec3[]
   bradley?: { name: string; loop: boolean; respawnMinutes: number; nodes: Vec3[] }[]
   connections?: { from: ObjectRef; output: number; to: ObjectRef; input: number; color: string; points: Vec3[] }[]
-  entities?: { entity: ObjectRef; invincible?: boolean; locked?: boolean; on?: boolean; powered?: boolean; code?: string; skin?: string }[]
+  entities?: { entity: ObjectRef; invincible?: boolean; locked?: boolean; on?: boolean; powered?: boolean; code?: string; skin?: string; respawnMinutes?: number; loot?: string; shop?: string }[]
+  rules?: MapRules
+  loot?: Omit<LootProfile, 'key' | 'kind'>[]
+  shops?: Omit<Shop, 'key' | 'kind'>[]
   /** Only for the editor: which objects belong together. */
   groups?: number[][]
 }
@@ -93,7 +156,7 @@ export function logicFile(items: Iterable<LogicItem>, objects: Placed[]): LogicF
     const at = index.get(key)
     return at === undefined ? null : { index: at, prefab: objects[at].prefab, position: objects[at].position }
   }
-  const file: LogicFile = { version: LOGIC_VERSION }
+  const file: LogicFile = { version: LOGIC_VERSION, rules: { ...RULES } }
   for (const item of items) {
     if (item.kind === 'cargo') {
       if (item.nodes.length > 2) file.cargo = roundAll(item.nodes)
@@ -103,10 +166,20 @@ export function logicFile(items: Iterable<LogicItem>, objects: Placed[]): LogicF
       const from = ref(item.from)
       const to = ref(item.to)
       if (from && to) (file.connections ??= []).push({ from, output: item.output, to, input: item.input, color: item.color, points: roundAll(item.points) })
+    } else if (item.kind === 'rules') {
+      const { key: _, kind: __, ...rules } = item
+      file.rules = rules
+    } else if (item.kind === 'loot') {
+      const { key: _, kind: __, ...loot } = item
+      ;(file.loot ??= []).push({ ...loot, items: loot.items.filter((x) => x.item) })
+    } else if (item.kind === 'shop') {
+      const { key: _, kind: __, ...shop } = item
+      ;(file.shops ??= []).push({ ...shop, orders: shop.orders.filter((x) => x.item && x.currency) })
     } else {
       const entity = ref(item.object)
-      const { isInvincible, isLocked, isOn, isPowered, code, skin } = item
-      if (entity && (isInvincible || isLocked || isOn !== undefined || isPowered || code || skin)) (file.entities ??= []).push({ entity, invincible: isInvincible, locked: isLocked, on: isOn, powered: isPowered, code: code || undefined, skin: skin || undefined })
+      const { isInvincible, isLocked, isOn, isPowered, code, skin, respawnMinutes, loot, shop } = item
+      const options = { invincible: isInvincible, locked: isLocked, on: isOn, powered: isPowered, code: code || undefined, skin: skin || undefined, respawnMinutes, loot, shop }
+      if (entity && Object.values(options).some((x) => x !== undefined)) (file.entities ??= []).push({ entity, ...options })
     }
   }
   const groups = new Map<number, number[]>()
@@ -117,8 +190,6 @@ export function logicFile(items: Iterable<LogicItem>, objects: Placed[]): LogicF
   if (together.length) file.groups = together
   return file
 }
-
-export const isEmptyLogic = (file: LogicFile) => Object.keys(file).length === 1
 
 /** Reads it back. Whatever points at objects that aren't there is left out. */
 export function logicItems(file: LogicFile, keys: number[], nextKey: () => number): LogicItem[] {
@@ -133,7 +204,10 @@ export function logicItems(file: LogicFile, keys: number[], nextKey: () => numbe
   }
   for (const x of file.entities ?? []) {
     const object = keys[x.entity.index]
-    if (object !== undefined) items.push({ key: nextKey(), kind: 'options', object, isInvincible: x.invincible, isLocked: x.locked, isOn: x.on, isPowered: x.powered, code: x.code, skin: x.skin })
+    if (object !== undefined) items.push({ key: nextKey(), kind: 'options', object, isInvincible: x.invincible, isLocked: x.locked, isOn: x.on, isPowered: x.powered, code: x.code, skin: x.skin, respawnMinutes: x.respawnMinutes, loot: x.loot, shop: x.shop })
   }
+  if (file.rules) items.push({ ...RULES, ...file.rules, key: nextKey(), kind: 'rules' })
+  for (const x of file.loot ?? []) items.push({ ...x, key: nextKey(), kind: 'loot' })
+  for (const x of file.shops ?? []) items.push({ ...x, key: nextKey(), kind: 'shop' })
   return items
 }

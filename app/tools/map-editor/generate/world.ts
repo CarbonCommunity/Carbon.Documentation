@@ -8,7 +8,7 @@ import { evenly, flatDistance, lengthOf, NODE_GAP, ROUTES, settle, smoothLine } 
 import { distances } from '../terrain/landscape'
 import { Noise, randomFrom } from '../terrain/noise'
 import { applyRoadbed } from '../terrain/roadbed'
-import { Ground } from './ground'
+import { digsAsFarAs, Ground } from './ground'
 import { ANCHORS, anglesOf, carry, fit, looking, settleIn, type Spot, type Stance, standing } from './spot'
 import { Travel } from './travel'
 
@@ -163,14 +163,15 @@ export async function buildWorld(grids: Grids, size: number, seed: number, parts
     let count = 0
     for (const prefab of list) {
       if (count >= most) break
-      const spot = findSpot(prefab, rule, chance)
+      const stamp = await stampOf(prefab.path)
+      const spot = findSpot(prefab, rule, chance, stamp ? digsAsFarAs(stamp) : 0)
       if (!spot) continue
       count++
-      await build(prefab, rule, spot, isNature ? 'Decor' : 'Monument')
+      await build(prefab, rule, spot, isNature ? 'Decor' : 'Monument', stamp)
     }
   }
 
-  function findSpot(prefab: PlacedPrefab, rule: WorldRule, chance: () => number): Spot | null {
+  function findSpot(prefab: PlacedPrefab, rule: WorldRule, chance: () => number, digs: number): Spot | null {
     const { data } = rule
     const filter = spotFilter(data.Filter)
     filter.not |= data.BlendTopologyNot ?? 0
@@ -208,7 +209,7 @@ export async function buildWorld(grids: Grids, size: number, seed: number, parts
         const far = roomAt(x, z, reach, rule, prefab, spacing)
         if (far < 0) continue
         const spot = turned(prefab, x, z, rule, turns, chance)
-        if (!spot || (reach > 0 && ground.topologiesNear(x, z, reach * 0.92) & keepsOff)) continue
+        if (!spot || (reach > 0 && ground.topologiesNear(x, z, Math.max(reach * 0.92, digs)) & keepsOff)) continue
         found++
         if (far > bestFar) [best, bestFar] = [spot, far]
       }
@@ -252,9 +253,9 @@ export async function buildWorld(grids: Grids, size: number, seed: number, parts
     return null
   }
 
-  async function build(prefab: PlacedPrefab, rule: WorldRule, spot: Spot, category: string) {
+  async function build(prefab: PlacedPrefab, rule: WorldRule, spot: Spot, category: string, stamp?: PrefabStamp | null) {
     const { position: [x, y, z], stance } = spot
-    const stamp = await stampOf(prefab.path)
+    stamp ??= await stampOf(prefab.path)
     if (stamp) ground.stamp(stamp, x, y, z, turnOf(stance))
     settleIn(ground, prefab, spot)
     const reach = reachOf(prefab)
@@ -405,7 +406,7 @@ export async function buildWorld(grids: Grids, size: number, seed: number, parts
     const loop = makeRing('rail', 0.5)
     if (!loop) return
     const points = travel.line(loop, undefined, undefined, 40)
-    const flat = smoothLine(points, true)
+    const flat = smoothLine(withoutSpikes(points), true)
     flat[flat.length - 1] = [...flat[0]]
     const ring: FilePath = { ...ROUTES.rail.settings, name: 'Rail 0', nodes: settle(flat, (x, z) => ground.heightAt(x, z), 'rail') }
     // Trains don't climb.
@@ -458,7 +459,7 @@ export async function buildWorld(grids: Grids, size: number, seed: number, parts
     if (hasRing) {
       const loop = makeRing('road', 0.68)
       if (loop) {
-        const nodes = smoothLine(travel.line(loop, undefined, undefined, 14), true)
+        const nodes = smoothLine(withoutSpikes(travel.line(loop, undefined, undefined, 14)), true)
         nodes[nodes.length - 1] = [...nodes[0]]
         join('ring', nodes)
       }
@@ -851,4 +852,17 @@ class ObjectList {
   finish(): FileObjects {
     return { count: this.ids.length, ids: Uint32Array.from(this.ids), places: Float32Array.from(this.places), category: Uint16Array.from(this.category), categories: this.categories }
   }
+}
+
+/** A ring that nowhere goes somewhere only to come straight back. */
+function withoutSpikes(ring: Vec3[]) {
+  const out = ring.slice()
+  for (let i = 0; i < out.length && out.length > 8; i++) {
+    const [a, b, c] = [out[(i + out.length - 1) % out.length], out[i], out[(i + 1) % out.length]]
+    const [ax, az, bx, bz] = [b[0] - a[0], b[2] - a[2], c[0] - b[0], c[2] - b[2]]
+    if (ax * bx + az * bz >= -0.1 * Math.hypot(ax, az) * Math.hypot(bx, bz) && Math.hypot(ax, az) > 0.5) continue
+    out.splice(i, 1)
+    i = Math.max(-1, i - 3)
+  }
+  return out
 }

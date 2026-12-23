@@ -10,6 +10,21 @@ const UNCUT = T.Mountain | T.Monument
 const between = (from: number, to: number, value: number) => (from === to ? (value >= from ? 1 : 0) : Math.min(1, Math.max(0, (value - from) / (to - from))))
 
 /** The land while a world is being put on it: read and changed in metres, the way the game's own placing rules do. */
+/** How far from its middle a prefab really changes the height of the land. */
+export function digsAsFarAs({ height, blend, extents, offset, size, radius, fade }: PrefabStamp) {
+  const away = Math.hypot(offset[0], offset[2])
+  if (!height) return 0
+  if (!blend) return away + (radius || extents[0]) - fade * 0.4
+  const strength = new VectorReader(blend)
+  let most = 0
+  for (let v = 0.01; v < 1; v += 0.02) {
+    for (let u = 0.01; u < 1; u += 0.02) {
+      if (strength.at(u, v, 3) > 0.15) most = Math.max(most, Math.hypot(u * size[0] - extents[0], v * size[2] - extents[2]))
+    }
+  }
+  return away + most
+}
+
 export class Ground {
   /** Where nothing else fits any more. */
   readonly blocked: Uint8Array

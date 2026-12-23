@@ -2,7 +2,7 @@ import { computed, ref, shallowRef } from 'vue'
 import type { FileMap, FilePath, Vec3, WorldFile } from '../format/world-file'
 import { FILE_VERSION } from '../format/world-file'
 import { FLOOR, type GridName, type Grids, gridsOf, HEIGHT, mapsOf, type Rect } from './grids'
-import { isEmptyLogic, LOGIC_MAP, type LogicFile, logicFile, type LogicItem, logicItems } from './logic'
+import { LOGIC_MAP, type LogicFile, logicFile, type LogicItem, logicItems } from './logic'
 import { fileObjectsOf, type MapObject, objectsOf } from './objects'
 import { applyTiles, type TileChange, TileRecorder } from './tiles'
 
@@ -113,7 +113,7 @@ export class MapDocument {
   toFile(): WorldFile {
     const objects = [...this.objects.values()]
     const logic = logicFile(this.logic.values(), objects)
-    const extra: FileMap[] = isEmptyLogic(logic) ? [] : [{ name: LOGIC_MAP, data: new TextEncoder().encode(JSON.stringify(logic)) }]
+    const extra: FileMap[] = [{ name: LOGIC_MAP, data: new TextEncoder().encode(JSON.stringify(logic)) }]
     return {
       version: FILE_VERSION,
       time: Date.now(),

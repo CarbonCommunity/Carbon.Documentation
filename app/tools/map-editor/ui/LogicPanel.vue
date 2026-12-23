@@ -1,20 +1,26 @@
 <script setup lang="ts">
-import { Cable, Check, Crosshair, Pencil, Ship, Swords, Trash2, X } from '@lucide/vue'
+import { Check, Crosshair, Pencil, Trash2, X } from '@lucide/vue'
 import { computed, inject, ref, watch } from 'vue'
 import type { PrefabFacts } from '../../rust-files/catalog'
 import { editorKey, type LogicTab } from '../editor'
 import { type BradleyPath, type Connection, WIRE_COLORS } from '../model/logic'
 import { readableName } from '../model/prefabs'
 import { lengthOf } from '../model/routes'
+import LootFields from './LootFields.vue'
 import RangeField from './RangeField.vue'
+import RulesFields from './RulesFields.vue'
+import ShopFields from './ShopFields.vue'
 
 const editor = inject(editorKey)!
 const { logic, prefabs } = editor
 
-const TABS: { id: LogicTab; name: string; icon: typeof Ship; about: string }[] = [
-  { id: 'cargo', name: 'Cargo ship', icon: Ship, about: 'The way the cargo ship takes around the map, in place of the one the server works out.' },
-  { id: 'bradley', name: 'Bradley', icon: Swords, about: 'Places for more Bradleys to patrol, anywhere on the map.' },
-  { id: 'wires', name: 'Wires', icon: Cable, about: 'Connects switches, doors, lights, pumps and the like that are on the map.' },
+const TABS: { id: LogicTab; name: string; about: string }[] = [
+  { id: 'cargo', name: 'Cargo ship', about: 'The way the cargo ship takes around the map, in place of the one the server works out.' },
+  { id: 'bradley', name: 'Bradley', about: 'Places for more Bradleys to patrol, anywhere on the map.' },
+  { id: 'wires', name: 'Wires', about: 'Connects switches, doors, lights, pumps and the like that are on the map.' },
+  { id: 'loot', name: 'Loot', about: 'What is in crates, barrels and boxes. Make a list here, then select crates and pick it for them.' },
+  { id: 'shops', name: 'Shops', about: 'What vending machines sell. Make a shop here, then select machines and pick it for them.' },
+  { id: 'rules', name: 'Rules', about: 'What happens to everything you place, after players got to it.' },
 ]
 const tab = computed(() => TABS.find((x) => x.id === logic.tab)!)
 
@@ -101,12 +107,16 @@ function look(key: number) {
 
 <template>
   <div class="panel-body">
-    <div class="segments wide" role="group" aria-label="What to set up">
+    <div class="segments wide tabs" role="group" aria-label="What to set up">
       <button v-for="x in TABS" :key="x.id" type="button" :aria-pressed="logic.tab === x.id" @click="(logic.tab = x.id), (logic.key = null), editor.cancelDrawing()">{{ x.name }}</button>
     </div>
     <p class="note">{{ tab.about }} Needs a server with Carbon. Others ignore it.</p>
 
-    <template v-if="logic.tab !== 'wires'">
+    <LootFields v-if="logic.tab === 'loot'" />
+    <ShopFields v-if="logic.tab === 'shops'" />
+    <RulesFields v-if="logic.tab === 'rules'" />
+
+    <template v-if="logic.tab === 'cargo' || logic.tab === 'bradley'">
       <div v-if="logic.isDrawing" class="row">
         <button type="button" class="button small primary" :disabled="logic.points < (logic.tab === 'cargo' ? 3 : 2)" @click="editor.finishDrawing()"><Check :size="15" /> Finish</button>
         <button type="button" class="button small quiet" @click="editor.cancelDrawing()"><X :size="15" /> Cancel</button>
@@ -179,6 +189,11 @@ function look(key: number) {
 </template>
 
 <style scoped>
+.segments.tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
 h4 {
   margin: 8px 0 4px;
   color: var(--faint);

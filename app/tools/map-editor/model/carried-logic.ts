@@ -51,13 +51,14 @@ export function readLogic(value: unknown, count: number): CarriedLogic {
   const isSocket = (x: unknown) => Number.isInteger(x) && (x as number) >= 0
   const isPoint = (x: unknown) => Array.isArray(x) && x.length === 3 && x.every((v) => Number.isFinite(v))
   const flag = (x: unknown) => (typeof x === 'boolean' ? x : undefined)
+  const minutes = (x: unknown) => (typeof x === 'number' && x >= 0 ? x : undefined)
   const text = (x: unknown) => (typeof x === 'string' ? x : undefined)
   const logic: CarriedLogic = []
   for (const x of value) {
     if (x?.kind === 'wire' && isObject(x.from) && isObject(x.to) && isSocket(x.output) && isSocket(x.input)) {
       logic.push({ kind: 'wire', from: x.from, output: x.output, to: x.to, input: x.input, color: WIRE_COLORS.includes(x.color) ? x.color : 'Gray', points: Array.isArray(x.points) ? x.points.filter(isPoint) : [] })
     } else if (x?.kind === 'options' && isObject(x.object)) {
-      logic.push({ kind: 'options', object: x.object, isInvincible: flag(x.isInvincible), isLocked: flag(x.isLocked), isOn: flag(x.isOn), isPowered: flag(x.isPowered), code: text(x.code), skin: text(x.skin) })
+      logic.push({ kind: 'options', object: x.object, isInvincible: flag(x.isInvincible), isLocked: flag(x.isLocked), isOn: flag(x.isOn), isPowered: flag(x.isPowered), code: text(x.code), skin: text(x.skin), respawnMinutes: minutes(x.respawnMinutes), loot: text(x.loot), shop: text(x.shop) })
     }
   }
   return logic

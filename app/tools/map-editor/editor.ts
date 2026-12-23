@@ -15,7 +15,7 @@ import { leaning, matrixOf, placeOfMatrix } from './model/transform'
 import type { Brush, Limits, PaintLayer, SculptMode } from './terrain/brush'
 
 export type ToolId = 'select' | 'place' | 'sculpt' | 'paint' | 'paths' | 'logic'
-export type LogicTab = 'cargo' | 'bradley' | 'wires'
+export type LogicTab = 'cargo' | 'bradley' | 'wires' | 'loot' | 'shops' | 'rules'
 
 export interface Spot {
   position: Vec3
