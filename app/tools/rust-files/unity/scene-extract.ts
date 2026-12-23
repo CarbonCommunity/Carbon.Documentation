@@ -59,18 +59,19 @@ export interface PrefabRef {
 }
 
 /**
- * A solid collider, for walking. Boxes are the unit cube (-0.5..0.5) under `matrix`; spheres and
- * capsules are boxed too, which is close enough to stand on and bump into. Meshes are triangle soup.
+ * A solid collider, for walking. Boxes are the unit cube (-0.5..0.5) under `matrix`, round ones a sphere one
+ * across, pulled apart along Y by `length` for a capsule. Meshes are triangle soup.
  */
 export interface ColliderData {
   /**
    * Two kinds aren't solid: in an opening the ground doesn't hold anyone, as at the way into a tunnel, and a ladder can
    * be climbed. Both are boxes.
    */
-  kind: 'box' | 'mesh' | 'opening' | 'ladder'
+  kind: 'box' | 'round' | 'mesh' | 'opening' | 'ladder'
   /** Column-major 4x4, relative to the template root (world space for levels). */
   matrix: number[]
   mesh?: AssetKey
+  length?: number
 }
 
 /** An EnvironmentVolume: where less of the sky's light comes in. */
@@ -400,6 +401,13 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
             const resolved = await db.resolve(file, c.m_Mesh)
             if (resolved) {
               colliders.push({ kind: 'mesh', matrix: Array.from(matrix), mesh: assetKey(resolved.file, resolved.info.pathID) })
+            }
+            break
+          }
+          if (info.classID !== CLASS_BOXCOLLIDER) {
+            const round = colliderRound(matrix, info.classID, c)
+            if (round) {
+              colliders.push(round)
             }
             break
           }
@@ -837,6 +845,31 @@ function colliderBox(matrix: Mat4, classID: number, c: any) {
     }
   }
   return size.x > 0 && size.y > 0 && size.z > 0 ? Array.from(mat4Multiply(matrix, mat4FromTRS(center, NO_ROTATION, size))) : null
+}
+
+/** Spheres and capsules stay round however they are scaled: the largest scale across them counts. */
+function colliderRound(m: Mat4, classID: number, c: any): ColliderData | null {
+  const { x, y, z } = c.m_Center ?? { x: 0, y: 0, z: 0 }
+  const scales = [0, 4, 8].map((o) => Math.hypot(m[o], m[o + 1], m[o + 2]))
+  const isCapsule = classID === CLASS_CAPSULECOLLIDER
+  const along = isCapsule ? (c.m_Direction ?? 1) : 1
+  const across = [(along + 1) % 3, (along + 2) % 3]
+  const size = 2 * (c.m_Radius ?? 0.5) * Math.max(...(isCapsule ? across.map((i) => scales[i]) : scales))
+  if (!(size > 0) || scales.some((s) => s === 0)) {
+    return null
+  }
+  const matrix = new Array<number>(16).fill(0)
+  // Its Y goes along the capsule, and the order of the other two keeps it from turning inside out.
+  ;[across[1], along, across[0]].forEach((from, to) => {
+    for (let row = 0; row < 3; row++) {
+      matrix[to * 4 + row] = (m[from * 4 + row] / scales[from]) * size
+    }
+  })
+  for (let row = 0; row < 3; row++) {
+    matrix[12 + row] = m[row] * x + m[4 + row] * y + m[8 + row] * z + m[12 + row]
+  }
+  matrix[15] = 1
+  return { kind: 'round', matrix, length: isCapsule ? Math.max(0, ((c.m_Height ?? 0) * scales[along]) / size - 1) : 0 }
 }
 
 const isSet = (pptr: PPtr | null | undefined): pptr is PPtr => !!pptr && pptr.m_PathID !== 0n
