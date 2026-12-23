@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { Grading } from './grading'
 import { TERRAIN_GLSL } from './terrain-renderer'
 
 /** What the volumetric pass needs from the sky each frame (all three.js world space, linear colours). */
@@ -14,10 +15,12 @@ export interface VolumetricInput {
   heightFactor: number
   /** The sun's shadow map (null without shadows): the haze is shadowed where the scene is. */
   shadow: THREE.LightShadow | null
+  /** The biome's look. */
+  grading: Grading
 }
 
 export interface PostSettings {
-  /** Bloom, colour grading and vignette; off leaves plain ACES tone mapping. */
+  /** Shaded corners, bloom, sharpening and Rust's colour grading. Off leaves plain ACES tone mapping. */
   enabled: boolean
   volumetric: boolean
   /** Fog strength multiplier (0 turns the pass off). */
@@ -28,6 +31,10 @@ const FOG_STEPS = 28
 /** How far from the camera the haze is ray marched; past this the materials' own fog carries on. */
 const FOG_RANGE = 320
 const BLOOM_LEVELS = 5
+const OCCLUSION_SAMPLES = 10
+const CONTACT_STEPS = 9
+/** Turns the scene's light levels into the ones Rust's grading expects. */
+const EXPOSURE = 1.42
 
 const FULLSCREEN_VERTEX = /* glsl */ `
 varying vec2 vUv;
@@ -194,20 +201,148 @@ void main() {
   gl_FragColor = vec4(c / 12.0 + texture2D(tCurrent, vUv).rgb, 1.0);
 }`
 
-/** Haze, bloom, grading, ACES tone mapping, vignette and sRGB output. */
+/**
+ * How much of the sky each point can't see because of what stands right around it: corners, the ground under
+ * bushes, the inside of a forest. Half resolution, blurred afterwards. Green carries the distance for that blur,
+ * and blue the thin shadows of what is too small or too close for the shadow map, like blades of grass.
+ */
+const OCCLUSION_FRAGMENT = /* glsl */ `
+uniform sampler2D tDepth;
+uniform vec4 unproject; // x, y: view size at distance 1, z, w: depth to distance
+uniform vec2 texel;
+uniform vec3 sunView; // towards the sun, as the camera sees it, 0 without one
+varying vec2 vUv;
+
+float distanceAt(vec2 uv) {
+  float depth = texture2D(tDepth, uv).r;
+  return abs(unproject.w) / max(abs(depth + unproject.z), 1e-7);
+}
+vec3 viewAt(vec2 uv) {
+  float d = distanceAt(uv);
+  return vec3((uv * 2.0 - 1.0) * unproject.xy * d, -d);
+}
+float ign(vec2 p) {
+  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+void main() {
+  vec3 p = viewAt(vUv);
+  float dist = -p.z;
+  if (dist > 900.0) {
+    gl_FragColor = vec4(1.0, dist, 0.0, 1.0);
+    return;
+  }
+  // The flatter side of each pixel, so edges don't bend the normal.
+  vec3 l = p - viewAt(vUv - vec2(texel.x, 0.0));
+  vec3 r = viewAt(vUv + vec2(texel.x, 0.0)) - p;
+  vec3 b = p - viewAt(vUv - vec2(0.0, texel.y));
+  vec3 t = viewAt(vUv + vec2(0.0, texel.y)) - p;
+  vec3 n = normalize(cross(abs(l.z) < abs(r.z) ? l : r, abs(b.z) < abs(t.z) ? b : t));
+
+  // Small corners close by, whole trees and buildings far off.
+  float radius = clamp(dist * 0.07, 0.7, 7.0);
+  vec2 reach = radius / (unproject.xy * 2.0 * dist);
+  float turn = ign(gl_FragCoord.xy) * 6.2831853;
+  float sum = 0.0;
+  for (int i = 0; i < SAMPLES; i++) {
+    float k = (float(i) + 0.5) / float(SAMPLES);
+    float angle = turn + float(i) * 2.39996323;
+    vec3 v = viewAt(vUv + vec2(cos(angle), sin(angle)) * reach * k) - p;
+    float vv = dot(v, v);
+    float near = max(1.0 - vv / (radius * radius), 0.0);
+    sum += near * max(dot(v, n) - 0.015 * radius - 0.002 * dist, 0.0) / sqrt(vv + 1e-4);
+  }
+  float open = clamp(1.0 - sum * 2.6 / float(SAMPLES), 0.0, 1.0);
+
+  // A short walk towards the sun: anything just in front of the way there is in the light.
+  float contact = 0.0;
+  float reachSun = clamp(dist * 0.05, 0.25, 1.6);
+  if (dist < 120.0 && dot(sunView, sunView) > 0.0 && dot(n, sunView) > 0.0) {
+    float start = ign(gl_FragCoord.xy + 17.0);
+    vec3 from = p + n * (0.012 + dist * 0.0025);
+    for (int i = 0; i < CONTACT_STEPS; i++) {
+      float k = (float(i) + start + 0.2) / float(CONTACT_STEPS);
+      vec3 q = from + sunView * reachSun * k * k;
+      if (q.z > -0.05) break;
+      vec2 uv = q.xy / (-q.z * unproject.xy) * 0.5 + 0.5;
+      if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) break;
+      float behind = -q.z - distanceAt(uv);
+      if (behind > 0.006 + dist * 0.0015 && behind < 0.12 + reachSun * 0.3) {
+        contact = 1.0 - 0.5 * k;
+        break;
+      }
+    }
+    contact *= 1.0 - smoothstep(60.0, 120.0, dist);
+  }
+  gl_FragColor = vec4(mix(open, 1.0, smoothstep(350.0, 900.0, dist)), dist, contact, 1.0);
+}`
+
+/** 4 x 4 average over the pattern above, leaving out what is at another distance. */
+const OCCLUSION_BLUR = /* glsl */ `
+uniform sampler2D tInput;
+uniform vec2 texel;
+varying vec2 vUv;
+void main() {
+  float dist = texture2D(tInput, vUv).g;
+  vec2 sum = vec2(0.0);
+  float total = 0.0;
+  for (int y = 0; y < 4; y++) {
+    for (int x = 0; x < 4; x++) {
+      vec3 s = texture2D(tInput, vUv + (vec2(x, y) - 1.5) * texel).rgb;
+      float w = exp(-abs(s.g - dist) / (0.03 * dist + 0.05)) + 1e-4;
+      sum += s.rb * w;
+      total += w;
+    }
+  }
+  gl_FragColor = vec4(sum.x / total, dist, sum.y / total, 1.0);
+}`
+
+/** Haze, bloom, grading, tone mapping, vignette and sRGB output. */
 const COMPOSITE_FRAGMENT = /* glsl */ `
 uniform sampler2D tScene;
 uniform sampler2D tFog;
 uniform sampler2D tBloom;
+uniform sampler2D tOcclusion;
+uniform sampler2D tCurve;
+uniform float curveEnd;
 uniform float bloomStrength;
 uniform float exposure;
 uniform vec3 whiteBalance;
 uniform float contrast;
 uniform float saturation;
+uniform vec3 lift;
+uniform vec3 inverseGamma;
 uniform float vignette;
-uniform float aspect;
+uniform vec2 texel;
 varying vec2 vUv;
 
+vec3 toSRGB(vec3 c) {
+  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+}
+
+#ifdef GRADED
+const mat3 TO_LMS = mat3(vec3(0.390405, 0.0708416, 0.0231082), vec3(0.549941, 0.963172, 0.128021), vec3(0.00892632, 0.00135775, 0.936245));
+const mat3 FROM_LMS = mat3(vec3(2.85847, -0.210182, -0.0418120), vec3(-1.62879, 1.15820, -0.118169), vec3(-0.0248910, 0.000324281, 1.06867));
+
+vec3 sharp(vec3 c) {
+  vec3 n = texture2D(tScene, vUv + vec2(0.0, texel.y)).rgb;
+  vec3 s = texture2D(tScene, vUv - vec2(0.0, texel.y)).rgb;
+  vec3 e = texture2D(tScene, vUv + vec2(texel.x, 0.0)).rgb;
+  vec3 w = texture2D(tScene, vUv - vec2(texel.x, 0.0)).rgb;
+  vec3 low = min(c, min(min(n, s), min(e, w)));
+  vec3 high = max(c, max(max(n, s), max(e, w)));
+  // Never far past what is next to it, so edges don't get a line around them.
+  vec3 room = (high - low) * 0.12;
+  return clamp(c + (c - (n + s + e + w) * 0.25) * 0.32, max(low - room, 0.0), high + room);
+}
+vec3 curved(vec3 c) {
+  vec3 at = sqrt(clamp(c / curveEnd, 0.0, 1.0)) * (255.0 / 256.0) + 0.5 / 256.0;
+  return vec3(texture2D(tCurve, vec2(at.r, 0.5)).r, texture2D(tCurve, vec2(at.g, 0.5)).r, texture2D(tCurve, vec2(at.b, 0.5)).r);
+}
+#else
 // ACES fitted (Stephen Hill), the same curve three.js uses.
 vec3 RRTAndODTFit(vec3 v) {
   vec3 a = v * (v + 0.0245786) - 0.000090537;
@@ -221,25 +356,34 @@ vec3 acesFitted(vec3 color) {
   color = RRTAndODTFit(color);
   return clamp(outputMat * color, 0.0, 1.0);
 }
-vec3 toSRGB(vec3 c) {
-  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
-}
-float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
-}
+#endif
 
 void main() {
+  vec3 hdr = texture2D(tScene, vUv).rgb;
+#ifdef GRADED
+  hdr = sharp(hdr);
+  // Only light from all around is kept out of corners. What the sun hits directly is brighter, and keeps more.
+  vec3 around = texture2D(tOcclusion, vUv).rgb;
+  float open = around.r;
+  float lit = smoothstep(0.08, 0.7, dot(hdr, vec3(0.2126, 0.7152, 0.0722)));
+  hdr *= mix(open, 1.0, lit * 0.6);
+  // Where the shadow map already keeps the sun out there is little left to take.
+  hdr *= 1.0 - around.b * mix(0.2, 0.72, smoothstep(0.02, 0.1, dot(hdr, vec3(0.2126, 0.7152, 0.0722))));
+#endif
   vec4 fog = texture2D(tFog, vUv);
-  vec3 hdr = texture2D(tScene, vUv).rgb * fog.a + fog.rgb;
+  hdr = hdr * fog.a + fog.rgb;
+#ifdef GRADED
   hdr += texture2D(tBloom, vUv).rgb * bloomStrength;
-  hdr *= exposure * whiteBalance;
-  // Contrast in log space about middle grey keeps the highlights from clipping first.
-  hdr = 0.18 * exp2((log2(max(hdr, vec3(1e-6)) / 0.18)) * contrast);
-  float luma = dot(hdr, vec3(0.2126, 0.7152, 0.0722));
-  hdr = max(mix(vec3(luma), hdr, saturation), 0.0);
-  vec3 color = acesFitted(hdr);
-  vec2 v = (vUv - 0.5) * vec2(aspect, 1.0);
-  color *= mix(1.0, smoothstep(1.15, 0.25, length(v)), vignette);
+  vec2 v = abs(vUv - 0.5) * vignette;
+  hdr *= pow(clamp(1.0 - dot(v, v), 0.0, 1.0), 5.0);
+  hdr = 0.18 * exp2(log2(max(hdr * exposure, vec3(1e-6)) / 0.18) * contrast);
+  hdr = FROM_LMS * (TO_LMS * hdr * whiteBalance);
+  hdr = pow(max(hdr + lift, 0.0), inverseGamma);
+  hdr = max(mix(vec3(dot(hdr, vec3(0.2126, 0.7152, 0.0722))), hdr, saturation), 0.0);
+  vec3 color = clamp(curved(hdr), 0.0, 1.0);
+#else
+  vec3 color = acesFitted(hdr * exposure);
+#endif
   color = toSRGB(color);
   // Dither against banding in the sky and fog gradients.
   color += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
@@ -258,7 +402,7 @@ function pass(fragmentShader: string, uniforms: Record<string, THREE.IUniform>, 
 
 /**
  * The scene renders into a multisampled HDR target (linear, no tone mapping) with a depth texture;
- * this turns it into the final image: volumetric haze at half resolution, bloom, colour grading
+ * this turns it into the final image: shaded corners and volumetric haze at half resolution, bloom, colour grading
  * and tone mapping.
  */
 export class PostProcessing {
@@ -266,6 +410,10 @@ export class PostProcessing {
   readonly sceneTarget: THREE.WebGLRenderTarget
   private readonly fogTarget = target(1, 1)
   private readonly fogBlurTarget = target(1, 1)
+  private readonly occlusionTarget = target(1, 1)
+  private readonly occlusionBlurTarget = target(1, 1)
+  private readonly occlusion: THREE.ShaderMaterial
+  private readonly occlusionBlur: THREE.ShaderMaterial
   private readonly bloomDown: THREE.WebGLRenderTarget[] = []
   private readonly bloomUp: THREE.WebGLRenderTarget[] = []
   private readonly quad: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
@@ -279,7 +427,6 @@ export class PostProcessing {
   private readonly composite: THREE.ShaderMaterial
   /** A 1x1 "no haze" texture (L = 0, T = 1) for when the volumetric pass is off. */
   private readonly clearFog: THREE.DataTexture
-  private readonly blackTexture: THREE.DataTexture
   /** Haze tuning: density everywhere and extra density at the ground (per metre), ground layer height. */
   hazeDensity = 0.000008
   groundFogDensity = 0.00035
@@ -307,8 +454,6 @@ export class PostProcessing {
     }
     this.clearFog = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
     this.clearFog.needsUpdate = true
-    this.blackTexture = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
-    this.blackTexture.needsUpdate = true
 
     this.fog = pass(
       FOG_FRAGMENT,
@@ -336,6 +481,10 @@ export class PostProcessing {
       { STEPS: FOG_STEPS }
     )
     this.blur = pass(BLUR_FRAGMENT, { tInput: { value: this.fogTarget.texture }, texel: { value: new THREE.Vector2() } })
+    this.occlusion = pass(OCCLUSION_FRAGMENT, { tDepth: { value: depthTexture }, unproject: { value: new THREE.Vector4() }, texel: { value: new THREE.Vector2() }, sunView: { value: new THREE.Vector3() } }, { SAMPLES: OCCLUSION_SAMPLES, CONTACT_STEPS })
+    this.occlusionBlur = pass(OCCLUSION_BLUR, { tInput: { value: this.occlusionTarget.texture }, texel: { value: new THREE.Vector2() } })
+    // Smoothing would mix distances at edges.
+    this.occlusionTarget.texture.minFilter = this.occlusionTarget.texture.magFilter = THREE.NearestFilter
     this.prefilter = pass(BLOOM_PREFILTER, {
       tScene: { value: this.sceneTarget.texture },
       tFog: { value: this.fogBlurTarget.texture },
@@ -349,13 +498,18 @@ export class PostProcessing {
       tScene: { value: this.sceneTarget.texture },
       tFog: { value: this.fogBlurTarget.texture },
       tBloom: { value: this.bloomUp[0].texture },
+      tOcclusion: { value: this.occlusionBlurTarget.texture },
+      tCurve: { value: null },
+      curveEnd: { value: 1 },
       bloomStrength: { value: 0 },
       exposure: { value: 1 },
       whiteBalance: { value: new THREE.Vector3(1, 1, 1) },
       contrast: { value: 1 },
       saturation: { value: 1 },
+      lift: { value: new THREE.Vector3() },
+      inverseGamma: { value: new THREE.Vector3(1, 1, 1) },
       vignette: { value: 0 },
-      aspect: { value: 1 },
+      texel: { value: new THREE.Vector2() },
     })
 
     const geometry = new THREE.BufferGeometry()
@@ -385,23 +539,14 @@ export class PostProcessing {
 
   private applySettings() {
     const u = this.composite.uniforms
-    if (this.settings.enabled) {
-      // Graded towards Rust's own look: brighter and softer than plain ACES, slightly warm.
-      u.bloomStrength.value = 0.05
-      u.exposure.value = 1.08
-      u.whiteBalance.value.set(1.04, 1.0, 0.94)
-      u.contrast.value = 0.86
-      u.saturation.value = 0.9
-      u.vignette.value = 0.22
-    } else {
-      u.bloomStrength.value = 0
-      u.exposure.value = 0.9
-      u.whiteBalance.value.set(1, 1, 1)
-      u.contrast.value = 1
-      u.saturation.value = 1
-      u.vignette.value = 0
+    const isGraded = this.settings.enabled
+    if (isGraded !== 'GRADED' in this.composite.defines) {
+      this.composite.defines = isGraded ? { GRADED: '' } : {}
+      this.composite.needsUpdate = true
     }
-    u.tBloom.value = this.settings.enabled ? this.bloomUp[0].texture : this.blackTexture
+    u.exposure.value = isGraded ? EXPOSURE : 1
+    u.bloomStrength.value = 0.05
+    u.vignette.value = 0.24
   }
 
   /** Drawing-buffer size, in pixels. */
@@ -413,13 +558,15 @@ export class PostProcessing {
     const hh = Math.max(1, Math.ceil(height / 2))
     this.fogTarget.setSize(hw, hh)
     this.fogBlurTarget.setSize(hw, hh)
+    this.occlusionTarget.setSize(hw, hh)
+    this.occlusionBlurTarget.setSize(hw, hh)
     for (let i = 0; i < BLOOM_LEVELS; i++) {
       const w = Math.max(1, Math.ceil(width / 2 ** (i + 1)))
       const h = Math.max(1, Math.ceil(height / 2 ** (i + 1)))
       this.bloomDown[i].setSize(w, h)
       this.bloomUp[i].setSize(w, h)
     }
-    this.composite.uniforms.aspect.value = width / Math.max(1, height)
+    this.composite.uniforms.texel.value.set(1 / width, 1 / height)
   }
 
   private draw(material: THREE.ShaderMaterial, output: THREE.WebGLRenderTarget | null) {
@@ -466,6 +613,35 @@ export class PostProcessing {
     }
 
     if (this.settings.enabled) {
+      const c = this.composite.uniforms
+      const { grading } = input
+      c.whiteBalance.value.copy(grading.whiteBalance)
+      c.contrast.value = grading.contrast
+      c.saturation.value = grading.saturation
+      c.lift.value.copy(grading.lift)
+      c.inverseGamma.value.copy(grading.inverseGamma)
+      c.tCurve.value = grading.curve
+      c.curveEnd.value = grading.curveEnd
+
+      // Distance from depth: w / (depth + z), for normal and reversed depth alike.
+      const p = camera.projectionMatrix.elements
+      const a = p[10]
+      const b = p[14]
+      const o = this.occlusion.uniforms
+      if (camera.reversedDepth) {
+        o.unproject.value.set(1 / p[0], 1 / p[5], a, b)
+      } else {
+        o.unproject.value.set(1 / p[0], 1 / p[5], -(1 - a) / 2, b / 2)
+      }
+      o.texel.value.set(1 / this.occlusionTarget.width, 1 / this.occlusionTarget.height)
+      o.sunView.value.set(0, 0, 0)
+      if (input.shadow && input.sunDirection.y > 0.05) {
+        o.sunView.value.copy(input.sunDirection).transformDirection(camera.matrixWorldInverse)
+      }
+      this.draw(this.occlusion, this.occlusionTarget)
+      this.occlusionBlur.uniforms.texel.value.copy(o.texel.value)
+      this.draw(this.occlusionBlur, this.occlusionBlurTarget)
+
       this.prefilter.uniforms.texel.value.set(1 / this.width, 1 / this.height)
       this.draw(this.prefilter, this.bloomDown[0])
       for (let i = 1; i < BLOOM_LEVELS; i++) {
@@ -493,14 +669,15 @@ export class PostProcessing {
     this.sceneTarget.dispose()
     this.fogTarget.dispose()
     this.fogBlurTarget.dispose()
+    this.occlusionTarget.dispose()
+    this.occlusionBlurTarget.dispose()
     for (const t of [...this.bloomDown, ...this.bloomUp]) {
       t.dispose()
     }
-    for (const m of [this.fog, this.blur, this.prefilter, this.down, this.up, this.composite]) {
+    for (const m of [this.fog, this.blur, this.occlusion, this.occlusionBlur, this.prefilter, this.down, this.up, this.composite]) {
       m.dispose()
     }
     this.clearFog.dispose()
-    this.blackTexture.dispose()
     this.quad.geometry.dispose()
   }
 }

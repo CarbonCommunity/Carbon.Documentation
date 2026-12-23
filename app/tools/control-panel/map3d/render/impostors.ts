@@ -324,6 +324,8 @@ export class Impostors {
     const alpha = renderer.getClearAlpha()
     renderer.setClearColor(0x000000, 0)
     this.shared.rustBake.value = mode
+    const wind = this.shared.rustWind.value.z
+    this.shared.rustWind.value.z = 0
     for (let view = 0; view < VIEWS; view++) {
       const angle = (view / VIEWS) * Math.PI * 2
       camera.position.set(Math.sin(angle) * Math.cos(elevation), Math.sin(elevation), Math.cos(angle) * Math.cos(elevation)).multiplyScalar(reach).add(middle)
@@ -336,6 +338,7 @@ export class Impostors {
       this.render(objects, camera)
     }
     this.shared.rustBake.value = 0
+    this.shared.rustWind.value.z = wind
     renderer.setClearColor(clear, alpha)
     renderer.setRenderTarget(previous)
   }

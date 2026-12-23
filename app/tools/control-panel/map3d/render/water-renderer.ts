@@ -1,4 +1,7 @@
 import * as THREE from 'three'
+import { SceneCopy } from './scene-copy'
+import { CLOUD_GLSL } from './sky-environment'
+import { drawNoise, RIPPLE_NOISE } from './noise-texture'
 import { TERRAIN_GLSL, terrainUniforms } from './terrain-renderer'
 import type { TerrainField } from './terrain-field'
 
@@ -19,53 +22,180 @@ uniform vec3 horizonColor;
 uniform vec3 shallowColor;
 uniform vec3 deepColor;
 
-float waterHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
-float waterNoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(waterHash(i), waterHash(i + vec2(1, 0)), u.x), mix(waterHash(i + vec2(0, 1)), waterHash(i + vec2(1, 1)), u.x), u.y);
-}
-// Octaves finer than a pixel (footprint = world size of one pixel) fade out instead of sparkling.
-float octave(float frequency, float footprint) {
-  return 1.0 - smoothstep(0.2, 0.5, frequency * footprint);
-}
-float waveHeight(vec2 p, float footprint) {
-  float h = 0.0;
-  h += waterNoise(p * 0.08 + vec2(time * 0.05, time * 0.03)) * 0.5 * octave(0.08, footprint);
-  h += waterNoise(p * 0.21 - vec2(time * 0.07, -time * 0.04)) * 0.25 * octave(0.21, footprint);
-  h += waterNoise(p * 0.55 + vec2(-time * 0.11, time * 0.09)) * 0.12 * octave(0.55, footprint);
-  h += waterNoise(p * 1.4 + vec2(time * 0.2, time * 0.17)) * 0.05 * octave(1.4, footprint);
-  return h;
-}
-vec3 waveNormal(vec2 p, float strength, float footprint) {
-  float e = max(0.25, footprint * 0.5);
-  float hx = waveHeight(p + vec2(e, 0.0), footprint) - waveHeight(p - vec2(e, 0.0), footprint);
-  float hz = waveHeight(p + vec2(0.0, e), footprint) - waveHeight(p - vec2(0.0, e), footprint);
-  return normalize(vec3(-hx * strength, 2.0 * e, -hz * strength));
+uniform sampler2D tRipples;
+uniform sampler2D tBehind;
+uniform sampler2D tBehindDepth;
+uniform vec4 unproject; // z, w: depth to distance
+uniform vec2 screenSize;
+uniform mat4 worldToClip;
+varying float vAhead;
+${CLOUD_GLSL}
+
+float behindAt(vec2 uv) {
+  return min(abs(unproject.w) / max(abs(texture2D(tBehindDepth, uv).r + unproject.z), 1e-7), 20000.0);
 }
 
-// Shading in Unity space; viewDir points from the surface to the camera.
-vec4 shadeWater(vec2 xz, float surfaceY, float depth, vec3 viewDir, float viewDistance, float flow) {
-  float detail = 1.0 - smoothstep(200.0, 1500.0, viewDistance);
-  vec2 dxz = fwidth(xz);
-  float footprint = max(dxz.x, dxz.y);
-  vec3 n = waveNormal(xz + vec2(0.0, -time * flow), mix(0.3, 2.4, detail), footprint);
-  float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(n, viewDir), 0.0), 5.0);
-  vec3 reflected = reflect(-viewDir, n);
-  vec3 sky = mix(horizonColor, skyColor, clamp(reflected.y * 2.0, 0.0, 1.0));
-  // Waves finer than a pixel widen the sun's highlight instead of sparkling: lower the exponent with the
-  // pixel footprint and keep the highlight's energy (normalised Blinn-Phong, (n + 2) / 2pi).
-  float shininess = 380.0 / (1.0 + 12.0 * footprint * footprint);
-  float spec = pow(max(dot(reflected, sunDirection), 0.0), shininess) * 6.0 * (shininess + 2.0) / 382.0 * step(0.0, sunDirection.y);
-  float absorb = 1.0 - exp(-depth * 0.18);
-  vec3 body = mix(shallowColor, deepColor, absorb) * (0.35 + 0.65 * max(sunDirection.y, 0.05));
-  vec3 color = mix(body, sky, fresnel) + sunColor * spec;
-  // Foam along the shore.
-  float foam = (1.0 - smoothstep(0.0, 0.6, depth)) * (0.55 + 0.45 * waterNoise(xz * 1.7 + time * 0.3));
-  color = mix(color, vec3(0.85), foam * 0.6 * detail);
-  float alpha = mix(smoothstep(0.0, 2.5, depth) * 0.85 + 0.15, 1.0, fresnel);
-  alpha = max(alpha, foam * 0.6 * detail);
-  return vec4(color, clamp(alpha, 0.0, 1.0));
+// The sky a ripple mirrors, clouds included. d is in Unity space.
+vec3 mirroredSky(vec3 d) {
+  vec3 sky = mix(horizonColor, skyColor, pow(clamp(d.y, 0.0, 1.0), 0.42));
+  float cloud = cloudDensity(cloudUv(vec3(d.x, d.y, -d.z))) * smoothstep(0.02, 0.24, d.y);
+  float day = clamp(dot(skyColor, vec3(1.3)), 0.0, 1.0);
+  return mix(sky, vec3(0.8, 0.86, 0.94) * day, cloud * 0.7);
+}
+
+// Shading in Unity space. viewDir points from the surface to the camera, waves holds the slope of the big
+// waves and how high this point stands on them.
+vec4 shadeWater(vec3 at, float depth, vec3 waves, vec3 viewDir, float viewDistance, float flow) {
+  vec2 p = at.xz + vec2(0.0, -time * flow);
+  bool below = viewDir.y < 0.0;
+  float isSea = flow > 0.0 ? 0.0 : 1.0;
+
+  // Ripples of three sizes drifting across each other. Far off, their picture's smaller versions even them out.
+  vec2 fine = texture2D(tRipples, p * 0.19 + time * vec2(0.021, 0.016)).rg;
+  vec2 slope = fine * 0.5;
+  slope += texture2D(tRipples, vec2(p.y, -p.x) * 0.061 + time * vec2(-0.011, 0.009)).rg;
+  slope += texture2D(tRipples, p * 0.0131 + time * vec2(0.0032, 0.0021)).rg * 0.8;
+  slope *= flow > 0.0 ? 0.07 : 0.2;
+  slope += waves.xy;
+  float far = smoothstep(80.0, 1500.0, viewDistance);
+  vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+
+  // What lies under this point, seen through the surface: the ripples bend the way there.
+  vec2 screen = gl_FragCoord.xy / screenSize;
+  float straight = behindAt(screen);
+  float thick = max(straight - vAhead, 0.0);
+  vec2 bend = (transpose(inverse(mat3(viewMatrix))) * vec3(n.x, 0.0, -n.z)).xy;
+  vec2 bent = screen + bend * 0.5 * min(thick, 3.0) / (vAhead + 3.0);
+  float behind = behindAt(bent);
+  if (behind < vAhead) {
+    // Something standing out of the water: it isn't seen through it.
+    bent = screen;
+    behind = straight;
+  }
+  vec3 bottom = at - viewDir * viewDistance * (behind / vAhead - 1.0);
+  float under = max(at.y - bottom.y, 0.0);
+  float path = distance(at, bottom);
+  // The sun mirrored by wet sand doesn't come through the surface.
+  vec3 through = texture2D(tBehind, bent).rgb;
+  through /= max(1.0, max(through.r, max(through.g, through.b)) * (below ? 0.5 : 2.6));
+
+  float light = clamp(dot(skyColor, vec3(0.2126, 0.7152, 0.0722)) / 0.2, 0.02, 1.0);
+  // Sunlight gathered by the ripples dances over the bottom.
+  if (under < 6.0 && !below) {
+    vec2 c = bottom.xz + sunDirection.xz * under;
+    float a = texture2D(tRipples, c * 0.11 + time * 0.018).b;
+    float b = texture2D(tRipples, c.yx * 0.13 - time * 0.015).b;
+    float net = 1.0 - smoothstep(0.0, 0.11, abs(a - b));
+    through *= 1.0 + net * 0.4 * light * smoothstep(0.05, 0.6, under) * exp(-under * 0.45) * (1.0 - far);
+  }
+
+  // Water takes the red out of light first and the blue last, along the whole way it travels.
+  vec3 passed = exp(-(path * 0.6 + under) * vec3(0.62, 0.21, 0.15));
+  if (flow > 0.0) {
+    // Fresh water carries mud and plants.
+    passed = exp(-(path * 0.6 + under) * vec3(0.75, 0.55, 0.8));
+  }
+  vec3 body = mix(flow > 0.0 ? vec3(0.085, 0.1, 0.062) : shallowColor, flow > 0.0 ? vec3(0.03, 0.05, 0.05) : deepColor, 1.0 - exp(-max(under, depth * 0.5) * 0.16)) * light;
+  // Thin crests glow with the light behind them.
+  float crest = clamp(waves.z * 1.6 + 0.35, 0.0, 1.0);
+  float towards = pow(clamp(dot(-viewDir, sunDirection) * 0.5 + 0.5, 0.0, 1.0), 3.0);
+  body += shallowColor * light * crest * (0.12 + 0.35 * towards) * isSea;
+  vec3 color = through * passed + body * (1.0 - passed);
+
+  // Slopes that face away lie behind other ripples.
+  float facing = max(dot(n, viewDir), max(viewDir.y, 0.0) * 0.5 + 0.02);
+  float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+  // From afar the slopes that face the camera win, so the sea never mirrors like flat glass.
+  fresnel = min(fresnel, mix(0.9, 0.55, far));
+
+  if (!below) {
+    vec3 mirrored = reflect(-viewDir, n);
+    mirrored.y = max(mirrored.y, 0.03);
+    mirrored = normalize(mirrored);
+    vec3 sky = mirroredSky(mirrored);
+    // Follow the mirrored ray across the picture, for buildings, trees and shores.
+    if (viewDistance < 700.0 && fresnel > 0.04) {
+      vec3 ray = vec3(mirrored.x, mirrored.y, -mirrored.z);
+      vec3 from = vec3(at.x, at.y, -at.z);
+      float reach = 0.35 + viewDistance * 0.012;
+      float walked = reach * (0.5 + fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))));
+      float last = 0.0;
+      for (int i = 0; i < 18; i++) {
+        vec4 clip = worldToClip * vec4(from + ray * walked, 1.0);
+        vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+        if (clip.w < 0.1 || uv.x < 0.0 || uv.x > 1.0 || uv.y > 1.0 || uv.y < 0.0) break;
+        float over = clip.w - behindAt(uv);
+        if (over > 0.0 && over < (walked - last) * 2.0 + 1.0) {
+          float low = last;
+          float high = walked;
+          for (int j = 0; j < 4; j++) {
+            float middle = (low + high) * 0.5;
+            vec4 c = worldToClip * vec4(from + ray * middle, 1.0);
+            vec2 muv = c.xy / c.w * 0.5 + 0.5;
+            if (c.w > behindAt(muv)) { high = middle; uv = muv; } else { low = middle; }
+          }
+          vec2 rim = smoothstep(vec2(0.0), vec2(0.08, 0.03), uv) * smoothstep(vec2(0.0), vec2(0.08, 0.03), 1.0 - uv);
+          sky = mix(sky, texture2D(tBehind, uv).rgb, rim.x * rim.y);
+          break;
+        }
+        last = walked;
+        reach *= 1.32;
+        walked += reach;
+      }
+    }
+    // No mirror right at the edge, where water is a film over the sand.
+    color = mix(color, sky, fresnel * smoothstep(0.0, 0.25, thick));
+
+    // The sun's glint. Ripples too small to see spread it.
+    float shininess = mix(900.0, 90.0, smoothstep(5.0, 500.0, viewDistance));
+    float spec = pow(max(dot(reflect(-viewDir, n), sunDirection), 0.0), shininess) * shininess * 0.009 * step(0.0, sunDirection.y);
+    color += sunColor * min(spec, 6.0) * smoothstep(0.0, 0.4, thick);
+  } else {
+    // From below: the world above through a bright window, and dark water around it.
+    color = mix(through, body, clamp(1.0 - abs(dot(n, viewDir)) * 1.35, 0.0, 0.92));
+  }
+
+  // Foam: lines that roll up the shore, a rim around what stands in the water, crests and thin streaks at sea.
+  float blotch = texture2D(tRipples, p * 0.09 + slope * 0.05 + time * 0.004).b;
+  float lace = 1.0 - smoothstep(0.0, 0.1, abs(texture2D(tRipples, p * 0.23 - time * 0.006 + slope * 0.1).b - 0.53));
+  float roll = fract(depth * 0.55 + time * 0.1 + texture2D(tRipples, p * 0.012).b * 1.4);
+  float shore = isSea * smoothstep(0.72, 0.97, roll) * (1.0 - smoothstep(0.98, 1.0, roll)) * (1.0 - smoothstep(0.5, 2.4, depth));
+  shore *= 0.35 + 0.65 * lace;
+  float rim = (1.0 - smoothstep(0.02, flow > 0.0 ? 0.1 : 0.3, min(depth, under))) * smoothstep(0.4, 0.62, blotch);
+  float caps = isSea * smoothstep(0.17, 0.4, waves.z) * lace * smoothstep(0.5, 0.65, blotch);
+  float streak = texture2D(tRipples, vec2(p.x * 0.55 + p.y * 0.83, (p.y * 0.55 - p.x * 0.83) * 0.16) * 0.011 + time * 0.0007).b;
+  float open = isSea * (1.0 - smoothstep(0.0, 0.014, abs(streak - 0.55))) * smoothstep(0.5, 0.68, blotch) * smoothstep(1.0, 5.0, depth);
+  float foam = clamp(shore * 0.85 + rim * 0.6 + caps * 0.6 + open * 0.2, 0.0, 0.9);
+  color = mix(color, vec3(0.66, 0.78, 0.92) * light, below ? foam * 0.3 : foam);
+  return vec4(color, smoothstep(0.0, 0.05, max(thick, 0.02 * viewDistance * step(100.0, viewDistance))));
+}
+`
+
+/** The sea's rolling waves: height, and its slope, at a point. Same code for the shape and the light on it. */
+const WAVES = /* glsl */ `
+vec3 seaWaves(vec2 p, float strength) {
+  vec3 sum = vec3(0.0);
+  float size = 0.17;
+  float number = 0.17;
+  float turn = 0.6;
+  for (int i = 0; i < 6; i++) {
+    vec2 dir = vec2(cos(turn), sin(turn));
+    float phase = dot(dir, p) * number + time * sqrt(9.81 * number) * 0.8 + float(i) * 1.7;
+    // Sharp crests and wide troughs.
+    float height = size * exp(sin(phase) - 1.0);
+    vec2 slope = dir * height * cos(phase) * number;
+    sum += vec3(slope, height - size * 0.47);
+    // Each wave rides on the ones before it.
+    p -= slope * 1.5;
+    size *= 0.66;
+    number *= 1.55;
+    turn += 1.9 + float(i) * 0.7;
+  }
+  return sum * strength;
+}
+// Waves calm down in the shallows and too far off to see.
+float seaStrength(float depth, float distanceAway) {
+  return (0.12 + 0.88 * smoothstep(0.3, 7.0, depth)) * (1.0 - smoothstep(250.0, 1100.0, distanceAway));
 }
 `
 
@@ -82,38 +212,83 @@ function waterMaterial(uniforms: Record<string, THREE.IUniform>, vertexShader: s
   })
 }
 
+/** A disc of rings around (0, 0), each a bit further from the last than the one before. */
+function ringGeometry(radius: number) {
+  const around = 224
+  const rings = 120
+  const positions = new Float32Array((rings * around + 1) * 3)
+  const indices: number[] = []
+  const grow = Math.pow(radius / 1.5, 1 / (rings - 1))
+  for (let ring = 0; ring < rings; ring++) {
+    const distance = 1.5 * Math.pow(grow, ring)
+    for (let i = 0; i < around; i++) {
+      const angle = ((i + (ring % 2) * 0.5) / around) * Math.PI * 2
+      const at = (ring * around + i + 1) * 3
+      positions[at] = Math.cos(angle) * distance
+      positions[at + 2] = Math.sin(angle) * distance
+      const next = (i + 1) % around
+      const a = ring * around + i + 1
+      const b = ring * around + next + 1
+      if (ring === 0) {
+        indices.push(0, b, a)
+      } else {
+        const c = a - around
+        const d = b - around
+        indices.push(c, b, a, c, d, b)
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  geometry.setIndex(indices)
+  return geometry
+}
+
 /**
- * The ocean (a plane at the server's ocean level reaching past the map) and rivers / lakes (a grid
+ * The ocean (rings around the camera, at the server's ocean level reaching past the map) and rivers / lakes (a grid
  * displaced by the server's water map, cut away wherever the water isn't above the terrain).
  */
 export class WaterRenderer {
   readonly group = new THREE.Group()
   private readonly uniforms: Record<string, THREE.IUniform>
   private readonly ocean: THREE.Mesh
+  private readonly copy: SceneCopy
+  private frame = 0
+  private readonly ripples: THREE.WebGLRenderTarget
   private rivers: THREE.Mesh | null = null
 
-  constructor(private readonly field: TerrainField) {
+  constructor(
+    private readonly field: TerrainField,
+    renderer: THREE.WebGLRenderer,
+    clouds: Record<string, THREE.IUniform>
+  ) {
+    this.copy = new SceneCopy(renderer)
+    this.ripples = drawNoise(renderer, RIPPLE_NOISE)
     this.group.name = 'Water'
     this.uniforms = {
       ...terrainUniforms(field),
       time: { value: 0 },
+      ...clouds,
+      tBehind: { value: this.copy.target.texture },
+      tBehindDepth: { value: this.copy.target.depthTexture },
+      unproject: { value: new THREE.Vector4() },
+      screenSize: { value: new THREE.Vector2(1, 1) },
+      worldToClip: { value: new THREE.Matrix4() },
+      tRipples: { value: this.ripples.texture },
       sunDirection: { value: new THREE.Vector3(0, 1, 0) },
       sunColor: { value: new THREE.Color(1, 1, 1) },
       skyColor: { value: new THREE.Color(0.35, 0.55, 0.85) },
       horizonColor: { value: new THREE.Color(0.7, 0.8, 0.9) },
-      shallowColor: { value: new THREE.Color(0.1, 0.35, 0.36) },
-      deepColor: { value: new THREE.Color(0.01, 0.07, 0.12) },
+      shallowColor: { value: new THREE.Color(0.1, 0.215, 0.3) },
+      deepColor: { value: new THREE.Color(0.06, 0.12, 0.29) },
       oceanLevel: { value: field.oceanLevel },
       tWaterHeight: { value: null },
       waterRes: { value: 1 },
     }
 
-    // Ocean: dense near the map, then a coarse skirt out to the horizon.
-    const extent = Math.max(field.size[0], field.size[2]) * 12
-    const geometry = new THREE.PlaneGeometry(extent, extent, 64, 64)
-    geometry.rotateX(-Math.PI / 2)
-    const center = [field.position[0] + field.size[0] / 2, field.position[2] + field.size[2] / 2]
-    geometry.translate(center[0], field.oceanLevel, center[1])
+    // Ocean: rings around the camera, close together near it and wide apart towards the horizon.
+    const extent = Math.max(field.size[0], field.size[2]) * 6
+    const geometry = ringGeometry(extent)
     this.ocean = new THREE.Mesh(
       geometry,
       waterMaterial(
@@ -121,18 +296,32 @@ export class WaterRenderer {
         /* glsl */ `
 #include <common>
 #include <fog_pars_vertex>
+${TERRAIN_GLSL}
+uniform float time;
+uniform float oceanLevel;
+${WAVES}
 varying vec3 vUnity;
+varying float vAhead;
 void main() {
-  vec4 world = modelMatrix * vec4(position, 1.0);
-  vUnity = vec3(world.x, world.y, -world.z);
+  vec2 xz = position.xz + vec2(cameraPosition.x, -cameraPosition.z);
+  vec2 edge = clamp(xz, terrainRect.xy, terrainRect.xy + terrainRect.zw);
+  float depth = oceanLevel - terrainHeight(edge) + distance(edge, xz) * 0.08;
+  float away = distance(vec3(xz.x, oceanLevel, -xz.y), cameraPosition);
+  // Rings too far apart to carry a wave leave it to the light alone.
+  float height = seaWaves(xz, seaStrength(depth, away * 2.5)).z;
+  vUnity = vec3(xz.x, oceanLevel + height, xz.y);
+  vec4 world = vec4(vUnity.x, vUnity.y, -vUnity.z, 1.0);
   vec4 mvPosition = viewMatrix * world;
   gl_Position = projectionMatrix * mvPosition;
+  vAhead = -mvPosition.z;
   #include <fog_vertex>
 }`,
         /* glsl */ `
 #include <common>
 #include <fog_pars_fragment>
 ${WATER_COMMON}
+${WAVES}
+uniform float oceanLevel;
 varying vec3 vUnity;
 void main() {
   // Past the terrain's edge the seabed carries on from the edge height and slopes away, so the
@@ -140,11 +329,12 @@ void main() {
   vec2 edge = clamp(vUnity.xz, terrainRect.xy, terrainRect.xy + terrainRect.zw);
   float outside = distance(edge, vUnity.xz);
   float ground = terrainHeight(edge) - outside * 0.08;
-  float depth = vUnity.y - ground;
-  if (depth < -0.05) discard;
+  float depth = oceanLevel - ground;
+  if (vUnity.y < ground - 0.05) discard;
   vec3 camUnity = vec3(cameraPosition.x, cameraPosition.y, -cameraPosition.z);
   vec3 viewDir = normalize(camUnity - vUnity);
-  vec4 color = shadeWater(vUnity.xz, vUnity.y, max(depth, 0.0), viewDir, distance(camUnity, vUnity), 0.0);
+  float away = distance(camUnity, vUnity);
+  vec4 color = shadeWater(vUnity, max(depth, 0.0), seaWaves(vUnity.xz, seaStrength(depth, away)), viewDir, away, 0.0);
   gl_FragColor = color;
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -153,6 +343,7 @@ void main() {
       )
     )
     this.ocean.frustumCulled = false
+    this.ocean.onBeforeRender = this.takeCopy
     this.ocean.renderOrder = 1
     this.group.add(this.ocean)
   }
@@ -194,6 +385,7 @@ float waterHeight(vec2 xz) {
 ${TERRAIN_GLSL}
 ${sampleWater}
 varying vec3 vUnity;
+varying float vAhead;
 void main() {
   // The plane is authored in Unity space (the parent mirrors Z).
   vec2 xz = position.xz;
@@ -202,6 +394,7 @@ void main() {
   vUnity = vec3(xz.x, y, xz.y);
   vec4 mvPosition = viewMatrix * world;
   gl_Position = projectionMatrix * mvPosition;
+  vAhead = -mvPosition.z;
   #include <fog_vertex>
 }`,
         /* glsl */ `
@@ -217,7 +410,7 @@ void main() {
   if (depth < 0.03 || surface < oceanLevel + 0.15) discard;
   vec3 camUnity = vec3(cameraPosition.x, cameraPosition.y, -cameraPosition.z);
   vec3 viewDir = normalize(camUnity - vUnity);
-  vec4 color = shadeWater(vUnity.xz, surface, depth, viewDir, distance(camUnity, vUnity), 0.6);
+  vec4 color = shadeWater(vUnity, depth, vec3(0.0), viewDir, distance(camUnity, vUnity), 0.6);
   gl_FragColor = color;
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -226,8 +419,29 @@ void main() {
       )
     )
     this.rivers.frustumCulled = false
+    this.rivers.onBeforeRender = this.takeCopy
     this.rivers.renderOrder = 1
     this.group.add(this.rivers)
+  }
+
+  /** Right before the frame is drawn to a target: gets ready to copy what is behind the water. */
+  beforeDraw(target: THREE.WebGLRenderTarget) {
+    this.copy.resize(target.width, target.height)
+    this.uniforms.screenSize.value.set(target.width, target.height)
+    this.frame++
+  }
+
+  /** The first water of the frame takes the copy: by then everything solid is drawn. */
+  private readonly takeCopy = (_renderer: THREE.WebGLRenderer, _scene: THREE.Scene, camera: THREE.Camera) => {
+    const u = this.uniforms
+    const p = camera.projectionMatrix.elements
+    if ((camera as THREE.PerspectiveCamera).reversedDepth) {
+      u.unproject.value.set(0, 0, p[10], p[14])
+    } else {
+      u.unproject.value.set(0, 0, -(1 - p[10]) / 2, p[14] / 2)
+    }
+    u.worldToClip.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    this.copy.take(this.frame)
   }
 
   update(time: number, lighting: WaterLighting) {
@@ -239,6 +453,8 @@ void main() {
   }
 
   dispose() {
+    this.ripples.dispose()
+    this.copy.dispose()
     for (const mesh of [this.ocean, this.rivers]) {
       if (mesh) {
         mesh.geometry.dispose()

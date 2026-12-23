@@ -24,6 +24,8 @@ export type TextureLoader = (key: string, linear: boolean) => Promise<THREE.Text
 export interface TerrainSharedUniforms {
   /** 0: lit as usual. 1: plain colour, 2: normal (see map3d/render/impostors.ts). */
   rustBake: { value: number }
+  /** Where the wind blows (Unity x and z), how strong it is (0 = everything stands still), and seconds. */
+  rustWind: { value: THREE.Vector4 }
   tTerrainMacro: THREE.IUniform<THREE.Texture | null>
   tTerrainBiome: THREE.IUniform<THREE.Texture | null>
   tTerrainHeightShared: THREE.IUniform<THREE.Texture | null>
@@ -44,6 +46,7 @@ export interface TerrainSharedUniforms {
 export function createTerrainSharedUniforms(): TerrainSharedUniforms {
   return {
     rustBake: { value: 0 },
+    rustWind: { value: new THREE.Vector4(0.83, 0.56, 0, 0) },
     tTerrainMacro: { value: null },
     tTerrainBiome: { value: null },
     tTerrainHeightShared: { value: null },
@@ -163,6 +166,11 @@ attribute vec2 uv2;
 #endif
 ${VARYINGS_GLSL}
 ${TERRAIN_HEIGHT_GLSL}
+#ifdef RUST_WIND
+uniform vec4 rustWind;
+uniform vec4 rustWindBend;
+uniform vec4 rustWindShake;
+#endif
 `
 
 const VERTEX_BODY = /* glsl */ `
@@ -187,7 +195,7 @@ const VERTEX_BODY = /* glsl */ `
   vRustExtra = vec2( 0.5, 0.0 );
   #ifdef USE_INSTANCING
     vec3 rustOrigin = ( rustModel * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz;
-    vRustExtra.x = fract( sin( dot( mod( floor( rustOrigin * 2.0 ), 4096.0 ), vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 );
+    if ( dot( rustOrigin, rustOrigin ) > 1e-6 ) vRustExtra.x = fract( sin( dot( mod( floor( rustOrigin * 2.0 ), 4096.0 ), vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 );
   #endif
   #ifdef RUST_TERRAIN_DELTA
     vRustExtra.y = vUnityWorld.y - rustTerrainHeight( vUnityWorld.xz );
@@ -198,6 +206,61 @@ const VERTEX_BODY = /* glsl */ `
     gl_Position = projectionMatrix * vec4( mvPosition.xyz * 0.999, 1.0 );
   #endif
 }
+`
+
+/**
+ * Wind, with the settings the material has in Rust. Plants (RUST_WIND 1): the whole plant bends more the
+ * higher up, branches sway by the vertex colour's green and leaf edges flutter by its red. Cloth
+ * (RUST_WIND 2): ripples run through it, held back where its red is dark.
+ */
+const VERTEX_WIND = /* glsl */ `
+#ifdef RUST_WIND
+if ( rustWind.z > 0.0 ) {
+  mat4 windModel = modelMatrix;
+  #ifdef USE_INSTANCING
+    windModel = windModel * instanceMatrix;
+  #endif
+  vec3 windOrigin = windModel[ 3 ].xyz;
+  vec3 windAt = ( windModel * vec4( transformed, 1.0 ) ).xyz;
+  // Merged pieces have no place of their own: they go by where each point is.
+  bool windMerged = dot( windOrigin, windOrigin ) < 1e-6;
+  float windTime = rustWind.w;
+  vec3 windDir = vec3( rustWind.x, 0.0, -rustWind.y );
+  // Gusts roll over the land.
+  float along = dot( windAt.xz, windDir.xz );
+  float across = dot( windAt.xz, vec2( -windDir.z, windDir.x ) );
+  float gust = 0.5 + 0.5 * sin( along * 0.09 - windTime * 1.1 + 1.7 * sin( across * 0.045 + windTime * 0.23 ) );
+  gust = 0.35 + 0.65 * gust * gust;
+  vec3 windMove = vec3( 0.0 );
+  #if RUST_WIND == 1
+    float windScale = windMerged ? 1.0 : length( windModel[ 1 ].xyz );
+    float windHeight = windMerged ? color.g * 1.5 : max( transformed.y, 0.0 ) * windScale;
+    float windPhase = windMerged ? 0.0 : fract( dot( windOrigin.xz, vec2( 0.137, 0.271 ) ) ) * 6.2831853;
+    float windBend = min( rustWindBend.x * pow( windHeight + 1e-4, rustWindBend.y ), windHeight * 3.0 );
+    float windLean = min( windBend * rustWindBend.w * 0.3, windHeight * 0.12 );
+    float windSwing = sin( windTime * rustWindBend.z * 6.2831853 * 0.6 + windPhase + along * 0.05 );
+    windMove += windDir * windLean * gust * ( 1.0 + 0.45 * windSwing );
+    windMove += vec3( -windDir.z, 0.0, windDir.x ) * windLean * 0.3 * sin( windTime * rustWindBend.z * 4.1 + windPhase * 1.7 );
+    float windBranch = clamp( rustWindShake.x, -1.5, 1.5 ) * color.g * 0.22 * clamp( windHeight * 0.4, 0.08, 1.0 ) * gust;
+    windMove += ( windDir * 0.6 + vec3( 0.0, 0.55, 0.0 ) ) * windBranch * sin( windTime * rustWindShake.y * 6.2831853 + windPhase + dot( windAt, vec3( 0.55, 0.35, 0.45 ) ) );
+    float windLeaf = rustWindShake.z * color.r * 0.12 * clamp( windHeight, 0.1, 1.0 ) * ( 0.4 + 0.6 * gust );
+    windMove += vec3( 0.5, 0.8, 0.5 ) * windLeaf * sin( windTime * ( 2.0 + rustWindShake.w * 9.0 ) + dot( windAt, vec3( 5.1, 3.7, 4.3 ) ) );
+  #else
+    float clothMask = color.r * gust * 0.01;
+    float clothTime = windTime * ( 1.0 + rustWindBend.z * 6.0 ) + rustWindBend.w;
+    float clothWave = sin( dot( windAt, vec3( 1.3, 0.9, 1.1 ) ) * rustWindShake.x - clothTime * 1.7 ) * rustWindBend.x
+      + sin( dot( windAt, vec3( -2.9, 3.3, 2.3 ) ) * rustWindShake.x - clothTime * 3.1 ) * rustWindBend.y * 0.4;
+    windMove += normalize( mat3( windModel ) * objectNormal + 1e-5 ) * clothWave * clothMask;
+  #endif
+  // Back into the mesh's own space; an instance's axes are at right angles to each other.
+  windMove *= rustWind.z;
+  mat3 windAxes = mat3( windModel );
+  transformed += vec3(
+    dot( windAxes[ 0 ], windMove ) / max( dot( windAxes[ 0 ], windAxes[ 0 ] ), 1e-8 ),
+    dot( windAxes[ 1 ], windMove ) / max( dot( windAxes[ 1 ], windAxes[ 1 ] ), 1e-8 ),
+    dot( windAxes[ 2 ], windMove ) / max( dot( windAxes[ 2 ], windAxes[ 2 ] ), 1e-8 ) );
+}
+#endif
 `
 
 const FRAGMENT_LIB = /* glsl */ `
@@ -939,11 +1002,26 @@ function foliageFamily(b: Builder) {
   // Core/Foliage's colours are HDR properties, used as stored (linear): decoding them as sRGB turns the swamp
   // trees' 0.33 grey into 0.09, near black, and the icicles' 5.5 into 40.
   const linear = d.shader === 'Core/Foliage'
-  const color = ignoreBase ? 'vec4(1.0)' : b.color(firstColor(d, '_BaseColor', '_Color'), [1, 1, 1, 1], linear)
-  b.line(`s.albedo = base.rgb * ${color}.rgb;`, 's.alpha = base.a;')
+  const color = b.color(firstColor(d, '_BaseColor', '_Color'), [1, 1, 1, 1], linear)
+  if (ignoreBase) {
+    // Its hue still counts: olive in the temperate biome, straw in the desert. Blades are dark down at the
+    // roots, where the others keep the light out (the vertex colour's red is the height along the blade).
+    b.line(
+      `vec3 grassHue = ${color}.rgb / max(rustMax3(${color}.rgb), 1e-3);`,
+      // Frosted plants are cold, not purple.
+      'grassHue = min(grassHue, vec3(1.0, 1.0, grassHue.g * 1.06));',
+      'grassHue.r = max(grassHue.r, grassHue.b * 0.8);',
+      'float grassOpen = smoothstep(0.0, 0.75, vRustColor.r);',
+      's.albedo = base.rgb * mix(vec3(1.0), grassHue, 0.7) * mix(0.22, 0.52, grassOpen);',
+      's.alpha = base.a;'
+    )
+  } else {
+    // Snow on trees has colours past white.
+    b.line(`s.albedo = min(base.rgb * ${color}.rgb, vec3(0.62));`, 's.alpha = base.a;')
+  }
   // Translucency map: RGB the colour light picks up passing through, A the leaf's thickness.
   b.line(b.has('_TranslucencyMap', 2) ? `vec4 trans = ${b.tex('_TranslucencyMap', 'vRustUv.xy', { st })};` : 'vec4 trans = vec4(0.5, 0.5, 0.5, 0.5);')
-  b.line(`s.translucency = trans.rgb * ${b.color('_Translucency', [0.5, 0.5, 0.5, 1], linear)}.rgb;`)
+  b.line(`s.translucency = trans.rgb * ${b.color('_Translucency', [0.5, 0.5, 0.5, 1], linear)}.rgb${ignoreBase ? ' * mix(vec3(1.0), grassHue, 0.7) * grassOpen * 0.55' : ''};`)
   const normal = firstTexture(d, '_NormalMap', '_BumpMap')
   if (b.has(normal, 1)) {
     const scale = b.float(firstFloat(d, '_NormalScale', '_BumpScale'), 1)
@@ -1185,6 +1263,22 @@ interface MaterialHolds {
   released: boolean
 }
 
+/** How the wind moves a material, from its settings in Rust. Null for what stands still. */
+function windOf(data: MaterialData) {
+  const f = data.floats
+  if (data.shader === 'Core/Foliage' && data.keywords.includes('_WINDENABLED_ON')) {
+    const bend = new THREE.Vector4(f._WindHeightBendAmplitude ?? 0, f._WindHeightBendExponent ?? 1, f._WindHeightBendFrequency ?? 0, f._WindHeightBendDirAdherence ?? 0)
+    const shake = new THREE.Vector4(f._WindBranchAmplitude ?? 0, f._WindBranchFrequency ?? 0, f._WindFlutterAmplitude ?? 0, f._WindFlutterFrequency ?? 0)
+    return { kind: 1, bend, shake }
+  }
+  if (data.shader.includes('+ Wind') && (f._Wind ?? 0) > 0.5) {
+    // Amplitudes are centimetres.
+    const bend = new THREE.Vector4(f._WindAmplitude1 ?? 2, f._WindAmplitude2 ?? 5, f._WindFrequency ?? 0.33, f._WindPhase ?? 1)
+    return { kind: 2, bend, shake: new THREE.Vector4(f._WindNoiseScale ?? 1, 0, 0, 0) }
+  }
+  return null
+}
+
 export class MaterialFactory {
   private readonly cache = new Map<string, MaterialEntry | null>()
   private readonly holds = new Map<string, MaterialHolds>()
@@ -1327,8 +1421,14 @@ export class MaterialFactory {
     if (kind === 'decal') {
       defines.RUST_DECAL = ''
     }
+    const wind = windOf(data)
+    if (wind) {
+      defines.RUST_WIND = String(wind.kind)
+      b.uniforms.rustWindBend = { value: wind.bend }
+      b.uniforms.rustWindShake = { value: wind.shake }
+    }
     material.defines = defines
-    const signature = [surface, b.terrainNormal, b.backFace, b.specular, b.translucency, b.terrainDelta, kind === 'decal'].join('|')
+    const signature = [surface, b.terrainNormal, b.backFace, b.specular, b.translucency, b.terrainDelta, kind === 'decal', wind?.kind ?? 0].join('|')
     let programId = this.programIds.get(signature)
     if (programId === undefined) {
       programId = this.programIds.size
@@ -1339,7 +1439,7 @@ export class MaterialFactory {
     material.userData.program = programId + 1
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.shared, b.uniforms)
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${VERTEX_DECLS}`).replace('#include <fog_vertex>', `#include <fog_vertex>\n${VERTEX_BODY}`)
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${VERTEX_DECLS}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERTEX_WIND}`).replace('#include <fog_vertex>', `#include <fog_vertex>\n${VERTEX_BODY}`)
       shader.fragmentShader = shader.fragmentShader
         // After every *_pars_fragment chunk, so three.js's own uniforms (map, lights) are declared.
         .replace('void main() {', `${FRAGMENT_LIB}\n${surface}\nvoid main() {`)
@@ -1355,7 +1455,7 @@ export class MaterialFactory {
     }
     // Settles after the ones above put the textures in place.
     const loaded = Promise.allSettled(loads).then(() => undefined)
-    return { material, kind, vertexColors: surface.includes('vRustColor'), loaded }
+    return { material, kind, vertexColors: wind !== null || surface.includes('vRustColor'), loaded }
   }
 
   dispose() {

@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import { FOG_VALUES, installAtmosphere } from './atmosphere'
+import { BiomeGrading } from './grading'
+import { CLOUD_NOISE, drawNoise } from './noise-texture'
 import type { VolumetricInput } from './post-processing'
 import type { ShadowView } from './prop-renderer'
 import type { WaterLighting } from './water-renderer'
@@ -64,9 +66,35 @@ const SKY_VERTEX = /* glsl */ `
 varying vec3 vDir;
 void main() {
   vDir = position;
-  vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  gl_Position = p;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  // As far away as it gets, so it only fills what nothing else covered.
+#ifdef USE_REVERSED_DEPTH_BUFFER
+  gl_Position.z = 0.0;
+#else
+  gl_Position.z = gl_Position.w;
+#endif
 }`
+
+/** Clouds, for the sky and for the water that mirrors them. Needs a time uniform. */
+export const CLOUD_GLSL = /* glsl */ `
+uniform float cloudCover;
+uniform sampler2D tClouds;
+// Soft streaks and puffs: the wide shapes are pushed around a little, then frayed at the edges.
+float cloudDensity(vec2 uv) {
+  vec2 push = texture2D(tClouds, uv * 0.11 + 0.37).rg - 0.5;
+  float wide = texture2D(tClouds, uv * vec2(0.1, 0.13) + push * 0.09).r;
+  float detail = texture2D(tClouds, uv * vec2(0.38, 0.52) + push * 0.2 + time * 0.0006).g;
+  float fine = texture2D(tClouds, uv * vec2(1.3, 1.9) - push * 0.3).g;
+  float shape = wide * 0.68 + detail * 0.24 + fine * 0.08;
+  float edge = 1.0 - cloudCover;
+  float d = clamp((shape - edge) / 0.3, 0.0, 1.0);
+  return d * d * (3.0 - 2.0 * d);
+}
+
+vec2 cloudUv(vec3 d) {
+  return d.xz / (d.y + 0.16) * 1.9 + vec2(time * 0.006, time * 0.002);
+}
+`
 
 const SKY_FRAGMENT = /* glsl */ `
 uniform vec3 sunDir;
@@ -78,7 +106,6 @@ uniform vec3 sunColor;
 uniform float day;
 uniform float sunset;
 uniform float time;
-uniform float cloudCover;
 varying vec3 vDir;
 
 float hash12(vec2 p) {
@@ -93,37 +120,7 @@ float hash13(vec3 p3) {
   return fract((p3.x + p3.y) * p3.z);
 }
 
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  float a = hash12(i);
-  float b = hash12(i + vec2(1.0, 0.0));
-  float c = hash12(i + vec2(0.0, 1.0));
-  float d = hash12(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
-float fbm(vec2 p) {
-  float v = 0.0;
-  float a = 0.5;
-  mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
-  for (int i = 0; i < 6; i++) {
-    v += a * noise(p);
-    p = r * p * 2.03 + vec2(17.1, 9.2);
-    a *= 0.5;
-  }
-  return v;
-}
-
-// Cumulus-ish coverage: big soft shapes with billowy detail, eroded at the edges.
-float cloudDensity(vec2 uv) {
-  float base = fbm(uv * 0.9);
-  float detail = fbm(uv * 3.1 + vec2(time * 0.01, 0.0));
-  float shape = base * 0.86 + detail * 0.2;
-  return smoothstep(1.0 - cloudCover, 1.0 - cloudCover + 0.3, shape);
-}
-
+${CLOUD_GLSL}
 void main() {
   vec3 d = normalize(vDir);
   float h = d.y;
@@ -161,21 +158,21 @@ void main() {
   // Clouds on a plane overhead, drifting with the wind.
   float cloudAlpha = 0.0;
   if (h > 0.0) {
-    vec2 uv = d.xz / (h + 0.12) * 2.4 + vec2(time * 0.012, time * 0.004);
+    vec2 uv = cloudUv(d);
     float density = cloudDensity(uv);
     if (density > 0.001) {
       // Light: how much less cloud lies towards the sun (cheap self-shadowing).
-      vec2 towardsSun = normalize(sunDir.xz + 1e-4) * 0.09;
+      vec2 towardsSun = normalize(sunDir.xz + 1e-4) * 0.16;
       float occluder = cloudDensity(uv + towardsSun);
-      float lit = clamp(0.62 + (density - occluder) * 1.6, 0.2, 1.0);
+      float lit = clamp(0.8 + (density - occluder) * 0.7 - density * 0.2, 0.25, 1.0);
       vec3 ambient = mix(horizonColor, zenithColor, 0.35);
-      vec3 shadowed = ambient * 0.78 + vec3(0.05) * day;
-      vec3 sunlit = mix(vec3(1.0), sunColor, 0.55) * (0.55 + 0.6 * day) + ambient * 0.25;
+      vec3 shadowed = ambient * 0.9 + vec3(0.14) * day;
+      vec3 sunlit = mix(vec3(1.0), sunColor, 0.5) * (0.4 + 0.5 * day) + ambient * 0.2;
       vec3 cloud = mix(shadowed, sunlit, lit * day + 0.15 * night);
       // Thin edges catch the sun.
       cloud += sunColor * pow(s, 10.0) * (1.0 - density) * 1.4 * day;
       cloud = mix(cloud, ambient * 0.5 + vec3(0.02, 0.025, 0.04), night * 0.85);
-      cloudAlpha = density * 0.92 * smoothstep(0.0, 0.16, h);
+      cloudAlpha = density * 0.85 * smoothstep(0.02, 0.24, h);
       // Far-off clouds sink into the haze.
       cloud = mix(cloud, fogTint, haze * 0.55);
       sky = mix(sky, cloud, cloudAlpha);
@@ -211,6 +208,9 @@ export class SkyEnvironment {
   readonly sunDirection = new THREE.Vector3(0.3, 0.8, 0.4).normalize()
   readonly moonDirection = new THREE.Vector3(-0.3, 0.6, -0.4).normalize()
   private readonly pmrem: THREE.PMREMGenerator
+  private readonly cloudNoise: THREE.WebGLRenderTarget
+  private readonly grading = new BiomeGrading()
+  private readonly gradingWeights = [0, 1, 0, 0, 0]
   private readonly envScene = new THREE.Scene()
   /**
    * The environment map is baked from a smooth gradient dome in the sky's colours, not from the sky
@@ -290,6 +290,7 @@ void main() {
     private readonly scene: THREE.Scene
   ) {
     this.pmrem = new THREE.PMREMGenerator(renderer)
+    this.cloudNoise = drawNoise(renderer, CLOUD_NOISE)
     this.sky = new THREE.Mesh(
       new THREE.SphereGeometry(SKY_RADIUS, 64, 32),
       new THREE.ShaderMaterial({
@@ -303,19 +304,19 @@ void main() {
           day: { value: 1 },
           sunset: { value: 0 },
           time: { value: 0 },
-          cloudCover: { value: 0.42 },
+          cloudCover: { value: 0.52 },
+          tClouds: { value: this.cloudNoise.texture },
         },
         vertexShader: SKY_VERTEX,
         fragmentShader: SKY_FRAGMENT,
         side: THREE.BackSide,
-        depthTest: false,
         depthWrite: false,
         fog: false,
       })
     )
     this.sky.name = 'Sky'
-    // Drawn first, behind everything, without depth testing (works with the reversed depth buffer).
-    this.sky.renderOrder = -1000
+    // After everything solid, so only the pixels that show it are worked out, and before water and glass.
+    this.sky.renderOrder = 1000
     this.sky.frustumCulled = false
     this.envScene.add(this.envDome)
     scene.add(this.sky, this.sun, this.sun.target, this.hemisphere)
@@ -352,7 +353,7 @@ void main() {
 
   /** Fog scale for the world: its size (distance haze) and sea level (where valley fog pools). */
   setWorld(span: number, seaLevel: number, sampler: BiomeSampler | null) {
-    this.baseDistanceFog = 0.35 / Math.max(5000, span * 2.2)
+    this.baseDistanceFog = 0.8 / Math.max(5000, span * 2.2)
     FOG_VALUES.height.x = seaLevel
     this.biomeSampler = sampler
     this.fogPrimed = false
@@ -375,19 +376,19 @@ void main() {
     unityToThree(this.moonDirection, u.moonDir.value).normalize()
 
     // Warm and dim near the horizon, white overhead; cool moonlight at night.
-    const sunColor = new THREE.Color().setRGB(1, 0.62 + 0.36 * Math.min(1, elevation * 3), 0.38 + 0.58 * Math.min(1, elevation * 2.5))
+    const sunColor = new THREE.Color().setRGB(1, 0.62 + 0.346 * Math.min(1, elevation * 3), 0.38 + 0.556 * Math.min(1, elevation * 2.5))
     const moonColor = new THREE.Color(0.55, 0.65, 0.9)
     this.sun.color.copy(day > 0.02 ? sunColor : moonColor)
     // Brighter than a real night: this is a map, it has to stay readable after dark.
-    this.sun.intensity = day > 0.02 ? 3.2 * day : 0.7 * THREE.MathUtils.smoothstep(this.moonDirection.y, -0.05, 0.2)
+    this.sun.intensity = day > 0.02 ? 6.6 * day : 2.2 * THREE.MathUtils.smoothstep(this.moonDirection.y, -0.05, 0.2)
 
     // Sky palette (linear): clear blue by day, warm band at sunset, deep blue at night.
     this.zenith
-      .setRGB(0.075, 0.22, 0.62)
+      .setRGB(0.105, 0.21, 0.47)
       .lerp(new THREE.Color(0.1, 0.16, 0.36), sunset)
       .lerp(new THREE.Color(0.006, 0.01, 0.026), 1 - day)
     this.horizon
-      .setRGB(0.42, 0.56, 0.78)
+      .setRGB(0.52, 0.79, 1.08)
       .lerp(new THREE.Color(0.98, 0.6, 0.38), sunset)
       .lerp(new THREE.Color(0.026, 0.036, 0.07), 1 - day)
     u.zenithColor.value.copy(this.zenith)
@@ -401,11 +402,11 @@ void main() {
     // faces and metal pick up bounce light instead of going black. The hemisphere light (which
     // three.js divides by pi) only adds a little sky fill on top.
     const bounce = 0.35 + 0.65 * Math.min(1, elevation * 2.2)
-    this.hemisphere.color.copy(this.zenith).lerp(new THREE.Color(0.75, 0.82, 1), 0.4)
-    this.groundScale = (0.25 + 0.75 * day) * bounce
+    this.hemisphere.color.copy(this.zenith).lerp(new THREE.Color(0.55, 0.74, 1), 0.5)
+    this.groundScale = (0.25 + 0.4 * day) * bounce
     this.hemisphere.groundColor.copy(this.fogState.ground).multiplyScalar(this.groundScale)
-    this.hemisphere.intensity = 0.9 + 0.9 * day
-    this.scene.environmentIntensity = 0.45 + 0.75 * day
+    this.hemisphere.intensity = 2.4 - 0.8 * day
+    this.scene.environmentIntensity = 1.3 - 0.55 * day
 
     this.lighting.sunDirection.copy(day > 0.02 ? this.sunDirection : this.moonDirection)
     this.lighting.sunColor.copy(this.sun.color).multiplyScalar(day > 0.02 ? 1 : 0.15)
@@ -451,7 +452,7 @@ void main() {
   /** Fog colour and densities from the sky palette and the (smoothed) biome profile. */
   private applyFog() {
     const f = this.fogState
-    const fogColor = this.fog.color.copy(this.horizon).lerp(this.tmpColor.copy(this.horizon).multiply(f.tint).multiplyScalar(1.05), f.tintAmount)
+    const fogColor = this.fog.color.copy(this.horizon).multiplyScalar(0.8).lerp(this.tmpColor.copy(this.horizon).multiply(f.tint).multiplyScalar(0.84), f.tintAmount)
     this.sky.material.uniforms.fogTint.value.copy(fogColor)
     this.lighting.horizonColor.copy(fogColor)
     this.fog.density = this.baseDistanceFog * f.distance * this.fogAmount
@@ -511,6 +512,7 @@ void main() {
     distanceFactor: 1,
     heightFactor: 1,
     shadow: null,
+    grading: this.grading,
   }
 
   /** Light, colours and biome haze for the volumetric fog pass (shared object, refreshed per call). */
@@ -523,6 +525,12 @@ void main() {
     v.heightFactor = this.fogState.height
     v.shadow = this.sun.castShadow ? this.sun.shadow : null
     return v
+  }
+
+  /** What the sky's shader has of its clouds. */
+  get clouds() {
+    const { cloudCover, tClouds } = this.sky.material.uniforms
+    return { cloudCover, tClouds }
   }
 
   get waterLighting(): WaterLighting {
@@ -551,6 +559,9 @@ void main() {
     s.distance += (t.distance - s.distance) * k
     s.height += (t.height - s.height) * k
     s.ground.lerp(t.ground, k)
+    const total = this.weights.reduce((sum, weight) => sum + weight, 0)
+    this.gradingWeights.forEach((weight, i) => (this.gradingWeights[i] = weight + (this.weights[i] / total - weight) * k))
+    this.grading.set(this.gradingWeights)
     this.hemisphere.groundColor.copy(s.ground).multiplyScalar(this.groundScale)
     this.applyFog()
     // The reflections' horizon follows the fog colour, re-baked only once it drifted visibly.
@@ -630,6 +641,8 @@ void main() {
     this.envTarget?.dispose()
     this.envCube.dispose()
     this.pmrem.dispose()
+    this.cloudNoise.dispose()
+    this.grading.dispose()
     this.sky.geometry.dispose()
     this.sky.material.dispose()
     this.envDome.geometry.dispose()

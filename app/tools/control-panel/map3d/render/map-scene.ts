@@ -640,7 +640,7 @@ export class MapScene {
     this.terrain = new TerrainRenderer(field, (objects) => this.warmup.prepare(objects))
     this.terrain.setSplats(info.config?.splats ?? null)
     this.root.add(this.terrain.mesh)
-    this.water = new WaterRenderer(field)
+    this.water = new WaterRenderer(field, this.renderer, this.environment.clouds)
     this.root.add(this.water.group)
     this.props.biomeAt = (x, z) => field.dominantBiome(x, z)
     this.props.groundAt = (x, z) => field.heightAt(x, z)
@@ -948,6 +948,8 @@ export class MapScene {
     profiler.lap('loader')
     this.environment.update(this.camera, this.controls.target, time, dt)
     this.water?.update(time, this.environment.waterLighting)
+    this.shared.rustWind.value.z = 1
+    this.shared.rustWind.value.w = time
     profiler.lap('sky')
 
     // All main-thread streaming work shares one budget a frame, in order of what matters most:
@@ -974,6 +976,7 @@ export class MapScene {
     if (shadowView) {
       this.props.updateCasters(shadowView)
     }
+    this.water?.beforeDraw(this.post.sceneTarget)
     this.renderer.setRenderTarget(this.post.sceneTarget)
     this.renderer.render(this.scene, this.camera)
     if (this.isInShadowPass) {
