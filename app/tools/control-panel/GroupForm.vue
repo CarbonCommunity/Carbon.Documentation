@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { PERMISSIONS, noPermissions, saveGroup, type Account, type AccountGroup } from '../server/calls'
+import { noPermissions, saveGroup, type Account, type AccountGroup, type Permission } from '../server/calls'
 import { plural } from './format'
 import { usePanel } from './panel'
 import RightsPicker from './RightsPicker.vue'
@@ -9,7 +9,7 @@ import { messageOf, toast } from './toasts'
 import Modal from './ui/Modal.vue'
 
 /** Adds a group, or changes the one it gets. */
-const props = defineProps<{ group: AccountGroup | null; accounts: Account[] }>()
+const props = defineProps<{ group: AccountGroup | null; accounts: Account[]; available: Permission[] }>()
 const emit = defineEmits<{ saved: []; close: [] }>()
 const { session } = usePanel()
 
@@ -26,7 +26,7 @@ async function save() {
   problem.value = ''
   isSaving.value = true
   try {
-    await saveGroup(session.link, { name: name.value.trim(), permissions: rights.value }, members.value, props.group?.name)
+    await saveGroup(session.link, { name: name.value.trim(), permissions: rights.value }, props.available, members.value, props.group?.name)
     toast('good', `Saved ${name.value.trim()}`)
     emit('saved')
   } catch (error) {
@@ -45,11 +45,11 @@ async function save() {
         <label v-for="account in staff" :key="account.steamId" class="check" :title="account.steamId"><input v-model="members" type="checkbox" :value="account.steamId" /> <span>{{ account.name }}</span></label>
         <p v-if="!staff.length" class="small-text">There are no accounts besides the owner yet. You can put them in the group when you add them.</p>
       </div>
-      <RightsPicker v-model="rights" title="What they may do" />
+      <RightsPicker v-model="rights" title="What they may do" :available="available" />
 
       <footer>
         <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
-        <p v-else class="small-text numbers">{{ countOf(rights) }} of {{ PERMISSIONS.length }} rights for {{ plural(members.length, 'account') }}</p>
+        <p v-else class="small-text numbers">{{ countOf(rights) }} of {{ available.length }} rights for {{ plural(members.length, 'account') }}</p>
         <button type="button" class="button quiet" @click="emit('close')">Cancel</button>
         <button type="submit" class="button primary" :disabled="isSaving">{{ isSaving ? 'Saving' : 'Save' }}</button>
       </footer>

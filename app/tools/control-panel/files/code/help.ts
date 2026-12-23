@@ -90,6 +90,7 @@ function toCompletion(item: CodeSuggestion, index: number, count: number, insert
 function suggest(help: CodeHelp) {
   return async (context: CompletionContext): Promise<CompletionResult | null> => {
     const { state, pos } = context
+    if (state.readOnly) return null
     const before = state.sliceDoc(state.doc.lineAt(pos).from, pos)
     const word = /[\p{L}\p{N}_@]*$/u.exec(before)![0]
     const isAfterDot = /(\.|->|::)\s*$/.test(before.slice(0, before.length - word.length))
@@ -122,7 +123,7 @@ function missingPlugin({ id, message }: CodeProblem, plugins: string[]) {
   return plugins.find((x) => x === name)
 }
 
-function toDiagnostic(problem: CodeProblem, length: number, plugins: string[]): Diagnostic {
+function toDiagnostic(problem: CodeProblem, length: number, plugins: string[], canEdit: boolean): Diagnostic {
   const plugin = missingPlugin(problem, plugins)
   return {
     from: Math.min(problem.from, length),
@@ -130,7 +131,7 @@ function toDiagnostic(problem: CodeProblem, length: number, plugins: string[]): 
     severity: problem.isError ? 'error' : 'warning',
     message: plugin ? `${plugin} is another plugin. To use its types, this one has to require it.` : problem.message,
     source: problem.id,
-    actions: [
+    actions: !canEdit ? [] : [
       ...(plugin ? [{ name: `Require ${plugin}`, apply: (view: EditorView) => view.dispatch(requireChange(view.state, plugin)) }] : []),
       ...problem.namespaces.map((x) => ({ name: `Add using ${x}`, apply: (view: EditorView) => view.dispatch(usingChange(view.state, x)) })),
     ],
@@ -158,7 +159,7 @@ const checker = (help: CodeHelp, shown: Shown) =>
         const plugins = shown.plugins()
         const problems = await help.problems(doc).catch(() => null)
         if (!problems || this.isGone || this.view.state.doc !== doc) return
-        this.view.dispatch(setDiagnostics(this.view.state, problems.map((x) => toDiagnostic(x, doc.length, plugins)).sort((a, b) => a.from - b.from)))
+        this.view.dispatch(setDiagnostics(this.view.state, problems.map((x) => toDiagnostic(x, doc.length, plugins, !this.view.state.readOnly)).sort((a, b) => a.from - b.from)))
         const errors = problems.filter((x) => x.isError).length
         shown.problems({ errors, warnings: problems.length - errors })
       }
@@ -322,6 +323,7 @@ export function codeActions(help: CodeHelp, shown: Shown): CodeActions {
   })
 
   const rename = run(async (view, doc, at) => {
+    if (view.state.readOnly) return void toast('bad', 'This file is only to read')
     const found = await help.uses(doc, at)
     if (!found || view.state.doc !== doc) return void toast('bad', 'There is nothing to rename here')
     if (!found.canRename) return void toast('bad', `${found.name} isn’t from this plugin, so it can’t get another name`)
@@ -329,14 +331,14 @@ export function codeActions(help: CodeHelp, shown: Shown): CodeActions {
     const name = (await ask({ title: `Rename ${found.name}`, text: `Changes it in ${plural(found.items.length, 'place')}. Nothing is saved yet.`, confirm: 'Rename', input: { label: 'New name', value: found.name, maxLength: 200 } }))?.trim()
     if (!name || name === found.name) return view.focus()
     if (!isName(name)) return void toast('bad', `“${name}” can’t be a name in C#`)
-    if (!isSame(view, doc)) return
+    if (!isSame(view, doc) || view.state.readOnly) return
     view.dispatch({ changes: found.items.map((x) => ({ from: x.from, to: x.from + x.length, insert: name })), userEvent: 'input.rename' })
     view.focus()
   })
 
   const removeUsings = run(async (view, doc) => {
     const lines = await help.unusedUsings(doc)
-    if (!lines || !isSame(view, doc)) return
+    if (!lines || view.state.readOnly || !isSame(view, doc)) return
     if (!lines.length) return void toast('good', 'Every using is needed')
     view.dispatch({ changes: lines.map((x) => doc.line(x + 1)).map((x) => ({ from: x.from, to: Math.min(doc.length, x.to + 1) })), userEvent: 'delete' })
     toast('good', `Removed ${plural(lines.length, 'using')}`)

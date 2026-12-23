@@ -73,7 +73,7 @@ export class Session {
     })
     link.on('Plugins', (r, isNews) => this.takePlugins(calls.readPlugins(r), isNews))
     // The owner changed what this account may do.
-    link.on('AccountPermissions', (r, isNews) => isNews && (this.data.permissions = calls.readPermissions(r)))
+    link.on('AccountPermissions', (r, isNews) => isNews && (this.data.permissions = this.withFiles(calls.readPermissions(r))))
     link.on('ServerInfo', (r) => this.takeInfo(calls.readServerInfo(r)))
 
     this.scope.run(() =>
@@ -97,6 +97,11 @@ export class Session {
     return this.data.permissions?.[permission] ?? false
   }
 
+  /** Before files had rights of their own, only the owner could open them, and the server doesn't mention it. */
+  private withFiles(permissions: calls.AccountPermissions) {
+    return this.link.account?.value?.isOwner ? { ...permissions, files_view: true, files_edit: true } : permissions
+  }
+
   /** Permissions first, then only what they allow. */
   async start() {
     this.dropMap()
@@ -105,7 +110,7 @@ export class Session {
     this.logs.value = [...this.logsBefore]
     const firstId = nextId
     try {
-      this.data.permissions = await calls.accountPermissions(this.link)
+      this.data.permissions = this.withFiles(await calls.accountPermissions(this.link))
       this.data.visit++
     } catch (error) {
       if (this.link.state.value.status === 'online') this.data.problem = messageOf(error)

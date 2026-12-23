@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { PERMISSIONS, noPermissions, saveAccount, setAccountGroups, type Account, type AccountGroup } from '../server/calls'
+import { noPermissions, saveAccount, setAccountGroups, type Account, type AccountGroup, type Permission } from '../server/calls'
 import { usePanel } from './panel'
 import RightsPicker from './RightsPicker.vue'
 import { areasOf, rightsFrom } from './rights'
@@ -8,7 +8,7 @@ import { messageOf, toast } from './toasts'
 import Modal from './ui/Modal.vue'
 
 /** Adds an account, or changes the one it gets. Groups are null on servers that have none yet. */
-const props = defineProps<{ account: Account | null; known: Account[]; groups: AccountGroup[] | null }>()
+const props = defineProps<{ account: Account | null; known: Account[]; groups: AccountGroup[] | null; available: Permission[] }>()
 const emit = defineEmits<{ saved: []; close: [] }>()
 const { session } = usePanel()
 
@@ -29,7 +29,7 @@ const steamId = computed(() => /(?<!\d)7656119\d{10}(?!\d)/.exec(steamText.value
 const players = computed(() => session.data.players?.online ?? [])
 if (session.can('players_view') && !session.data.players) void session.refreshPlayers().catch(() => {})
 
-const count = computed(() => PERMISSIONS.filter((x) => rights.value[x] || from.value[x]).length)
+const count = computed(() => props.available.filter((x) => rights.value[x] || from.value[x]).length)
 
 async function save() {
   problem.value = ''
@@ -43,7 +43,7 @@ async function save() {
   }
   isSaving.value = true
   try {
-    await saveAccount(session.link, { steamId: steamId.value, name: name.value.trim(), permissions: rights.value }, isReplacing ? props.account!.name : undefined)
+    await saveAccount(session.link, { steamId: steamId.value, name: name.value.trim(), permissions: rights.value }, props.available, isReplacing ? props.account!.name : undefined)
     if (props.groups) await setAccountGroups(session.link, steamId.value, inGroups.value)
     toast('good', `Saved ${name.value.trim() || steamId.value}`)
     emit('saved')
@@ -55,7 +55,7 @@ async function save() {
 </script>
 
 <template>
-  <Modal is-wide :title="isReplacing ? `Move ${account!.name} to Steam` : account ? `Change ${account.name}` : 'Add an account'" @close="emit('close')">
+  <Modal is-wide :title="isReplacing ? `Move ${account!.name} to Steam` : account ? `Change ${account.name}` : 'Add a person'" @close="emit('close')">
     <form @submit.prevent="save">
       <div class="person">
         <label class="labeled">
@@ -71,13 +71,13 @@ async function save() {
         <h3 id="account-groups">Groups</h3>
         <label v-for="group in groups" :key="group.name" class="check" :title="areasOf(group.permissions).join(', ') || 'No rights'"><input v-model="inGroups" type="checkbox" :value="group.name" /> <span>{{ group.name }}</span></label>
       </div>
-      <RightsPicker v-model="rights" :title="groups?.length ? 'Rights besides the groups' : 'What they may do'" :from="from">
+      <RightsPicker v-model="rights" :title="groups?.length ? 'Rights besides the groups' : 'What they may do'" :from="from" :available="available">
         <p v-if="inGroups.length" class="given small-text">What the groups allow is ticked already. Change that in the group.</p>
       </RightsPicker>
 
       <footer>
         <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
-        <p v-else class="small-text numbers">{{ count }} of {{ PERMISSIONS.length }} rights</p>
+        <p v-else class="small-text numbers">{{ count }} of {{ available.length }} rights</p>
         <button type="button" class="button quiet" @click="emit('close')">Cancel</button>
         <button type="submit" class="button primary" :disabled="isSaving">{{ isSaving ? 'Saving' : 'Save' }}</button>
       </footer>
