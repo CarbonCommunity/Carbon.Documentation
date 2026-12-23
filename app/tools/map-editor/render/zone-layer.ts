@@ -46,6 +46,8 @@ export class ZoneLayer {
   private readonly geometries = new Map<string, THREE.BufferGeometry>()
   private readonly materials = new Map<string, THREE.MeshBasicMaterial>()
   private shown: Shown[] = []
+  /** Zones farther away than this aren't drawn, in meters from their edge. */
+  private readonly range = { value: Infinity }
 
   constructor(
     private readonly client: AssetClient,
@@ -117,10 +119,22 @@ export class ZoneLayer {
     let material = this.materials.get(lines)
     if (!material) {
       material = new THREE.MeshBasicMaterial({ transparent: true, opacity: lines ? 0.1 : 0.22, side: THREE.DoubleSide, depthWrite: false, fog: false, toneMapped: false })
-      if (lines) {
-        material.defines = { USE_UV: '' }
-        // Edges of the same width from near and far.
-        material.onBeforeCompile = (shader) => {
+      if (lines) material.defines = { USE_UV: '' }
+      material.onBeforeCompile = (shader) => {
+        shader.uniforms.zoneRange = this.range
+        shader.vertexShader = `uniform float zoneRange;\nvarying float vZoneShown;\n${shader.vertexShader}`.replace(
+          '#include <project_vertex>',
+          `#include <project_vertex>
+          mat4 zonePlace = modelMatrix * instanceMatrix;
+          float zoneSize = max( length( zonePlace[0] ), max( length( zonePlace[1] ), length( zonePlace[2] ) ) );
+          float zoneFar = distance( zonePlace[3].xyz, cameraPosition ) - 0.5 * zoneSize;
+          vZoneShown = 1.0 - smoothstep( zoneRange * 0.8, zoneRange, zoneFar );
+          // Outside of the picture.
+          if ( vZoneShown <= 0.0 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );`
+        )
+        shader.fragmentShader = `varying float vZoneShown;\n${shader.fragmentShader}`
+        if (lines) {
+          // Edges of the same width from near and far.
           shader.fragmentShader = shader.fragmentShader.replace(
             '#include <opaque_fragment>',
             `vec2 zoneAt = vUv * vec2( ${lines} );
@@ -129,8 +143,9 @@ export class ZoneLayer {
             #include <opaque_fragment>`
           )
         }
-        material.customProgramCacheKey = () => `zone ${lines}`
+        shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', 'diffuseColor.a *= vZoneShown;\n#include <opaque_fragment>')
       }
+      material.customProgramCacheKey = () => `zone ${lines}`
       this.materials.set(lines, material)
     }
     return material
@@ -160,6 +175,10 @@ export class ZoneLayer {
       mesh.renderOrder = 5
       return mesh
     })
+  }
+
+  setRange(meters: number) {
+    this.range.value = meters
   }
 
   private clear() {
@@ -209,7 +228,7 @@ export class ZoneLayer {
     let best = Infinity
     let found: number | null = null
     for (const { key, matrix, box, size } of this.shown) {
-      if (size >= best || hidden.has(key) || Math.abs(matrix.determinant()) < 1e-9) continue
+      if (size >= best || hidden.has(key) || at.setFromMatrixPosition(matrix).distanceTo(ray.origin) - matrix.getMaxScaleOnAxis() / 2 > this.range.value * 0.9 || Math.abs(matrix.determinant()) < 1e-9) continue
       local.copy(ray).applyMatrix4(inverse.copy(matrix).invert())
       if (box ? box.containsPoint(local.origin) : ball.containsPoint(local.origin)) continue
       if (!(box ? local.intersectBox(box, hit) : local.intersectSphere(ball, hit))) continue

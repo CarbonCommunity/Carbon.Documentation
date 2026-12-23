@@ -313,9 +313,9 @@ export class MapScene {
 
   private onBlur = () => this.keys.clear()
 
-  /** Walking on while crouched is Ctrl+W, which no page can take from the browser unless it fills the screen: it asks first. */
+  /** Walking on while crouched is Ctrl+W, which no page can take from the browser unless it fills the screen: it asks first. The same while the mouse is hidden. */
   private onLeave = (e: BeforeUnloadEvent) => {
-    if (this.walking && this.keys.has('ControlLeft')) {
+    if ((this.walking && this.keys.has('ControlLeft')) || document.pointerLockElement === this.renderer.domElement) {
       e.preventDefault()
     }
   }

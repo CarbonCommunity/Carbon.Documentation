@@ -37,6 +37,10 @@
   --radius: 2px;
 }
 
+.map-editor:fullscreen {
+  height: 100dvh;
+}
+
 .map-editor .workspace {
   position: relative;
   flex: 1;
