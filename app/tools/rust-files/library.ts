@@ -7,6 +7,7 @@ import type { FontData } from './font'
 import type { ClipData } from './unity/clip'
 import type { MaterialData } from './unity/material'
 import type { MeshData } from './unity/mesh'
+import { poseMesh, poseOf } from './unity/posed-mesh'
 import { extractHierarchy, sceneRoots, type TemplateData } from './unity/scene-extract'
 import { mipByteSize, type TextureData } from './unity/texture'
 
@@ -143,7 +144,8 @@ export abstract class AssetLibrary {
 
   /** The root Transform of a prefab and the file it is stored in. */
   abstract prefabRoot(path: string): Promise<{ file: AssetFile; root: AssetObject } | null>
-  abstract mesh(key: AssetKey): Promise<MeshData | null>
+  /** A mesh the way it was made. */
+  protected abstract plainMesh(key: AssetKey): Promise<MeshData | null>
   abstract material(key: AssetKey): Promise<MaterialData | null>
   abstract texture(key: AssetKey, maxSize: number): Promise<TextureData | null>
   /** "Assets/…/x.asset" → key. Only Unity needs to be told which bundle holds it. */
@@ -169,9 +171,17 @@ export abstract class AssetLibrary {
   /** The files with the procedural map's mesh generators and with its FoliageSpawn components. */
   protected abstract proceduralFiles(): Promise<{ scene: AssetFile | null; foliage: AssetFile | null }>
 
+  /** A mesh, in the pose its key asks for. */
+  async mesh(key: AssetKey): Promise<MeshData | null> {
+    const asked = poseOf(key)
+    const mesh = await this.plainMesh(asked.key)
+    return asked.pose ? poseMesh(mesh, asked.pose) : mesh
+  }
+
   /**
    * A prefab's render items, relative to its root, with GUID-referenced visual prefabs merged in.
-   * Null when the prefab isn't in any asset scene. `withSkinned` adds animals, people and the like.
+   * Null when the prefab isn't in any asset scene. With `withSkinned` what follows a skeleton keeps
+   * it, to be moved; otherwise it comes the way it stands.
    */
   prefab(path: string, withSkinned = false, depth = 0): Promise<TemplateData | null> {
     const lower = path.toLowerCase()

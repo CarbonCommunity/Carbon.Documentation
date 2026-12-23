@@ -2,6 +2,7 @@ import type { AssetFile, AssetObject, AssetSource } from '../asset-source'
 import { type AssetKey, assetKey } from './asset-database'
 import { builtinMeshKey } from './builtin-meshes'
 import type { PPtr } from './serialized-file'
+import { posedKey } from './posed-mesh'
 
 /** One drawable: a mesh + materials at a transform, visible for a camera-distance band. */
 export interface RenderItem {
@@ -185,6 +186,26 @@ export function mat4FromTRS(p: any, q: any, s: any): Mat4 {
   return m
 }
 
+/** Of a transform. Null for one flattened to nothing. */
+function mat4Inverse(m: Mat4): Mat4 | null {
+  const [a, b, c, , d, e, f, , g, h, i] = m
+  const determinant = a * (e * i - f * h) - d * (b * i - c * h) + g * (b * f - c * e)
+  if (Math.abs(determinant) < 1e-12) {
+    return null
+  }
+  const out = mat4Identity()
+  const rows = [e * i - f * h, c * h - b * i, b * f - c * e, f * g - d * i, a * i - c * g, c * d - a * f, d * h - e * g, b * g - a * h, a * e - b * d]
+  for (let column = 0; column < 3; column++) {
+    for (let row = 0; row < 3; row++) {
+      out[column * 4 + row] = rows[column * 3 + row] / determinant
+    }
+  }
+  for (let row = 0; row < 3; row++) {
+    out[12 + row] = -(out[row] * m[12] + out[4 + row] * m[13] + out[8 + row] * m[14])
+  }
+  return out
+}
+
 export function mat4Multiply(a: Mat4, b: Mat4): Mat4 {
   const out = new Float64Array(16)
   for (let c = 0; c < 4; c++) {
@@ -240,7 +261,7 @@ export interface ExtractOptions {
   skipRootNames?: Set<string>
   /** Levels keep each root's own transform; prefab templates treat the root as the origin. */
   keepRootTransform: boolean
-  /** Also what follows a skeleton, like animals and people. The map has no use for those. */
+  /** Keeps what follows a skeleton movable. Otherwise its meshes are asked for the way their bones stand, like any other. */
   withSkinned?: boolean
   /** Keeps meshes none of whose materials are in the game's files. */
   withBare?: boolean
@@ -355,10 +376,8 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
           node.renderer = { pathID: info.pathID, data: await file.read(info), isSkinned: false }
           break
         case CLASS_SKINNEDMESHRENDERER:
-          if (options.withSkinned) {
-            node.renderer = { pathID: info.pathID, data: await file.read(info), isSkinned: true }
-            node.meshFilter = node.renderer.data.m_Mesh
-          }
+          node.renderer = { pathID: info.pathID, data: await file.read(info), isSkinned: true }
+          node.meshFilter = node.renderer.data.m_Mesh
           break
         case CLASS_BOXCOLLIDER:
         case CLASS_SPHERECOLLIDER:
@@ -655,9 +674,13 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
       castShadows,
       ...(hlod ? { hlodMax: hlod.max, hlodCenter: hlod.center } : {}),
       ...(options.withSkinned ? { node: node.rig } : {}),
-      ...(renderer.isSkinned ? { boneNodes: (renderer.data.m_Bones ?? []).map((x: PPtr) => rigPlaces.get(x.m_PathID) ?? -1) } : {}),
-      ...(renderer.isSkinned ? { bones: (renderer.data.m_Bones ?? []).map((x: PPtr) => Array.from(transforms.get(x.m_PathID) ?? node.matrix)) } : {}),
+      ...(renderer.isSkinned && options.withSkinned ? { boneNodes: (renderer.data.m_Bones ?? []).map((x: PPtr) => rigPlaces.get(x.m_PathID) ?? -1) } : {}),
+      ...(renderer.isSkinned && options.withSkinned ? { bones: (renderer.data.m_Bones ?? []).map((x: PPtr) => Array.from(transforms.get(x.m_PathID) ?? node.matrix)) } : {}),
     }
+    // Without a skeleton to follow, the mesh is made to stand the way its bones do.
+    const inverse = renderer.isSkinned && !options.withSkinned && renderer.data.m_Bones?.length ? mat4Inverse(node.matrix) : null
+    const pose = inverse && (renderer.data.m_Bones as PPtr[]).map((x) => Array.from(mat4Multiply(inverse, transforms.get(x.m_PathID) ?? node.matrix)))
+    const drawnMesh = (key: AssetKey) => (pose ? posedKey(key, pose) : key)
     const itemsBefore = items.length
 
     if (node.meshLOD && node.meshLOD.length > 0) {
@@ -670,7 +693,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
         }
         const max = Math.min(i + 1 < states.length ? states[i + 1].distance : Infinity, node.cullDistance)
         const own = await materialsOf(states[i].materials)
-        items.push({ ...base, ...(own.length ? { materials: own } : {}), mesh: assetKey(resolved.file, resolved.info.pathID), lodMin: states[i].distance, lodMax: max, lodLevel: i, lodChain: chain, lodCenter: position })
+        items.push({ ...base, ...(own.length ? { materials: own } : {}), mesh: drawnMesh(assetKey(resolved.file, resolved.info.pathID)), lodMin: states[i].distance, lodMax: max, lodLevel: i, lodChain: chain, lodCenter: position })
       }
       if (hlod) {
         for (let i = itemsBefore; i < items.length; i++) {
@@ -685,7 +708,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     }
 
     const resolved = await db.resolve(file, node.meshFilter)
-    const mesh = resolved ? assetKey(resolved.file, resolved.info.pathID) : builtinMeshKey(file, node.meshFilter)
+    const mesh = resolved ? drawnMesh(assetKey(resolved.file, resolved.info.pathID)) : builtinMeshKey(file, node.meshFilter)
     if (!mesh) {
       continue
     }

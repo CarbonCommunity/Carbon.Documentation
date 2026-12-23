@@ -296,7 +296,7 @@ export class UnityLibrary extends AssetLibrary {
     return { scene: await this.db.getFile(PROCEDURAL_SCENE), foliage: await this.db.getFile(`${PROCEDURAL_SCENE}.sharedAssets`) }
   }
 
-  async mesh(key: AssetKey): Promise<MeshData | null> {
+  protected async plainMesh(key: AssetKey): Promise<MeshData | null> {
     const resolved = await this.db.resolveKey(key)
     return resolved ? shapeCable(await decodeMesh(await resolved.file.read(resolved.info), this.db)) : builtinMesh(key)
   }

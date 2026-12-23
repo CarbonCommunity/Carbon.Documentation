@@ -8,6 +8,11 @@ import type { VolumetricInput } from './post-processing'
 import type { ShadowView } from './prop-renderer'
 import type { WaterLighting } from './water-renderer'
 
+/** The sun at noon: sunlit dirt, sand and grass come out as bright as in the game. */
+const SUNLIGHT = 9.2
+/** What the haze in the air catches of it. */
+const HAZE_SHARE = 0.72
+
 installAtmosphere()
 
 /** Sizes of the box shadows are drawn in (half its width, m): sharp close to the ground, wide from above. */
@@ -433,7 +438,7 @@ void main() {
     const moonColor = new THREE.Color(0.55, 0.65, 0.9)
     this.sun.color.copy(day > 0.02 ? sunColor : moonColor)
     // Nights are close to black, as in the game: outlines against the stars, and lamps that stand out.
-    this.sunIntensity = day > 0.02 ? 6.6 * day : 0.1 * THREE.MathUtils.smoothstep(this.moonDirection.y, -0.05, 0.2)
+    this.sunIntensity = day > 0.02 ? SUNLIGHT * day : 0.1 * THREE.MathUtils.smoothstep(this.moonDirection.y, -0.05, 0.2)
 
     // Sky palette (linear): clear blue by day, warm band at sunset, deep blue at night.
     this.zenith
@@ -584,7 +589,7 @@ void main() {
   get volumetricInput(): VolumetricInput {
     const v = this.volumetric
     v.sunDirection.set(FOG_VALUES.sun.x, FOG_VALUES.sun.y, FOG_VALUES.sun.z)
-    v.sunColor.copy(this.sun.color).multiplyScalar(this.sun.intensity)
+    v.sunColor.copy(this.sun.color).multiplyScalar(this.sun.intensity * HAZE_SHARE)
     v.ambient.copy(this.fog.color)
     const left = this.under > 0 ? 0 : 1 - this.inside.depth
     v.distanceFactor = this.fogState.distance * left

@@ -26,7 +26,7 @@ const SLACK = 6
 
 /**
  * The game's lamps shine by its own units: a surface takes at most this much of a lamp's strength, next to a sun that
- * gives it 2.6. Ours gives 6.6, of which three.js takes 1/pi.
+ * gives it 2.6. They are set against one of 6.6 here, of which three.js takes 1/pi.
  */
 const STRENGTH = 0.55 * (6.6 / 2.6)
 

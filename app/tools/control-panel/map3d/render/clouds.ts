@@ -19,7 +19,7 @@ const PATTERN = [
 ]
 
 /** What the clouds leave of the sun (of 1), at most and in the middle of a thick one. */
-const SHADE = 0.62
+const SHADE = 0.4
 
 const SHADOW = { x: 0, y: 0, z: 0, w: 0 }
 const SHADE_SIZE = 512
@@ -374,7 +374,7 @@ export class VolumetricClouds {
     this.quad.frustumCulled = false
     this.weather = drawNoise(renderer, 'gl_FragColor = vec4(layers(vUv, 5.0, 0.42), layers(vUv + 0.17, 7.0, 0.45), 0.0, 1.0);')
     this.puffs.texture.wrapR = THREE.RepeatWrapping
-    const shape = { tWeather: { value: this.weather.texture }, tPuffs: { value: this.puffs.texture }, cover: { value: 0.475 } }
+    const shape = { tWeather: { value: this.weather.texture }, tPuffs: { value: this.puffs.texture }, cover: { value: 0.43 } }
     const material = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>) =>
       new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader, uniforms, defines: { STEPS }, depthTest: false, depthWrite: false, toneMapped: false })
 
