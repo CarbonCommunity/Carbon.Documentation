@@ -4,6 +4,8 @@ import type { ColliderData } from '../../../rust-files/unity/scene-extract'
 /** Prefab colliders around a point, each with the placement matrix that takes it to world space. */
 export interface CollisionSource {
   collisionSources(x: number, z: number, radius: number): { matrix: ArrayLike<number>; colliders: ColliderData[] }[]
+  /** Whether everything that may be solid around a place was read. */
+  isSettledAt(x: number, z: number): boolean
   collisionMesh(key: string): Promise<MeshData | null>
 }
 
@@ -193,6 +195,10 @@ export class CollisionWorld {
   /** Re-gathers once the walker has moved far enough from the last gather. */
   update(x: number, z: number) {
     if (this.gathering || Math.hypot(x - this.gatherCenter.x, z - this.gatherCenter.z) < REGATHER_DISTANCE) {
+      return
+    }
+    // A floor that is still to come would be missing until the next look.
+    if (!this.source.isSettledAt(x, z)) {
       return
     }
     this.gathering = true
