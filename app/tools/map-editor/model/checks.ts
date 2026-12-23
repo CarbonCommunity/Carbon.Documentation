@@ -24,7 +24,7 @@ export function checkMap(document: MapDocument, prefabs: Prefabs): Finding[] {
   const unknown: number[] = []
   for (const x of objects.values()) {
     if (Math.abs(x.position[0]) > size / 2 + 500 || Math.abs(x.position[2]) > size / 2 + 500 || x.position[1] < -500 || x.position[1] > 1000) outside.push(x.key)
-    if (x.scale.some((v) => Math.abs(v) < 1e-4)) flat.push(x.key)
+    if (!prefabs.isFixed(x.prefab) && x.scale.some((v) => Math.abs(v) < 1e-4)) flat.push(x.key)
     const id = `${x.prefab}|${x.position.map((v) => v.toFixed(2))}|${x.rotation.map((v) => v.toFixed(1))}`
     if (seen.has(id)) twice.push(x.key)
     seen.set(id, x.key)

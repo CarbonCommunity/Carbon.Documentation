@@ -17,6 +17,7 @@ const WALK = [
   [['Space'], 'Jump, or swim up'],
   [['Left Ctrl', 'C'], 'Crouch'],
   [['L'], 'Flashlight'],
+  [['O'], 'Fly through anything (noclip)'],
   [['Esc'], 'Let go of the mouse'],
   [['V'], 'Back to the map'],
 ] as const

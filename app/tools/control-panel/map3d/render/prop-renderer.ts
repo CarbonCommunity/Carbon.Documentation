@@ -338,7 +338,7 @@ const setReady = (owner: Owner, isReady: boolean) => {
 }
 
 /** Where a detail level starts, now: up close too while the next finer one isn't loaded. */
-const bandStart = (band: LodBand, lod: LodState) => (band.finer >= 0 && lod.ready[band.finer] ? band.min : 0)
+const bandStart = (band: LodBand, lod: LodState) => (band.isFarOnly || (band.finer >= 0 && lod.ready[band.finer]) ? band.min : 0)
 
 /** The monument a stand-in replaces is loaded far enough to show instead of it. */
 const isWholeReady = (lod: LodState) => !lod.whole || lod.whole.ready * 2 >= lod.whole.parts

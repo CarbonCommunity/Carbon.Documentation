@@ -19,7 +19,7 @@ export interface Shape {
 /** One level of everything in a prefab: the finest or the coarsest. */
 function shownItems(items: RenderItem[], isCoarse: boolean): RenderItem[] {
   const chains = new Map<number, number>()
-  const shown = items.filter((x) => x.lodLevel < 100)
+  const shown = items.filter((x) => x.lodLevel < 100 && !x.isGlow)
   for (const { lodChain, lodLevel } of shown) {
     if (lodChain < 0) continue
     const best = chains.get(lodChain)

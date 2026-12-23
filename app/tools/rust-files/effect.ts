@@ -180,7 +180,9 @@ export async function readEffect(db: AssetSource, file: AssetFile, root: AssetOb
       } else if (part?.classID === CLASS_PARTICLERENDERER) {
         renderer = await file.read(part)
       } else if (part?.classID === CLASS_MONOBEHAVIOUR && (await db.scriptName(file, part)).endsWith('SoundPlayer')) {
-        const sound = await readSound(db, file, await file.read(part))
+        const player = await file.read(part)
+        // Some effects have theirs turned off, like the end of a metal door's opening.
+        const sound = Number(player.m_Enabled) ? await readSound(db, file, player) : null
         if (sound) {
           sounds.push(sound)
         }
@@ -338,6 +340,11 @@ async function readSound(db: AssetSource, file: AssetFile, player: any): Promise
   if (!definition) {
     return null
   }
+  const sound = await readDefinition(db, definition)
+  return sound && { ...sound, delay: [number(player.minStartDelay), number(player.maxStartDelay)] }
+}
+
+export async function readDefinition(db: AssetSource, definition: { file: AssetFile; info: AssetObject }): Promise<EffectSound | null> {
   const data = await definition.file.read(definition.info)
   // Some only have clips by how far away they are. The nearest ones come first.
   const wanted: { audioClip: PPtr; weight?: number }[] = data.weightedAudioClips?.length ? data.weightedAudioClips : (data.distanceAudioClips?.[0]?.audioClips ?? [])
@@ -351,7 +358,7 @@ async function readSound(db: AssetSource, file: AssetFile, player: any): Promise
   return clips.length
     ? {
         clips,
-        delay: [number(player.minStartDelay), number(player.maxStartDelay)],
+        delay: [0, 0],
         volume: number(data.volume, 1),
         volumeVariation: number(data.volumeVariation),
         pitch: number(data.pitch, 1),

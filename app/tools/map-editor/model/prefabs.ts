@@ -1,10 +1,19 @@
 import { computed, shallowRef } from 'vue'
+import type { AssetClient } from '../../rust-files/client'
 import { prefabId } from '../../server/protocol'
+import type { Vec3 } from '../format/world-file'
+import type { MapObject } from './objects'
+
+const FULL: Vec3 = [1, 1, 1]
+const isScaled = ({ scale }: Pick<MapObject, 'scale'>) => scale.some((x) => Math.abs(x - 1) > 1e-3)
 
 /** Maps only have the number of each prefab. Their paths are known once the game's files are open. */
 export class Prefabs {
   readonly paths = shallowRef<string[]>([])
   private byId = new Map<number, string>()
+  /** What the game shows at full size whatever the map says: doors, crates and all else the server spawns. */
+  private fixed = new Set<number>()
+  private asked = new Set<number>()
   readonly isKnown = computed(() => this.paths.value.length > 0)
 
   /** Working out all numbers takes a moment, so it stops for the page now and then. */
@@ -19,16 +28,49 @@ export class Prefabs {
       }
     }
     this.byId = byId
+    this.fixed = new Set()
+    this.asked = new Set()
     this.paths.value = paths
   }
 
   clear() {
     this.byId = new Map()
+    this.fixed = new Set()
+    this.asked = new Set()
     this.paths.value = []
   }
 
   pathOf(id: number) {
     return this.byId.get(id)
+  }
+
+  /** Finds out which of these the game shows at another size than the map gives them. Gives their keys. */
+  async learnSizes(client: AssetClient, objects: Iterable<MapObject>, isAll = false) {
+    const all = [...objects].filter((x) => isAll || isScaled(x))
+    const { fixed, byId } = this
+    const paths = [...new Set(all.map((x) => x.prefab))].flatMap((id) => {
+      const path = this.asked.has(id) ? undefined : byId.get(id)
+      if (path) this.asked.add(id)
+      return path ? [path] : []
+    })
+    const found = new Set<number>()
+    // In parts, as the worker has more to do.
+    for (let i = 0; i < paths.length; i += 40) {
+      for (const path of await client.fixedSize(paths.slice(i, i + 40)).catch(() => [])) {
+        found.add(prefabId(path))
+        fixed.add(prefabId(path))
+      }
+    }
+    return all.filter((x) => found.has(x.prefab) && isScaled(x)).map((x) => x.key)
+  }
+
+  isFixed(id: number) {
+    return this.fixed.has(id)
+  }
+
+  /** The object the way the game shows it. */
+  shown<T extends Pick<MapObject, 'prefab' | 'scale'>>(object: T): T {
+    return this.fixed.has(object.prefab) ? { ...object, scale: FULL } : object
   }
 
   nameOf(id: number) {

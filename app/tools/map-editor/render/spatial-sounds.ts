@@ -1,6 +1,7 @@
 import type * as THREE from 'three'
 import type { AssetClient } from '../../rust-files/client'
 import type { EffectSound } from '../../rust-files/effect'
+import { outputOf } from '../../sound'
 
 const around = (value: number, by: number) => value * (1 + (Math.random() * 2 - 1) * by)
 
@@ -74,7 +75,7 @@ export class SpatialSounds {
         const loudness = context.createGain()
         loudness.gain.value = Math.max(0, around(sound.volume, sound.volumeVariation))
         const place = new PannerNode(context, { panningModel: 'HRTF', refDistance: 2.5, positionX: at.x, positionY: at.y, positionZ: -at.z })
-        source.connect(loudness).connect(place).connect(context.destination)
+        source.connect(loudness).connect(place).connect(outputOf(context))
         source.start(Math.max(context.currentTime, when))
       })
     }

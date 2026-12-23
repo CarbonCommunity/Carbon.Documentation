@@ -22,13 +22,16 @@ const WALK_SPEED = 2.8
 const RUN_SPEED = 5.5
 const DUCK_SPEED = 1.7
 const JUMP_SPEED = 9
+const FLY_SPEED = 10
+const FLY_FAST = 50
+const FLY_SLOW = 2
 const GRAVITY = 9.81 * 2.5
 const SWIM_GRAVITY = 9.81 * 0.1
 const MOST_SPEED = 50
 const RADIUS = 0.5
 const HEIGHT = 1.8
 const HEIGHT_DUCKED = 1.1
-const EYES = 1.5
+export const EYES = 1.5
 const EYES_DUCKED = 0.9
 const STEP_HEIGHT = 0.5
 const WALK_ANGLE = 50
@@ -132,6 +135,28 @@ export class Walker {
     eye.x = lerp(this.px, this.x, part)
     eye.y = lerp(this.py, this.y, part) + this.eyes + this.bump
     eye.z = lerp(this.pz, this.z, part)
+  }
+
+  /** Through walls and ground, the way it looks. Jump goes up, crouching goes slower. */
+  fly(input: WalkInput, dt: number, eye: { x: number; y: number; z: number }) {
+    const [sin, cos, flat] = [Math.sin(input.yaw), Math.cos(input.yaw), Math.cos(input.pitch)]
+    const x = sin * flat * input.forward + cos * input.right
+    const y = Math.sin(input.pitch) * input.forward + (input.jump ? 1 : 0)
+    const z = cos * flat * input.forward - sin * input.right
+    const speed = (input.run ? FLY_FAST : input.duck ? FLY_SLOW : FLY_SPEED) / Math.max(1, Math.hypot(x, y, z))
+    const k = towards(12, dt)
+    this.vx += (x * speed - this.vx) * k
+    this.vy += (y * speed - this.vy) * k
+    this.vz += (z * speed - this.vz) * k
+    this.x = this.px = this.x + this.vx * dt
+    this.y = this.py = this.y + this.vy * dt
+    this.z = this.pz = this.z + this.vz * dt
+    this.isSwimming = false
+    this.eyes = lerp(this.eyes, EYES, towards(8, dt))
+    this.bump = 0
+    eye.x = this.x
+    eye.y = this.y + this.eyes
+    eye.z = this.z
   }
 
   private step(input: WalkInput, world: CollisionWorld | null) {

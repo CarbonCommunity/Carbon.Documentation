@@ -54,6 +54,7 @@ const loading = ref({ text: '', part: 0 })
 const graphics = ref<'fine' | 'missing' | 'lost'>('fine')
 const showsFiles = ref(false)
 const isWalking = ref(false)
+const isNoclip = ref(false)
 /** What E does while walking. */
 const prompt = ref('')
 const walk = (isOn: boolean) => view?.walk(isOn)
@@ -82,7 +83,7 @@ const WINDOWS: { id: WindowId; name: string; key?: string }[] = [
   { id: 'tool', name: 'Tool settings' },
   { id: 'properties', name: 'Properties' },
   { id: 'map', name: 'Map settings', key: 'M' },
-  { id: 'graphics', name: 'Graphics' },
+  { id: 'graphics', name: 'Settings' },
   { id: 'keys', name: 'Keys', key: '?' },
 ]
 const GIZMOS = [
@@ -125,6 +126,7 @@ async function draw() {
       strip.value?.turn(heading)
     },
     onWalk: (isOn) => (isWalking.value = isOn),
+    onNoclip: (isOn) => (isNoclip.value = isOn),
     onAim: (text) => (prompt.value = text),
   })
   return true
@@ -502,7 +504,8 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
       { name: 'Map squares', isOn: editor.view.grid, starts: true, run: () => (editor.view.grid = !editor.view.grid) },
       { name: 'Height lines', isOn: editor.view.contours, run: () => (editor.view.contours = !editor.view.contours) },
       { name: 'Monument names', isOn: editor.view.labels, run: () => (editor.view.labels = !editor.view.labels) },
-      { name: 'Graphics settings', starts: true, run: () => workspace.open('graphics') },
+      { name: 'Volumes and triggers', isOn: editor.view.zones, run: () => (editor.view.zones = !editor.view.zones) },
+      { name: 'Graphics and sound', starts: true, run: () => workspace.open('graphics') },
     ] },
     { name: 'Windows', items: [
       ...WINDOWS.map((x) => ({ name: x.name, key: x.key, isOn: workspace.get(x.id).isOpen, run: () => workspace.toggle(x.id) })),
@@ -518,7 +521,8 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
 /** What the mouse does right now, along the bottom of the map. */
 const hints = computed<[string, string][]>(() => {
   const { route, logic, sculpt, paint } = editor
-  if (isWalking.value) return [['W A S D', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['C', 'crouch'], ['L', 'light'], ['E', 'open doors'], ['Esc', 'stop walking']]
+  if (isNoclip.value) return [['W A S D', 'fly through anything'], ['Shift', 'faster'], ['Space', 'up'], ['C', 'slower'], ['L', 'light'], ['O', 'walk again'], ['Esc', 'stop walking']]
+  if (isWalking.value) return [['W A S D', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['C', 'crouch'], ['L', 'light'], ['E', 'open doors'], ['O', 'noclip'], ['Esc', 'stop walking']]
   if (route.isDrawing || logic.isDrawing) return [['Click', 'next point'], ['Backspace', 'one back'], ['Enter', 'finish'], ['Esc', 'cancel']]
   const look: [string, string] = ['Right button', 'look and fly with W A S D']
   if (tool.value === 'place') {
@@ -539,7 +543,7 @@ const hints = computed<[string, string][]>(() => {
 })
 
 const KEYS: [string, string][] = [
-  ['Alt + left button', 'Go around the selection'], ['Right button', 'Look around'], ['… and W A S D, Q E', 'Fly, down and up. Shift is faster, the wheel sets the speed'], ['Middle button', 'Move the view'], ['Wheel, Alt + right button', 'Zoom'], ['Arrow keys', 'Move over the map'],
+  ['Alt + left button', 'Go around the selection'], ['Right button', 'Look around'], ['… and W A S D, Q E', 'Fly, down and up. Shift is faster, the wheel sets the speed'], ['Middle button, or Ctrl + Alt + left button', 'Move the view'], ['Wheel, Alt + right button', 'Zoom'], ['Arrow keys', 'Move over the map'],
   ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S', 'Save'], ['W E R', 'Move, turn, scale'], ['N', 'Snap'], ['F', 'Look at the selection'], ['G', 'Walk around. E opens doors, L is a light'],
   ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl G', 'Group'], ['Del', 'Delete'], ['End', 'Drop to the ground'], ['[ ]', 'Brush size'], ['Shift, Ctrl', 'Smooth, reverse the brush'], ['Esc', 'Stop or deselect'], ['V P T B L I', 'Tools'], ['O, M', 'Prefabs, map'],
 ]
@@ -561,7 +565,7 @@ const KEYS: [string, string][] = [
         <button v-for="x in GIZMOS" :key="x.id" type="button" :title="`${x.name} what is selected (${x.key})`" :aria-pressed="(tool === 'select' || editor.nodes.value.size > 0) && gizmo === x.id" @click="setHandle(x.id)"><component :is="x.icon" :size="14" /> <span>{{ x.name }}</span></button>
         <button type="button" title="Move and turn in even steps (N)" :aria-pressed="snap.isOn" @click="snap.isOn = !snap.isOn"><Magnet :size="14" /> <span>Snap</span> <small v-if="snap.isOn">{{ snap.move }} m, {{ snap.turn }}°</small></button>
         <button type="button" class="walk" title="Walk around the map on foot (G)" :aria-pressed="isWalking" @click="walk(!isWalking)"><Footprints :size="14" /> <span>Walk</span></button>
-        <button type="button" title="Shadows, grass, detail and other graphics settings" :aria-pressed="workspace.get('graphics').isOpen" @click="workspace.toggle('graphics')"><SlidersHorizontal :size="14" /> <span>Graphics</span></button>
+        <button type="button" title="Graphics and sound" :aria-pressed="workspace.get('graphics').isOpen" @click="workspace.toggle('graphics')"><SlidersHorizontal :size="14" /> <span>Settings</span></button>
       </div>
     </header>
 
@@ -572,14 +576,14 @@ const KEYS: [string, string][] = [
         <Compass v-if="!isWalking" ref="compass" :style="{ left: `${center.x + center.width - 90}px` }" @look="(side) => view?.lookTo(side)" />
         <button v-if="!editor.prefabs.isKnown.value" type="button" class="rust" :style="{ left: `${center.x + 10}px` }" :disabled="!!step" @click="showsFiles = !showsFiles"><FolderOpen :size="14" /> {{ step || library ? 'Opening Rust’s folder' : 'Show Rust’s models' }}</button>
         <p v-if="center.width > 420" class="hints" :style="{ left: `${center.x}px`, width: `${center.width}px`, top: `${center.height - 34}px` }"><span><template v-for="[key, what] in hints" :key="key"><kbd>{{ key }}</kbd>{{ what }}</template></span></p>
-        <div v-if="isWalking" class="sight" :style="{ left: `${center.x + center.width / 2}px`, top: `${center.height / 2}px` }"><p v-if="prompt" role="status"><svg viewBox="0 0 26 38" aria-hidden="true"><path d="M2 2h21v33H2z" /><path class="leaf" d="M23 1v35l-9 2V7z" /><circle cx="17" cy="21" r="1.4" /></svg><span><kbd>[E]</kbd> {{ prompt }}</span></p></div>
+        <div v-if="isWalking" class="sight" :style="{ left: `${center.x + center.width / 2}px`, top: `${center.height / 2}px` }"><Transition name="look"><p v-if="prompt" role="status"><svg viewBox="0 0 26 38" aria-hidden="true"><path d="M2 2h21v33H2z" /><path class="leaf" d="M23 1v35l-9 2V7z" /><circle cx="17" cy="21" r="1.4" /></svg><span><kbd>[E]</kbd> {{ prompt }}</span></p></Transition></div>
         <HeadingStrip v-if="isWalking" ref="strip" :style="{ left: `${center.x + center.width / 2}px` }" />
         <DockWindow id="objects" title="Hierarchy" :workspace="workspace"><ObjectsPanel /></DockWindow>
         <DockWindow id="prefabs" title="Prefabs" :workspace="workspace"><PrefabsPanel :thumbnails="thumbnails" :files="files" @open="showsFiles = true" /></DockWindow>
         <DockWindow id="map" title="Map settings" :workspace="workspace"><MapPanel /></DockWindow>
         <DockWindow id="tool" :title="current.name" :workspace="workspace"><KeepAlive><component :is="current.panel" @fit="fit" /></KeepAlive></DockWindow>
         <DockWindow id="properties" title="Properties" :workspace="workspace"><PropertiesPanel :thumbnails="thumbnails" /></DockWindow>
-        <DockWindow id="graphics" title="Graphics" :workspace="workspace"><GraphicsPanel /></DockWindow>
+        <DockWindow id="graphics" title="Settings" :workspace="workspace"><GraphicsPanel /></DockWindow>
         <DockWindow id="keys" title="Keys" :workspace="workspace">
           <div class="panel-body"><dl class="keys"><div v-for="[key, what] in KEYS" :key="key"><dt>{{ key }}</dt><dd>{{ what }}</dd></div></dl></div>
         </DockWindow>

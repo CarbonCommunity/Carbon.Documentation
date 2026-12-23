@@ -50,6 +50,26 @@ export async function readDoorEffects(db: AssetSource, file: AssetFile, root: As
   return out
 }
 
+/** Whether a clip leaves things where opening does, so it has to play the other way to close them. */
+export function endsOpen(clip: ClipData, open: ClipData) {
+  let shut = 0
+  let wide = 0
+  for (const { path, kind, values } of clip.tracks) {
+    const other = open.tracks.find((x) => x.path === path && x.kind === kind)?.values
+    if (!other) continue
+    const size = kind === 'rotation' ? 4 : 3
+    const apart = (from: number) => {
+      const last = values.subarray(values.length - size)
+      const difference = (sign: number) => last.reduce((sum, x, i) => sum + Math.abs(x - sign * other[from + i]), 0)
+      // A rotation and its opposite are the same.
+      return kind === 'rotation' ? Math.min(difference(1), difference(-1)) : difference(1)
+    }
+    shut += apart(0)
+    wide += apart(other.length - size)
+  }
+  return wide < shut
+}
+
 /** For what only has a clip for opening. */
 export const backwards = (clip: ClipData): ClipData => ({
   ...clip,

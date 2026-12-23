@@ -28,6 +28,8 @@ export interface LodBand {
   isBeforeLast: boolean
   /** Tier with the next finer level of the same thing, or -1. Until that is loaded this one draws up close too. */
   finer: number
+  /** Never up close, whatever is loaded. */
+  isFarOnly: boolean
   /** Distance to a monument's edge at which its stand-in takes over, 0 for what has none. */
   standIn: number
   /** How far the monument reaches from item.hlodCenter. */
@@ -86,7 +88,7 @@ export function indexLods(template: TemplateData) {
     if (item.lodLevel >= HLOD_LEVEL) {
       const radius = reaches.get(item.lodCenter.join())
       // Nothing it stands in for: then it isn't needed.
-      bands.set(item, radius === undefined ? null : { min: 0, max: Infinity, tier: TIER_STANDIN, isBeforeLast: false, finer: -1, standIn, standInRadius: radius })
+      bands.set(item, radius === undefined ? null : { min: 0, max: Infinity, tier: TIER_STANDIN, isBeforeLast: false, finer: -1, isFarOnly: false, standIn, standInRadius: radius })
       continue
     }
     const list = starts.get(item.lodChain)
@@ -104,6 +106,7 @@ export function indexLods(template: TemplateData) {
       tier: tierOf(max),
       isBeforeLast: !!list && index === list.length - 2,
       finer: list && index > 0 ? tierOf(min) : -1,
+      isFarOnly: !!item.isGlow,
       standIn: hasStandIn ? standIn : 0,
       standInRadius: hasStandIn ? (reaches.get(item.hlodCenter!.join()) ?? 0) : 0,
     })
