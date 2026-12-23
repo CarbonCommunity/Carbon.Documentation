@@ -3,7 +3,7 @@ import type { SavedServer } from '../server/servers'
 
 export type Target = Pick<SavedServer, 'Address' | 'Password' | 'Secure' | 'Bridge' | 'Relay'>
 
-/** Bridge on a Carbon from before signing in with Steam. */
+/** Bridge only with an account from before signing in with Steam. */
 export const usesPassword = (target: Target) => !target.Bridge || target.Password !== ''
 
 export const usesRelay = (target: Target) => target.Bridge && target.Relay
@@ -27,6 +27,7 @@ export function warningsFor(target: Target) {
   if (isServerId(address)) warnings.push('That looks like a server ID. Pick the relay above to use it.')
   if (address && !/:\d+$/.test(address) && !target.Secure) warnings.push('The address has no port. It looks like 1.2.3.4:28507.')
   if (/[^A-Za-z0-9._~-]/.test(target.Password)) warnings.push('The password travels in an address, and browsers change some characters there. Use letters, digits, - and _ only.')
+  if (target.Bridge && target.Password && !target.Secure && !isLocal(address)) warnings.push('Without the relay, this password isn’t encrypted. Signing in with Steam is.')
   if (address && isBlocked({ ...target, Address: address })) warnings.push('This page is on https, and the browser won’t open an unencrypted connection from it. Use the relay, or put the server behind a proxy with TLS and turn on wss.')
   return warnings
 }

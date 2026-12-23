@@ -30,6 +30,9 @@ onUnmounted(() => stop?.())
       <code>{{ state.command }}</code><CopyButton :text="state.command" />
     </div>
     <p>Steam tells the server your Steam ID and nothing else. Your password stays with Steam. After that, the server remembers this browser until you haven’t used it for 30 days.</p>
+    <p v-if="state.newServer">
+      This browser hasn’t been on this server before. Its ID is <code>{{ state.newServer }}</code>. If you don’t trust the network you’re on, check that the server console shows the same one when the panel starts.
+    </p>
     <p v-if="isBlocked" class="reason" role="alert">The browser blocked the window. Allow pop-ups for this site and try again.</p>
     <div class="actions">
       <button type="button" class="button primary" @click="open">{{ isWaiting ? 'Open Steam again' : 'Sign in with Steam' }}</button>

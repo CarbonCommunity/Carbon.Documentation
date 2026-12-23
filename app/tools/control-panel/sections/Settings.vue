@@ -56,7 +56,7 @@ const color = computed({
         </ul>
         <p v-if="account?.isOwner" class="small-text">You’re the owner. What others may do is under <b>Accounts</b>.</p>
         <p v-else-if="account" class="small-text">The owner of the server decides this.</p>
-        <p v-else-if="entry.saved.Bridge" class="small-text">Set under <code>WebAccounts</code> in <code>carbon/config.webpanel.json</code>. This Carbon is older: update it to sign in with Steam and manage accounts here.</p>
+        <p v-else-if="entry.saved.Bridge" class="small-text">You’re connected with a password. Its rights are under <code>WebAccounts</code> in <code>carbon/config.webpanel.json</code>. To use Steam instead, get an account from the owner and turn the password off above. That needs an up-to-date Carbon.</p>
         <p v-else class="small-text">This is all WebRCON can do.</p>
       </section>
 

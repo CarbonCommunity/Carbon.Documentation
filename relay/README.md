@@ -8,7 +8,7 @@ Connects the [Control Panel](https://carbonmod.gg/tools/control-panel/) to a ser
 - **The panel** knows the ID. It checks the server’s key against it before it sends anything, so the relay can’t pretend to be the server. Then someone signs in over the encrypted connection, with Steam or with the key of a browser that did before.
 - **The relay** passes on messages encrypted with AES-256-GCM. The keys come from an ECDH exchange that is new for each connection. It sees IP addresses, IDs, times and sizes. It stores and logs nothing.
 
-There is nothing to guess: `WebControlPanel.Login.cs` in the Carbon repository describes how signing in works. Servers with an older Carbon still take a password as the first encrypted message. Those send version 1 in the first message, the others version 2.
+There is nothing to guess when people sign in with Steam: `WebControlPanel.Login.cs` in the Carbon repository describes how that works. Accounts from before that, and servers with an older Carbon, have a password. The panel sends it as the first encrypted message, and starts with version 1 instead of 2. The relay reports the address of each panel and the server blocks guessing by address, so a hostile relay could guess without a limit. Only a long password helps against that.
 
 It doesn’t protect against a changed panel page. Whoever controls carbonmod.gg controls the code people sign in with.
 
