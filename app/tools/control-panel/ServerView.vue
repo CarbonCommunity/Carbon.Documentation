@@ -34,6 +34,8 @@ const sections = computed(() => SECTIONS.filter((x) => (!x.needsBridge || props.
 const current = computed(() => sections.value.find((x) => x.id === place.section))
 /** A new connection starts every section over, except the 3D map: that takes long to load and carries on by itself. */
 const keyOf = (section: Section) => (section.id === 'map' ? section.id : `${section.id} ${session.value?.data.visit}`)
+/** Changing or removing the server has to work without being let in. */
+const isLetIn = computed(() => !!permissions.value && !session.value?.data.problem)
 const isKnown = computed(() => SECTIONS.some((x) => x.id === place.section))
 const secondsLeft = computed(() => (state.value.status === 'reconnecting' ? Math.max(0, Math.ceil((state.value.at - now.value) / 1000)) : 0))
 
@@ -121,13 +123,14 @@ onUnmounted(() => removeEventListener('keydown', onKey))
           <component :is="section.icon" :size="17" />{{ section.label }}
         </a>
       </nav>
-      <main>
+      <main :class="{ waiting: !isLetIn }">
         <Notice v-if="session.data.problem" title="The server didn’t say what you may do" :text="session.data.problem">
           <button type="button" class="button" @click="session.start()">Try again</button>
         </Notice>
         <Notice v-else-if="!permissions" title="Signing in" is-loading />
         <Booting v-else-if="isBooting && current?.needsServer" :key="current.id" :section="current.id" />
         <SessionView v-else-if="current" :key="keyOf(current)" :entry="entry" :session="session" :section="current" />
+        <ServerSettings v-if="!isLetIn && place.section === 'settings'" class="connection" :entry="entry" />
       </main>
     </template>
 
@@ -140,12 +143,11 @@ onUnmounted(() => removeEventListener('keydown', onKey))
       </SignIn>
       <ConnectionHelp v-else-if="state.status === 'failed'" :saved="entry.saved" :reason="state.reason">
         <button type="button" class="button primary" @click="connect(entry)">Try again</button>
-        <a class="button" :href="hashOf(slug, 'settings')" target="_self">Change the connection</a>
       </ConnectionHelp>
       <Notice v-else title="Not connected" :text="entry.saved.Address">
         <button type="button" class="button primary" @click="connect(entry)">Connect</button>
       </Notice>
-      <ServerSettings v-if="place.section === 'settings'" class="connection" :entry="entry" />
+      <ServerSettings v-if="!entry.isDemo && (state.status !== 'connecting' || place.section === 'settings')" class="connection" :entry="entry" />
     </div>
   </div>
 </template>
@@ -292,6 +294,10 @@ main {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+
+main.waiting {
+  overflow-y: auto;
 }
 
 .offline {
