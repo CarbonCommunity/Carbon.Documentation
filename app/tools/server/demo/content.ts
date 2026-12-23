@@ -17,6 +17,7 @@ export const DEMO_PLUGINS: DemoPlugin[] = [
   { name: 'Loot Tables', file: 'LootTables.cs', version: '4.1.2', author: 'Osric', description: 'Changes what crates and barrels hold.', permissions: ['loottables.edit'], hooks: ['OnLootSpawn', 'OnEntitySpawned', 'OnServerInitialized'] },
   { name: 'Raid Alarm', file: 'RaidAlarm.cs', version: '0.9.3', author: 'Tove', description: 'Tells the owner when their base is attacked.', permissions: ['raidalarm.use'], hooks: ['OnEntityTakeDamage', 'OnEntityDeath'] },
   { name: 'Welcome', file: 'Welcome.cs', version: '1.0.0', author: 'You', description: 'Greets everyone who joins.', permissions: [], hooks: ['OnPlayerConnected'] },
+  { name: 'Teleporter', file: 'Teleporter.cs', version: '0.2.0', author: 'You', description: 'Takes admins where they look.', permissions: [], hooks: [] },
 ]
 
 export const DEMO_MODULES = [{ name: 'VanishModule', permissions: ['vanish.allow', 'vanish.unlock'] }]

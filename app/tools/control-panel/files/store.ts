@@ -1,0 +1,290 @@
+import type { EditorState, Text, TransactionSpec } from '@codemirror/state'
+import type { EditorView, ViewUpdate } from '@codemirror/view'
+import { markRaw, reactive, ref, shallowReactive, watch } from 'vue'
+import { ChangedOnServer, fileState, listFiles, readFile, saveFile, type FileEntry, type FileFacts } from '../../server/files'
+import type { ServerEntry } from '../../server/servers'
+import type { ServerLink } from '../../server/types'
+import { messageOf, toast } from '../toasts'
+import { LANGUAGES, languageOf } from './languages'
+
+/** The editor is large, so it only loads with the first file. */
+const loadEditor = () => import('./editor')
+
+export type LineEnd = '\n' | '\r\n'
+
+export interface Folder {
+  /** Null until it has loaded once. */
+  entries: FileEntry[] | null
+  isCut: boolean
+  problem: string
+}
+
+export interface OpenFile {
+  path: string
+  name: string
+  status: 'loading' | 'ready' | 'failed'
+  problem: string
+  facts: FileFacts
+  version: string
+  encoding: string
+  isCut: boolean
+  canSave: boolean
+  lineEnd: LineEnd
+  savedLineEnd: LineEnd
+  language: string
+  isDirty: boolean
+  isSaving: boolean
+  /** Someone else changed it while there are changes here. */
+  isStale: boolean
+  /** Where the cursor is. */
+  cursor: { line: number; column: number; selected: number; lines: number }
+  state: EditorState | null
+  /** While it is on screen. */
+  view: EditorView | null
+  scroll: ReturnType<EditorView['scrollSnapshot']> | null
+}
+
+export const nameOfPath = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+export const folderOfPath = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')))
+/** The folders on the way to it, the outermost first. */
+export const parentsOf = (path: string) => path.split('/').slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join('/'))
+
+const WRAP_KEY = 'panel-files-wrap'
+export const isWrapping = ref(typeof localStorage !== 'undefined' && localStorage.getItem(WRAP_KEY) === '1')
+watch(isWrapping, (isOn) => localStorage.setItem(WRAP_KEY, isOn ? '1' : '0'))
+
+const order = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+const isFolder = (entry: FileEntry) => entry.kind === 'folder'
+const NO_FACTS: FileFacts = { size: 0, modified: 0 }
+
+/** The smallest change that makes one text out of the other, so the cursor and folds stay where they are. */
+function changeBetween(before: string, after: string) {
+  const max = Math.min(before.length, after.length)
+  let start = 0
+  while (start < max && before.charCodeAt(start) === after.charCodeAt(start)) start++
+  let end = 0
+  while (end < max - start && before.charCodeAt(before.length - 1 - end) === after.charCodeAt(after.length - 1 - end)) end++
+  return { from: start, to: before.length - end, insert: after.slice(start, after.length - end) }
+}
+
+/** What is open on one server. Stays when the section or the connection goes away, so no change gets lost. */
+export class FileStore {
+  readonly folders = reactive(new Map<string, Folder>())
+  readonly expanded = reactive(new Set<string>())
+  readonly files = shallowReactive<OpenFile[]>([])
+  link!: ServerLink
+
+  // ---------- Folders ----------
+
+  async loadFolder(path: string) {
+    if (!this.folders.has(path)) this.folders.set(path, { entries: null, isCut: false, problem: '' })
+    try {
+      const { entries, isCut } = await listFiles(this.link, path)
+      entries.sort((a, b) => Number(isFolder(b)) - Number(isFolder(a)) || order.compare(a.name, b.name))
+      this.folders.set(path, { entries: markRaw(entries), isCut, problem: '' })
+    } catch (error) {
+      if (path && this.folders.get(path)?.entries && this.link.state.value.status === 'online') this.expanded.delete(path)
+      this.folders.set(path, { entries: null, isCut: false, problem: messageOf(error) })
+    }
+  }
+
+  /** Everything that is unfolded. */
+  async refreshFolders() {
+    const paths = ['', ...this.expanded].filter((x) => !x || parentsOf(x).every((y) => this.expanded.has(y)))
+    for (const path of paths) {
+      if (this.link.state.value.status !== 'online') return
+      await this.loadFolder(path)
+    }
+  }
+
+  toggle(path: string, isOpen = !this.expanded.has(path)) {
+    if (!isOpen) this.expanded.delete(path)
+    else {
+      this.expanded.add(path)
+      if (!this.folders.get(path)?.entries) void this.loadFolder(path)
+    }
+  }
+
+  // ---------- Files ----------
+
+  find = (path: string) => this.files.find((x) => x.path === path)
+
+  open(path: string) {
+    for (const parent of parentsOf(path)) this.toggle(parent, true)
+    const known = this.find(path)
+    if (known) {
+      if (known.status === 'failed') void this.load(known)
+      return known
+    }
+    const name = nameOfPath(path)
+    const file: OpenFile = shallowReactive({
+      path,
+      name,
+      status: 'loading',
+      problem: '',
+      facts: NO_FACTS,
+      version: '',
+      encoding: '',
+      isCut: false,
+      canSave: false,
+      lineEnd: '\n',
+      savedLineEnd: '\n',
+      language: languageOf(name),
+      isDirty: false,
+      isSaving: false,
+      isStale: false,
+      cursor: { line: 1, column: 1, selected: 0, lines: 1 },
+      state: null,
+      view: null,
+      scroll: null,
+    })
+    this.files.push(file)
+    void this.load(file)
+    return file
+  }
+
+  close(file: OpenFile) {
+    const index = this.files.indexOf(file)
+    if (index >= 0) this.files.splice(index, 1)
+  }
+
+  async load(file: OpenFile) {
+    file.status = 'loading'
+    file.problem = ''
+    try {
+      const [editor, language, loaded] = await Promise.all([loadEditor(), LANGUAGES.find((x) => x.id === file.language)!.load(), readFile(this.link, file.path)])
+      this.take(file, loaded)
+      file.state = markRaw(
+        editor.createState({
+          text: loaded.text,
+          language: language ?? [],
+          canEdit: loaded.canSave,
+          isWrapping: isWrapping.value,
+          onSave: () => void this.save(file),
+          onUpdate: (update) => this.follow(file, update),
+        })
+      )
+      file.cursor = { line: 1, column: 1, selected: 0, lines: file.state.doc.lines }
+      file.status = 'ready'
+    } catch (error) {
+      file.problem = messageOf(error)
+      file.status = 'failed'
+    }
+  }
+
+  private take(file: OpenFile, { text, size, modified, version, encoding, isCut, canSave }: Awaited<ReturnType<typeof readFile>>) {
+    Object.assign(file, { facts: { size, modified }, version, encoding, isCut, canSave, isStale: false })
+    const windows = text.match(/\r\n/g)?.length ?? 0
+    const all = text.match(/\r\n|\n/g)?.length ?? 0
+    file.lineEnd = file.savedLineEnd = windows * 2 > all ? '\r\n' : '\n'
+  }
+
+  private follow(file: OpenFile, { state, docChanged, selectionSet }: ViewUpdate) {
+    file.state = markRaw(state)
+    if (docChanged || selectionSet) {
+      const { main, ranges } = state.selection
+      const line = state.doc.lineAt(main.head)
+      file.cursor = { line: line.number, column: main.head - line.from + 1, selected: ranges.reduce((sum, x) => sum + x.to - x.from, 0), lines: state.doc.lines }
+    }
+    if (docChanged) void this.checkDirty(file)
+  }
+
+  private async checkDirty(file: OpenFile) {
+    const { savedText } = await loadEditor()
+    if (file.state) file.isDirty = file.canSave && (file.lineEnd !== file.savedLineEnd || !file.state.doc.eq(file.state.field(savedText)))
+  }
+
+  /** Also works on a file in another tab. */
+  private async change(file: OpenFile, spec: TransactionSpec) {
+    if (file.view) file.view.dispatch(spec)
+    else if (file.state) file.state = markRaw(file.state.update(spec).state)
+    await this.checkDirty(file)
+  }
+
+  setLineEnd(file: OpenFile, lineEnd: LineEnd) {
+    file.lineEnd = lineEnd
+    void this.checkDirty(file)
+  }
+
+  /** Goes back to what is on the server. Undo brings the changes back. */
+  async revert(file: OpenFile) {
+    if (!file.state) return
+    const { savedText } = await loadEditor()
+    file.lineEnd = file.savedLineEnd
+    await this.change(file, { changes: changeBetween(file.state.doc.toString(), file.state.field(savedText).toString()) })
+  }
+
+  /** Loads it again and shows what is there now. Only for files without changes, or to give those up. */
+  async reload(file: OpenFile) {
+    try {
+      const loaded = await readFile(this.link, file.path)
+      const { setSaved } = await loadEditor()
+      if (!file.state) return
+      // Turned into something else, with another encoding or size: that needs another editor.
+      if (loaded.canSave !== file.canSave) return await this.load(file)
+      this.take(file, loaded)
+      const text = file.state.toText(loaded.text)
+      const scroller = file.view?.scrollDOM
+      const isAtEnd = !!scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40 && scroller.scrollTop > 0
+      await this.change(file, { changes: changeBetween(file.state.doc.toString(), text.toString()), effects: setSaved.of(text) })
+      if (isAtEnd) requestAnimationFrame(() => (scroller.scrollTop = scroller.scrollHeight))
+    } catch (error) {
+      toast('bad', `Couldn’t load ${file.name} again. ${messageOf(error)}`)
+    }
+  }
+
+  /** Notices what others write. A file without changes here follows along, which is how logs keep going. */
+  async check(file: OpenFile) {
+    if (file.status !== 'ready' || file.isSaving || file.isStale) return
+    const known = file.facts
+    const facts = await fileState(this.link, file.path)
+    if (file.isSaving || file.facts !== known || (facts.size === known.size && facts.modified === known.modified)) return
+    if (!file.isDirty) return this.reload(file)
+    const { version } = await readFile(this.link, file.path)
+    if (file.isSaving || file.facts !== known) return
+    if (version === file.version) file.facts = facts
+    else file.isStale = true
+  }
+
+  /** The text that is on the server right now, to compare with. */
+  readServer = async (file: OpenFile) => (await readFile(this.link, file.path)).text
+
+  /** `isForced` replaces what someone else wrote. */
+  async save(file: OpenFile, isForced = false) {
+    if (!file.state || !file.canSave || file.isSaving || (!file.isDirty && !isForced)) return
+    if (file.isStale && !isForced) return void toast('bad', `${file.name} changed on the server. Choose above the text which one to keep.`)
+    file.isSaving = true
+    const { state, lineEnd } = file
+    const doc: Text = state.doc
+    try {
+      const { setSaved } = await loadEditor()
+      const { version, size, modified } = await saveFile(this.link, file.path, doc.toString().replaceAll('\n', lineEnd), isForced ? null : file.version)
+      Object.assign(file, { version, facts: { size, modified }, savedLineEnd: lineEnd, isStale: false })
+      await this.change(file, { effects: setSaved.of(doc) })
+      toast('good', `Saved ${file.name}`)
+    } catch (error) {
+      if (error instanceof ChangedOnServer) file.isStale = true
+      else toast('bad', `${file.name} isn’t saved. ${messageOf(error)}`)
+    } finally {
+      file.isSaving = false
+    }
+  }
+}
+
+const stores = new Map<unknown, FileStore>()
+
+/** One for each saved server. The demo starts over with its connection. */
+export function storeOf(entry: ServerEntry, link: ServerLink) {
+  const key = entry.isDemo ? link : entry.key
+  if (entry.isDemo) for (const [other, store] of stores) if (store.link.kind === 'demo' && other !== key) stores.delete(other)
+  let store = stores.get(key)
+  if (!store) stores.set(key, (store = new FileStore()))
+  store.link = link
+  return store
+}
+
+if (typeof window !== 'undefined') {
+  addEventListener('beforeunload', (event) => {
+    if ([...stores.values()].some((store) => store.files.some((x) => x.isDirty))) event.preventDefault()
+  })
+}

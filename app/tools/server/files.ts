@@ -1,0 +1,100 @@
+import type { Reader, ServerConnection } from './types'
+
+/** Files of the server. Only its owner gets answers. Paths are relative to the server's folder, with slashes, and '' is that folder itself. */
+
+/** In the order of the server's FileKinds. `closed` ones hold the keys of the panel, `link` ones lead somewhere else. */
+export const FILE_KINDS = ['folder', 'text', 'binary', 'link', 'closed'] as const
+export type FileKind = (typeof FILE_KINDS)[number]
+
+export interface FileEntry {
+  name: string
+  path: string
+  /** `text` goes by the name. Whether it really is shows when it opens. */
+  kind: FileKind
+  /** Bytes. */
+  size: number
+  /** Unix milliseconds. */
+  modified: number
+}
+
+export interface FileFacts {
+  size: number
+  modified: number
+}
+
+export interface FileText extends FileFacts {
+  text: string
+  /** Changes with the content. Empty for the end of a large file. */
+  version: string
+  encoding: string
+  /** Only the end of it, because it is too large. */
+  isCut: boolean
+  canSave: boolean
+}
+
+/** The server's limit, in bytes of UTF-8. */
+export const MAX_FILE_SIZE = 2 * 1024 * 1024
+const TIMEOUT = 30_000
+
+/** Someone else, or the server, changed the file since it was loaded. */
+export class ChangedOnServer extends Error {}
+
+const read = (r: Reader) => {
+  const problem = r.string()
+  if (problem) throw new Error(problem)
+}
+const facts = (r: Reader): FileFacts => ({ size: Number(r.int64()), modified: Number(r.int64()) })
+const encoder = new TextEncoder()
+
+export const listFiles = (server: ServerConnection, folder: string) =>
+  server.call(
+    'FileList',
+    (r) => {
+      read(r)
+      const isCut = r.bool()
+      const entries = Array.from({ length: r.int32() }, (): FileEntry => {
+        const name = r.string()
+        return { name, path: folder ? `${folder}/${name}` : name, kind: FILE_KINDS[r.int32()] ?? 'closed', ...facts(r) }
+      })
+      return { entries, isCut }
+    },
+    (w) => w.string(folder)
+  )
+
+export const fileState = (server: ServerConnection, path: string) =>
+  server.call('FileState', (r) => (read(r), facts(r)), (w) => w.string(path))
+
+export const readFile = (server: ServerConnection, path: string) =>
+  server.call(
+    'FileRead',
+    (r): FileText => {
+      read(r)
+      return { ...facts(r), version: r.string(), encoding: r.string(), isCut: r.bool(), canSave: r.bool(), text: r.string() }
+    },
+    (w) => w.string(path),
+    TIMEOUT
+  )
+
+/** Without a version it replaces whatever is there now. */
+export function saveFile(server: ServerConnection, path: string, text: string, version: string | null) {
+  const size = encoder.encode(text).length
+  if (size > MAX_FILE_SIZE) return Promise.reject(new Error(`This is too large to save here. At most ${MAX_FILE_SIZE / 1024 / 1024} MB work.`))
+  return server.call(
+    'FileSave',
+    (r) => {
+      const problem = r.string()
+      if (r.bool()) throw new ChangedOnServer(problem)
+      if (problem) throw new Error(problem)
+      return { version: r.string(), ...facts(r) }
+    },
+    (w) => {
+      w.string(path)
+      w.string(version ?? '')
+      w.bool(version === null)
+      // So the server notices when not all of it arrives.
+      w.int32(size)
+      w.string(text)
+    },
+    TIMEOUT
+  )
+}

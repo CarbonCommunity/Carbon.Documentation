@@ -1,4 +1,4 @@
-import { Blocks, Flag, Gauge, Images, KeyRound, LayoutDashboard, Map, MessageSquare, Package, Settings, ShieldUser, SquareTerminal, UserRound, Users } from '@lucide/vue'
+import { Blocks, Flag, FolderTree, Gauge, Images, KeyRound, LayoutDashboard, Map, MessageSquare, Package, Settings, ShieldUser, SquareTerminal, UserRound, Users } from '@lucide/vue'
 import type { Component } from 'vue'
 import { lazy } from '../../lib/lazy'
 import type { Permission } from '../server/calls'
@@ -33,6 +33,7 @@ export const SECTIONS: Section[] = [
   { id: 'ugc', label: 'User Generated Content (UGC)', icon: Images, needs: ['content_view'], component: lazy(() => import('./sections/Creations.vue')), oldTab: 10, needsServer: true },
   { id: 'profiler', label: 'Profiler', icon: Gauge, needs: ['profiler_view'], component: lazy(() => import('./sections/Profiler.vue')), oldTab: 6 },
   { id: 'map', label: 'Map', icon: Map, needs: ['map_view', 'map_terrain'], component: lazy(() => import('./sections/MapSection.vue')), oldTab: 9, needsServer: true },
+  { id: 'files', label: 'Files', icon: FolderTree, needs: [], component: lazy(() => import('./sections/Files.vue')), oldTab: 14, needsBridge: true, needsOwner: true },
   { id: 'accounts', label: 'Accounts', icon: ShieldUser, needs: [], component: lazy(() => import('./sections/Accounts.vue')), oldTab: 13, needsOwner: true },
   { id: 'settings', label: 'Settings', icon: Settings, needs: [], component: lazy(() => import('./sections/Settings.vue')), oldTab: 8 },
 ]

@@ -12,7 +12,8 @@ export interface Place {
 export const place = reactive<Place>({ server: '', section: '', detail: '' })
 
 function read() {
-  const [server = '', section = '', detail = ''] = location.hash.replace(/^#\/?/, '').split('/')
+  const [server = '', section = '', ...rest] = location.hash.replace(/^#\/?/, '').split('/')
+  // The path of a file has slashes, which can arrive with or without encoding.
   const decode = (text: string) => {
     try {
       return decodeURIComponent(text)
@@ -20,7 +21,7 @@ function read() {
       return text
     }
   }
-  Object.assign(place, { server: decode(server), section: decode(section), detail: decode(detail) })
+  Object.assign(place, { server: decode(server), section: decode(section), detail: rest.map(decode).join('/') })
 }
 
 export const hashOf = (...parts: string[]) => `#/${parts.filter(Boolean).map(encodeURIComponent).join('/')}`
