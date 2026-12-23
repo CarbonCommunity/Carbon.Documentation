@@ -76,7 +76,7 @@ export function useBundles(session: ReturnType<typeof useWorld>, scene: ShallowR
   watch(client, clear, { flush: 'sync' })
   // The ground maps decide where grass grows and what covers rocks, so objects wait for them.
   watch(
-    [library, session.step, () => settings.textureSize],
+    [library, session.step],
     () => {
       if (library.value && session.step.value === 'ready') build()
     },
