@@ -274,7 +274,8 @@ html[data-audience='developer'] .for-owner {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* Not a short duration: that makes every change of a size or place on any element show a frame late. */
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }
