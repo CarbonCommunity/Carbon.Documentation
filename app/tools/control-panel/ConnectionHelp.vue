@@ -12,7 +12,7 @@ const warnings = computed(() => warningsFor(props.saved))
 
 <template>
   <section aria-labelledby="help-title">
-    <h2 id="help-title">Couldn’t connect to {{ saved.Address }}</h2>
+    <h2 id="help-title">Couldn’t connect {{ usesRelay(saved) ? 'through the relay' : `to ${saved.Address}` }}</h2>
     <p role="alert">{{ reason }}</p>
 
     <p v-for="warning in warnings" :key="warning" class="warning">{{ warning }}</p>

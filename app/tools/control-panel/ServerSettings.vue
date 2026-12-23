@@ -23,7 +23,7 @@ const isChanged = computed(() => FIELDS.some((x) => draft.value[x] !== props.ent
 function save() {
   draft.value.Address = cleanAddress(draft.value.Address)
   const needsReconnect = FIELDS.some((x) => x !== 'AutoConnect' && draft.value[x] !== props.entry.saved[x])
-  if (draft.value.Address !== props.entry.saved.Address) props.entry.saved.CachedHostname = ''
+  if (draft.value.Address !== props.entry.saved.Address) Object.assign(props.entry.saved, { CachedHostname: '', LastSeen: null })
   Object.assign(props.entry.saved, draft.value)
   if (needsReconnect) {
     // The address of this page has the server's address in it.
