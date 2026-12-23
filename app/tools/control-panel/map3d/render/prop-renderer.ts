@@ -179,6 +179,7 @@ class InstancedBatch {
     readonly key: string,
     readonly geometryKey: string,
     readonly castsShadow: boolean,
+    readonly isShadowOnly: boolean,
     geometry: THREE.BufferGeometry,
     material: THREE.Material
   ) {
@@ -292,6 +293,8 @@ interface StaticGroup {
   isBuried: boolean
   band: LodBand
   isStandIn: boolean
+  /** Never seen itself. */
+  isShadowOnly: boolean
   /** Middle of the monument it belongs to, where that has a stand-in. */
   whole: THREE.Vector3 | null
   /** Radius of its biggest object. */
@@ -621,10 +624,10 @@ export class PropRenderer {
         if (!entry) {
           continue
         }
-        const key = `${item.mesh}|${s}|${materialKey}|${item.castShadows}`
+        const key = `${item.mesh}|${s}|${materialKey}|${item.castShadows}|${!!item.isShadowOnly}`
         let batch = this.batches.get(key)
         if (!batch) {
-          batch = new InstancedBatch(key, item.mesh, item.castShadows && entry.castsShadow && !isDecal(entry.material), set.submeshes[s], entry.material)
+          batch = new InstancedBatch(key, item.mesh, item.castShadows && entry.castsShadow && !isDecal(entry.material), !!item.isShadowOnly, set.submeshes[s], entry.material)
           this.batches.set(key, batch)
           created.push(batch)
           this.batchGroup.put(batch.object)
@@ -660,7 +663,7 @@ export class PropRenderer {
     if (!this.impostors) {
       return null
     }
-    const items = template.items.filter((item) => lodBand(item)?.max === Infinity)
+    const items = template.items.filter((item) => !item.isShadowOnly && lodBand(item)?.max === Infinity)
     let triangles = 0
     let hasLeaves = false
     for (const item of items) {
@@ -737,7 +740,7 @@ export class PropRenderer {
       const [x, y, z, r] = g.sphere
       const castsShadow = item.castShadows && entry.castsShadow && !isDecal(entry.material)
       const range = this.pool.take(g, band.tier >= 2 ? 1 : 0)
-      const draw = this.drawFor(range, g.material, entry, false)
+      const draw = this.drawFor(range, g.material, entry, !!item.isShadowOnly)
       let whole: THREE.Vector3 | null = null
       if (band.standIn > 0) {
         tmpMatrix.fromArray(placements[g.placement].matrix as number[])
@@ -758,6 +761,7 @@ export class PropRenderer {
         isBuried: this.isUnderground(x, g.top, z, r),
         band,
         isStandIn: isStandIn(item),
+        isShadowOnly: !!item.isShadowOnly,
         whole,
         radius: g.radius,
         uploaded: false,
@@ -1019,7 +1023,7 @@ export class PropRenderer {
         continue
       }
       for (const segment of o.segments) {
-        if (segment.batch.ready && (!segment.isBuried || isBelow || near < BURIED_RANGE)) {
+        if (segment.batch.ready && !segment.batch.isShadowOnly && (!segment.isBuried || isBelow || near < BURIED_RANGE)) {
           this.write(segment, touched, near, near + o.radius * 2, seen === 2, cx, cy, cz)
         }
       }
@@ -1027,7 +1031,7 @@ export class PropRenderer {
         this.writeCards(o.cards, near, near + o.radius * 2, seen === 2, cx, cy, cz)
       }
       for (const s of o.statics) {
-        if (s.uploaded && (!s.isBuried || isBelow || near < BURIED_RANGE) && this.isStaticInRange(s, cx, cy, cz)) {
+        if (s.uploaded && !s.isShadowOnly && (!s.isBuried || isBelow || near < BURIED_RANGE) && this.isStaticInRange(s, cx, cy, cz)) {
           if (seen === 2 || this.inView(s.x, s.y, s.z, s.r) > 0) {
             this.drawnStatics.push(s)
           }

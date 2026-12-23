@@ -558,7 +558,9 @@ export class PropLoader implements PathResources {
   private prefab(path: string) {
     let pending = this.templates.get(path)
     if (!pending) {
-      pending = this.read(() => this.client.prefab(path)).catch(() => null)
+      pending = this.read(() => this.client.prefab(path))
+        .then((x) => x && { ...x, items: [...x.items, ...x.shadows] })
+        .catch(() => null)
       this.templates.set(path, pending)
     }
     return pending
@@ -1021,7 +1023,7 @@ export class PropLoader implements PathResources {
       group.isSettled = true
       group.instanced = count >= (template.items.length > BIG_PREFAB ? BIG_THRESHOLD : INSTANCE_THRESHOLD)
     }
-    const sub = (items: RenderItem[]): TemplateData => ({ name: template.name, items, refs: [], colliders: [], volumes: [], lights: [] })
+    const sub = (items: RenderItem[]): TemplateData => ({ name: template.name, items, shadows: [], refs: [], colliders: [], volumes: [], lights: [] })
     let home = 0
     const add = (tier: number, items: TemplateData, placements: Placement[], maxScale: number, lod: LodState) => {
       const chunk = this.createChunk(group, home)
@@ -1681,6 +1683,7 @@ export class PropLoader implements PathResources {
         lodMin: lodBand(item)?.min ?? 0,
         lodMax: lodBand(item)?.max ?? 0,
         castShadows: item.castShadows,
+        isShadowOnly: item.isShadowOnly,
         materials: item.materials,
         hlodMax: item.hlodMax,
         hlodCenter: item.hlodCenter,

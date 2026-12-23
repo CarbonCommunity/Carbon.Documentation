@@ -28,6 +28,8 @@ export interface RenderItem {
   /** Where the owning BiomeVisuals samples the biome map, in template space. */
   biomeCenter: [number, number, number]
   castShadows: boolean
+  /** Never seen itself: a simple shape that casts the shadow of what is around it. */
+  isShadowOnly?: boolean
   /**
    * Monument HLOD (LODMasterMesh): content under a master mesh is only drawn closer than this to
    * hlodCenter; past it the master's merged replacement mesh takes over. Absent when not under one.
@@ -108,6 +110,8 @@ export interface VolumeData {
 export interface TemplateData {
   name: string
   items: RenderItem[]
+  /** What only casts shadows, for buildings whose own walls and roofs don't. */
+  shadows: RenderItem[]
   refs: PrefabRef[]
   colliders: ColliderData[]
   volumes: VolumeData[]
@@ -653,7 +657,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
   const rangeItems: { item: RenderItem; range: LodRange; cull: number }[] = []
   for (const node of nodes) {
     const renderer = node.renderer
-    if (!renderer || node.isImpostor || renderer.data.m_CastShadows === SHADOWS_ONLY) {
+    if (!renderer || node.isImpostor) {
       continue
     }
     const range = rendererRanges.get(renderer.pathID)
@@ -686,6 +690,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
       biome: node.biome,
       biomeCenter: node.biomeCenter,
       castShadows,
+      ...(renderer.data.m_CastShadows === SHADOWS_ONLY ? { isShadowOnly: true } : {}),
       ...(hlod ? { hlodMax: hlod.max, hlodCenter: hlod.center } : {}),
       ...(options.withSkinned ? { node: node.rig } : {}),
       ...(renderer.isSkinned && options.withSkinned ? { boneNodes: (renderer.data.m_Bones ?? []).map((x: PPtr) => rigPlaces.get(x.m_PathID) ?? -1) } : {}),
@@ -765,7 +770,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     }
   }
 
-  return { name, items, refs, colliders, volumes, lights: lights.filter((light) => !light.hours || light.hours.some(([, strength]) => strength > 0)), ...(options.withSkinned ? { nodes: rig } : {}) }
+  return { name, items: items.filter((x) => !x.isShadowOnly), shadows: items.filter((x) => x.isShadowOnly), refs, colliders, volumes, lights: lights.filter((light) => !light.hours || light.hours.some(([, strength]) => strength > 0)), ...(options.withSkinned ? { nodes: rig } : {}) }
 }
 
 /** C# properties are saved under the name of the field behind them. */
