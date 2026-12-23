@@ -51,13 +51,15 @@ watch(isMenuOpen, (open) => (document.documentElement.style.overflow = open ? 'h
         <div class="menu">
           <div>
             <a v-for="tool in tools" :key="tool.link" :href="tool.link"
-              ><strong>{{ tool.text }}</strong
-              >{{ tool.summary }}</a
+              ><component :is="tool.icon" :size="18" aria-hidden="true" /><span
+                ><strong>{{ tool.text }}</strong
+                >{{ tool.summary }}</span
+              ></a
             >
           </div>
           <div class="rust">
             <p>Rust data, on Rustlas</p>
-            <a v-for="link in rustlas" :key="link.link" :href="link.link" target="_blank" rel="noopener">{{ link.text }}</a>
+            <a v-for="link in rustlas" :key="link.link" :href="link.link" target="_blank" rel="noopener"><component :is="link.icon" :size="16" aria-hidden="true" />{{ link.text }}</a>
           </div>
           <section class="files" aria-labelledby="menu-game-files">
             <h2 id="menu-game-files">Rust’s files on this computer</h2>
@@ -164,7 +166,7 @@ details[open] summary::before {
   top: calc(100% + 10px);
   left: -60px;
   display: grid;
-  grid-template-columns: 330px 220px;
+  grid-template-columns: 360px 250px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-large);
   background: var(--surface);
@@ -177,7 +179,8 @@ details[open] summary::before {
 }
 
 .menu a {
-  display: block;
+  display: flex;
+  gap: 12px;
   padding: 8px 12px;
   border-radius: var(--radius);
   color: var(--muted);
@@ -187,6 +190,17 @@ details[open] summary::before {
 
 .menu a:hover {
   background: var(--raised);
+}
+
+.menu a svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--muted);
+  transition: color 0.12s;
+}
+
+.menu a:hover svg {
+  color: var(--ember);
 }
 
 .menu strong {
@@ -226,6 +240,7 @@ details[open] summary::before {
 }
 
 .rust a {
+  gap: 10px;
   padding-block: 6px;
   color: var(--text);
 }
@@ -257,6 +272,19 @@ details[open] summary::before {
 .toggle,
 .drawer {
   display: none;
+}
+
+/* Too narrow to hang from its button: it keeps to the right edge of the bar instead. */
+@media (max-width: 1260px) {
+  details {
+    position: static;
+  }
+
+  .menu {
+    top: calc(100% - 4px);
+    right: 24px;
+    left: auto;
+  }
 }
 
 @media (max-width: 1080px) {

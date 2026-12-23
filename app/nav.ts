@@ -1,3 +1,5 @@
+import { Box, Braces, Gauge, History, Landmark, LayoutTemplate, Package, ScrollText, Server, Shapes, SlidersHorizontal, Terminal } from '@lucide/vue'
+import type { Component } from 'vue'
 import type { Audience } from './lib/prefs'
 
 export interface NavLink {
@@ -164,13 +166,13 @@ export function counterpart(path: string, audience: Audience) {
   return pairs.find((pair) => pair[from] === path)?.[1 - from] ?? landing[audience]
 }
 
-export const tools: (NavLink & { summary: string })[] = [
-  { text: 'Control Panel', link: '/tools/control-panel/', summary: 'Run your server from a browser: console, players, plugins, permissions, map.' },
-  { text: 'Layout Designer', link: '/tools/layout-designer/', summary: 'Draw an in-game interface and copy the C# for it.' },
-  { text: 'Asset Explorer', link: '/tools/asset-explorer/', summary: 'Look through Rust’s prefabs, textures, sounds and sprites, and copy their paths.' },
-  { text: 'Profiler', link: '/tools/profiler-panel/', summary: 'Open a recording and see which plugin costs you frames.' },
-  { text: 'Server Browser', link: '/tools/server-browser/', summary: 'Look through servers running Carbon.' },
-  { text: 'Changelog Generator', link: '/tools/changelog-generator/', summary: 'Write release notes in the format Carbon uses.' },
+export const tools: (NavLink & { icon: Component; summary: string })[] = [
+  { text: 'Control Panel', link: '/tools/control-panel/', icon: SlidersHorizontal, summary: 'Run your server from a browser: console, players, plugins, permissions, map.' },
+  { text: 'Layout Designer', link: '/tools/layout-designer/', icon: LayoutTemplate, summary: 'Draw an in-game interface and copy the C# for it.' },
+  { text: 'Asset Explorer', link: '/tools/asset-explorer/', icon: Box, summary: 'Look through Rust’s prefabs, textures, sounds and sprites, and copy their paths.' },
+  { text: 'Profiler', link: '/tools/profiler-panel/', icon: Gauge, summary: 'Open a recording and see which plugin costs you frames.' },
+  { text: 'Server Browser', link: '/tools/server-browser/', icon: Server, summary: 'Look through servers running Carbon.' },
+  { text: 'Changelog Generator', link: '/tools/changelog-generator/', icon: ScrollText, summary: 'Write release notes in the format Carbon uses.' },
 ]
 
 export const topNav: Record<Audience, NavLink[]> = {
@@ -187,11 +189,11 @@ export const topNav: Record<Audience, NavLink[]> = {
   ],
 }
 
-export const rustlas: (NavLink & { summary: string })[] = [
-  { text: 'Items', link: 'https://rustlas.com/public/items', summary: 'Shortnames, IDs, stack sizes and stats' },
-  { text: 'Entities and prefabs', link: 'https://rustlas.com/public/entities', summary: 'Every prefab with its ID and components' },
-  { text: 'Monuments', link: 'https://rustlas.com/public/monuments', summary: 'What spawns where' },
-  { text: 'Rust commands and convars', link: 'https://rustlas.com/public/commands', summary: 'The game’s own console commands' },
-  { text: 'What changed in Rust', link: 'https://rustlas.com/public/history', summary: 'Compare two game builds' },
-  { text: 'Rustlas API', link: 'https://rustlas.com/api/docs', summary: 'The same data for your own scripts' },
+export const rustlas: (NavLink & { icon: Component; summary: string })[] = [
+  { text: 'Items', link: 'https://rustlas.com/public/items', icon: Package, summary: 'Shortnames, IDs, stack sizes and stats' },
+  { text: 'Entities and prefabs', link: 'https://rustlas.com/public/entities', icon: Shapes, summary: 'Every prefab with its ID and components' },
+  { text: 'Monuments', link: 'https://rustlas.com/public/monuments', icon: Landmark, summary: 'What spawns where' },
+  { text: 'Rust commands and convars', link: 'https://rustlas.com/public/commands', icon: Terminal, summary: 'The game’s own console commands' },
+  { text: 'What changed in Rust', link: 'https://rustlas.com/public/history', icon: History, summary: 'Compare two game builds' },
+  { text: 'Rustlas API', link: 'https://rustlas.com/api/docs', icon: Braces, summary: 'The same data for your own scripts' },
 ]
