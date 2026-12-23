@@ -54,18 +54,45 @@ export interface Account {
   isConnected: boolean
   /** Browsers that are signed in, with the time they were used last in Unix seconds. */
   devices: { name: string; lastUsed: number }[]
+  /** Without what its groups let it do. */
+  permissions: AccountPermissions
+  /** Names of the groups it is in. */
+  groups: string[]
+}
+
+/** Gives its rights to every account in it. */
+export interface AccountGroup {
+  name: string
   permissions: AccountPermissions
 }
 
+export const noPermissions = () => Object.fromEntries(PERMISSIONS.map((x) => [x, false])) as AccountPermissions
+const readRights = (r: Reader) => {
+  const allowed = list(r, () => r.bool())
+  return Object.fromEntries(PERMISSIONS.map((x, i) => [x, allowed[i] ?? false])) as AccountPermissions
+}
+const writeRights = (w: Writer, permissions: AccountPermissions) => {
+  w.int32(PERMISSIONS.length)
+  for (const name of PERMISSIONS) w.bool(permissions[name])
+}
+const writeNames = (w: Writer, names: string[]) => {
+  w.int32(names.length)
+  for (const name of names) w.string(name)
+}
+
 export const accounts = (server: ServerConnection) =>
-  server.call('Accounts', (reader) =>
-    list(reader, (r): Account => {
+  server.call('Accounts', (reader) => {
+    const all = list(reader, (r): Account => {
       const [steamId, name, isOwner, isConnected] = [r.string(), r.string(), r.bool(), r.bool()]
       const devices = list(r, () => ({ name: r.string(), lastUsed: r.int32() }))
-      const allowed = list(r, () => r.bool())
-      return { steamId, name, isOwner, isConnected, devices, permissions: Object.fromEntries(PERMISSIONS.map((x, i) => [x, allowed[i] ?? false])) as AccountPermissions }
+      return { steamId, name, isOwner, isConnected, devices, permissions: readRights(r), groups: [] }
     })
-  )
+    // Servers from before there were groups end here.
+    if (!reader.remaining) return { accounts: all, groups: null }
+    const groups = list(reader, (r): AccountGroup => ({ name: r.string(), permissions: readRights(r) }))
+    for (const account of all) account.groups = list(reader, (r) => r.string())
+    return { accounts: all, groups }
+  })
 
 /** Says what is wrong when the server didn't do it. */
 async function changeAccount(answer: Promise<string>) {
@@ -78,8 +105,7 @@ export const saveAccount = (server: ServerConnection, account: Pick<Account, 'st
     server.call('SaveAccount', (r) => r.string(), (w) => {
       w.string(account.steamId)
       w.string(account.name)
-      w.int32(PERMISSIONS.length)
-      for (const name of PERMISSIONS) w.bool(account.permissions[name])
+      writeRights(w, account.permissions)
       w.bool(replaces !== undefined)
       w.string(replaces ?? '')
     })
@@ -91,6 +117,26 @@ export const removeAccount = (server: ServerConnection, { steamId, name }: Accou
       w.string(name)
     })
   )
+/** Puts it in exactly these groups. */
+export const setAccountGroups = (server: ServerConnection, steamId: string, groups: string[]) =>
+  changeAccount(
+    server.call('SetAccountGroups', (r) => r.string(), (w) => {
+      w.string(steamId)
+      writeNames(w, groups)
+    })
+  )
+/** Adds a group, or changes the one with the old name. Exactly these accounts are in it afterwards. */
+export const saveGroup = (server: ServerConnection, group: AccountGroup, steamIds: string[], oldName = '') =>
+  changeAccount(
+    server.call('SaveGroup', (r) => r.string(), (w) => {
+      w.string(oldName)
+      w.string(group.name)
+      writeRights(w, group.permissions)
+      writeNames(w, steamIds)
+    })
+  )
+/** Its accounts stay, without what it let them do. */
+export const removeGroup = (server: ServerConnection, name: string) => changeAccount(server.call('RemoveGroup', (r) => r.string(), (w) => w.string(name)))
 /** Every browser of the account has to sign in with Steam again. */
 export const signOutAccount = (server: ServerConnection, steamId: string) => changeAccount(server.call('SignOutAccount', (r) => r.string(), (w) => w.string(steamId)))
 /** The server forgets this browser and ends the connection. */

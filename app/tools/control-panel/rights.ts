@@ -1,4 +1,4 @@
-import type { Permission } from '../server/calls'
+import { PERMISSIONS, type Account, type AccountGroup, type AccountPermissions, type Permission } from '../server/calls'
 
 /** What each right lets someone do. */
 export const WHAT: Record<Permission, string> = {
@@ -57,3 +57,23 @@ export const PRESETS: { label: string; what: string; rights: Permission[] }[] = 
 
 /** Rights that let someone get all the others. */
 export const FULL_CONTROL: Permission[] = ['console_input', 'plugins_edit', 'permissions_edit']
+
+/** The parts of the panel these rights are for. */
+export const areasOf = (rights: AccountPermissions) => GROUPS.filter((x) => (Object.keys(x.rights) as Permission[]).some((right) => rights[right])).map((x) => x.label)
+export const countOf = (rights: AccountPermissions) => PERMISSIONS.filter((x) => rights[x]).length
+
+/** Which of these groups let an account do what. */
+export function rightsFrom(names: string[], groups: AccountGroup[]) {
+  const from: Partial<Record<Permission, string[]>> = {}
+  for (const group of groups) {
+    if (!names.includes(group.name)) continue
+    for (const right of PERMISSIONS) if (group.permissions[right]) (from[right] ??= []).push(group.name)
+  }
+  return from
+}
+
+/** Everything an account may do, its groups included. */
+export function allRights(account: Account, groups: AccountGroup[]) {
+  const from = rightsFrom(account.groups, groups)
+  return Object.fromEntries(PERMISSIONS.map((x) => [x, account.permissions[x] || !!from[x]])) as AccountPermissions
+}
