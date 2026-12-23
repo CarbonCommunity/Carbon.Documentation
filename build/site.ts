@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { addDevServerHandler, addServerHandler, addVitePlugin, defineNuxtModule } from '@nuxt/kit'
 import { eventHandler, getRequestHeader, setResponseHeader } from 'h3'
-import type { Plugin } from 'vite'
+import type { DevEnvironment, Plugin } from 'vite'
 import { addressOf, isPartial, pageFiles, readPage, root, siteDir, type MadePage } from './content'
 import { dataLoaders, runFile } from './data'
 import { writeFeed } from './feed'
@@ -105,7 +105,13 @@ function markdownPages(isDev: boolean, restart: () => void): Plugin {
     name: 'carbon:markdown',
     enforce: 'pre',
     // Nuxt also asks for the settings of each page this way. Ours are in the frontmatter.
-    load: (id) => (fileOf(id.replace(/\?macro=true$/, '')) && id.endsWith('?macro=true') ? '<template><div /></template>' : undefined),
+    async load(id) {
+      const [path, query = ''] = id.split('?')
+      if (!fileOf(path)) return
+      if (query === 'macro=true') return '<template><div /></template>'
+      // A tab that was open through a restart asks for the styles first. The Vue plugin would then read them from the Markdown.
+      if (isDev && /^vue&/.test(query)) await (this.environment as DevEnvironment).transformRequest(path)
+    },
     async transform(source, id) {
       const file = fileOf(id)
       if (!file) return
