@@ -61,6 +61,8 @@ const COARSE_WEIGHT = 0.25
 const RESIZES = 6
 /** Placements stream in square cells this big (a multiple of the prop renderer's static cell). */
 const STREAM_CELL = 96
+/** Prefabs placed this close may reach the walker: they are read whatever the reach, and waited for. */
+const SOLID_REACH = 300
 /** Content starts loading a little before it would come into view... */
 const LOAD_MARGIN = 1.15
 const LOAD_PAD = 30
@@ -264,6 +266,7 @@ export class PropLoader implements PathResources {
   private materialDistance = new Map<string, number>()
   private readonly heldMaterials = new Map<string, number>()
   private resizing = 0
+  private resizes: { id: string; key: string; linear: boolean; size: number; order: number }[] = []
   /** How far away the material being made is. */
   private makingAt = 0
   private reach = 1
@@ -300,6 +303,10 @@ export class PropLoader implements PathResources {
   /** A level scene's colliders, already in world space. */
   private levelColliders: ColliderData[] = []
   private solids: Solid[] = []
+  /** Placements of prefabs that weren't read yet. */
+  private unread: Chunk[] = []
+  /** Every placement of the map is known. */
+  isListed = false
   /** Where less of the sky's light comes in, of all prefabs read so far. */
   readonly volumes = new EnvironmentVolumes()
   readonly lights = new LocalLights()
@@ -311,7 +318,7 @@ export class PropLoader implements PathResources {
     private readonly field: TerrainField,
     private readonly caps: GpuCaps,
     shared: TerrainSharedUniforms,
-    private readonly textureSize: number,
+    private textureSize: number,
     private readonly memoryBudget: number,
     private readonly renderer: THREE.WebGLRenderer,
     private readonly budget: FrameBudget,
@@ -374,6 +381,15 @@ export class PropLoader implements PathResources {
     return pending
   }
 
+  /** What is loaded stays: its textures are read again one by one, nearest first. */
+  changeTextureSize(size: number) {
+    if (size !== this.textureSize) {
+      this.textureSize = size
+      this.resizes = []
+      this.planDirty = true
+    }
+  }
+
   /** How large a texture has to be at a distance. */
   private sizeAt(distance: number) {
     const part = distance < TEXTURE_NEAR ? 1 : distance < TEXTURE_MIDDLE ? 2 : 4
@@ -382,7 +398,8 @@ export class PropLoader implements PathResources {
 
   /** Reads textures again at the size their distance asks for: nearest first while there is room, else those that are too large. */
   private resizeTextures() {
-    if (this.used < this.memoryBudget * SHARP_BELOW && ![...this.textureLevels.values()].some((x) => x.asked < this.textureSize)) {
+    this.resizes = []
+    if (this.used < this.memoryBudget * SHARP_BELOW && ![...this.textureLevels.values()].some((x) => x.asked !== this.textureSize)) {
       return
     }
     const distances = new Map<string, { key: string; linear: boolean; distance: number }>()
@@ -398,7 +415,7 @@ export class PropLoader implements PathResources {
     }
     const isRoomy = this.used < this.memoryBudget * GROW_BELOW
     const isSpare = this.used < this.memoryBudget * SHARP_BELOW
-    const jobs: { id: string; key: string; linear: boolean; size: number; order: number }[] = []
+    const jobs = this.resizes
     for (const [id, { key, linear, distance }] of distances) {
       const level = this.textureLevels.get(id)
       // What nothing in the scene uses is on its way in or out.
@@ -408,25 +425,34 @@ export class PropLoader implements PathResources {
       const size = isSpare ? this.textureSize : this.sizeAt(distance)
       if (size > level.asked && level.size >= level.asked && isRoomy) {
         jobs.push({ id, key, linear, size, order: distance })
-      } else if (level.size > size && !isSpare) {
+      } else if (level.size > size && level.asked > size) {
         // A little farther than where it would grow, so it doesn't go back and forth.
-        if (level.size > this.sizeAt(distance * 0.8)) {
+        if (isSpare || level.size > this.sizeAt(distance * 0.8)) {
           jobs.push({ id, key, linear, size, order: 1e5 - distance })
         }
+      } else if (level.asked > size && level.size <= size) {
+        // There is no more of it than this anyway.
+        level.asked = size
       }
     }
-    jobs.sort((a, b) => a.order - b.order)
-    for (const job of jobs) {
-      if (this.resizing >= RESIZES) {
-        break
+    jobs.sort((a, b) => b.order - a.order)
+    this.pumpResizes()
+  }
+
+  /** Keeps a few going; the next plan lists them anew. */
+  private pumpResizes() {
+    while (this.resizing < RESIZES && this.resizes.length > 0 && !this.cancelled) {
+      const job = this.resizes.pop()!
+      if (job.size > (this.textureLevels.get(job.id)?.asked ?? Infinity) && this.used >= this.memoryBudget * GROW_BELOW) {
+        continue
       }
       this.resizing++
       this.resizeTexture(job.id, job.key, job.linear, job.size)
         .catch(() => {})
         .finally(() => {
           this.resizing--
-          // The next plan looks for more.
           this.planDirty = true
+          this.pumpResizes()
         })
     }
   }
@@ -732,6 +758,19 @@ export class PropLoader implements PathResources {
     return out
   }
 
+  /** Whether everything that may be solid around (x, z) was read, or won't be. */
+  isSettledAt(x: number, z: number) {
+    if (!this.isListed) {
+      return false
+    }
+    this.unread = this.unread.filter((seed) => seed.state !== 'gone')
+    return this.full || !this.unread.some((seed) => !seed.tooBig && this.isWithin(seed, x, z, SOLID_REACH))
+  }
+
+  private isWithin({ min, max }: Chunk, x: number, z: number, reach: number) {
+    return x > min.x - reach && x < max.x + reach && z > min.z - reach && z < max.z + reach
+  }
+
   /** Chunks currently loaded: changes when content streams in or out. */
   get loadedCount() {
     return this.loaded.length
@@ -792,6 +831,7 @@ export class PropLoader implements PathResources {
     }
     for (const seed of seeds.values()) {
       this.list(seed)
+      this.unread.push(seed)
     }
     this.planDirty = true
   }
@@ -1172,7 +1212,11 @@ export class PropLoader implements PathResources {
   }
 
   private inRange(chunk: Chunk, camera: THREE.Vector3) {
-    return !chunk.isDropped && this.farness(chunk, camera) <= 1 && this.cost(chunk, camera) <= this.reach
+    if (chunk.isDropped) return false
+    if (!chunk.template && this.isWithin(chunk, camera.x, camera.z, SOLID_REACH)) {
+      return true
+    }
+    return this.farness(chunk, camera) <= 1 && this.cost(chunk, camera) <= this.reach
   }
 
   /** Call every frame with the camera (Unity space) and its view frustum (Unity space). */
@@ -1651,6 +1695,8 @@ export class PropLoader implements PathResources {
     this.queue = []
     this.copies = []
     this.solids = []
+    this.unread = []
+    this.resizes = []
     this.volumes.clear()
     this.lights.clear()
     this.materials.dispose()

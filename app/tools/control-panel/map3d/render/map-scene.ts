@@ -593,6 +593,7 @@ export class MapScene {
     this.environment.setFogAmount(settings.fog ?? 1)
     this.props.setSettings({ detailFactor: 160 * settings.detail, maxDistance: settings.viewDistance, shadows: settings.shadows })
     this.loader?.invalidateRanges()
+    this.loader?.changeTextureSize(settings.textureSize)
     this.paths?.setSettings(this.pathSettings())
     this.grass?.setSettings(this.grassSettings())
   }
@@ -768,9 +769,9 @@ export class MapScene {
         await renderer.build(list, assets)
       }
     })
+    const placed = Promise.all([level ? loader.loadLevel(level).catch(() => false) : prefabs().then(addSet).catch(() => null), resources().then(addSet).catch(() => null)])
     await Promise.all([
-      level ? loader.loadLevel(level).catch(() => false) : prefabs().then(addSet).catch(() => null),
-      resources().then(addSet).catch(() => null),
+      placed.then(() => (loader.isListed = true)),
       extras.catch(() => {
         if (this.loader === loader) {
           onProblem('Some roads, rails or grass could not be read from the game files.')

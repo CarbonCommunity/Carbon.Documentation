@@ -112,9 +112,10 @@ export class Walker {
     }
     this.wasJumpHeld = input.jump
     this.rest = Math.min(this.rest + dt, 0.25)
-    if (world && !world.covers(this.x, this.z)) {
-      // What is to stand on hasn't loaded here yet.
+    if (world ? !world.covers(this.x, this.z) : this.y < this.ground.heightAt(this.x, this.z) - GROUND_THICK) {
+      // What is to stand on hasn't loaded here yet, or went away with the models.
       this.rest = 0
+      this.wantsJump = false
     }
     while (this.rest >= STEP) {
       this.rest -= STEP
