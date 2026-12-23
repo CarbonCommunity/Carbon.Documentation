@@ -105,7 +105,7 @@ onUnmounted(cancel)
       <div class="actions">
         <button v-if="connection" type="button" class="button" @click="cancel">Cancel</button>
         <button v-else type="submit" class="button primary">Connect</button>
-        <span v-if="connection && !signIn" role="status" class="muted">Connecting to {{ target.Address }}</span>
+        <span v-if="connection && !signIn" role="status" class="muted">Connecting {{ target.Relay ? 'through the relay' : `to ${target.Address}` }}</span>
       </div>
     </form>
 

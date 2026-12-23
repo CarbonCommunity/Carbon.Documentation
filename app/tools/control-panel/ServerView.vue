@@ -10,6 +10,7 @@ import { number } from './format'
 import { useNow, usePoll } from './panel'
 import { go, hashOf, place, slugOf } from './route'
 import { SECTIONS, lastSection, rememberSection, type Section } from './sections'
+import { factsOf } from './server-text'
 import { sessionOf } from './session'
 import { signOutHere } from './sign-out'
 import Booting from './ui/Booting.vue'
@@ -24,6 +25,8 @@ const state = computed(() => stateOf(props.entry))
 const session = computed(() => sessionOf(props.entry))
 const info = computed(() => session.value?.data.info)
 const isBooting = computed(() => session.value?.isBooting ?? false)
+/** Counts on by itself. */
+const facts = computed(() => (now.value, factsOf(props.entry)))
 const slug = computed(() => slugOf(props.entry, list))
 
 /** Known data stays on screen while the connection comes back. */
@@ -135,7 +138,7 @@ onUnmounted(() => removeEventListener('keydown', onKey))
     </template>
 
     <div v-else class="offline">
-      <Notice v-if="state.status === 'connecting'" title="Connecting" :text="entry.saved.Address" is-loading>
+      <Notice v-if="state.status === 'connecting'" title="Connecting" :text="facts" is-loading>
         <button type="button" class="button" @click="disconnect(entry)">Cancel</button>
       </Notice>
       <SignIn v-else-if="state.status === 'signin'" :state="state" @answer="(answer) => entry.connection?.signIn?.(answer)">
@@ -144,7 +147,7 @@ onUnmounted(() => removeEventListener('keydown', onKey))
       <ConnectionHelp v-else-if="state.status === 'failed'" :saved="entry.saved" :reason="state.reason">
         <button type="button" class="button primary" @click="connect(entry)">Try again</button>
       </ConnectionHelp>
-      <Notice v-else title="Not connected" :text="entry.saved.Address">
+      <Notice v-else title="Not connected" :text="facts">
         <button type="button" class="button primary" @click="connect(entry)">Connect</button>
       </Notice>
       <ServerSettings v-if="!entry.isDemo && (state.status !== 'connecting' || place.section === 'settings')" class="connection" :entry="entry" />

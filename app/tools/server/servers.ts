@@ -2,7 +2,7 @@ import { computed, effectScope, reactive, ref, shallowReactive, watch, type Comp
 import { BridgeConnection } from './bridge'
 import { readServerInfo, type ProfileFlags } from './calls'
 import { RconConnection } from './rcon'
-import { RelayConnection } from './relay'
+import { isServerId, RelayConnection } from './relay'
 import type { ConnectionState, ServerLink } from './types'
 
 const KEY = 'rcon-servers'
@@ -27,6 +27,8 @@ export interface SavedServer {
   /** Bridge through the relay. */
   Relay: boolean
   CachedHostname: string
+  /** From the last time it was online. `at` is in Unix milliseconds. */
+  LastSeen: { at: number; players: number } | null
   IsConnecting: boolean
   MapSettings: { trackedTypes: number[]; showMarkers: boolean; nightMode: boolean }
   ProfileFlags: ProfileFlags
@@ -82,6 +84,7 @@ function complete(saved: Partial<SavedServer>): SavedServer {
     Bridge: saved.Bridge ?? true,
     Relay: saved.Relay ?? false,
     CachedHostname: saved.CachedHostname ?? '',
+    LastSeen: saved.LastSeen ?? null,
     IsConnecting: false,
     MapSettings: { trackedTypes: [0, 1], showMarkers: true, nightMode: false, ...saved.MapSettings },
     ProfileFlags: { ...FLAGS, ...saved.ProfileFlags },
@@ -92,6 +95,9 @@ function complete(saved: Partial<SavedServer>): SavedServer {
     LastGlobalCommand: saved.LastGlobalCommand ?? '',
   }
 }
+
+/** The server tells every few seconds, and each time the whole list gets saved. */
+const SEEN_EVERY = 60_000
 
 const list = reactive([]) as unknown as ServerEntry[]
 const selectedKey = ref<number | null>(null)
@@ -162,8 +168,10 @@ function takeOver(text: string | null) {
 function attach(entry: ServerEntry, connection: ServerLink) {
   entry.connection = connection
   connection.on('ServerInfo', (reader) => {
-    const { hostname } = readServerInfo(reader)
+    const { hostname, players, maxPlayers } = readServerInfo(reader)
     if (hostname) entry.saved.CachedHostname = hostname
+    // Zero until it has started.
+    if (maxPlayers && Date.now() - (entry.saved.LastSeen?.at ?? 0) > SEEN_EVERY) entry.saved.LastSeen = { at: Date.now(), players }
   })
   if (!(connection instanceof BridgeConnection)) return
   scope.run(() =>
@@ -239,6 +247,7 @@ const servers: Servers = {
     const saved = JSON.parse(JSON.stringify(entry.saved)) as SavedServer
     // The copy is often for another server, and this would refuse that one.
     saved.ServerId = ''
+    saved.LastSeen = null
     saved.CachedHostname = `${nameOf(entry)} (copy)`
     const copy = create(saved)
     list.splice(list.findIndex((x) => x.key === entry.key) + 1, 0, copy)
@@ -302,4 +311,4 @@ const IDLE: ConnectionState = { status: 'idle' }
 
 export const stateOf = (entry: ServerEntry): ConnectionState => entry.connection?.state.value ?? IDLE
 export const isOnline = (entry: ServerEntry) => stateOf(entry).status === 'online'
-export const nameOf = (entry: ServerEntry) => entry.saved.CachedHostname || entry.saved.Address || 'Unnamed server'
+export const nameOf = ({ saved }: ServerEntry) => saved.CachedHostname || (isServerId(saved.Address) ? '' : saved.Address) || 'Unnamed server'

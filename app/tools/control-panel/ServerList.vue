@@ -6,6 +6,7 @@ import RunEverywhere from './RunEverywhere.vue'
 import TransferServers from './TransferServers.vue'
 import { number } from './format'
 import { hashOf, slugOf } from './route'
+import { factsOf, factsOnline } from './server-text'
 import { sessionOf } from './session'
 
 const { list, connect, disconnect, move, remove } = useServers()
@@ -49,7 +50,7 @@ const statusOf = (entry: ServerEntry) => STATUS[isBooting(entry) ? 'booting' : s
         <li v-for="(entry, i) in list" :key="entry.key">
           <a class="name" :href="hashOf(slugOf(entry, list))" target="_self">
             <b class="ellipsis">{{ nameOf(entry) }}</b>
-            <small class="ellipsis">{{ entry.isDemo ? 'Made up in this browser' : entry.saved.Address }}{{ entry.isDemo ? '' : !entry.saved.Bridge ? ', WebRCON' : entry.saved.Relay ? ', Bridge through the relay' : ', Bridge' }}</small>
+            <small class="ellipsis">{{ infoOf(entry) ? factsOnline(entry, infoOf(entry)!.map) : factsOf(entry) }}</small>
           </a>
           <span v-if="infoOf(entry)" class="live numbers"
             ><span
