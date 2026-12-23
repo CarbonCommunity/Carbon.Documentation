@@ -218,6 +218,17 @@ The `permissions_` rights do nothing on your edition, the panel can only edit pe
 
 </For>
 
+## Read and change files
+
+**Files** shows the folder your server runs in, with everything below it. Only the owner sees that page, and there is no right that gives it to someone else.
+
+- Text opens in an editor: plugins, configs, logs, `server.cfg` and the like. Programs, maps and other files that aren't text are only listed.
+- Save with **Ctrl + S**. Carbon loads a plugin again after you save it, and its errors show up next to the lines they're about.
+- If a file changed on the server while you had it open, the panel asks which version to keep before it saves.
+- A file above 2 MB shows only its end and can't be changed. New lines of a log appear as they are written.
+
+You can't make, rename or delete files there. Links to places outside the folder aren't followed. `config.webpanel.json` and `config.webpanel.devices.json` don't open either, because the keys of the panel are in them.
+
 ## Every setting
 
 The file is `carbon/config.webpanel.json`. After a change, run `c.webpanel.loadcfg`.

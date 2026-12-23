@@ -5,6 +5,7 @@ import { CHATTER, DEMO_MODULES, DEMO_PLUGINS, LOADOUTS, LOGS, NAMES, type DemoIt
 import { CREATIONS } from './demo/creations'
 import { worldEntities, worldPosition, type DemoEntity } from './demo/entities'
 import { PROTOCOL, recordingFile } from './demo/recording'
+import { demoFiles } from './demo/files'
 import { FLOOR, HEIGHT, IMAGE_SIZE, MONUMENTS, RESOLUTION, WORLD_SIZE, heightAt, mapImage, terrainBytes } from './demo/world'
 import { CallError, Link } from './link'
 import { BinaryReader, BinaryWriter, prefabId, rpcId } from './protocol'
@@ -69,6 +70,8 @@ export class DemoConnection extends Link {
   private readonly entities: DemoEntity[] = []
   private readonly logs: LogLine[] = []
   private readonly chat: ChatMessage[] = []
+  /** The server loads a plugin again when its file changes. */
+  private readonly files = demoFiles(this.logs, (plugin) => this.after(700, () => this.load(plugin)))
   /** The files that are loaded, and since when. */
   private readonly loaded = new Map(DEMO_PLUGINS.slice(0, 5).map((x) => [x.file, BOOTED]))
   private readonly groups = new Map<string, Set<string>>([
@@ -120,7 +123,7 @@ export class DemoConnection extends Link {
       const team = members.map((i) => this.players[i].steamId)
       for (const i of members) this.players[i].team = team
     }
-    Object.assign(this.answers, clanAnswers(this.players, BOOTED))
+    Object.assign(this.answers, clanAnswers(this.players, BOOTED), this.files.answers)
 
     // Not everyone has a base.
     this.entities.push(...worldEntities(this.players.slice(0, 20).map((x) => x.steamId), spot))
@@ -331,6 +334,11 @@ export class DemoConnection extends Link {
   private load(file: string) {
     const plugin = DEMO_PLUGINS.find((x) => x.file === file)
     if (!plugin) return
+    const errors = this.files.errorsIn(file)
+    if (errors.length) {
+      this.log('Error', `Failed compiling '${file}':\n${errors.map((x, i) => `  ${i + 1}. ${x.message} [${x.code}]`).join('\n')}`)
+      return this.pushPlugins()
+    }
     this.loaded.set(file, now())
     this.log('Log', `Loaded plugin ${plugin.name} v${plugin.version} by ${plugin.author} [${Math.round(between(120, 420))}ms]`)
     this.pushPlugins()
@@ -688,16 +696,17 @@ export class DemoConnection extends Link {
     },
     Plugins: (w) => {
       writeList(w, DEMO_PLUGINS.filter((x) => this.loaded.has(x.file)), (_, x) => [x.name, x.file, x.version, x.author, x.description].forEach((value) => w.string(value)))
-      writeStrings(w, DEMO_PLUGINS.filter((x) => !this.loaded.has(x.file)).map((x) => plain(x.file)))
-      w.int32(1)
-      w.string('Teleporter')
-      w.int32(2)
-      for (const [message, code, column, line] of [["'BasePlayer' does not contain a definition for 'Telport'", 'CS1061', 20, 84], ["The name '_config' does not exist in the current context", 'CS0103', 13, 112]] as const) {
-        w.string(message)
-        w.string(code)
-        w.int32(column)
-        w.int32(line)
-      }
+      writeStrings(w, DEMO_PLUGINS.filter((x) => !this.loaded.has(x.file) && !this.files.errorsIn(x.file).length).map((x) => plain(x.file)))
+      const failed = DEMO_PLUGINS.filter((x) => this.files.errorsIn(x.file).length)
+      writeList(w, failed, (_, x) => {
+        w.string(plain(x.file))
+        writeList(w, this.files.errorsIn(x.file), (_writer, error) => {
+          w.string(error.message)
+          w.string(error.code)
+          w.int32(error.column)
+          w.int32(error.line)
+        })
+      })
     },
     PluginsUnload: (_, r) => {
       const name = plain(r.string()).toLowerCase()
@@ -712,10 +721,6 @@ export class DemoConnection extends Link {
       const name = r.string().toLowerCase()
       const plugin = DEMO_PLUGINS.find((x) => plain(x.file).toLowerCase() === name)
       if (plugin) this.after(700, () => this.load(plugin.file))
-      else if (name === 'teleporter') this.after(500, () => {
-          this.log('Error', "Failed compiling 'Teleporter.cs':\n  1. 'BasePlayer' does not contain a definition for 'Telport' [CS1061]")
-          this.pushPlugins()
-        })
       return false
     },
     PluginDetails: (w, r) => {
