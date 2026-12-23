@@ -8,6 +8,7 @@ export interface MenuItem {
   isDangerous?: boolean
   /** Starts a new part of the menu. */
   isApart?: boolean
+  isDisabled?: boolean
   run: () => void
 }
 </script>
@@ -27,7 +28,7 @@ onMounted(() => {
   box.showPopover()
   at.x = Math.max(8, Math.min(props.x, innerWidth - box.offsetWidth - 8))
   at.y = Math.max(8, Math.min(props.y, innerHeight - box.offsetHeight - 8))
-  box.querySelector('button')?.focus({ preventScroll: true })
+  box.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true })
 })
 
 function choose(item: MenuItem) {
@@ -37,7 +38,7 @@ function choose(item: MenuItem) {
 }
 
 function onKey(event: KeyboardEvent) {
-  const buttons = [...menu.value!.querySelectorAll('button')]
+  const buttons = [...menu.value!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
   const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
   const next = { ArrowDown: index + 1, ArrowUp: index - 1 + buttons.length, Home: 0, End: buttons.length - 1 }[event.key]
   if (event.key === 'Tab') event.preventDefault()
@@ -51,7 +52,7 @@ function onKey(event: KeyboardEvent) {
   <div ref="menu" popover role="menu" :aria-label="label" :style="{ left: `${at.x}px`, top: `${at.y}px` }" @toggle="($event as ToggleEvent).newState === 'closed' && emit('close')" @keydown.stop="onKey" @contextmenu.prevent>
     <template v-for="item in items" :key="item.label">
       <hr v-if="item.isApart" />
-      <button type="button" role="menuitem" tabindex="-1" :class="{ bad: item.isDangerous }" @click="choose(item)">
+      <button type="button" role="menuitem" tabindex="-1" :class="{ bad: item.isDangerous }" :disabled="item.isDisabled" @click="choose(item)">
         <component :is="item.icon" :size="15" /><span>{{ item.label }}</span><kbd v-if="item.keys">{{ item.keys }}</kbd>
       </button>
     </template>
@@ -64,6 +65,8 @@ function onKey(event: KeyboardEvent) {
   inset: auto;
   min-width: 200px;
   max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
   margin: 0;
   padding: 5px;
   border: 1px solid var(--line-strong);
@@ -88,6 +91,10 @@ button {
 button:is(:hover, :focus-visible) {
   outline: none;
   background: var(--raised);
+}
+
+button:disabled {
+  opacity: 0.45;
 }
 
 button svg {

@@ -49,6 +49,12 @@ function open(path: string) {
   pick(path)
 }
 
+/** Another file of the same plugin. */
+function openAt(path: string, line: number, column: number) {
+  store.open(path).target = { line, column }
+  open(path)
+}
+
 /** The file on screen can be the one that moved, or be in a folder that did. */
 function onMoved(from: string, to: string) {
   if (isInside(detail.value, from)) pick(to + detail.value.slice(from.length))
@@ -84,6 +90,16 @@ const isTwin = (x: OpenFile) => store.files.some((y) => y !== x && y.name === x.
 const isPlugin = computed(() => !!file.value && /(^|\/)plugins\/[^/]+\.cs$/i.test(file.value.path))
 const plugin = computed(() => (isPlugin.value ? session.data.plugins?.loaded.find((x) => withoutExtension(x.file) === withoutExtension(file.value!.name)) : undefined))
 const errors = computed(() => (isPlugin.value ? (session.data.plugins?.failed.find((x) => withoutExtension(x.file) === withoutExtension(file.value!.name))?.errors ?? []) : null))
+
+/** Those in the text right now, when the server looks at it while typing. */
+const errorCount = computed(() => file.value?.found?.errors ?? errors.value?.length ?? 0)
+
+/** Why the editor doesn't know the code. Nothing to say while it does. */
+const HELP: Partial<Record<OpenFile['help'], { text: string; title: string }>> = {
+  loading: { text: 'Loading code help', title: 'The server reads its assemblies the first time' },
+  missing: { text: 'Code help needs a newer Carbon', title: 'Suggestions, errors while typing and Go to definition come from the server. Update Carbon on it to get them.' },
+  failed: { text: 'Code help didn’t start', title: 'The console of the server says why' },
+}
 
 // ---------- Comparing ----------
 
@@ -221,7 +237,7 @@ function resizeByKey(event: KeyboardEvent) {
             <template v-for="crumb in crumbs" :key="crumb.path"><button type="button" @click="showFolder(crumb.path)">{{ crumb.name }}</button><ChevronRight :size="13" /></template>
             <button type="button" class="here" title="Copy the path" @click="copyPath(file.path)">{{ file.name }}<Copy :size="12" /></button>
           </nav>
-          <button v-if="errors?.length" type="button" class="tag bad" title="Go to the next one" @click="(comparison = null), editor?.nextError()">{{ plural(errors.length, 'error') }}</button>
+          <button v-if="errorCount" type="button" class="tag bad" title="Go to the next one (F8)" @click="(comparison = null), editor?.nextError()">{{ plural(errorCount, 'error') }}</button>
           <span v-else-if="plugin" class="tag good">Loaded, v{{ plugin.version }}</span>
           <div v-if="file.status === 'ready'" class="actions">
             <button type="button" class="icon-button" title="Find and replace (Ctrl + F)" aria-label="Find and replace" :disabled="!!comparison" @click="editor?.find()"><Search :size="16" /></button>
@@ -251,13 +267,15 @@ function resizeByKey(event: KeyboardEvent) {
             <button type="button" class="button quiet" @click="close(file)">Close</button>
           </Notice>
           <CompareView v-else-if="comparison && comparison.path === file.path" v-bind="comparison" :language="file.language" />
-          <TextEditor v-else ref="editor" :key="file.path" :file="file" :errors="errors" />
+          <TextEditor v-else ref="editor" :key="file.path" :file="file" :errors="errors" :link="session.link" @open="openAt" />
         </div>
 
         <footer v-if="file.status === 'ready'">
           <button type="button" class="numbers" title="Go to a line (Ctrl + Alt + G)" :disabled="!!comparison" @click="editor?.goToLine()">Line {{ number(file.cursor.line) }}, column {{ number(file.cursor.column) }}</button>
           <span v-if="file.cursor.selected" class="numbers">{{ number(file.cursor.selected) }} selected</span>
           <span v-if="file.isDirty" class="unsaved">Not saved</span>
+          <button v-if="file.found?.warnings" type="button" class="numbers" title="Go to the next one (F8)" :disabled="!!comparison" @click="editor?.nextError()">{{ plural(file.found.warnings, 'warning') }}</button>
+          <span v-if="file.help && HELP[file.help]" :class="{ unsaved: file.help === 'missing' }" :title="HELP[file.help]!.title">{{ HELP[file.help]!.text }}</span>
           <span class="space" />
           <span class="numbers extra" :title="file.facts.modified ? `Changed ${date(file.facts.modified / 1000)}` : undefined">{{ plural(file.cursor.lines, 'line') }}, {{ bytes(file.facts.size) }}</span>
           <span class="extra">{{ file.encoding }}</span>

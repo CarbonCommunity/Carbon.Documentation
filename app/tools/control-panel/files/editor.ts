@@ -67,9 +67,25 @@ const theme = EditorView.theme(
     '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '3px 8px', borderRadius: 'var(--radius)' },
     '.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--ember-tint)', color: 'var(--text)' },
     '.cm-completionMatchedText': { color: 'var(--ember-hover)', textDecoration: 'none' },
+    '.cm-tooltip.cm-tooltip-autocomplete > ul > li:has(.cm-completionReturns)': { display: 'flex', gap: '6px', alignItems: 'baseline' },
+    '.cm-completionReturns': { flex: '1', paddingLeft: '18px', color: 'var(--faint)', textAlign: 'right' },
+    '.is-obsolete .cm-completionLabel': { textDecoration: 'line-through', color: 'var(--faint)' },
+    '.cm-tooltip.cm-completionInfo': { padding: '9px 12px', maxWidth: '340px', fontFamily: 'var(--font)', fontSize: '13.5px' },
+    '.cm-code-hover': { maxWidth: 'min(640px, 86vw)', padding: '9px 12px', fontFamily: 'var(--font)', fontSize: '13.5px' },
+    '.cm-code-hover code': { padding: '0', border: '0', background: 'none', color: 'inherit', fontFamily: 'var(--mono)', fontSize: '12.5px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' },
+    '.cm-code-hover p': { margin: '6px 0 0', color: 'var(--muted)' },
+    '.cm-code-hover p.is-warning': { color: 'var(--warn)' },
+    '.cm-code-hover small': { color: 'var(--faint)', fontSize: '12.5px' },
+    '.cm-code-hover > small': { display: 'block', marginTop: '6px' },
+    '.cm-signature code .is-active': { borderBottom: '2px solid var(--ember)', fontWeight: '700' },
+    '.cm-signature-count': { float: 'left', marginRight: '10px', color: 'var(--faint)', fontSize: '12.5px' },
+    '.cm-signature-count button': { width: '20px', color: 'var(--muted)', cursor: 'pointer' },
     '.cm-completionDetail': { color: 'var(--faint)', fontStyle: 'normal' },
     '.cm-completionIcon': { width: '18px', color: 'var(--faint)' },
     '.cm-diagnostic': { padding: '7px 12px', borderLeft: '3px solid var(--bad)', fontFamily: 'var(--font)', fontSize: '13.5px' },
+    '.cm-diagnostic-warning': { borderLeftColor: 'var(--warn)' },
+    '.cm-diagnosticAction': { margin: '6px 8px 0 0', padding: '3px 9px', border: '1px solid var(--line-strong)', borderRadius: 'var(--radius)', backgroundColor: 'var(--raised)', color: 'var(--text)', fontSize: '12.5px', cursor: 'pointer' },
+    '.cm-diagnosticText': { display: 'block', maxWidth: '640px' },
     '.cm-diagnosticSource': { color: 'var(--faint)' },
     '.cm-panel.cm-panel-lint ul [aria-selected]': { backgroundColor: 'var(--raised)' },
 
@@ -82,39 +98,37 @@ const theme = EditorView.theme(
   { dark: true }
 )
 
-const colors = syntaxHighlighting(
-  HighlightStyle.define([
-    { tag: [t.keyword, t.modifier, t.operatorKeyword], color: '#ff8467' },
-    { tag: [t.controlKeyword, t.moduleKeyword], color: '#e58bb0' },
-    { tag: [t.typeName, t.className, t.namespace], color: '#7fb8c9' },
-    { tag: t.standard(t.typeName), color: '#ff8467' },
-    { tag: [t.string, t.character, t.special(t.string)], color: '#a3c987' },
-    { tag: [t.escape, t.regexp, t.special(t.brace)], color: '#e0ab4f' },
-    { tag: [t.number, t.bool, t.null, t.atom, t.unit], color: '#e6b574' },
-    { tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName], color: '#ecd9a0' },
-    { tag: [t.propertyName, t.attributeName], color: '#c9c2f0' },
-    { tag: [t.variableName, t.definition(t.variableName)], color: '#ece8e2' },
-    { tag: [t.annotation, t.meta], color: '#b9a6e8' },
-    { tag: t.processingInstruction, color: '#a08fc4' },
-    { tag: [t.comment, t.lineComment, t.blockComment], color: '#857e75', fontStyle: 'italic' },
-    { tag: t.docComment, color: '#7d9471', fontStyle: 'italic' },
-    { tag: [t.punctuation, t.bracket, t.operator, t.separator], color: '#b0a9a0' },
-    { tag: [t.tagName, t.angleBracket], color: '#ff8467' },
-    { tag: t.heading, color: '#ff8467', fontWeight: '650' },
-    { tag: t.strong, fontWeight: '700' },
-    { tag: t.emphasis, fontStyle: 'italic' },
-    { tag: [t.link, t.url], color: '#7fa9c9', textDecoration: 'underline' },
-    { tag: t.invalid, color: '#ef6b62' },
-    { tag: logTags.time, color: '#857e75' },
-    { tag: logTags.info, color: '#7fa9c9' },
-    { tag: logTags.warning, color: '#e0ab4f', fontWeight: '600' },
-    { tag: logTags.error, color: '#ef6b62', fontWeight: '600' },
-    { tag: logTags.source, color: '#7fb8c9' },
-  ])
-)
+export const palette = HighlightStyle.define([
+  { tag: [t.keyword, t.modifier, t.operatorKeyword], color: '#ff8467' },
+  { tag: [t.controlKeyword, t.moduleKeyword], color: '#e58bb0' },
+  { tag: [t.typeName, t.className, t.namespace], color: '#7fb8c9' },
+  { tag: t.standard(t.typeName), color: '#ff8467' },
+  { tag: [t.string, t.character, t.special(t.string)], color: '#a3c987' },
+  { tag: [t.escape, t.regexp, t.special(t.brace)], color: '#e0ab4f' },
+  { tag: [t.number, t.bool, t.null, t.atom, t.unit], color: '#e6b574' },
+  { tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName], color: '#ecd9a0' },
+  { tag: [t.propertyName, t.attributeName], color: '#c9c2f0' },
+  { tag: [t.variableName, t.definition(t.variableName)], color: '#ece8e2' },
+  { tag: [t.annotation, t.meta], color: '#b9a6e8' },
+  { tag: t.processingInstruction, color: '#a08fc4' },
+  { tag: [t.comment, t.lineComment, t.blockComment], color: '#857e75', fontStyle: 'italic' },
+  { tag: t.docComment, color: '#7d9471', fontStyle: 'italic' },
+  { tag: [t.punctuation, t.bracket, t.operator, t.separator], color: '#b0a9a0' },
+  { tag: [t.tagName, t.angleBracket], color: '#ff8467' },
+  { tag: t.heading, color: '#ff8467', fontWeight: '650' },
+  { tag: t.strong, fontWeight: '700' },
+  { tag: t.emphasis, fontStyle: 'italic' },
+  { tag: [t.link, t.url], color: '#7fa9c9', textDecoration: 'underline' },
+  { tag: t.invalid, color: '#ef6b62' },
+  { tag: logTags.time, color: '#857e75' },
+  { tag: logTags.info, color: '#7fa9c9' },
+  { tag: logTags.warning, color: '#e0ab4f', fontWeight: '600' },
+  { tag: logTags.error, color: '#ef6b62', fontWeight: '600' },
+  { tag: logTags.source, color: '#7fb8c9' },
+])
 
 /** What every view of text here has, also the ones that compare. */
-export const look: Extension = [theme, colors, EditorState.tabSize.of(4)]
+export const look: Extension = [theme, syntaxHighlighting(palette), EditorState.tabSize.of(4)]
 
 // ---------- Lines that changed since the last save ----------
 
@@ -226,6 +240,8 @@ async function completeOtherWords(context: CompletionContext) {
 
 export const languagePart = new Compartment()
 export const wrapPart = new Compartment()
+/** Help from the server, for the languages it knows. */
+export const codePart = new Compartment()
 export const wrapping = (isOn: boolean) => (isOn ? EditorView.lineWrapping : [])
 
 /** What the file uses already. */
@@ -295,6 +311,7 @@ export function createState(options: { text: string; language: Extension; canEdi
         indentWithTab,
       ]),
       languagePart.of(options.language),
+      codePart.of([]),
       wrapPart.of(wrapping(options.isWrapping)),
       EditorView.updateListener.of(options.onUpdate),
     ],

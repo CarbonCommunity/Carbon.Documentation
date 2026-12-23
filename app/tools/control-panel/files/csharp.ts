@@ -185,17 +185,28 @@ const language = StreamLanguage.define<State>({
   languageData: { commentTokens: { line: '//', block: { open: '/*', close: '*/' } }, closeBrackets: { brackets: ['(', '[', '{', '"', "'"] }, indentOnInput: /^\s*[{}\])]$/ },
 })
 
+/** `place` is where it makes sense: in a class or in a method. */
+export interface Word extends Completion {
+  place?: 'type' | 'method'
+}
+const snippet = (label: string, detail: string, type: string, template: string, place: Word['place']): Word => ({ ...snippetCompletion(template, { label, detail, type }), place })
 const SNIPPETS = [
-  snippetCompletion('[ChatCommand("${name}")]\nprivate void ${Name}Command(BasePlayer player, string command, string[] args)\n{\n\t${}\n}', { label: 'chatcommand', detail: 'chat command', type: 'function' }),
-  snippetCompletion('[ConsoleCommand("${name}")]\nprivate void ${Name}Command(ConsoleSystem.Arg arg)\n{\n\t${}\n}', { label: 'consolecommand', detail: 'console command', type: 'function' }),
-  snippetCompletion('private void OnServerInitialized()\n{\n\t${}\n}', { label: 'OnServerInitialized', detail: 'hook', type: 'function' }),
-  snippetCompletion('private void OnPlayerConnected(BasePlayer player)\n{\n\t${}\n}', { label: 'OnPlayerConnected', detail: 'hook', type: 'function' }),
-  snippetCompletion('private void Unload()\n{\n\t${}\n}', { label: 'Unload', detail: 'hook', type: 'function' }),
-  snippetCompletion('timer.Once(${1f}, () =>\n{\n\t${}\n});', { label: 'timeronce', detail: 'run later', type: 'function' }),
-  snippetCompletion('foreach (var ${item} in ${items})\n{\n\t${}\n}', { label: 'foreach', detail: 'loop', type: 'keyword' }),
-  snippetCompletion('for (int ${i} = 0; ${i} < ${count}; ${i}++)\n{\n\t${}\n}', { label: 'for', detail: 'loop', type: 'keyword' }),
-  snippetCompletion('if (${condition})\n{\n\t${}\n}', { label: 'if', detail: 'block', type: 'keyword' }),
+  snippet('chatcommand', 'chat command', 'function', '[ChatCommand("${name}")]\nprivate void ${Name}Command(BasePlayer player, string command, string[] args)\n{\n\t${}\n}', 'type'),
+  snippet('consolecommand', 'console command', 'function', '[ConsoleCommand("${name}")]\nprivate void ${Name}Command(ConsoleSystem.Arg arg)\n{\n\t${}\n}', 'type'),
+  snippet('timeronce', 'run later', 'function', 'timer.Once(${1f}, () =>\n{\n\t${}\n});', 'method'),
+  snippet('foreach', 'loop', 'keyword', 'foreach (var ${item} in ${items})\n{\n\t${}\n}', 'method'),
+  snippet('for', 'loop', 'keyword', 'for (int ${i} = 0; ${i} < ${count}; ${i}++)\n{\n\t${}\n}', 'method'),
+  snippet('if', 'block', 'keyword', 'if (${condition})\n{\n\t${}\n}', 'method'),
 ]
-const COMPLETIONS: Completion[] = [...SNIPPETS, ...[...CONTROL, ...KEYWORDS, ...CONSTANTS, ...TYPES].filter((x) => x.length > 2 && !SNIPPETS.some((y) => y.label === x)).map((label) => ({ label, type: 'keyword', boost: -1 }))]
+/** The code help knows every hook. These are for servers without it. */
+const HOOKS = [
+  snippet('OnServerInitialized', 'hook', 'function', 'private void OnServerInitialized()\n{\n\t${}\n}', 'type'),
+  snippet('OnPlayerConnected', 'hook', 'function', 'private void OnPlayerConnected(BasePlayer player)\n{\n\t${}\n}', 'type'),
+  snippet('Unload', 'hook', 'function', 'private void Unload()\n{\n\t${}\n}', 'type'),
+]
+/** Everything that goes anywhere, without a look at the text around it. */
+export const WORDS: Word[] = [...SNIPPETS, ...[...CONTROL, ...KEYWORDS, ...CONSTANTS, ...TYPES].filter((x) => x.length > 1 && !SNIPPETS.some((y) => y.label === x)).map((label) => ({ label, type: 'keyword', boost: -1 }))]
 
-export const csharp = () => new LanguageSupport(language, [language.data.of({ autocomplete: completeFromList(COMPLETIONS) }), indent, foldByIndent])
+/** To color code that isn't in an editor. */
+export const csharpParser = language.parser
+export const csharp = () => new LanguageSupport(language, [language.data.of({ autocomplete: completeFromList([...HOOKS, ...WORDS.filter((x) => x.label.length > 2 || x.place)]) }), indent, foldByIndent])
