@@ -235,9 +235,24 @@ In a `.cs` file the editor knows the game, Carbon and Oxide, because your server
 - Suggestions come up as you type, also every hook with its parameters. `Ctrl + Space` brings them up at any time.
 - Errors show while you write, before you save. If only a `using` is missing, the error offers to add it.
 - Hold the mouse over anything to see what it is. `F12` or `Ctrl` and a click goes to where it is written. For something from the game or Carbon, that shows its code.
+- The types of another plugin work as soon as yours has a `// Requires:` line for it, the same as when Carbon compiles it. Without one, the error offers to add it.
 - Right-click the text for everything else: find where something is used, rename it, or remove usings the plugin doesn't need.
 
-This needs a Carbon that has it. With an older one, the bottom of the editor says so and the rest works as before.
+Some keys from Visual Studio work too. `Ctrl` can stay down for the second key.
+
+| Keys | What they do |
+| --- | --- |
+| `Ctrl + M`, `O` | Fold all methods |
+| `Ctrl + M`, `M` | Fold or unfold the block the cursor is in |
+| `Ctrl + M`, `L` | Fold or unfold everything |
+| `Ctrl + M`, `P` | Unfold everything |
+| `Ctrl + K`, `C` | Comment lines out |
+| `Ctrl + K`, `U` | Bring them back |
+| `F2` | Rename |
+| `F8` | Go to the next error |
+| `Shift + F12` | Find where something is used |
+
+What the editor knows about code needs a Carbon that has it. With an older one, the bottom of the editor says so and the rest works as before.
 
 ::: warning Deleted files don't come back
 There is no recycle bin. Deleting a plugin's `.cs` file also unloads the plugin.

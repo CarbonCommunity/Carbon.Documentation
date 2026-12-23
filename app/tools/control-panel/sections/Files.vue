@@ -91,6 +91,7 @@ const isPlugin = computed(() => !!file.value && /(^|\/)plugins\/[^/]+\.cs$/i.tes
 const plugin = computed(() => (isPlugin.value ? session.data.plugins?.loaded.find((x) => withoutExtension(x.file) === withoutExtension(file.value!.name)) : undefined))
 const errors = computed(() => (isPlugin.value ? (session.data.plugins?.failed.find((x) => withoutExtension(x.file) === withoutExtension(file.value!.name))?.errors ?? []) : null))
 
+const otherPlugins = computed(() => (session.data.plugins?.loaded ?? []).map((x) => withoutExtension(x.file)).filter((x) => x !== withoutExtension(file.value?.name ?? '')))
 /** Those in the text right now, when the server looks at it while typing. */
 const errorCount = computed(() => file.value?.found?.errors ?? errors.value?.length ?? 0)
 
@@ -267,7 +268,7 @@ function resizeByKey(event: KeyboardEvent) {
             <button type="button" class="button quiet" @click="close(file)">Close</button>
           </Notice>
           <CompareView v-else-if="comparison && comparison.path === file.path" v-bind="comparison" :language="file.language" />
-          <TextEditor v-else ref="editor" :key="file.path" :file="file" :errors="errors" :link="session.link" @open="openAt" />
+          <TextEditor v-else ref="editor" :key="file.path" :file="file" :errors="errors" :link="session.link" :plugins="otherPlugins" @open="openAt" />
         </div>
 
         <footer v-if="file.status === 'ready'">

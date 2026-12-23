@@ -1,12 +1,13 @@
 import { autocompletion, closeBrackets, closeBracketsKeymap, completeAnyWord, completionKeymap, type CompletionContext } from '@codemirror/autocomplete'
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentUnit, language, syntaxHighlighting } from '@codemirror/language'
+import { defaultKeymap, history, historyKeymap, indentWithTab, lineComment, lineUncomment, toggleTabFocusMode } from '@codemirror/commands'
+import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentUnit, language, syntaxHighlighting, unfoldAll } from '@codemirror/language'
 import { lintGutter, lintKeymap } from '@codemirror/lint'
 import { Chunk } from '@codemirror/merge'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension, type RangeSet, type Text } from '@codemirror/state'
 import { Decoration, drawSelection, dropCursor, EditorView, gutter, GutterMarker, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, crosshairCursor, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
+import { foldMembers, toggleAll, toggleBlock } from './folding'
 import { logTags } from './languages'
 
 // ---------- Looks ----------
@@ -238,6 +239,19 @@ async function completeOtherWords(context: CompletionContext) {
   return found && { ...found, options: found.options.filter((x) => x.label !== typed) }
 }
 
+/** Two keys after another, like in Visual Studio. Ctrl can stay down for the second one or not. */
+const chord = (first: string, second: string, run: (view: EditorView) => boolean) => [`${first} ${second}`, `${first} ${first.split('-')[0]}-${second}`].map((key) => ({ key, preventDefault: true, run }))
+const chords = [
+  ...chord('Ctrl-m', 'o', foldMembers),
+  ...chord('Ctrl-m', 'm', toggleBlock),
+  ...chord('Ctrl-m', 'l', toggleAll),
+  ...chord('Ctrl-m', 'p', unfoldAll),
+  ...chord('Mod-k', 'c', lineComment),
+  ...chord('Mod-k', 'u', lineUncomment),
+  // It had Ctrl-m to itself, and a key can't be both.
+  { key: 'Shift-Alt-m', run: toggleTabFocusMode },
+]
+
 export const languagePart = new Compartment()
 export const wrapPart = new Compartment()
 /** Help from the server, for the languages it knows. */
@@ -302,7 +316,8 @@ export function createState(options: { text: string; language: Extension; canEdi
       keymap.of([
         { key: 'Mod-s', preventDefault: true, run: () => (options.onSave(), true) },
         ...closeBracketsKeymap,
-        ...defaultKeymap,
+        ...chords,
+        ...defaultKeymap.filter((x) => x.run !== toggleTabFocusMode),
         ...searchKeymap,
         ...historyKeymap,
         ...foldKeymap,

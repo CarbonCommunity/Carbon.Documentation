@@ -1,15 +1,17 @@
-import { foldAll, foldable, foldCode, foldedRanges, unfoldAll, unfoldCode } from '@codemirror/language'
+import { foldable, foldAll, foldedRanges, language, unfoldAll } from '@codemirror/language'
 import { forEachDiagnostic, type Action } from '@codemirror/lint'
 import { toggleComment } from '@codemirror/commands'
 import { openSearchPanel } from '@codemirror/search'
 import type { EditorView } from '@codemirror/view'
-import { BookOpen, ChevronsDownUp, ChevronsUpDown, ClipboardPaste, Copy, Eraser, FoldVertical, Lightbulb, ListTree, MessageSquareCode, PencilLine, Scissors, Search, UnfoldVertical } from '@lucide/vue'
+import { BookOpen, ChevronsDownUp, ChevronsUpDown, ClipboardPaste, Copy, Eraser, FoldVertical, Lightbulb, ListCollapse, ListTree, MessageSquareCode, PencilLine, Scissors, Search, UnfoldVertical } from '@lucide/vue'
 import type { MenuItem } from '../FileMenu.vue'
+import { foldMembers, membersOf, toggleBlock } from '../folding'
 import { toast } from '../../toasts'
 import type { CodeActions } from './help'
 
 const isMac = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform)
 const ctrl = (key: string) => (isMac ? `⌘${key}` : `Ctrl+${key}`)
+const folding = (key: string) => (isMac ? `⌃M ${key}` : `Ctrl+M, ${key}`)
 
 /** The editor cuts and copies the whole line without a selection, which it does by itself for these. */
 const clipboard = (view: EditorView, command: 'cut' | 'copy') => {
@@ -46,12 +48,12 @@ export function menuOf(view: EditorView, code: CodeActions | null): MenuItem[] {
   foldedRanges(state).between(line.from, line.to, () => {
     isFolded = true
   })
-  const canFold = !!foldable(state, line.from, line.to)
   let hasFolds = false
   for (let i = 1; !hasFolds && i <= Math.min(state.doc.lines, 400); i++) {
     const { from, to } = state.doc.line(i)
     hasFolds = !!foldable(state, from, to)
   }
+  const hasMembers = state.facet(language)?.name === 'csharp' && membersOf(state).length > 0
   const run = (command: (view: EditorView) => boolean) => () => {
     view.focus()
     command(view)
@@ -68,9 +70,10 @@ export function menuOf(view: EditorView, code: CodeActions | null): MenuItem[] {
     { label: 'Paste', icon: ClipboardPaste, keys: ctrl('V'), isDisabled: !canEdit, run: () => void paste(view) },
     { label: 'Find and replace', icon: Search, keys: ctrl('F'), isApart: true, run: run(openSearchPanel) },
     hasComments && { label: 'Comment in or out', icon: MessageSquareCode, keys: ctrl('/'), isDisabled: !canEdit, run: run(toggleComment) },
-    hasFolds && (isFolded ? { label: 'Unfold', icon: ChevronsUpDown, isApart: true, run: run(unfoldCode) } : { label: 'Fold', icon: ChevronsDownUp, isApart: true, isDisabled: !canFold, run: run(foldCode) }),
+    hasFolds && { label: isFolded ? 'Unfold' : 'Fold', icon: isFolded ? ChevronsUpDown : ChevronsDownUp, keys: folding('M'), isApart: true, run: run(toggleBlock) },
+    hasMembers && { label: 'Fold methods', icon: ListCollapse, keys: folding('O'), run: run(foldMembers) },
     hasFolds && { label: 'Fold everything', icon: FoldVertical, run: run(foldAll) },
-    hasFolds && { label: 'Unfold everything', icon: UnfoldVertical, run: run(unfoldAll) },
+    hasFolds && { label: 'Unfold everything', icon: UnfoldVertical, keys: folding('P'), run: run(unfoldAll) },
   ]
   return items.filter((x) => x !== false)
 }

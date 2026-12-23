@@ -15,6 +15,9 @@ const KEYWORDS = words(
 /** A type comes after these. */
 const BEFORE_TYPE = words('class struct interface enum record new as is typeof')
 
+/** Words of a query, which are nothing special anywhere else. A name can come after them too. */
+const QUERY = words('from select orderby ascending descending group by into join on equals let')
+
 type Context = { kind: 'comment' } | { kind: 'hole'; depth: number } | { kind: 'string'; quotes: number; isVerbatim: boolean; dollars: number }
 
 interface State {
@@ -83,11 +86,14 @@ function readWord(stream: StringStream, state: State, word: string) {
   if (stream.match(/^\s*(<[\w\s,.<>[\]?]*>)?\s*\(/, false)) return 'variableName.function'
   if (/^\p{Lu}/u.test(word)) {
     // "Item item", "List<Item>", "Item[] items", "Item? item", ": Item {"
-    if (stream.match(/^\s*(<[\w\s,.<>[\]?()]*>)?(\[,*\])*\??\s+[\p{L}_@]/u, false) && !stream.match(/^\s+(is|as|in|and|or|when|with|switch)\b/, false)) return 'typeName'
+    if (stream.match(/^\s*(<[\w\s,.<>[\]?()]*>)?(\[,*\])*\??\s+[\p{L}_@]/u, false) && !stream.match(/^\s+(is|as|in|and|or|when|with|switch|where|select|orderby|ascending|descending|into|on|equals|group|join|by|let|from)\b/, false)) return 'typeName'
     if (stream.match(/^(<[\w\s,.<>[\]?()]*>|\[,*\])/, false)) return 'typeName'
-    if (before === ':' || before === '<') return 'typeName'
+    if (before === ':' || (before === '<' && stream.match(/^\??(\[,*\])*[,>.]/, false))) return 'typeName'
     if (before !== '.' && stream.match(/^\s*\./, false)) return 'typeName'
   }
+  // "ezEvents events;" and "Dictionary<ulong, Player>": plugins often have a class that starts small.
+  if (before !== '.' && !QUERY.has(word) && stream.match(/^(\??|<[\w\s,.<>[\]?()]*>)(\[,*\])*\s+@?[\p{L}_][\p{L}\p{N}_]*\s*([;=,){]|$)/u, false) && !stream.match(/^\s+(is|as|in|and|or|when|with|switch|where|ascending|descending|into|by|on|equals)\b/, false)) return 'typeName'
+  if (/^\p{Lu}/u.test(word) && /^[<,.]$/.test(before) && stream.match(/^\??(\[,*\])*>+[\s\w({;,.)>[?]/, false)) return 'typeName'
   return before === '.' ? 'propertyName' : 'variableName'
 }
 
