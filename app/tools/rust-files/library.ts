@@ -11,6 +11,7 @@ import type { MaterialData } from './unity/material'
 import type { MeshData } from './unity/mesh'
 import { poseMesh, poseOf } from './unity/posed-mesh'
 import { extractHierarchy, sceneRoots, type TemplateData } from './unity/scene-extract'
+import { findParts, type PrefabParts } from './parts'
 import { readZones, type Zone } from './zones'
 import { type PrefabStamp, readStamp, readWorldRules, type RuleSource, type WorldRules } from './world-rules'
 import { mipByteSize, type TextureData } from './unity/texture'
@@ -390,10 +391,16 @@ export abstract class AssetLibrary {
     return facts
   }
 
-  async zones(path: string): Promise<Zone[]> {
+  /** The prefabs a monument, or anything else, was put together from. */
+  async parts(path: string): Promise<PrefabParts> {
+    const { prefab } = (await this.catalog()).paths
+    return findParts({ db: this.db, paths: prefab, prefabRoot: (x) => this.prefabRoot(x), prefab: (x, withSkinned) => this.prefab(x, withSkinned) }, path.toLowerCase())
+  }
+
+  async zones(path: string, isWhole = false): Promise<Zone[]> {
     const lower = path.toLowerCase()
     const found = await this.prefabRoot(lower)
-    return found ? readZones(this.db, found.file, found.root, lower) : []
+    return found ? readZones(this.db, found.file, found.root, lower, { isWhole }) : []
   }
 
   ambience() {

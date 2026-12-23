@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowDownToLine, Boxes, Copy, Crosshair, Group, MousePointerClick, Save, Trash2, Ungroup } from '@lucide/vue'
+import { ArrowDownToLine, Boxes, Copy, Crosshair, Group, MousePointerClick, Save, Trash2, Ungroup, Unlink } from '@lucide/vue'
 import { computed, inject, ref, watch } from 'vue'
 import { editorKey } from '../editor'
 import type { Vec3 } from '../format/world-file'
@@ -70,6 +70,18 @@ function open(tab: 'loot' | 'shops') {
 function option(change: Parameters<typeof editor.setOptions>[1]) {
   if (one.value) editor.setOptions([one.value.key], change, `options-${one.value.key}`)
 }
+
+const { breaking } = editor
+const canBreak = computed(() => !!editor.client.value && selected.value.length <= 50 && selected.value.some((x) => prefabs.pathOf(x.prefab)))
+const MOST_NAMES = 8
+const lost = computed(() => {
+  const all = breaking.value?.lost ?? []
+  const names = all.slice(0, MOST_NAMES).map(({ name, count }) => `${readableName(name).toLowerCase()}${count > 1 ? ` (${count})` : ''}`)
+  const rest = all.slice(MOST_NAMES).reduce((sum, x) => sum + x.count, 0)
+  return names.join(', ') + (rest ? `, and ${rest} more` : '')
+})
+// It was about what was selected then.
+watch(editor.selection, () => (breaking.value = null), { flush: 'sync' })
 
 const isNaming = ref(false)
 const name = ref('')
@@ -146,8 +158,20 @@ function saveAs() {
         <div class="row">
           <button v-if="selected.length > 1" type="button" class="button small" title="Select them together from now on (Ctrl G)" @click="editor.group()"><Group :size="15" /> Group</button>
           <button v-if="isGroup" type="button" class="button small" @click="editor.ungroup()"><Ungroup :size="15" /> Ungroup</button>
-          <button type="button" class="button small" @click="editor.selectSame()"><Boxes :size="15" /> Select all like it</button>
+          <button v-if="canBreak" type="button" class="button small" title="Into the prefabs it is made of (Ctrl B)" :disabled="breaking?.isReading" @click="editor.startBreak()"><Unlink :size="15" /> Break apart</button>
+          <button type="button" class="button small" title="Every object of the same prefab (Shift A)" @click="editor.selectSame()"><Boxes :size="15" /> Select all like it</button>
           <button type="button" class="button small" @click="isNaming = !isNaming"><Save :size="15" /> Save as prefab</button>
+        </div>
+        <div v-if="breaking" class="break" role="status">
+          <p v-if="breaking.isReading">Looking for the prefabs in it…</p>
+          <p v-else-if="breaking.problem">{{ breaking.problem }}</p>
+          <p v-else-if="!breaking.count">It’s one piece. There are no other prefabs in it.</p>
+          <template v-else>
+            <p>It becomes {{ breaking.count.toLocaleString('en-US') }} objects you can change one by one.</p>
+            <p v-if="lost">These have no prefab of their own and will be gone: {{ lost }}.</p>
+            <p v-if="breaking.hasMonument">Its loot, guards and puzzles don’t come along. The land stays as it is.</p>
+            <div class="row"><button type="button" class="button small primary" @click="editor.breakApart()">Break apart</button><button type="button" class="button small" @click="breaking = null">Cancel</button></div>
+          </template>
         </div>
         <form v-if="isNaming" class="row" @submit.prevent="saveAs">
           <input v-model="name" class="field" placeholder="Name" aria-label="Name of the prefab" maxlength="60" autofocus />
@@ -203,6 +227,14 @@ function saveAs() {
 
 .nothing svg {
   color: var(--faint);
+}
+
+.break {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--muted);
+  line-height: 1.45;
 }
 
 .pick {

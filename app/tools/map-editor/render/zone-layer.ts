@@ -57,11 +57,13 @@ export class ZoneLayer {
     this.geometries.set('capsule', new THREE.CapsuleGeometry(0.5, 0.5, 8, 24).translate(0, 0.25, 0))
   }
 
-  /** Reads what a prefab has. Null for one without any. */
-  read(path: string) {
+  /** Reads what a prefab has. Null for one without any. `isWhole` for one that can be seen: then without its walls. */
+  read(path: string, isWhole = false) {
     let pending = this.asked.get(path)
     if (!pending) {
-      pending = this.load(path).catch(() => null)
+      // Monuments take a while, so one after the other.
+      pending = (isWhole ? this.last : Promise.resolve()).then(() => (this.isGone ? null : this.load(path, isWhole))).catch(() => null)
+      if (isWhole) this.last = pending
       this.asked.set(path, pending)
       void pending.then((x) => {
         this.known.set(path, x)
@@ -71,8 +73,11 @@ export class ZoneLayer {
     return pending
   }
 
-  private async load(path: string): Promise<Known | null> {
-    const zones = await this.client.zones(path)
+  private last: Promise<unknown> = Promise.resolve()
+  private isGone = false
+
+  private async load(path: string, isWhole: boolean): Promise<Known | null> {
+    const zones = await this.client.zones(path, isWhole)
     if (!zones.length) return null
     for (const { mesh } of zones) {
       if (!mesh || this.geometries.has(mesh)) continue
@@ -107,12 +112,11 @@ export class ZoneLayer {
     return this.known.get(path)?.box ?? null
   }
 
-  private materialOf(zone: Zone, isLarge: boolean) {
+  private materialOf(zone: Zone) {
     const lines = zone.shape === 'mesh' ? '' : zone.shape === 'box' ? '1.0' : '4.0, 2.0'
-    const name = `${lines}|${isLarge}`
-    let material = this.materials.get(name)
+    let material = this.materials.get(lines)
     if (!material) {
-      material = new THREE.MeshBasicMaterial({ transparent: true, opacity: (lines ? 0.1 : 0.22) * (isLarge ? 0.15 : 1), side: THREE.DoubleSide, depthWrite: false, fog: false, toneMapped: false })
+      material = new THREE.MeshBasicMaterial({ transparent: true, opacity: lines ? 0.1 : 0.22, side: THREE.DoubleSide, depthWrite: false, fog: false, toneMapped: false })
       if (lines) {
         material.defines = { USE_UV: '' }
         // Edges of the same width from near and far.
@@ -127,7 +131,7 @@ export class ZoneLayer {
         }
         material.customProgramCacheKey = () => `zone ${lines}`
       }
-      this.materials.set(name, material)
+      this.materials.set(lines, material)
     }
     return material
   }
@@ -139,17 +143,15 @@ export class ZoneLayer {
   private build(items: { zone: Zone; matrix: THREE.Matrix4 }[]) {
     const sets = new Map<string, typeof items>()
     for (const item of items) {
-      // Whole monuments are in some of these: filled, they would tint everything in and behind them.
-      const isLarge = this.sizeOf(item.zone, item.matrix) > SOLID
-      const name = `${item.zone.mesh ?? item.zone.shape}|${isLarge}`
+      const name = item.zone.mesh ?? item.zone.shape
       const set = sets.get(name)
       if (set) set.push(item)
       else sets.set(name, [item])
     }
     const color = new THREE.Color()
-    return [...sets].map(([name, set]) => {
+    return [...sets.values()].map((set) => {
       const { zone: first } = set[0]
-      const mesh = new THREE.InstancedMesh(this.geometryOf(first), this.materialOf(first, name.endsWith('true')), set.length)
+      const mesh = new THREE.InstancedMesh(this.geometryOf(first), this.materialOf(first), set.length)
       set.forEach(({ zone, matrix }, i) => {
         mesh.setMatrixAt(i, matrix)
         mesh.setColorAt(i, color.set(COLORS[zone.kind]))
@@ -228,6 +230,7 @@ export class ZoneLayer {
   }
 
   dispose() {
+    this.isGone = true
     this.clear()
     this.group.removeFromParent()
     for (const geometry of this.geometries.values()) geometry.dispose()

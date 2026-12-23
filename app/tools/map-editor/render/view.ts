@@ -812,7 +812,13 @@ export class EditorView {
   private async hold(path: string) {
     const shape = await this.shapes?.hold(path).catch(() => undefined)
     // The rest is for what can't be seen anyway, not for what couldn't be read.
-    return shape === null ? ((await this.objects?.zones?.hold(path)) ?? null) : (shape ?? null)
+    const zones = this.objects?.zones
+    if (shape === null) return (await zones?.hold(path)) ?? null
+    // Its volumes go along.
+    const own = shape && this.editor.view.zones && zones?.has(path) ? await zones.hold(path) : null
+    if (!shape || !own) return shape ?? null
+    shape.object.add(own.object)
+    return { object: shape.object, release: () => (own.release(), shape.release()) }
   }
 
   /** Reads what is about to be placed, so it can be seen before it is. */

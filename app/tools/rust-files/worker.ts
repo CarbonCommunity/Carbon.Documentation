@@ -185,7 +185,9 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
     case 'ambience':
       return { result: await library.ambience(), transfer }
     case 'zones':
-      return { result: await library.zones(message.path), transfer }
+      return { result: await library.zones(message.path, message.isWhole), transfer }
+    case 'parts':
+      return { result: await library.parts(message.path), transfer }
     case 'worldRules':
       return { result: await library.worldRules(), transfer }
     case 'stamp': {

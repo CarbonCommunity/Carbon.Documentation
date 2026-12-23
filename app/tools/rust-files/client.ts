@@ -141,8 +141,13 @@ export class AssetClient {
   }
 
   /** The triggers, invisible walls and volumes of a prefab. */
-  zones(path: string) {
-    return this.request(this.textures, { type: 'zones', path })
+  zones(path: string, isWhole = false) {
+    return this.request(this.textures, { type: 'zones', path, isWhole })
+  }
+
+  /** The prefabs a monument, or anything else, was put together from. */
+  parts(path: string) {
+    return this.request(this.textures, { type: 'parts', path })
   }
 
   /** What the island sounds like, by place and time of day. */
