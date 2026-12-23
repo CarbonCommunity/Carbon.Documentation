@@ -24,6 +24,18 @@ export function usingChange(state: EditorState, namespace: string): TransactionS
   return { changes: { from: after, insert: `using ${namespace};\n` }, userEvent: 'input' }
 }
 
+/** Carbon reads these at the start of a line. They go to the top, below the ones that are there. */
+export function requireChange(state: EditorState, plugin: string): TransactionSpec {
+  let after = 0
+  let from = 0
+  for (const line of state.doc.iterLines()) {
+    if (line.trim() && !line.startsWith('//')) break
+    from += line.length + 1
+    if (/^\/\/ ?(Requires|Reference):/.test(line)) after = Math.min(from, state.doc.length)
+  }
+  return { changes: { from: after, insert: `// Requires: ${plugin}\n` }, userEvent: 'input' }
+}
+
 const RESERVED = new Set(
   'abstract as base bool break byte case catch char checked class const continue decimal default delegate do double else enum event explicit extern false finally fixed float for foreach goto if implicit in int interface internal is lock long namespace new null object operator out override params private protected public readonly ref return sbyte sealed short sizeof stackalloc static string struct switch this throw true try typeof uint ulong unchecked unsafe ushort using virtual void volatile while'.split(' ')
 )

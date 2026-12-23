@@ -9,12 +9,14 @@ import { plural } from '../../format'
 import { messageOf, toast } from '../../toasts'
 import { csharpParser, WORDS } from '../csharp'
 import { palette } from '../editor'
-import { insertLines, isName, usingChange } from './edits'
+import { insertLines, isName, requireChange, usingChange } from './edits'
 import { canStartMethod, hookSuggestions } from './hooks'
 
 /** What the server knows about C#, in the editor. */
 
 export interface Shown {
+  /** The other plugins on the server, by the name of their file. */
+  plugins: () => string[]
   /** Code from the game or Carbon, made from its assembly. */
   code: (definition: Extract<CodeDefinition, { kind: 'assembly' }>) => void
   uses: (uses: CodeUses) => void
@@ -113,14 +115,25 @@ const suggestionLook = {
 
 // ---------- Errors while typing ----------
 
-function toDiagnostic(problem: CodeProblem, length: number): Diagnostic {
+/** Carbon only lets a plugin use the types of another one that it requires. */
+function missingPlugin({ id, message }: CodeProblem, plugins: string[]) {
+  if (id !== 'CS0246' && id !== 'CS0103') return undefined
+  const name = /'([\p{L}\p{N}_]+)/u.exec(message)?.[1]
+  return plugins.find((x) => x === name)
+}
+
+function toDiagnostic(problem: CodeProblem, length: number, plugins: string[]): Diagnostic {
+  const plugin = missingPlugin(problem, plugins)
   return {
     from: Math.min(problem.from, length),
     to: Math.min(problem.to, length),
     severity: problem.isError ? 'error' : 'warning',
-    message: problem.message,
+    message: plugin ? `${plugin} is another plugin. To use its types, this one has to require it.` : problem.message,
     source: problem.id,
-    actions: problem.namespaces.map((x) => ({ name: `Add using ${x}`, apply: (view) => view.dispatch(usingChange(view.state, x)) })),
+    actions: [
+      ...(plugin ? [{ name: `Require ${plugin}`, apply: (view: EditorView) => view.dispatch(requireChange(view.state, plugin)) }] : []),
+      ...problem.namespaces.map((x) => ({ name: `Add using ${x}`, apply: (view: EditorView) => view.dispatch(usingChange(view.state, x)) })),
+    ],
   }
 }
 
@@ -142,9 +155,10 @@ const checker = (help: CodeHelp, shown: Shown) =>
       }
       private async check() {
         const { doc } = this.view.state
+        const plugins = shown.plugins()
         const problems = await help.problems(doc).catch(() => null)
         if (!problems || this.isGone || this.view.state.doc !== doc) return
-        this.view.dispatch(setDiagnostics(this.view.state, problems.map((x) => toDiagnostic(x, doc.length)).sort((a, b) => a.from - b.from)))
+        this.view.dispatch(setDiagnostics(this.view.state, problems.map((x) => toDiagnostic(x, doc.length, plugins)).sort((a, b) => a.from - b.from)))
         const errors = problems.filter((x) => x.isError).length
         shown.problems({ errors, warnings: problems.length - errors })
       }

@@ -10,6 +10,8 @@ export function openPalette(query = '') {
 
 export function listenForPalette() {
   window.addEventListener('keydown', (event) => {
+    // The editor of the Control Panel has keys that start with Ctrl + K.
+    if (event.defaultPrevented) return
     const target = event.target as HTMLElement
     const isTyping = target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
 

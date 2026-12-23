@@ -25,7 +25,7 @@ import { LANGUAGES } from './languages'
 import { isWrapping, type OpenFile } from './store'
 
 /** One open file. What was typed and where it was scrolled to stay with the file when this goes away. */
-const props = defineProps<{ file: OpenFile; errors: CompileError[] | null; link: ServerLink }>()
+const props = defineProps<{ file: OpenFile; errors: CompileError[] | null; link: ServerLink; plugins: string[] }>()
 const emit = defineEmits<{ open: [path: string, line: number, column: number] }>()
 const box = useTemplateRef('box')
 let view: EditorView
@@ -69,6 +69,7 @@ async function startHelp() {
   props.file.help = 'ready'
   code.value = markRaw(
     codeActions(help, {
+      plugins: () => props.plugins,
       code: ({ name, assembly, code: text }) => (pane.value = { kind: 'code', name, assembly, code: text }),
       uses: (uses) => (pane.value = { kind: 'uses', ...uses }),
       file: (path, line, column) => emit('open', path, line, column),
