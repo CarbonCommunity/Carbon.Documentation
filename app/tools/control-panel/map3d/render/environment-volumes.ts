@@ -129,8 +129,9 @@ export const volumeLight = (lamps: string) => /* glsl */ `
 	#if defined( RE_IndirectSpecular )
 		reflectedLight.indirectSpecular *= envLight.y;
 	#endif
-	reflectedLight.directDiffuse *= envLight.z;
-	reflectedLight.directSpecular *= envLight.z;
+	float envSun = envLight.z * cloudLight( envAt );
+	reflectedLight.directDiffuse *= envSun;
+	reflectedLight.directSpecular *= envSun;
 ${lamps}	#if defined( RE_Direct )
 		if ( flashlight.x > 0.0 ) {
 			float lampDistance = length( vViewPosition );

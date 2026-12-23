@@ -646,6 +646,8 @@ export class PostProcessing {
    */
   render(camera: THREE.PerspectiveCamera, groundHeight: number, input: VolumetricInput) {
     this.frame = (this.frame + 1) % 64
+    // What shaders get as the camera's place is that of the one that draws.
+    this.quadCamera.position.copy(camera.position)
 
     // Ground fog is for walking around and low flights: it fades out as the camera climbs, and the
     // pass is skipped altogether over the map.

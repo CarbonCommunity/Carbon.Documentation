@@ -38,7 +38,8 @@ const LADDER_REACH = 0.4
 const SWIM_ENTER = 1.17
 const SWIM_LEAVE = 0.9
 
-const STEP = 1 / 60
+/** The game's own step: how high a jump gets depends on it. */
+const STEP = 1 / 32
 /** The farthest the body moves between two looks at what it touches. */
 const MOVE_MOST = 0.2
 /** On its way down a slope or stairs the body keeps to the ground this far below. */
@@ -255,12 +256,12 @@ export class Walker {
       this.vx += (tx - this.vx) * k
       this.vy += (ty - this.vy) * k - SWIM_GRAVITY * STEP
       this.vz += (tz - this.vz) * k
-    } else if (!hasJumped) {
+    } else {
       const k = towards(3, STEP)
       this.vx += (tx - this.vx) * k
       this.vz += (tz - this.vz) * k
     }
-    if (!this.isOnLadder && !this.isSwimming && !isStanding && !hasJumped) {
+    if (!this.isOnLadder && !this.isSwimming && (!isStanding || hasJumped)) {
       this.vy -= GRAVITY * STEP
     }
     const total = Math.hypot(this.vx, this.vy, this.vz)

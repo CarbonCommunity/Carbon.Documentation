@@ -154,7 +154,17 @@ function onKey(event: KeyboardEvent) {
   event.preventDefault()
 }
 
-const onFullscreen = () => (isFull.value = document.fullscreenElement === root.value)
+/** Chromium lets a page that fills the screen have Ctrl+W, which is walking while crouched. */
+const { keyboard } = navigator as Navigator & { keyboard?: { lock?(keys: string[]): Promise<void>; unlock?(): void } }
+
+function onFullscreen() {
+  isFull.value = document.fullscreenElement === root.value
+  if (isFull.value) {
+    keyboard?.lock?.(['KeyW']).catch(() => {})
+  } else {
+    keyboard?.unlock?.()
+  }
+}
 const onPointerLock = () => (isLooking.value = !!document.pointerLockElement && !!canvas.value?.contains(document.pointerLockElement))
 
 onMounted(() => {
