@@ -152,7 +152,9 @@ varying vec2 vUv;
 vec3 fetch(vec2 uv) {
   vec4 fog = texture2D(tFog, uv);
   // Clamped so the sun's disc and specular sparkles don't turn into flickering blobs.
-  return min(texture2D(tScene, uv).rgb * fog.a + fog.rgb, vec3(24.0));
+  vec3 c = texture2D(tScene, uv).rgb * fog.a + fog.rgb;
+  // One broken pixel would spread over everything around it.
+  return any(isnan(c)) ? vec3(0.0) : min(c, vec3(24.0));
 }
 void main() {
   vec3 c = fetch(vUv) * 4.0;
@@ -217,7 +219,7 @@ varying vec2 vUv;
 float distanceAt(vec2 uv) {
   // Half resolution falls right between the picture's pixels: always the same one of them.
   float depth = texture2D(tDepth, uv + texel * 0.25).r;
-  return abs(unproject.w) / max(abs(depth + unproject.z), 1e-7);
+  return min(abs(unproject.w) / max(abs(depth + unproject.z), 1e-7), 30000.0);
 }
 vec3 viewAt(vec2 uv) {
   float d = distanceAt(uv);
@@ -313,11 +315,15 @@ void main() {
   vec4 world = cameraWorld * vec4((vUv * 2.0 - 1.0) * unproject.xy * dist, -dist, 1.0);
   vec4 clip = lastWorldToClip * world;
   vec2 uv = clip.xy / max(clip.w, 1e-4) * 0.5 + 0.5;
-  float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0) * step(1e-4, clip.w);
+  if (keep == 0.0 || clip.w < 0.05 || uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) {
+    // Wasn't on the screen.
+    gl_FragColor = vec4(around.x, dist, around.y, 1.0);
+    return;
+  }
   vec3 before = texture2D(tHistory, uv).rgb;
   // A blade that swayed out of the way leaves another distance behind. Some of it still counts, or grass would flicker.
   float same = exp(-max(abs(before.g - clip.w) - 0.02 * clip.w, 0.0) / (0.03 * clip.w + 0.1));
-  float stay = keep * inside * mix(0.55, 1.0, same) * step(0.02, same + step(clip.w, 25.0));
+  float stay = keep * mix(0.55, 1.0, same) * step(0.02, same + step(clip.w, 25.0));
   gl_FragColor = vec4(mix(around.x, before.r, stay), dist, mix(around.y, before.b, stay), 1.0);
 }`
 

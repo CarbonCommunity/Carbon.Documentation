@@ -93,9 +93,9 @@ vec4 shadeWater(vec3 at, float depth, vec3 waves, vec3 viewDir, float viewDistan
   vec3 passed = exp(-(path * 0.6 + under) * vec3(0.62, 0.21, 0.15));
   if (flow > 0.0) {
     // Fresh water carries mud and plants.
-    passed = exp(-(path * 0.6 + under) * vec3(0.75, 0.55, 0.8));
+    passed = exp(-(path * 0.6 + under) * vec3(0.85, 0.5, 0.55));
   }
-  vec3 body = mix(flow > 0.0 ? vec3(0.085, 0.1, 0.062) : shallowColor, flow > 0.0 ? vec3(0.03, 0.05, 0.05) : deepColor, 1.0 - exp(-max(under, depth * 0.5) * 0.16)) * light;
+  vec3 body = mix(flow > 0.0 ? vec3(0.07, 0.1, 0.085) : shallowColor, flow > 0.0 ? vec3(0.035, 0.07, 0.1) : deepColor, 1.0 - exp(-max(under, depth * 0.5) * 0.16)) * light;
   // Thin crests glow with the light behind them.
   float crest = clamp(waves.z * 1.6 + 0.35, 0.0, 1.0);
   float towards = pow(clamp(dot(-viewDir, sunDirection) * 0.5 + 0.5, 0.0, 1.0), 3.0);
@@ -160,8 +160,16 @@ vec4 shadeWater(vec3 at, float depth, vec3 waves, vec3 viewDir, float viewDistan
   float lace = 1.0 - smoothstep(0.0, 0.1, abs(texture2D(tRipples, p * 0.23 - time * 0.006 + slope * 0.1).b - 0.53));
   float roll = fract(depth * 0.55 + time * 0.1 + texture2D(tRipples, p * 0.012).b * 1.4);
   float shore = isSea * smoothstep(0.72, 0.97, roll) * (1.0 - smoothstep(0.98, 1.0, roll)) * (1.0 - smoothstep(0.5, 2.4, depth));
-  shore *= 0.35 + 0.65 * lace;
-  float rim = (1.0 - smoothstep(0.02, flow > 0.0 ? 0.1 : 0.3, min(depth, under))) * smoothstep(0.4, 0.62, blotch);
+  // Over a wide flat bed the water is shallow far from any shore: it takes the slope to tell the two apart.
+  float ashore = 0.0;
+  if (isSea > 0.5 && depth < 2.4) {
+    float here = terrainHeight(at.xz);
+    vec2 rise = vec2(terrainHeight(at.xz + vec2(4.0, 0.0)), terrainHeight(at.xz + vec2(0.0, 4.0))) - here;
+    ashore = 1.0 - smoothstep(6.0, 22.0, depth * 4.0 / max(length(rise), 0.04));
+  }
+  shore *= (0.35 + 0.65 * lace) * ashore;
+  float standing = (1.0 - smoothstep(0.02, 0.3, under)) * (1.0 - smoothstep(0.3, 0.7, under / max(depth, 0.01)));
+  float rim = isSea * max((1.0 - smoothstep(0.02, 0.3, depth)) * ashore, standing) * smoothstep(0.4, 0.62, blotch);
   float caps = isSea * smoothstep(0.17, 0.4, waves.z) * lace * smoothstep(0.5, 0.65, blotch);
   float streak = texture2D(tRipples, vec2(p.x * 0.55 + p.y * 0.83, (p.y * 0.55 - p.x * 0.83) * 0.16) * 0.011 + time * 0.0007).b;
   float open = isSea * (1.0 - smoothstep(0.0, 0.014, abs(streak - 0.55))) * smoothstep(0.5, 0.68, blotch) * smoothstep(1.0, 5.0, depth);
