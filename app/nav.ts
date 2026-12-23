@@ -32,6 +32,7 @@ const owners: NavGroup[] = [
       { text: 'Carbon settings', link: '/owners/config' },
       { text: 'Updates', link: '/owners/updates' },
       { text: 'Gameplay tweaks', link: '/owners/gameplay' },
+      { text: 'Use your own map', link: '/owners/custom-maps' },
       { text: 'Find what causes lag', link: '/owners/performance' },
       { text: 'Manage it from a browser', link: '/owners/web-panel' },
       { text: 'Extensions and Harmony mods', link: '/owners/extensions' },

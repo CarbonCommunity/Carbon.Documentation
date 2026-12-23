@@ -48,6 +48,8 @@ const UNDO_STEPS = 400
 /** Steps of a series further apart than this are undone one by one (ms). */
 const SERIES_GAP = 1500
 
+const NOWHERE: Step = { name: '', items: [], tiles: null, series: '', time: 0 }
+
 /** A map that is being edited, with everything that was done to it so it can be undone. */
 export class MapDocument {
   readonly objects = new Map<number, MapObject>()
@@ -269,6 +271,11 @@ export class MapDocument {
 
   redo() {
     return this.step(this.future, this.past, false)
+  }
+
+  /** For what is kept in the browser and in no file. No step is ever this one, so it stays changed until it gets saved. */
+  markUnsaved() {
+    this.savedAt.value = NOWHERE
   }
 
   markSaved() {

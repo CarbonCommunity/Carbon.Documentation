@@ -17,6 +17,7 @@ const PAGES: Record<string, string> = {
   'owners/config': 'tech-tree',
   'owners/updates': 'forest',
   'owners/gameplay': 'cooking',
+  'owners/custom-maps': 'map',
   'owners/performance': 'graphs',
   'owners/web-panel': 'operator',
   'owners/extensions': 'pipes',

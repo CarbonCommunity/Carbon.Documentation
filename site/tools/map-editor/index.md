@@ -23,7 +23,7 @@ onMounted(() => load().then(() => (isLoaded.value = true)))
 
 Make a Rust map or change one you have. Shape the land, paint the ground and its biomes, place any prefab of the game, draw roads, rails and rivers, and save the result as a `.map` file your server can load.
 
-On a Carbon server, a map can also bring its own route for the cargo ship, places for Bradleys to patrol, and wires between switches, doors and lights.
+On a Carbon server, a map can also bring its own route for the cargo ship, places for Bradleys to patrol, and wires between switches, doors and lights. [Use your own map](/owners/custom-maps) says how to load it.
 
 Your maps stay on your computer. Nothing is uploaded.
 

@@ -182,6 +182,7 @@ const resume = () => mayLeave() && attempt('Reading the map', async () => {
   if (!draft) throw new Error('The map kept in this browser can’t be read anymore.')
   handle = null
   await show(draft.file, draft.name, true)
+  document.value?.markUnsaved()
 })
 
 async function save(isNew = false) {
