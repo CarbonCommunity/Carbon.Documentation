@@ -29,7 +29,7 @@ const settings = loadSettings()
 
 const session = useWorld(() => props.connection, () => props.permissions, scene, settings)
 const { world, step, error, hasWholeMap, isOutdated, isOnline, isAllowed, serverHour, hour, load } = session
-const bundles = useBundles(session, scene, settings)
+const bundles = useBundles(() => props.connection, session, scene, settings)
 const { step: bundleStep, progress } = bundles
 
 // ---------- Drawing ----------

@@ -167,7 +167,7 @@ export class FerriteLibrary extends AssetLibrary {
   private constructor(private readonly pack: ContentPack) {
     super()
     this.db = new FerriteSource(pack)
-    this.info = { bundles: 1, unreadable: 0, nodes: pack.count, totalBytes: pack.size, unityRevision: '', hasManifest: true, prefabCount: pack.countOf(Kind.Prefab) }
+    this.info = { bundles: 1, unreadable: 0, nodes: pack.count, totalBytes: pack.size, unityRevision: '', hasManifest: true, prefabCount: pack.countOf(Kind.Prefab), hasEntities: true }
   }
 
   static async open(source: ByteSource, store: ContentStore, onProgress?: (done: number, total: number) => void): Promise<FerriteLibrary> {

@@ -703,7 +703,8 @@ export class MapScene {
 
   /**
    * Starts streaming bundle content: terrain texture arrays, then the level scene or placed prefabs,
-   * which keep loading as the camera comes near them. Resolves once what is in range has loaded.
+   * which keep loading as the camera comes near them. `entities` gets the placed prefabs and gives what
+   * the server added to them. Resolves once what is in range has loaded.
    */
   async loadAssets(
     client: AssetClient,
@@ -712,7 +713,8 @@ export class MapScene {
     resources: () => Promise<PrefabSet | null>,
     paths: () => Promise<MapPath[] | null>,
     onProgress: (p: LoadProgress) => void,
-    onProblem: (message: string) => void
+    onProblem: (message: string) => void,
+    entities?: (world: PrefabSet | null) => AsyncIterable<PrefabSet>
   ) {
     const field = this.field
     if (!field) {
@@ -781,7 +783,8 @@ export class MapScene {
         await renderer.build(list, assets)
       }
     })
-    const placed = Promise.all([level ? loader.loadLevel(level).catch(() => false) : prefabs().then(addSet).catch(() => null), resources().then(addSet).catch(() => null)])
+    const world = level ? null : prefabs().catch(() => null)
+    const placed = Promise.all([level ? loader.loadLevel(level).catch(() => false) : world!.then(addSet).catch(() => null), resources().then(addSet).catch(() => null)])
     await Promise.all([
       placed.then(() => (loader.isListed = true)),
       extras.catch(() => {
@@ -792,6 +795,18 @@ export class MapScene {
     ])
     if (this.loader === loader) {
       this.onPlaced?.()
+      try {
+        for await (const set of entities?.(await world) ?? []) {
+          if (this.loader !== loader) {
+            return
+          }
+          await addSet(set)
+        }
+      } catch {
+        if (this.loader === loader) {
+          onProblem('The server didn’t say where the recyclers, doors and other objects in monuments are, so they are missing.')
+        }
+      }
       await loader.idle()
     }
   }
