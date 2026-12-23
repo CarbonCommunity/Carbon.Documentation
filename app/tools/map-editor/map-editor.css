@@ -276,7 +276,8 @@
 
 .map-editor .look-enter-active,
 .map-editor .look-leave-active {
-  transition: opacity 0.18s ease-out;
+  /* A fade isn't motion, so it stays for those who turned that off. */
+  transition: opacity 0.18s ease-out !important;
 }
 
 .map-editor .look-enter-from,
