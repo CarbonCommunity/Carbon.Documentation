@@ -62,6 +62,8 @@ export async function decodeTexture(read: (offset: number, length: number) => Pr
     srgb: (flags & SRGB) !== 0,
     width: used[0].width,
     height: used[0].height,
+    fullWidth: width,
+    fullHeight: height,
     depth,
     mips: used.map((x) => bytes.slice(x.offset - from, x.offset - from + x.size)),
     wrapU: r.u8(65),

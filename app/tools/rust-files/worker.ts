@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+import type { Picture } from './catalog'
 import { FigureReader } from './figure'
 import { storeOf } from './content-store'
 import type { AssetLibrary } from './library'
@@ -60,6 +61,12 @@ function prepareTexture(texture: TextureData | null, transfer: Transferable[]) {
     }
     return own
   })
+}
+
+function expandPicture(picture: Picture) {
+  const data = expandToRgba({ ...picture, name: '', srgb: false, depth: 1, mips: [picture.pixels], wrapU: 0, wrapV: 0 })
+  picture.format = data.format
+  picture.pixels = owned(data.mips[0])
 }
 
 function reply(message: AssetReply, transfer: Transferable[] = []) {
@@ -135,6 +142,37 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
     case 'figure':
       figures ??= new FigureReader(library)
       return { result: await figures.read(message.request), transfer }
+    case 'catalog':
+      return { result: await library.catalog(), transfer }
+    case 'picture': {
+      const picture = await library.picture(message.path, message.maxSize)
+      if (picture) {
+        expandPicture(picture)
+        transfer.push(picture.pixels.buffer as ArrayBuffer)
+      }
+      return { result: picture, transfer }
+    }
+    case 'materialKey':
+      return { result: await library.materialKey(message.path), transfer }
+    case 'effect':
+      return { result: await library.effect(message.path), transfer }
+    case 'animations':
+      return { result: await library.animations(message.path), transfer }
+    case 'clip':
+      return { result: await library.clip(message.key), transfer }
+    case 'modelFor':
+      return { result: await library.modelFor(message.clip, message.candidates), transfer }
+    case 'soundOf':
+    case 'sound': {
+      const sound = await (message.type === 'sound' ? library.sound(message.path) : library.soundOf(message.key))
+      if (sound) {
+        sound.bytes = owned(sound.bytes)
+        transfer.push(sound.bytes.buffer as ArrayBuffer)
+      }
+      return { result: sound, transfer }
+    }
+    case 'prefabFacts':
+      return { result: await library.prefabFacts(message.path), transfer }
     case 'merge': {
       // Monument content is decoded and baked here, so its meshes never pass through the render thread.
       const { meshKeys, ...rest } = message.request

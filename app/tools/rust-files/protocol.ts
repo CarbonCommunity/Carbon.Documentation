@@ -1,5 +1,9 @@
+import type { AnimationInfo } from './animations'
+import type { Catalog, Picture, PrefabFacts, Sound } from './catalog'
+import type { EffectData } from './effect'
 import type { FigureData, FigureRequest } from './figure'
 import type { LibraryInfo, ProceduralAssets, TerrainTextureSet } from './library'
+import type { ClipData } from './unity/clip'
 import type { MaterialData } from './unity/material'
 import type { MeshData } from './unity/mesh'
 import type { TemplateData } from './unity/scene-extract'
@@ -29,6 +33,16 @@ export type AssetRequest =
   | { type: 'procedural' }
   | { type: 'figure'; request: FigureRequest }
   | { type: 'merge'; request: MergeRequest }
+  | { type: 'catalog' }
+  | { type: 'picture'; path: string; maxSize: number }
+  | { type: 'materialKey'; path: string }
+  | { type: 'sound'; path: string }
+  | { type: 'prefabFacts'; path: string }
+  | { type: 'effect'; path: string }
+  | { type: 'animations'; path: string }
+  | { type: 'clip'; key: string }
+  | { type: 'soundOf'; key: string }
+  | { type: 'modelFor'; clip: string; candidates: string[] }
 
 export interface AssetResults {
   open: LibraryInfo
@@ -41,6 +55,16 @@ export interface AssetResults {
   procedural: ProceduralAssets
   figure: FigureData
   merge: MergeResult
+  catalog: Catalog
+  picture: Picture | null
+  materialKey: string | null
+  sound: Sound | null
+  prefabFacts: PrefabFacts | null
+  effect: EffectData | null
+  animations: AnimationInfo[]
+  clip: ClipData | null
+  soundOf: Sound | null
+  modelFor: string | null
 }
 
 export type AssetMessage = { id: number } & AssetRequest

@@ -79,7 +79,7 @@ div[class*='language-'] > button.copy.copied {
   }
 }
 
-button.copy::before {
+div[class*='language-'] > button.copy::before {
   content: '';
   position: absolute;
   inset: 8px;
@@ -88,7 +88,7 @@ button.copy::before {
     center / contain no-repeat;
 }
 
-button.copy.copied::before {
+div[class*='language-'] > button.copy.copied::before {
   background: var(--good);
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
 }

@@ -1,10 +1,13 @@
 import type { AssetFile, AssetObject, AssetSource } from './asset-source'
+import { type AnimationInfo, fitClip, movesAny, pathsOfRig, pointsAlike, readAnimators } from './animations'
+import type { Catalog, Picture, PrefabFacts, Sound } from './catalog'
 import { type AssetKey, assetKey } from './unity/asset-database'
+import { type EffectData, readEffect } from './effect'
 import type { ClipData } from './unity/clip'
 import type { MaterialData } from './unity/material'
 import type { MeshData } from './unity/mesh'
 import { extractHierarchy, sceneRoots, type TemplateData } from './unity/scene-extract'
-import type { TextureData } from './unity/texture'
+import { mipByteSize, type TextureData } from './unity/texture'
 
 /** Level scene roots that the viewer draws itself (terrain, water, sky) or that hold no visuals. */
 const LEVEL_SKIP_ROOTS = new Set(['Main Camera', 'Sky Dome', 'Ocean', 'Water System', 'Terrain', 'Spawn Points', 'Game Setup', 'World Setup', 'Water Bodies'])
@@ -17,6 +20,12 @@ export interface LibraryInfo {
   unityRevision: string
   hasManifest: boolean
   prefabCount: number
+}
+
+/** A picture and, for a sprite, the edges that keep their size when it is sliced. */
+export interface FoundTexture {
+  texture: TextureData
+  border: Picture['border']
 }
 
 export interface TerrainTextureSet {
@@ -87,6 +96,16 @@ export abstract class AssetLibrary {
   abstract itemAssets(): Promise<AssetKey[]>
   /** The clips of these names in an animation file, by name. */
   abstract clips(path: string, names: string[]): Promise<Map<string, ClipData>>
+  /** The clips in a file, by their names. */
+  protected abstract clipsIn(path: string): Promise<{ name: string; key: AssetKey }[]>
+  protected abstract clipName(key: AssetKey): Promise<string>
+  abstract clip(key: AssetKey): Promise<ClipData | null>
+  abstract soundOf(key: AssetKey): Promise<Sound | null>
+  /** The path of everything there is, by what it is. */
+  abstract catalog(): Promise<Catalog>
+  abstract materialKey(path: string): Promise<AssetKey | null>
+  abstract sound(path: string): Promise<Sound | null>
+  protected abstract findTexture(path: string, maxSize: number): Promise<FoundTexture | null>
   protected abstract levelFile(name: string): Promise<AssetFile | null>
   /** The prefab a GameObjectRef leads to. `from` is the prefab that has it. */
   protected abstract prefabOfGuid(guid: string, from: string): Promise<string | undefined>
@@ -126,8 +145,11 @@ export abstract class AssetLibrary {
       const base = chainBase
       chainBase += nested.items.reduce((m, i) => Math.max(m, i.lodChain ?? -1), -1) + 1
       for (const item of nested.items) {
+        // Clips are about the prefab's own objects.
         items.push({
           ...item,
+          node: undefined,
+          boneNodes: undefined,
           lodChain: item.lodChain >= 0 ? item.lodChain + base : -1,
           matrix: multiply(ref.matrix, item.matrix),
           ...(item.bones ? { bones: item.bones.map((x) => multiply(ref.matrix, x)) } : {}),
@@ -139,12 +161,103 @@ export abstract class AssetLibrary {
         colliders.push({ ...collider, matrix: multiply(ref.matrix, collider.matrix) })
       }
     }
-    return { name: template.name, items, refs: [], colliders }
+    return { name: template.name, items, refs: [], colliders, nodes: template.nodes }
+  }
+
+  /** A picture by its path, no larger than `maxSize` where it has smaller levels. */
+  async picture(path: string, maxSize: number): Promise<Picture | null> {
+    const found = await this.findTexture(path, maxSize)
+    if (!found) {
+      return null
+    }
+    const { format, width, height, mips, fullWidth, fullHeight } = found.texture
+    // Of an array of pictures only the first.
+    return { pixels: mips[0].subarray(0, mipByteSize(format, width, height)), format, width, height, fullWidth, fullHeight, border: found.border }
+  }
+
+  /** What a prefab emits and plays by itself. */
+  async effect(path: string): Promise<EffectData | null> {
+    const found = path.toLowerCase().endsWith('.prefab') ? await this.prefabRoot(path.toLowerCase()) : null
+    return found && readEffect(this.db, found.file, found.root)
+  }
+
+  /** What a prefab's animators can play, or the clips in a file. */
+  async animations(path: string): Promise<AnimationInfo[]> {
+    const lower = path.toLowerCase()
+    if (!lower.endsWith('.prefab')) {
+      return (await this.clipsIn(lower)).map((x) => ({ ...x, below: '' }))
+    }
+    const found = await this.prefabRoot(lower)
+    const clips = found ? await readAnimators(this.db, found.file, found.root) : []
+    const named = await Promise.all(clips.map(async (x) => ({ ...x, name: await this.clipName(x.key) })))
+    // Some animators still name clips the game no longer comes with.
+    return named.filter((x) => x.name)
+  }
+
+  /** The first of these that a clip can move, if possible one with its textures on. Null when none of them has its bones. */
+  async modelFor(clip: AssetKey, candidates: string[]): Promise<string | null> {
+    const data = await this.clip(clip)
+    if (!data?.tracks.length) {
+      return null
+    }
+    let best = { path: null as string | null, part: 0.3 }
+    for (const path of candidates) {
+      const template = await this.prefab(path, true).catch(() => null)
+      if (!template?.nodes || !movesAny(template.nodes, template.items, data) || !pointsAlike(template.nodes, data)) {
+        continue
+      }
+      const part = fitClip(pathsOfRig(template.nodes), data).tracks / data.tracks.length
+      // The likeliest come first, and clothes for a whole body still leave out its fingers.
+      if (part >= 0.5 && (await this.isTextured(template))) {
+        return path
+      }
+      if (part > best.part) {
+        best = { path, part }
+      }
+    }
+    return best.path
+  }
+
+  /** The files that animals were imported from have the shape, but often none of the looks. */
+  private async isTextured({ items }: TemplateData): Promise<boolean> {
+    const keys = [...new Set(items.flatMap((x) => x.materials))]
+    const materials = await Promise.all(keys.map((x) => (x ? this.material(x).catch(() => null) : null)))
+    return materials.filter((x) => x && Object.keys(x.textures).length).length * 2 >= keys.length
+  }
+
+  /** What a prefab is, by the scripts on its root object. */
+  async prefabFacts(path: string): Promise<PrefabFacts | null> {
+    const found = await this.prefabRoot(path.toLowerCase())
+    if (!found) {
+      return null
+    }
+    const transform = await found.file.read(found.root)
+    const owner = await this.db.resolve(found.file, transform.m_GameObject)
+    const facts: PrefabFacts = { scripts: [], entity: null, isEffect: false }
+    for (const { component } of owner ? (await owner.file.read(owner.info)).m_Component : []) {
+      const script = await this.db.resolve(owner!.file, component)
+      if (script?.info.classID !== CLASS_MONOBEHAVIOUR) {
+        continue
+      }
+      const name = (await this.db.scriptName(script.file, script.info)).split('.').pop()!
+      if (!name) {
+        continue
+      }
+      facts.scripts.push(name)
+      facts.isEffect ||= name === 'EffectRecycle'
+      // A field of BaseNetworkable, which everything a server spawns is made from.
+      if (!facts.entity && 'enableSaving' in (await script.file.read(script.info))) {
+        facts.entity = name
+      }
+    }
+    return facts
   }
 
   private async extractPrefab(lower: string, withSkinned: boolean): Promise<TemplateData | null> {
     const found = await this.prefabRoot(lower)
-    return found ? extractHierarchy(this.db, found.file, [found.root], lower, { keepRootTransform: false, withSkinned }) : null
+    // Ferrite leaves out the plain material models come with. Someone looking at one still wants to see its shape.
+    const withBare = withSkinned && !lower.endsWith('.prefab')
+    return found ? extractHierarchy(this.db, found.file, [found.root], lower, { keepRootTransform: false, withSkinned, withBare }) : null
   }
 
   /** A hand-built level (e.g. a test island), already in world space. */

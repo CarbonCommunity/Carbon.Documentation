@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ChevronDown, Menu, Search, X } from '@lucide/vue'
 import { useRoute } from '../lib/page'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { isUnder } from '../lib/path'
 import { prefs } from '../lib/prefs'
 import { openPalette } from '../lib/palette'
@@ -10,16 +10,21 @@ import AudienceSwitch from './AudienceSwitch.vue'
 import Rotor from './Rotor.vue'
 import Sidebar from './Sidebar.vue'
 
+// Only for those who open the menu: it brings what reads the game's files with it.
+const FolderManager = defineAsyncComponent(() => import('../tools/rust-files/FolderManager.vue'))
+
 const route = useRoute()
 const links = computed(() => topNav[prefs.audience])
 const isMenuOpen = ref(false)
 const isMac = ref(false)
 const toolsMenu = ref<HTMLDetailsElement>()
+const isToolsOpen = ref(false)
 
 onMounted(() => (isMac.value = /Mac|iPhone|iPad/.test(navigator.platform)))
 
 function closeTools(event?: FocusEvent) {
-  if (event && toolsMenu.value?.contains(event.relatedTarget as Node | null)) return
+  // Focus goes nowhere when a system window opens or the button that had it is gone. The menu stays for both.
+  if (event && (!event.relatedTarget || toolsMenu.value?.contains(event.relatedTarget as Node))) return
   toolsMenu.value?.removeAttribute('open')
 }
 
@@ -41,7 +46,7 @@ watch(isMenuOpen, (open) => (document.documentElement.style.overflow = open ? 'h
 
     <nav class="links" aria-label="Main">
       <a v-for="link in links" :key="link.link" :href="link.link" :aria-current="isUnder(route.path, link.link) ? 'true' : undefined">{{ link.text }}</a>
-      <details ref="toolsMenu" @focusout="closeTools" @keydown.esc="closeTools()">
+      <details ref="toolsMenu" @focusout="closeTools" @keydown.esc="closeTools()" @toggle="isToolsOpen = !!toolsMenu?.open">
         <summary :aria-current="isUnder(route.path, '/tools') ? 'true' : undefined">Tools <ChevronDown :size="14" /></summary>
         <div class="menu">
           <div>
@@ -54,6 +59,10 @@ watch(isMenuOpen, (open) => (document.documentElement.style.overflow = open ? 'h
             <p>Rust data, on Rustlas</p>
             <a v-for="link in rustlas" :key="link.link" :href="link.link" target="_blank" rel="noopener">{{ link.text }}</a>
           </div>
+          <section class="files" aria-labelledby="menu-game-files">
+            <h2 id="menu-game-files">Rust’s files on this computer</h2>
+            <FolderManager v-if="isToolsOpen" />
+          </section>
         </div>
       </details>
     </nav>
@@ -195,6 +204,25 @@ details[open] summary::before {
   padding: 8px 12px 6px;
   color: var(--faint);
   font-size: 13px;
+}
+
+.files {
+  grid-column: 1 / -1;
+  min-height: 118px;
+  padding: 14px 22px 18px;
+  border-top: 1px solid var(--line-strong);
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.files h2 {
+  margin-bottom: 4px;
+  color: var(--text);
+  font-size: 14.5px;
+  font-stretch: normal;
+  font-weight: 600;
+  letter-spacing: normal;
 }
 
 .rust a {

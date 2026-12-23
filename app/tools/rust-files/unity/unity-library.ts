@@ -1,18 +1,27 @@
 import type { AssetObject } from '../asset-source'
-import { type AssetKey, AssetDatabase, assetKey } from './asset-database'
+import { type AssetKey, AssetDatabase, assetKey, type ResolvedObject } from './asset-database'
 import { type ClipData, decodeClip } from './clip'
 import { decodeMaterial, type MaterialData } from './material'
 import { decodeMesh, type MeshData } from './mesh'
 import { sceneRoots } from './scene-extract'
 import type { SerializedFile } from './serialized-file'
 import type { ByteSource } from './source'
-import { decodeTexture, type TextureData } from './texture'
-import { AssetLibrary, type LibraryInfo } from '../library'
+import { cutTexture, decodeTexture, type TextureData } from './texture'
+import { type Catalog, emptyCatalog, isSkinPath, type Sound, sortCatalog } from '../catalog'
+import { AssetLibrary, type FoundTexture, type LibraryInfo } from '../library'
+import { decodeBank } from '../sound/fsb'
+import { vorbisSetups } from '../sound/vorbis-setups'
 
+const CLASS_GAMEOBJECT = 1
+const CLASS_MATERIAL = 21
+const CLASS_TEXTURE = 28
 const CLASS_ANIMATIONCLIP = 74
+const CLASS_AUDIOCLIP = 83
 const CLASS_ASSETBUNDLE = 142
+const CLASS_SPRITE = 213
 const CONTENT = 'shared/content.bundle'
 const ITEMS = 'shared/items.preload.bundle'
+const SOUNDS = 'shared/audio.bundle'
 const PROCEDURAL_SCENE = 'BuildPlayer-Procedural Map'
 
 /** The Bundles folder of the Unity client. */
@@ -22,6 +31,7 @@ export class UnityLibrary extends AssetLibrary {
   private readonly sourceByName = new Map<string, string[]>()
   private readonly roots = new Map<string, Promise<Map<string, AssetObject> | null>>()
   private readonly containers = new Map<string, Promise<Map<string, AssetKey[]>>>()
+  private index: Promise<Map<string, AssetKey[]>> | null = null
   private guidPaths: Promise<Map<string, string>> | null = null
 
   private constructor(readonly db: AssetDatabase) {
@@ -53,7 +63,7 @@ export class UnityLibrary extends AssetLibrary {
   }
 
   get info(): LibraryInfo {
-    return { ...this.db.stats, hasManifest: this.manifest.size > 0, prefabCount: this.manifest.size }
+    return { ...this.db.stats, hasManifest: this.manifest.size > 0, prefabCount: [...this.manifest.keys()].filter((x) => x.endsWith('.prefab')).length }
   }
 
   private sceneRootsOf(sceneNode: string): Promise<Map<string, AssetObject> | null> {
@@ -111,12 +121,137 @@ export class UnityLibrary extends AssetLibrary {
     const lower = path.toLowerCase()
     const scene = this.manifest.get(lower)
     if (!scene) {
-      return null
+      return lower.endsWith('.prefab') && !lower.endsWith('.item.prefab') ? null : this.rootInContainer(lower)
     }
     const sceneNode = `BuildPlayer-${scene}`
     const root = (await this.sceneRootsOf(sceneNode))?.get(lower)
     const file = root && (await this.db.getFile(sceneNode))
     return root && file ? { file, root } : null
+  }
+
+  /** Models and items aren't in the asset scenes. */
+  private async rootInContainer(lower: string) {
+    const found = await this.objectAt((await this.container(lower.endsWith('.prefab') ? ITEMS : CONTENT)).get(lower), CLASS_GAMEOBJECT)
+    const first = found && (await found.file.read(found.info)).m_Component?.[0]?.component
+    const transform = found && (await this.db.resolve(found.file, first))
+    return transform ? { file: transform.file, root: transform.info } : null
+  }
+
+  /** The first object of a class among those a path leads to. */
+  private async objectAt(keys: AssetKey[] | undefined, classID: number): Promise<ResolvedObject | null> {
+    for (const key of keys ?? []) {
+      const found = await this.db.resolveKey(key)
+      if (found?.info.classID === classID) {
+        return found
+      }
+    }
+    return null
+  }
+
+  /** Every path of every bundle and the objects it leads to. */
+  private paths(): Promise<Map<string, AssetKey[]>> {
+    this.index ??= (async () => {
+      const out = new Map<string, AssetKey[]>()
+      for (const bundle of this.db.bundles) {
+        for (const [path, keys] of await this.container(bundle.source.name)) {
+          const known = out.get(path)
+          out.set(path, known ? [...known, ...keys] : keys)
+        }
+      }
+      return out
+    })()
+    return this.index
+  }
+
+  async catalog(): Promise<Catalog> {
+    const catalog = emptyCatalog(true)
+    const { paths } = catalog
+    const prefabs = new Set<string>()
+    const models = new Set<string>()
+    // Some models are among the prefabs of the scenes.
+    for (const path of this.manifest.keys()) {
+      ;(path.endsWith('.prefab') ? prefabs : models).add(path)
+    }
+    for (const [path, keys] of await this.paths()) {
+      const classes = new Set<number>()
+      for (const key of keys) {
+        classes.add((await this.db.resolveKey(key))?.info.classID ?? 0)
+      }
+      if (classes.has(CLASS_ANIMATIONCLIP)) paths.animation.push(path)
+      if (path.endsWith('.prefab')) prefabs.add(path)
+      else if (classes.has(CLASS_TEXTURE)) {
+        // The other pictures of a skin are packed in a way browsers can't undo.
+        if (isSkinPath(path)) {
+          if (classes.has(CLASS_SPRITE)) paths.skin.push(path)
+          continue
+        }
+        paths.texture.push(path)
+        if (classes.has(CLASS_SPRITE)) paths.sprite.push(path)
+      } else if (classes.has(CLASS_AUDIOCLIP)) paths.sound.push(path)
+      else if (path.endsWith('.mat') && classes.has(CLASS_MATERIAL)) paths.material.push(path)
+      else if (classes.has(CLASS_GAMEOBJECT)) models.add(path)
+      else if (classes.has(CLASS_SPRITE)) paths.sprite.push(path)
+      else if (!isSkinPath(path) && !classes.has(CLASS_ANIMATIONCLIP)) paths.other.push(path)
+    }
+    paths.prefab = [...prefabs]
+    paths.model = [...models]
+    return sortCatalog(catalog)
+  }
+
+  protected async findTexture(path: string, maxSize: number): Promise<FoundTexture | null> {
+    const keys = (await this.paths()).get(path.toLowerCase())
+    const sprite = await this.objectAt(keys, CLASS_SPRITE)
+    const about = sprite && (await sprite.file.read(sprite.info))
+    const { x, y, z, w } = about?.m_Border ?? { x: 0, y: 0, z: 0, w: 0 }
+    const border: FoundTexture['border'] = x || y || z || w ? [x, y, z, w] : null
+    const found = await this.objectAt(keys, CLASS_TEXTURE)
+    if (found) {
+      const texture = await decodeTexture(await found.file.read(found.info), this.db, maxSize)
+      return texture && { texture, border }
+    }
+    return about ? this.atlasTexture(sprite!, about, maxSize) : null
+  }
+
+  /** A sprite that only exists as a piece of a bigger picture. */
+  private async atlasTexture(sprite: ResolvedObject, about: any, maxSize: number): Promise<FoundTexture | null> {
+    const atlas = await this.db.resolve(sprite.file, about.m_SpriteAtlas)
+    const id = JSON.stringify(about.m_RenderDataKey.first)
+    const entry = atlas && (await atlas.file.read(atlas.info)).m_RenderDataMap.find((x: any) => JSON.stringify(x.first.first) === id)?.second
+    const found = entry && (await this.db.resolve(atlas!.file, entry.texture))
+    const { width, height } = about.m_Rect
+    // Atlases are kept smaller than what is in them. This picks the level the piece is right in.
+    const source = found && (await found.file.read(found.info))
+    const texture = source && (await decodeTexture(source, this.db, Math.ceil((maxSize * Math.max(source.m_Width, source.m_Height)) / Math.max(entry.textureRect.width, entry.textureRect.height))))
+    if (!texture) {
+      return null
+    }
+    const piece = cutTexture(texture, entry.textureRect)
+    return piece && { texture: { ...piece, fullWidth: width, fullHeight: height }, border: null }
+  }
+
+  async materialKey(path: string): Promise<AssetKey | null> {
+    const lower = path.toLowerCase()
+    const found =
+      (await this.objectAt((await this.container(CONTENT)).get(lower), CLASS_MATERIAL)) ?? (await this.objectAt((await this.paths()).get(lower), CLASS_MATERIAL))
+    return found && assetKey(found.file, found.info.pathID)
+  }
+
+  async sound(path: string): Promise<Sound | null> {
+    return this.decodeSound(await this.objectAt((await this.container(SOUNDS)).get(path.toLowerCase()), CLASS_AUDIOCLIP))
+  }
+
+  async soundOf(key: AssetKey): Promise<Sound | null> {
+    return this.decodeSound(await this.objectAt([key], CLASS_AUDIOCLIP))
+  }
+
+  private async decodeSound(found: ResolvedObject | null): Promise<Sound | null> {
+    if (!found) {
+      return null
+    }
+    const clip = await found.file.read(found.info)
+    const { m_Source, m_Offset, m_Size } = clip.m_Resource
+    const bytes = await this.db.readStream({ path: m_Source, offset: m_Offset, size: Number(m_Size) })
+    return bytes && decodeBank(bytes, clip.m_Channels, clip.m_Frequency, vorbisSetups)
   }
 
   protected levelFile(name: string): Promise<SerializedFile | null> {
@@ -165,6 +300,26 @@ export class UnityLibrary extends AssetLibrary {
       }
     }
     return out
+  }
+
+  protected async clipsIn(path: string) {
+    const out: { name: string; key: AssetKey }[] = []
+    for (const key of (await this.paths()).get(path) ?? []) {
+      if ((await this.db.resolveKey(key))?.info.classID === CLASS_ANIMATIONCLIP) {
+        out.push({ name: await this.clipName(key), key })
+      }
+    }
+    return out
+  }
+
+  protected async clipName(key: AssetKey): Promise<string> {
+    const found = await this.db.resolveKey(key)
+    return found ? (await found.file.readUntil(found.info, 'm_Name')).m_Name : ''
+  }
+
+  async clip(key: AssetKey): Promise<ClipData | null> {
+    const found = await this.db.resolveKey(key)
+    return found?.info.classID === CLASS_ANIMATIONCLIP ? decodeClip(await found.file.read(found.info)) : null
   }
 
   /** Every asset path of a bundle and what it leads to: a model file holds many assets. */

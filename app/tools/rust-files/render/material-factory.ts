@@ -503,6 +503,8 @@ const TRANSLUCENCY = /* glsl */ `
 // ---------------------------------------------------------------------------------------------------
 
 interface TexOptions {
+  /** Uses sharper copies of the picture, so that thin strands don't fade away. */
+  isSharp?: boolean
   normal?: boolean
   /** Texture whose tiling / offset this map uses (Unity Standard maps share _MainTex_ST). */
   st?: string
@@ -516,6 +518,9 @@ interface Slot {
 }
 
 const glslName = (prop: string) => prop.replace(/^_+/, '').replace(/[^A-Za-z0-9_]/g, '_').replace(/__+/g, '_')
+
+/** The game goes down to -5 and smooths over several frames, which would flicker here. */
+const MOST_SHARP = -2
 
 /**
  * Collects one material's generated GLSL. The code depends only on the material's features (keywords,
@@ -622,7 +627,8 @@ class Builder {
         this.slots.set(prop, { prop, normal: !!options.normal, placeholder })
       }
     }
-    return `texture2D(${sampler}, (${uv}) * ${st}.xy + ${st}.zw)`
+    const bias = options.isSharp ? `, ${this.declare('rp_Sharpness', 'uniform float rp_Sharpness;', Math.max(this.data.floats._MipBias ?? 0, MOST_SHARP))}` : ''
+    return `texture2D(${sampler}, (${uv}) * ${st}.xy + ${st}.zw${bias})`
   }
 
   line(...code: string[]) {
@@ -654,7 +660,7 @@ function standardBase(b: Builder) {
   b.line(`vec2 uvMain = rustUvSet(${b.float('_MainTexUVSet', 0)});`)
   if (b.has(albedo, 0)) {
     b.albedoProp = albedo
-    b.line(`vec4 albedoTex = ${b.tex(albedo, 'uvMain')};`)
+    b.line(`vec4 albedoTex = ${b.tex(albedo, 'uvMain', { isSharp: b.hasKeyword('_OPACITYMASK_ON') })};`)
   } else {
     b.line('vec4 albedoTex = vec4(1.0);')
   }
@@ -1175,7 +1181,50 @@ function skinFamily(b: Builder) {
   b.line('s.smoothness = 1.0 - roughness;')
 }
 
-type Family = 'skin' | 'standard' | 'blendLayer' | 'fourWay' | 'foliage' | 'cliff' | 'cliffLod'
+/** Core/Hair (manes, beards, tassels): cards with strands on them, coloured from the root to the tip. */
+function hairFamily(b: Builder) {
+  b.specular = true
+  if (b.has('_BaseColorMap', 0)) {
+    b.albedoProp = '_BaseColorMap'
+    b.line(`vec4 base = ${b.tex('_BaseColorMap', 'vRustUv.xy', { isSharp: true })};`)
+  } else {
+    b.line('vec4 base = vec4(1.0);')
+  }
+  // Composite map: B how far along the strand.
+  b.line(b.has('_CompositeMap', 1) ? `float along = ${b.tex('_CompositeMap', 'vRustUv.xy')}.b;` : 'float along = 0.5;')
+  // Only how light the map is counts: Santa's beard has a yellow one. The colours are HDR, stored linear, and some tips are at 1024, for white.
+  const color = `mix(${b.color('_RootColor', [1, 1, 1, 1], true)}.rgb, ${b.color('_TipColor', [1, 1, 1, 1], true)}.rgb, pow(along, max(${b.float('_TipPower', 1)}, 0.01)))`
+  b.line(`s.albedo = vec3(dot(base.rgb, vec3(0.2126, 0.7152, 0.0722))) * clamp(${color} * ${b.float('_Brightness', 1)}, 0.0, 1.0);`, 's.alpha = base.a;')
+  b.line(`s.smoothness = 1.0 - ${b.float('_HairRoughness', 0.5)};`, `s.specular = vec3(clamp(0.08 * ${b.float('_HairSpecular', 0.5)}, 0.0, 0.12));`)
+}
+
+/** Core/Fur: many copies of the skin around each other, with less of every strand the further out they are. */
+function furFamily(b: Builder) {
+  b.specular = true
+  if (b.has('_BaseColorMap', 0)) {
+    b.albedoProp = '_BaseColorMap'
+    b.line(`vec4 base = ${b.tex('_BaseColorMap', 'vRustUv.xy')};`)
+  } else {
+    b.line('vec4 base = vec4(1.0);')
+  }
+  // Vertex colour: RGB how far out this copy is, A how long the fur is there. The map's alpha is how high its strands are.
+  b.line(
+    'float height = vRustColor.r;',
+    `float needed = height * mix(0.5, 1.0, saturate(${b.float('_TipThinning', 0.5)})) * mix(1.3, 0.8, saturate(${b.float('_Density', 0.75)}));`,
+    's.alpha = saturate(0.5 + (base.a * vRustColor.a - needed) * 2.0);',
+    `s.albedo = base.rgb * ${b.color('_BaseColor', [1, 1, 1, 1])}.rgb;`,
+    `s.occlusion = mix(1.0 - ${b.float('_RootShadow', 0.5)}, 1.0, height);`
+  )
+  if (b.has('_OcclusionMap', 2)) {
+    b.line(`s.occlusion *= ${b.tex('_OcclusionMap', 'vRustUv.xy')}.g;`)
+  }
+  if (b.has('_NormalMap', 1)) {
+    b.line(`s.normal = rustNormal(${b.tex('_NormalMap', 'vRustUv.xy', { normal: true })}, ${b.float('_NormalScale', 1)});`)
+  }
+  b.line(`s.smoothness = 1.0 - ${b.float('_Roughness', 0.8)};`, `s.specular = vec3(0.08 * ${b.float('_Specular', 0.3)});`)
+}
+
+type Family = 'skin' | 'hair' | 'fur' | 'standard' | 'blendLayer' | 'fourWay' | 'foliage' | 'cliff' | 'cliffLod'
 
 function familyOf(data: MaterialData, kind: MaterialKind): Family {
   if (kind === 'cliffLod' || kind === 'cliff' || kind === 'foliage') {
@@ -1183,6 +1232,12 @@ function familyOf(data: MaterialData, kind: MaterialKind): Family {
   }
   if (data.shader === 'Core/Skin') {
     return 'skin'
+  }
+  if (data.shader === 'Core/Hair') {
+    return 'hair'
+  }
+  if (data.shader === 'Core/Fur') {
+    return 'fur'
   }
   if (data.shader.includes('Blend 4-Way')) {
     return 'fourWay'
@@ -1199,6 +1254,12 @@ function generate(data: MaterialData, family: Family, granted: Set<string> | nul
   switch (family) {
     case 'skin':
       skinFamily(b)
+      break
+    case 'hair':
+      hairFamily(b)
+      break
+    case 'fur':
+      furFamily(b)
       break
     case 'foliage':
       foliageFamily(b)
@@ -1364,6 +1425,15 @@ export class MaterialFactory {
       case 'cliff':
       case 'cliffLod':
         break
+      case 'hair':
+        material.side = THREE.DoubleSide
+        material.alphaTest = f._OpacityMaskClip ?? 0.333
+        material.alphaToCoverage = this.alphaToCoverage
+        break
+      case 'fur':
+        material.alphaTest = 0.5
+        material.alphaToCoverage = this.alphaToCoverage
+        break
       default:
         if ((f._DoubleSided ?? 0) > 0.5 || f._Cull === 0) {
           material.side = THREE.DoubleSide
@@ -1373,6 +1443,11 @@ export class MaterialFactory {
         if (data.keywords.includes('_ALPHATEST_ON')) {
           // Some materials cut at 1, which keeps what is fully solid. Smoothed edges would leave nothing there.
           material.alphaTest = Math.min(f._Cutoff ?? f._AlphaCutoff ?? 0.5, 0.95)
+          material.alphaToCoverage = this.alphaToCoverage
+        }
+        // Core/Generic, such as cobwebs, has its own name for the same.
+        if (data.keywords.includes('_OPACITYMASK_ON')) {
+          material.alphaTest = f._OpacityMaskClip ?? 0.333
           material.alphaToCoverage = this.alphaToCoverage
         }
         if (kind === 'transparent' || kind === 'decal') {

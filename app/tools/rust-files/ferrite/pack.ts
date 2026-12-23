@@ -15,9 +15,12 @@ export const enum Kind {
   Mesh = 6,
   ScriptIndex = 8,
   Clip = 9,
+  Text = 12,
   RenderMesh = 13,
   GpuTexture = 14,
   RenderMaterial = 15,
+  Sound = 16,
+  Video = 23,
 }
 
 export const KIND_FOLDERS: Partial<Record<number, string>> = {
@@ -31,6 +34,7 @@ export const KIND_FOLDERS: Partial<Record<number, string>> = {
   [Kind.RenderMesh]: 'render-mesh',
   [Kind.GpuTexture]: 'gpu-texture',
   [Kind.RenderMaterial]: 'render-material',
+  [Kind.Sound]: 'audio-clip',
 }
 
 const MAGIC = 0x4b415046 // "FPAK"
@@ -212,12 +216,35 @@ export class ContentPack {
     return new TextDecoder().decode(await this.source.read(this.header.section(80).offset + range.i32(0), range.i32(4) - range.i32(0)))
   }
 
-  /** The entries of a kind whose lower-case path ends like this. Reads every path there is. */
-  async withSuffix(kind: Kind, suffix: string): Promise<number[]> {
+  private async pathTable() {
     const offsets = this.header.section(64)
     const data = this.header.section(80)
     const table = new Records(await this.source.read(offsets.offset, offsets.count * 4))
     const text = new Records(await this.source.read(data.offset, data.count))
+    return { table, text }
+  }
+
+  /** Every entry that has a path, with that path in lower case. */
+  async listPaths(visit: (entry: number, path: string) => void) {
+    const { table, text } = await this.pathTable()
+    const known = new Map<number, string>()
+    for (let i = 0; i < this.count; i++) {
+      const index = this.paths[i]
+      if (index < 0 || this.kinds[i] === 0) {
+        continue
+      }
+      let path = known.get(index)
+      if (path === undefined) {
+        path = text.text(table.i32(index * 4), table.i32(index * 4 + 4)).toLowerCase()
+        known.set(index, path)
+      }
+      visit(i, path)
+    }
+  }
+
+  /** The entries of a kind whose lower-case path ends like this. Reads every path there is. */
+  async withSuffix(kind: Kind, suffix: string): Promise<number[]> {
+    const { table, text } = await this.pathTable()
     const out: number[] = []
     for (let i = 0; i < this.count; i++) {
       if (this.kinds[i] === kind && this.paths[i] >= 0) {

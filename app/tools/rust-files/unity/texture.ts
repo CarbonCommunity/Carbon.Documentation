@@ -9,6 +9,9 @@ export interface TextureData {
   srgb: boolean
   width: number
   height: number
+  /** The size of its largest level, which may have been left out. */
+  fullWidth: number
+  fullHeight: number
   /** 1 for plain textures, the layer count for texture arrays. */
   depth: number
   /** Mip levels, largest first. For arrays each level holds every layer back to back. */
@@ -209,11 +212,37 @@ export async function decodeTexture(texture: any, db: AssetDatabase, maxSize = 1
     srgb: layout.srgb,
     width: Math.max(1, width >> first),
     height: Math.max(1, height >> first),
+    fullWidth: width,
+    fullHeight: height,
     depth,
     mips,
     wrapU: texture.m_TextureSettings?.m_WrapU ?? 0,
     wrapV: texture.m_TextureSettings?.m_WrapV ?? 0,
   }
+}
+
+const BYTES: Record<PixelFormat, number> = { DXT1: 8, BC4: 8, DXT5: 16, BC5: 16, BC7: 16, RGBA8: 4, BGRA8: 4, ARGB8: 4, RGB8: 3, RG8: 2, R8: 1 }
+
+/** A piece of the first level, given in pixels of the largest one. Compressed pictures are cut between their blocks. */
+export function cutTexture(data: TextureData, rect: { x: number; y: number; width: number; height: number }): TextureData | null {
+  const { format, width, height, fullWidth, mips } = data
+  const scale = width / fullWidth
+  const unit = isBlockCompressed(format) ? 4 : 1
+  const size = BYTES[format]
+  const columns = Math.ceil(width / unit)
+  const left = Math.floor((rect.x * scale) / unit)
+  const bottom = Math.floor((rect.y * scale) / unit)
+  const across = Math.min(columns, Math.ceil(((rect.x + rect.width) * scale) / unit)) - left
+  const up = Math.min(Math.ceil(height / unit), Math.ceil(((rect.y + rect.height) * scale) / unit)) - bottom
+  if (across <= 0 || up <= 0) {
+    return null
+  }
+  const out = new Uint8Array(across * up * size)
+  for (let row = 0; row < up; row++) {
+    const from = ((bottom + row) * columns + left) * size
+    out.set(mips[0].subarray(from, from + across * size), row * across * size)
+  }
+  return { ...data, width: across * unit, height: up * unit, depth: 1, mips: [out] }
 }
 
 /** Uncompressed formats WebGL2 can't take directly (RGB8, ARGB, BGRA) become RGBA8, in place of the data's mips. */
