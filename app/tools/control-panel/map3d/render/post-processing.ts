@@ -67,7 +67,6 @@ uniform float range;
 uniform float anisotropy;
 uniform float useShadow;
 uniform float reversed;
-uniform float frame;
 varying vec2 vUv;
 
 const float PI = 3.141592653589793;
@@ -97,7 +96,8 @@ void main() {
   vec3 ro = cameraPosition;
 
   float stepLen = dist / float(STEPS);
-  float t = stepLen * ign(gl_FragCoord.xy + frame * 5.588238);
+  // The same start every frame: the blur evens the pattern out, and changing it would flicker.
+  float t = stepLen * ign(gl_FragCoord.xy);
   // Forward scattering towards the sun, normalised so isotropic scattering is 1.
   float c = dot(rd, sunDir);
   float phase = mix(phaseHG(c, anisotropy), 1.0, 0.5);
@@ -210,11 +210,13 @@ const OCCLUSION_FRAGMENT = /* glsl */ `
 uniform sampler2D tDepth;
 uniform vec4 unproject; // x, y: view size at distance 1, z, w: depth to distance
 uniform vec2 texel;
+uniform float frame;
 uniform vec3 sunView; // towards the sun, as the camera sees it, 0 without one
 varying vec2 vUv;
 
 float distanceAt(vec2 uv) {
-  float depth = texture2D(tDepth, uv).r;
+  // Half resolution falls right between the picture's pixels: always the same one of them.
+  float depth = texture2D(tDepth, uv + texel * 0.25).r;
   return abs(unproject.w) / max(abs(depth + unproject.z), 1e-7);
 }
 vec3 viewAt(vec2 uv) {
@@ -242,7 +244,9 @@ void main() {
   // Small corners close by, whole trees and buildings far off.
   float radius = clamp(dist * 0.07, 0.7, 7.0);
   vec2 reach = radius / (unproject.xy * 2.0 * dist);
-  float turn = ign(gl_FragCoord.xy) * 6.2831853;
+  // Other directions each frame, which add up over time (see OCCLUSION_STEADY).
+  vec2 seed = gl_FragCoord.xy + frame * 5.588238;
+  float turn = ign(seed) * 6.2831853;
   float sum = 0.0;
   for (int i = 0; i < SAMPLES; i++) {
     float k = (float(i) + 0.5) / float(SAMPLES);
@@ -258,7 +262,7 @@ void main() {
   float contact = 0.0;
   float reachSun = clamp(dist * 0.05, 0.25, 1.6);
   if (dist < 120.0 && dot(sunView, sunView) > 0.0 && dot(n, sunView) > 0.0) {
-    float start = ign(gl_FragCoord.xy + 17.0);
+    float start = ign(seed + 17.0);
     vec3 from = p + n * (0.012 + dist * 0.0025);
     for (int i = 0; i < CONTACT_STEPS; i++) {
       float k = (float(i) + start + 0.2) / float(CONTACT_STEPS);
@@ -275,6 +279,46 @@ void main() {
     contact *= 1.0 - smoothstep(60.0, 120.0, dist);
   }
   gl_FragColor = vec4(mix(open, 1.0, smoothstep(350.0, 900.0, dist)), dist, contact, 1.0);
+}`
+
+/**
+ * Adds the last frames' shading to this one's, looked up where each point was on the screen back then, so
+ * the few samples of one frame don't flicker as the camera or the grass moves.
+ */
+const OCCLUSION_STEADY = /* glsl */ `
+uniform sampler2D tInput;
+uniform sampler2D tHistory;
+uniform vec4 unproject;
+uniform vec2 texel;
+uniform mat4 cameraWorld;
+uniform mat4 lastWorldToClip;
+uniform float keep;
+varying vec2 vUv;
+void main() {
+  vec3 now = texture2D(tInput, vUv).rgb;
+  float dist = now.g;
+  // What this frame says about the points around, at the same distance.
+  vec2 sum = now.rb;
+  float total = 1.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec3 s = texture2D(tInput, vUv + vec2(x, y) * texel).rgb;
+      float w = exp(-abs(s.g - dist) / (0.03 * dist + 0.05));
+      sum += s.rb * w;
+      total += w;
+    }
+  }
+  vec2 around = sum / total;
+
+  vec4 world = cameraWorld * vec4((vUv * 2.0 - 1.0) * unproject.xy * dist, -dist, 1.0);
+  vec4 clip = lastWorldToClip * world;
+  vec2 uv = clip.xy / max(clip.w, 1e-4) * 0.5 + 0.5;
+  float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0) * step(1e-4, clip.w);
+  vec3 before = texture2D(tHistory, uv).rgb;
+  // A blade that swayed out of the way leaves another distance behind. Some of it still counts, or grass would flicker.
+  float same = exp(-max(abs(before.g - clip.w) - 0.02 * clip.w, 0.0) / (0.03 * clip.w + 0.1));
+  float stay = keep * inside * mix(0.55, 1.0, same) * step(0.02, same + step(clip.w, 25.0));
+  gl_FragColor = vec4(mix(around.x, before.r, stay), dist, mix(around.y, before.b, stay), 1.0);
 }`
 
 /** 4 x 4 average over the pattern above, leaving out what is at another distance. */
@@ -412,6 +456,11 @@ export class PostProcessing {
   private readonly fogBlurTarget = target(1, 1)
   private readonly occlusionTarget = target(1, 1)
   private readonly occlusionBlurTarget = target(1, 1)
+  /** The shading so far, and the target the next frame's goes to. */
+  private steadyTargets = [target(1, 1), target(1, 1)]
+  private readonly steady: THREE.ShaderMaterial
+  private readonly lastWorldToClip = new THREE.Matrix4()
+  private hasHistory = false
   private readonly occlusion: THREE.ShaderMaterial
   private readonly occlusionBlur: THREE.ShaderMaterial
   private readonly bloomDown: THREE.WebGLRenderTarget[] = []
@@ -432,7 +481,7 @@ export class PostProcessing {
   groundFogDensity = 0.00035
   groundFogHeight = 4
   /** How much sun / sky light the haze scatters towards the camera. */
-  sunScatter = 0.12
+  sunScatter = 0.06
   skyScatter = 0.6
   /** Camera height above the ground where the fog starts to fade, and where it is gone. */
   fadeStart = 25
@@ -476,13 +525,21 @@ export class PostProcessing {
         oceanLevel: { value: 0 },
         useShadow: { value: 0 },
         reversed: { value: 0 },
-        frame: { value: 0 },
       },
       { STEPS: FOG_STEPS }
     )
     this.blur = pass(BLUR_FRAGMENT, { tInput: { value: this.fogTarget.texture }, texel: { value: new THREE.Vector2() } })
-    this.occlusion = pass(OCCLUSION_FRAGMENT, { tDepth: { value: depthTexture }, unproject: { value: new THREE.Vector4() }, texel: { value: new THREE.Vector2() }, sunView: { value: new THREE.Vector3() } }, { SAMPLES: OCCLUSION_SAMPLES, CONTACT_STEPS })
+    this.occlusion = pass(OCCLUSION_FRAGMENT, { tDepth: { value: depthTexture }, unproject: { value: new THREE.Vector4() }, texel: { value: new THREE.Vector2() }, frame: { value: 0 }, sunView: { value: new THREE.Vector3() } }, { SAMPLES: OCCLUSION_SAMPLES, CONTACT_STEPS })
     this.occlusionBlur = pass(OCCLUSION_BLUR, { tInput: { value: this.occlusionTarget.texture }, texel: { value: new THREE.Vector2() } })
+    this.steady = pass(OCCLUSION_STEADY, {
+      tInput: { value: this.occlusionTarget.texture },
+      tHistory: { value: null },
+      unproject: { value: this.occlusion.uniforms.unproject.value },
+      texel: { value: this.occlusion.uniforms.texel.value },
+      cameraWorld: { value: new THREE.Matrix4() },
+      lastWorldToClip: { value: this.lastWorldToClip },
+      keep: { value: 0 },
+    })
     // Smoothing would mix distances at edges.
     this.occlusionTarget.texture.minFilter = this.occlusionTarget.texture.magFilter = THREE.NearestFilter
     this.prefilter = pass(BLOOM_PREFILTER, {
@@ -560,6 +617,8 @@ export class PostProcessing {
     this.fogBlurTarget.setSize(hw, hh)
     this.occlusionTarget.setSize(hw, hh)
     this.occlusionBlurTarget.setSize(hw, hh)
+    this.steadyTargets.forEach((history) => history.setSize(hw, hh))
+    this.hasHistory = false
     for (let i = 0; i < BLOOM_LEVELS; i++) {
       const w = Math.max(1, Math.ceil(width / 2 ** (i + 1)))
       const h = Math.max(1, Math.ceil(height / 2 ** (i + 1)))
@@ -606,7 +665,6 @@ export class PostProcessing {
       if (input.shadow) {
         u.shadowMatrix.value.copy(input.shadow.matrix)
       }
-      u.frame.value = this.frame
       this.draw(this.fog, this.fogTarget)
       this.blur.uniforms.texel.value.set(1 / this.fogTarget.width, 1 / this.fogTarget.height)
       this.draw(this.blur, this.fogBlurTarget)
@@ -638,7 +696,18 @@ export class PostProcessing {
       if (input.shadow && input.sunDirection.y > 0.05) {
         o.sunView.value.copy(input.sunDirection).transformDirection(camera.matrixWorldInverse)
       }
+      o.frame.value = this.frame
       this.draw(this.occlusion, this.occlusionTarget)
+      const [last, next] = this.steadyTargets
+      const t = this.steady.uniforms
+      t.tHistory.value = last.texture
+      t.cameraWorld.value.copy(camera.matrixWorld)
+      t.keep.value = this.hasHistory ? 0.93 : 0
+      this.draw(this.steady, next)
+      this.steadyTargets = [next, last]
+      this.hasHistory = true
+      this.lastWorldToClip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+      this.occlusionBlur.uniforms.tInput.value = next.texture
       this.occlusionBlur.uniforms.texel.value.copy(o.texel.value)
       this.draw(this.occlusionBlur, this.occlusionBlurTarget)
 
@@ -671,10 +740,11 @@ export class PostProcessing {
     this.fogBlurTarget.dispose()
     this.occlusionTarget.dispose()
     this.occlusionBlurTarget.dispose()
+    this.steadyTargets.forEach((history) => history.dispose())
     for (const t of [...this.bloomDown, ...this.bloomUp]) {
       t.dispose()
     }
-    for (const m of [this.fog, this.blur, this.occlusion, this.occlusionBlur, this.prefilter, this.down, this.up, this.composite]) {
+    for (const m of [this.fog, this.blur, this.occlusion, this.steady, this.occlusionBlur, this.prefilter, this.down, this.up, this.composite]) {
       m.dispose()
     }
     this.clearFog.dispose()
