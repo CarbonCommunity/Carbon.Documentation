@@ -6,7 +6,7 @@ import { MapDataClient, type MapWorldInfo, NoAnswerError, PROTOCOL_VERSION, Terr
 import { skyAt } from './places'
 
 /** What the account may ask for. Anything not listed counts as allowed. */
-export type MapPermissions = Partial<Record<'map_view' | 'map_terrain' | 'map_data', boolean>>
+export type MapPermissions = Partial<Record<'map_view' | 'map_terrain' | 'map_data' | 'entities_view', boolean>>
 
 export type WorldStep = 'world' | 'heights' | 'ground' | 'ready'
 

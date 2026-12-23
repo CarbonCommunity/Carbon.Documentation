@@ -1,8 +1,10 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type ShallowRef } from 'vue'
+import type { ServerConnection } from '../../server/types'
 import { useRustFiles } from '../../rust-files/use-rust-files'
 import type { MapScene } from './render/map-scene'
 import type { LoadProgress } from './render/prop-loader'
 import type { MapSettings } from './settings'
+import { loadFixtures } from './world/entities'
 import type { useWorld } from './world/use-world'
 
 export type BundleStep = 'scan' | 'index' | 'scene' | 'ready'
@@ -10,7 +12,7 @@ export type BundleStep = 'scan' | 'index' | 'scene' | 'ready'
 const messageOf = (ex: unknown) => (ex instanceof Error ? ex.message : String(ex))
 
 /** Puts the models of the picked Bundles folder on the map. */
-export function useBundles(session: ReturnType<typeof useWorld>, scene: ShallowRef<MapScene | null>, settings: MapSettings) {
+export function useBundles(connection: () => ServerConnection, session: ReturnType<typeof useWorld>, scene: ShallowRef<MapScene | null>, settings: MapSettings) {
   const files = useRustFiles()
   const { client, library } = files
   const placing = ref<'scene' | 'ready'>('scene')
@@ -41,6 +43,7 @@ export function useBundles(session: ReturnType<typeof useWorld>, scene: ShallowR
     const { value: data } = session.client
     if (!target || !assets || !info || !data || !library.value) return
     const isCurrent = () => current === building
+    const server = connection()
     target.clearAssets()
     placing.value = 'scene'
     buildError.value = ''
@@ -48,6 +51,11 @@ export function useBundles(session: ReturnType<typeof useWorld>, scene: ShallowR
     missing.value = 0
     const hasWholeMap = session.hasWholeMap.value
     const hasObjects = session.isAllowed('map_data')
+    const isLackingEntities = hasObjects && !library.value.hasEntities
+    const canAskEntities = session.isAllowed('entities_view')
+    if (isLackingEntities && !canAskEntities) {
+      problems.value = ['Recyclers, doors and other objects in monuments are missing. Your account needs the entities_view permission for them.']
+    }
     try {
       await target.loadAssets(
         assets,
@@ -62,7 +70,8 @@ export function useBundles(session: ReturnType<typeof useWorld>, scene: ShallowR
         },
         (problem) => {
           if (isCurrent()) problems.value = [...problems.value, problem]
-        }
+        },
+        isLackingEntities && canAskEntities ? (placed) => loadFixtures(server, placed) : undefined
       )
       if (isCurrent()) placing.value = 'ready'
     } catch (ex) {

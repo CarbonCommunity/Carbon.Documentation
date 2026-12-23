@@ -93,7 +93,7 @@ export class AssetClient {
     return info
   }
 
-  /** `withSkinned` adds what follows a skeleton, like animals. */
+  /** `withSkinned` keeps the skeletons of what has one, to move it. Otherwise it stands still. */
   prefab(path: string, withSkinned = false) {
     return this.request(this.geometry, { type: 'prefab', path, withSkinned })
   }

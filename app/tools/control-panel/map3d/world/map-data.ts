@@ -182,7 +182,7 @@ class BlobReader {
 const DEG = Math.PI / 180
 
 /** Unity's Quaternion.Euler (ZXY order: z first, then x, then y). */
-function eulerToQuaternion(x: number, y: number, z: number, out: Float32Array, o: number) {
+export function eulerToQuaternion(x: number, y: number, z: number, out: Float32Array, o: number) {
   const cx = Math.cos(x * DEG * 0.5)
   const sx = Math.sin(x * DEG * 0.5)
   const cy = Math.cos(y * DEG * 0.5)
@@ -219,7 +219,7 @@ function readTime(read: Reader): MapTime | null {
   }
 }
 
-function emptyPrefabs(paths: string[], count: number, worldData: boolean): PrefabSet {
+export function emptyPrefabs(paths: string[], count: number, worldData: boolean): PrefabSet {
   return {
     paths,
     count,

@@ -2,6 +2,7 @@ import type { AssetFile, AssetObject, AssetSource } from '../asset-source'
 import { type AssetKey, assetKey } from './asset-database'
 import { builtinMeshKey } from './builtin-meshes'
 import type { PPtr } from './serialized-file'
+import { posedKey } from './posed-mesh'
 
 /** One drawable: a mesh + materials at a transform, visible for a camera-distance band. */
 export interface RenderItem {
@@ -58,18 +59,19 @@ export interface PrefabRef {
 }
 
 /**
- * A solid collider, for walking. Boxes are the unit cube (-0.5..0.5) under `matrix`; spheres and
- * capsules are boxed too, which is close enough to stand on and bump into. Meshes are triangle soup.
+ * A solid collider, for walking. Boxes are the unit cube (-0.5..0.5) under `matrix`, round ones a sphere one
+ * across, pulled apart along Y by `length` for a capsule. Meshes are triangle soup.
  */
 export interface ColliderData {
   /**
    * Two kinds aren't solid: in an opening the ground doesn't hold anyone, as at the way into a tunnel, and a ladder can
    * be climbed. Both are boxes.
    */
-  kind: 'box' | 'mesh' | 'opening' | 'ladder'
+  kind: 'box' | 'round' | 'mesh' | 'opening' | 'ladder'
   /** Column-major 4x4, relative to the template root (world space for levels). */
   matrix: number[]
   mesh?: AssetKey
+  length?: number
 }
 
 /** An EnvironmentVolume: where less of the sky's light comes in. */
@@ -185,6 +187,26 @@ export function mat4FromTRS(p: any, q: any, s: any): Mat4 {
   return m
 }
 
+/** Of a transform. Null for one flattened to nothing. */
+function mat4Inverse(m: Mat4): Mat4 | null {
+  const [a, b, c, , d, e, f, , g, h, i] = m
+  const determinant = a * (e * i - f * h) - d * (b * i - c * h) + g * (b * f - c * e)
+  if (Math.abs(determinant) < 1e-12) {
+    return null
+  }
+  const out = mat4Identity()
+  const rows = [e * i - f * h, c * h - b * i, b * f - c * e, f * g - d * i, a * i - c * g, c * d - a * f, d * h - e * g, b * g - a * h, a * e - b * d]
+  for (let column = 0; column < 3; column++) {
+    for (let row = 0; row < 3; row++) {
+      out[column * 4 + row] = rows[column * 3 + row] / determinant
+    }
+  }
+  for (let row = 0; row < 3; row++) {
+    out[12 + row] = -(out[row] * m[12] + out[4 + row] * m[13] + out[8 + row] * m[14])
+  }
+  return out
+}
+
 export function mat4Multiply(a: Mat4, b: Mat4): Mat4 {
   const out = new Float64Array(16)
   for (let c = 0; c < 4; c++) {
@@ -240,7 +262,7 @@ export interface ExtractOptions {
   skipRootNames?: Set<string>
   /** Levels keep each root's own transform; prefab templates treat the root as the origin. */
   keepRootTransform: boolean
-  /** Also what follows a skeleton, like animals and people. The map has no use for those. */
+  /** Keeps what follows a skeleton movable. Otherwise its meshes are asked for the way their bones stand, like any other. */
   withSkinned?: boolean
   /** Keeps meshes none of whose materials are in the game's files. */
   withBare?: boolean
@@ -355,10 +377,8 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
           node.renderer = { pathID: info.pathID, data: await file.read(info), isSkinned: false }
           break
         case CLASS_SKINNEDMESHRENDERER:
-          if (options.withSkinned) {
-            node.renderer = { pathID: info.pathID, data: await file.read(info), isSkinned: true }
-            node.meshFilter = node.renderer.data.m_Mesh
-          }
+          node.renderer = { pathID: info.pathID, data: await file.read(info), isSkinned: true }
+          node.meshFilter = node.renderer.data.m_Mesh
           break
         case CLASS_BOXCOLLIDER:
         case CLASS_SPHERECOLLIDER:
@@ -381,6 +401,13 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
             const resolved = await db.resolve(file, c.m_Mesh)
             if (resolved) {
               colliders.push({ kind: 'mesh', matrix: Array.from(matrix), mesh: assetKey(resolved.file, resolved.info.pathID) })
+            }
+            break
+          }
+          if (info.classID !== CLASS_BOXCOLLIDER) {
+            const round = colliderRound(matrix, info.classID, c)
+            if (round) {
+              colliders.push(round)
             }
             break
           }
@@ -655,9 +682,13 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
       castShadows,
       ...(hlod ? { hlodMax: hlod.max, hlodCenter: hlod.center } : {}),
       ...(options.withSkinned ? { node: node.rig } : {}),
-      ...(renderer.isSkinned ? { boneNodes: (renderer.data.m_Bones ?? []).map((x: PPtr) => rigPlaces.get(x.m_PathID) ?? -1) } : {}),
-      ...(renderer.isSkinned ? { bones: (renderer.data.m_Bones ?? []).map((x: PPtr) => Array.from(transforms.get(x.m_PathID) ?? node.matrix)) } : {}),
+      ...(renderer.isSkinned && options.withSkinned ? { boneNodes: (renderer.data.m_Bones ?? []).map((x: PPtr) => rigPlaces.get(x.m_PathID) ?? -1) } : {}),
+      ...(renderer.isSkinned && options.withSkinned ? { bones: (renderer.data.m_Bones ?? []).map((x: PPtr) => Array.from(transforms.get(x.m_PathID) ?? node.matrix)) } : {}),
     }
+    // Without a skeleton to follow, the mesh is made to stand the way its bones do.
+    const inverse = renderer.isSkinned && !options.withSkinned && renderer.data.m_Bones?.length ? mat4Inverse(node.matrix) : null
+    const pose = inverse && (renderer.data.m_Bones as PPtr[]).map((x) => Array.from(mat4Multiply(inverse, transforms.get(x.m_PathID) ?? node.matrix)))
+    const drawnMesh = (key: AssetKey) => (pose ? posedKey(key, pose) : key)
     const itemsBefore = items.length
 
     if (node.meshLOD && node.meshLOD.length > 0) {
@@ -670,7 +701,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
         }
         const max = Math.min(i + 1 < states.length ? states[i + 1].distance : Infinity, node.cullDistance)
         const own = await materialsOf(states[i].materials)
-        items.push({ ...base, ...(own.length ? { materials: own } : {}), mesh: assetKey(resolved.file, resolved.info.pathID), lodMin: states[i].distance, lodMax: max, lodLevel: i, lodChain: chain, lodCenter: position })
+        items.push({ ...base, ...(own.length ? { materials: own } : {}), mesh: drawnMesh(assetKey(resolved.file, resolved.info.pathID)), lodMin: states[i].distance, lodMax: max, lodLevel: i, lodChain: chain, lodCenter: position })
       }
       if (hlod) {
         for (let i = itemsBefore; i < items.length; i++) {
@@ -685,7 +716,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     }
 
     const resolved = await db.resolve(file, node.meshFilter)
-    const mesh = resolved ? assetKey(resolved.file, resolved.info.pathID) : builtinMeshKey(file, node.meshFilter)
+    const mesh = resolved ? drawnMesh(assetKey(resolved.file, resolved.info.pathID)) : builtinMeshKey(file, node.meshFilter)
     if (!mesh) {
       continue
     }
@@ -814,6 +845,31 @@ function colliderBox(matrix: Mat4, classID: number, c: any) {
     }
   }
   return size.x > 0 && size.y > 0 && size.z > 0 ? Array.from(mat4Multiply(matrix, mat4FromTRS(center, NO_ROTATION, size))) : null
+}
+
+/** Spheres and capsules stay round however they are scaled: the largest scale across them counts. */
+function colliderRound(m: Mat4, classID: number, c: any): ColliderData | null {
+  const { x, y, z } = c.m_Center ?? { x: 0, y: 0, z: 0 }
+  const scales = [0, 4, 8].map((o) => Math.hypot(m[o], m[o + 1], m[o + 2]))
+  const isCapsule = classID === CLASS_CAPSULECOLLIDER
+  const along = isCapsule ? (c.m_Direction ?? 1) : 1
+  const across = [(along + 1) % 3, (along + 2) % 3]
+  const size = 2 * (c.m_Radius ?? 0.5) * Math.max(...(isCapsule ? across.map((i) => scales[i]) : scales))
+  if (!(size > 0) || scales.some((s) => s === 0)) {
+    return null
+  }
+  const matrix = new Array<number>(16).fill(0)
+  // Its Y goes along the capsule, and the order of the other two keeps it from turning inside out.
+  ;[across[1], along, across[0]].forEach((from, to) => {
+    for (let row = 0; row < 3; row++) {
+      matrix[to * 4 + row] = (m[from * 4 + row] / scales[from]) * size
+    }
+  })
+  for (let row = 0; row < 3; row++) {
+    matrix[12 + row] = m[row] * x + m[4 + row] * y + m[8 + row] * z + m[12 + row]
+  }
+  matrix[15] = 1
+  return { kind: 'round', matrix, length: isCapsule ? Math.max(0, ((c.m_Height ?? 0) * scales[along]) / size - 1) : 0 }
 }
 
 const isSet = (pptr: PPtr | null | undefined): pptr is PPtr => !!pptr && pptr.m_PathID !== 0n
