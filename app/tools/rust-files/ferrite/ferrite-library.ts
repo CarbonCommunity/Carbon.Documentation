@@ -335,7 +335,7 @@ export class FerriteLibrary extends AssetLibrary {
     return { scene: await this.fileAt(PROCEDURAL_SCENE), foliage: await this.fileAt(FOLIAGE_PREFAB) }
   }
 
-  async mesh(key: AssetKey): Promise<MeshData | null> {
+  protected async plainMesh(key: AssetKey): Promise<MeshData | null> {
     const builtin = builtinMesh(key)
     if (builtin) {
       return builtin
