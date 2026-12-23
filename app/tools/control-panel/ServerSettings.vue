@@ -4,11 +4,11 @@ import { nameOf, useServers, type ServerEntry } from '../server/servers'
 import ServerForm from './ServerForm.vue'
 import { cleanAddress } from './address'
 import { ask } from './ask'
-import { go, slugOf } from './route'
+import { go, place, slugOf } from './route'
 import { toast } from './toasts'
 
 const props = defineProps<{ entry: ServerEntry }>()
-const { list, connect, disconnect, remove } = useServers()
+const { list, connect, disconnect, duplicate, remove } = useServers()
 
 const FIELDS = ['Address', 'Password', 'Secure', 'Bridge', 'Relay', 'AutoConnect'] as const
 const read = () => {
@@ -26,10 +26,20 @@ function save() {
   if (draft.Address !== props.entry.saved.Address) props.entry.saved.CachedHostname = ''
   Object.assign(props.entry.saved, draft)
   if (needsReconnect) {
-    disconnect(props.entry)
-    connect(props.entry)
-    go([slugOf(props.entry, list), 'settings'], true)
-  } else toast('good', 'Saved')
+    // The address of this page has the server's address in it.
+    go([slugOf(props.entry, list), place.section], true)
+    if (props.entry.connection) {
+      disconnect(props.entry)
+      connect(props.entry)
+      return
+    }
+  }
+  toast('good', 'Saved')
+}
+
+function copy() {
+  go([slugOf(duplicate(props.entry), list), 'settings'])
+  toast('good', 'Duplicated. This is the copy')
 }
 
 async function drop() {
@@ -56,6 +66,11 @@ async function drop() {
       <ServerForm v-model="draft" />
       <button type="submit" class="button save" :disabled="!isChanged">Save</button>
     </form>
+    <div v-if="!entry.isDemo" class="block">
+      <h3>Duplicate this server</h3>
+      <p class="muted">Adds a copy with the same settings to your list, for you to change.</p>
+      <button type="button" class="button save" @click="copy">Duplicate server</button>
+    </div>
     <div v-if="!entry.isDemo" class="block">
       <h3>Remove this server</h3>
       <p class="muted">Takes it off your list in this browser.</p>

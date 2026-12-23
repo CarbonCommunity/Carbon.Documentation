@@ -56,6 +56,8 @@ export interface Servers {
   add(saved: Partial<SavedServer>, connection?: ServerLink): ServerEntry
   /** Adds the demo server and connects to it. Nothing about it is saved. */
   addDemo(): Promise<ServerEntry>
+  /** Puts a copy right below, not connected. */
+  duplicate(entry: ServerEntry): ServerEntry
   remove(entry: ServerEntry): void
   move(entry: ServerEntry, by: -1 | 1): void
   /** Takes the text `exportText` gives, skips servers already in the list and returns how many came in. */
@@ -233,6 +235,16 @@ const servers: Servers = {
     return entry
   },
   addDemo,
+  duplicate(entry) {
+    const saved = JSON.parse(JSON.stringify(entry.saved)) as SavedServer
+    // The copy is often for another server, and this would refuse that one.
+    saved.ServerId = ''
+    saved.CachedHostname = `${nameOf(entry)} (copy)`
+    const copy = create(saved)
+    list.splice(list.findIndex((x) => x.key === entry.key) + 1, 0, copy)
+    save()
+    return copy
+  },
   remove(entry) {
     disconnect(entry)
     const index = list.findIndex((x) => x.key === entry.key)
