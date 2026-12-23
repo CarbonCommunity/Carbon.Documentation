@@ -254,6 +254,9 @@ const chords = [
 
 export const languagePart = new Compartment()
 export const wrapPart = new Compartment()
+const editPart = new Compartment()
+/** Lets a file be changed, or only be read. */
+export const editing = (isOn: boolean) => editPart.reconfigure(EditorState.readOnly.of(!isOn))
 /** Help from the server, for the languages it knows. */
 export const codePart = new Compartment()
 export const wrapping = (isOn: boolean) => (isOn ? EditorView.lineWrapping : [])
@@ -300,7 +303,7 @@ export function createState(options: { text: string; language: Extension; canEdi
       drawSelection(),
       dropCursor(),
       EditorState.allowMultipleSelections.of(true),
-      EditorState.readOnly.of(!options.canEdit),
+      editPart.of(EditorState.readOnly.of(!options.canEdit)),
       indentUnit.of(indentOf(options.text)),
       indentOnInput(),
       bracketMatching(),

@@ -17,7 +17,7 @@ const TextEditor = defineAsyncComponent(() => import('../files/TextEditor.vue'))
 const CompareView = defineAsyncComponent(() => import('../files/CompareView.vue'))
 
 const { entry, session, detail, pick } = usePanel()
-const store = storeOf(entry, session.link)
+const store = storeOf(entry, session)
 const editor = useTemplateRef<InstanceType<typeof import('../files/TextEditor.vue').default>>('editor')
 const tabs = useTemplateRef('tabs')
 
@@ -26,6 +26,8 @@ const isOnline = computed(() => session.link.state.value.status === 'online')
 const root = computed(() => store.folders.get(''))
 /** On a small screen there is only room for the folders or the file. */
 const showsTree = ref(!detail.value)
+
+watch(() => store.mayEdit, () => void store.refreshEditing())
 
 void store.refreshFolders()
 watch(
@@ -207,7 +209,7 @@ function resizeByKey(event: KeyboardEvent) {
         <div>
           <FolderTree :size="30" class="start-icon" />
           <h2>Files of the server</h2>
-          <p>Pick a file on the left to read or change it. Text opens here: plugins, configs, logs and the like. Right-click anything to rename, move or delete it.</p>
+          <p>Pick a file on the left to read{{ store.mayEdit ? ' or change' : '' }} it. Text opens here: plugins, configs, logs and the like.{{ store.mayEdit ? ' Right-click anything to rename, move or delete it.' : '' }}</p>
           <ul v-if="places.length">
             <li v-for="place in places" :key="place.path">
               <button type="button" @click="showFolder(folderOfPath(place.path)), showFolder(place.path)">
@@ -244,15 +246,15 @@ function resizeByKey(event: KeyboardEvent) {
             <button type="button" class="icon-button" title="Find and replace (Ctrl + F)" aria-label="Find and replace" :disabled="!!comparison" @click="editor?.find()"><Search :size="16" /></button>
             <button type="button" class="icon-button" title="Wrap long lines" aria-label="Wrap long lines" :aria-pressed="isWrapping" @click="isWrapping = !isWrapping"><WrapText :size="16" /></button>
             <button type="button" class="icon-button" title="Download" aria-label="Download" @click="download(file)"><Download :size="16" /></button>
-            <template v-if="file.canSave">
+            <template v-if="file.canSave && (store.mayEdit || file.isDirty)">
               <button type="button" class="icon-button" title="Show what you changed" aria-label="Show what you changed" :aria-pressed="!!comparison" :disabled="!file.isDirty && !comparison" @click="compare()"><FileDiff :size="16" /></button>
               <button type="button" class="icon-button" title="Take back all changes since the last save" aria-label="Take back all changes since the last save" :disabled="!file.isDirty || file.isSaving" @click="revert(file)"><Undo2 :size="16" /></button>
-              <button type="button" class="button small primary save" :disabled="!file.isDirty || file.isSaving || !isOnline" title="Ctrl + S" @click="store.save(file)"><LoaderCircle v-if="file.isSaving" class="spinning" :size="15" /><Save v-else :size="15" />Save</button>
+              <button type="button" class="button small primary save" :disabled="!file.isDirty || file.isSaving || !isOnline || !store.mayEdit" title="Ctrl + S" @click="store.save(file)"><LoaderCircle v-if="file.isSaving" class="spinning" :size="15" /><Save v-else :size="15" />Save</button>
             </template>
           </div>
         </div>
 
-        <div v-if="file.isStale" class="message warn" role="alert">
+        <div v-if="file.isStale && store.mayEdit" class="message warn" role="alert">
           <span>This file changed on the server while you were working on it.</span>
           <button type="button" class="button small" @click="compare(true)">Compare</button>
           <button type="button" class="button small" @click="takeTheirs(file)">Use theirs</button>
@@ -260,6 +262,7 @@ function resizeByKey(event: KeyboardEvent) {
         </div>
         <p v-else-if="file.status === 'ready' && file.isCut" class="message">It has {{ bytes(file.facts.size) }}, so this is only the end of it and can’t be changed. New lines show up by themselves.</p>
         <p v-else-if="file.status === 'ready' && !file.canSave" class="message">Only to read: it isn’t in an encoding that could be saved without damage.</p>
+        <p v-else-if="file.status === 'ready' && !store.mayEdit" class="message">Only to read: your account may not change files.{{ file.isDirty ? ' What you typed isn’t saved.' : '' }}</p>
 
         <div class="text">
           <Notice v-if="file.status === 'loading'" title="Opening" :text="file.name" is-loading />
@@ -280,7 +283,7 @@ function resizeByKey(event: KeyboardEvent) {
           <span class="space" />
           <span class="numbers extra" :title="file.facts.modified ? `Changed ${date(file.facts.modified / 1000)}` : undefined">{{ plural(file.cursor.lines, 'line') }}, {{ bytes(file.facts.size) }}</span>
           <span class="extra">{{ file.encoding }}</span>
-          <select :value="file.lineEnd" aria-label="Line ends" title="Line ends" class="extra" :disabled="!file.canSave" @change="store.setLineEnd(file, ($event.target as HTMLSelectElement).value as LineEnd)">
+          <select :value="file.lineEnd" aria-label="Line ends" title="Line ends" class="extra" :disabled="!file.canSave || !store.mayEdit" @change="store.setLineEnd(file, ($event.target as HTMLSelectElement).value as LineEnd)">
             <option :value="'\n'">LF</option>
             <option :value="'\r\n'">CRLF</option>
           </select>

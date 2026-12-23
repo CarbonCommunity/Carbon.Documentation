@@ -165,7 +165,8 @@ function onKey(event: KeyboardEvent) {
 
 // ---------- Making, renaming, moving, deleting ----------
 
-const mayChange = (entry: FileEntry) => entry.kind !== 'link' && entry.kind !== 'closed'
+const mayChange = (entry: FileEntry) => props.store.mayEdit && entry.kind !== 'link' && entry.kind !== 'closed'
+const READ_ONLY = 'Your account may read files, but not change them.'
 /** Where something new goes: into the folder that is chosen, or next to the file that is. */
 const folderHere = computed(() => {
   const entry = rows.value[cursorIndex.value]?.entry
@@ -179,7 +180,7 @@ function startNew(what: 'file' | 'folder', folder = folderHere.value) {
   naming.value = { what, folder, path: '', value: '' }
 }
 function rename(entry: FileEntry) {
-  if (!mayChange(entry)) return toast('bad', `${entry.name} can’t be renamed here.`)
+  if (!mayChange(entry)) return toast('bad', props.store.mayEdit ? `${entry.name} can’t be renamed here.` : READ_ONLY)
   search.value = ''
   naming.value = { what: 'name', folder: folderOfPath(entry.path), path: entry.path, value: entry.name }
 }
@@ -253,7 +254,7 @@ async function askWhere(entry: FileEntry) {
 }
 
 async function remove(entry: FileEntry) {
-  if (!mayChange(entry)) return toast('bad', `${entry.name} can’t be deleted here.`)
+  if (!mayChange(entry)) return toast('bad', props.store.mayEdit ? `${entry.name} can’t be deleted here.` : READ_ONLY)
   const isFolder = entry.kind === 'folder'
   const unsaved = props.store.files.some((x) => x.isDirty && isInside(x.path, entry.path)) ? ' What you haven’t saved goes with it.' : ''
   const text = `${isFolder ? 'Everything in it goes too, and nothing' : 'It'} ${isFolder ? 'comes back' : 'doesn’t come back'}: the server has no recycle bin.${unsaved}`
@@ -279,13 +280,13 @@ function openMenu(x: number, y: number, entry?: FileEntry) {
   const folder = !entry ? '' : entry.kind === 'folder' ? entry.path : folderOfPath(entry.path)
   const items: MenuItem[] = []
   if (entry?.kind === 'text') items.push({ label: 'Open', icon: FileText, keys: 'Enter', run: () => emit('open', entry.path) })
-  items.push({ label: 'New file', icon: FilePlus, isApart: items.length > 0, run: () => startNew('file', folder) }, { label: 'New folder', icon: FolderPlus, run: () => startNew('folder', folder) })
+  if (props.store.mayEdit) items.push({ label: 'New file', icon: FilePlus, isApart: items.length > 0, run: () => startNew('file', folder) }, { label: 'New folder', icon: FolderPlus, run: () => startNew('folder', folder) })
   if (entry) {
     if (mayChange(entry)) items.push({ label: 'Rename', icon: Pencil, keys: 'F2', isApart: true, run: () => rename(entry) }, { label: 'Move to…', icon: FolderInput, run: () => void askWhere(entry) })
-    items.push({ label: 'Copy path', icon: Copy, isApart: !mayChange(entry), run: async () => void ((await copyText(entry.path)) && toast('good', `Copied ${entry.path}`)) })
+    items.push({ label: 'Copy path', icon: Copy, isApart: !mayChange(entry) && items.length > 0, run: async () => void ((await copyText(entry.path)) && toast('good', `Copied ${entry.path}`)) })
     if (mayChange(entry)) items.push({ label: 'Delete', icon: Trash2, keys: 'Del', isDangerous: true, isApart: true, run: () => void remove(entry) })
   }
-  menu.value = { x, y, label: entry?.name ?? 'The server’s folder', items }
+  if (items.length) menu.value = { x, y, label: entry?.name ?? 'The server’s folder', items }
 }
 function openMenuByKey() {
   const entry = rows.value[cursorIndex.value]?.entry
@@ -355,8 +356,8 @@ async function refresh() {
   <div class="tree">
     <div class="top">
       <input v-model="search" type="search" class="field" placeholder="Find a file" aria-label="Find a file in the folders that are open" @keydown.down.prevent="box?.focus(), needle && step(1)" @keydown.up.prevent="needle && step(-1)" @keydown.enter.prevent="pressFound" @keydown.esc="search = ''" />
-      <button type="button" class="tool" :title="`New file in ${placeOf(folderHere)}`" aria-label="New file" @click="startNew('file')"><FilePlus :size="16" /></button>
-      <button type="button" class="tool" :title="`New folder in ${placeOf(folderHere)}`" aria-label="New folder" @click="startNew('folder')"><FolderPlus :size="16" /></button>
+      <button v-if="store.mayEdit" type="button" class="tool" :title="`New file in ${placeOf(folderHere)}`" aria-label="New file" @click="startNew('file')"><FilePlus :size="16" /></button>
+      <button v-if="store.mayEdit" type="button" class="tool" :title="`New folder in ${placeOf(folderHere)}`" aria-label="New folder" @click="startNew('folder')"><FolderPlus :size="16" /></button>
       <button type="button" class="tool" title="Close all folders" aria-label="Close all folders" @click="store.expanded.clear()"><ChevronsDownUp :size="16" /></button>
       <button type="button" class="tool" title="Refresh" aria-label="Refresh" :disabled="isRefreshing" @click="refresh"><RotateCw :size="15" :class="{ spinning: isRefreshing }" /></button>
     </div>

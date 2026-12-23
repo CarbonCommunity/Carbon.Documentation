@@ -125,7 +125,7 @@ It does work from a copy of this site on your own computer. It is [open source](
 
 ## Give each person their own account
 
-Open **Accounts** in the panel. Only the owner sees that page. Add someone with their Steam ID or the link to their profile, tick what they may do and save. They add the server in their own panel and sign in with Steam.
+Open **Accounts** in the panel. Only the owner sees that page. Choose **Add a person**, enter their Steam ID or the link to their profile, tick what they may do and save. They add the server in their own panel and sign in with Steam.
 
 - **Change** what someone may do at any time. It counts right away, also while they're connected.
 - **Sign out** makes every browser of an account go through Steam again. Use it when someone lost a laptop.
@@ -181,7 +181,7 @@ c.webpanel.loadcfg
 Accounts used to have a password each. They're under `WebAccounts` in the config file, and they keep working after you update. Nothing in there changes by itself. To move to Steam:
 
 1. Run `c.webpanel.setowner` with your Steam ID and sign in with Steam. If your browser has the server in its list with a password, open its settings there and turn **Use a password instead of Steam** off first.
-2. Open **Accounts**. The ones with a password are at the end. Choose **Add Steam ID** for each. The rights stay, and that password stops working. Remove the one that was your own.
+2. Open **Accounts**. The ones with a password have their own list at the end. Choose **Add Steam ID** for each. The rights stay, and that password stops working. Remove the one that was your own.
 3. Once nobody needs them, turn passwords off:
 
 ```console
@@ -200,6 +200,7 @@ Passwords will go away in a later version, so give new people a Steam ID.
 | --- | --- |
 | `console_input` | The console can do anything, including making someone else the owner of the panel |
 | `plugins_edit` | Loads and unloads plugins |
+| `files_edit` | Changes and adds plugins, and a plugin can do anything |
 | `permissions_edit` | Hands out every permission |
 | `entities_edit` | Deletes buildings and vehicles |
 | `players_inventory` | Shows inventories and also moves and removes items |
@@ -209,6 +210,8 @@ Passwords will go away in a later version, so give new people a Steam ID.
 `players_view` also opens the **Teams** and **Clans** pages. A clan shows what its members see in the game: message of the day, roles, notes, score and log. Its chat needs `chat_view` too.
 
 The **Entities** page lists everything in the world, on a map with `map_view`. Pick the folder Rust is installed in there to see the real models in 3D (Steam's client and Ferrite clients both work), and change or remove it under **Settings**. On an older Carbon the page can only search, with 200 results at most.
+
+`files_view` and `files_edit` are for the **Files** page, further down. `files_view` opens every text file of the server, with the passwords and keys that are in them. `files_edit` changes, makes, moves and deletes files, and needs `files_view` too. Accounts and groups you already had start without them.
 
 `players_ip` shows the addresses of your players. Give it only to people who need them.
 
@@ -220,7 +223,13 @@ The `permissions_` rights do nothing on your edition, the panel can only edit pe
 
 ## Read and change files
 
-**Files** shows the folder your server runs in, with everything below it. Only the owner sees that page, and there is no right that gives it to someone else.
+**Files** shows the folder your server runs in, with everything below it. The owner sees that page, and so does everyone with the `files_view` right. Changing anything takes `files_edit` as well. If several people run the server with you, put them in a group with both under **Accounts**.
+
+::: warning Only for people you trust with the whole server
+Whoever can change files can add a plugin that does anything. The console of the server says who changed, made, moved or deleted what.
+:::
+
+If **Files** isn't among the rights you can tick, update Carbon. Before, only the owner could open files.
 
 - Text opens in an editor: plugins, configs, logs, `server.cfg` and the like. Programs, maps and other files that aren't text don't open.
 - Save with **Ctrl + S**. Carbon loads a plugin again after you save it, and its errors show up next to the lines they're about.

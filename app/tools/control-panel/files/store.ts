@@ -3,8 +3,8 @@ import type { EditorView, ViewUpdate } from '@codemirror/view'
 import { markRaw, reactive, ref, shallowReactive, watch } from 'vue'
 import { ChangedOnServer, createFile, deleteFile, fileState, listFiles, moveFile, readFile, saveFile, type FileEntry, type FileFacts } from '../../server/files'
 import type { ServerEntry } from '../../server/servers'
-import type { ServerLink } from '../../server/types'
 import { messageOf, toast } from '../toasts'
+import type { Session } from '../session'
 import { LANGUAGES, languageOf } from './languages'
 
 /** The editor is large, so it only loads with the first file. */
@@ -80,7 +80,15 @@ export class FileStore {
   readonly folders = reactive(new Map<string, Folder>())
   readonly expanded = reactive(new Set<string>())
   readonly files = shallowReactive<OpenFile[]>([])
-  link!: ServerLink
+  session!: Session
+
+  get link() {
+    return this.session.link
+  }
+  /** Some accounts may only read. */
+  get mayEdit() {
+    return this.session.can('files_edit')
+  }
 
   // ---------- Folders ----------
 
@@ -206,7 +214,7 @@ export class FileStore {
         editor.createState({
           text: loaded.text,
           language: language ?? [],
-          canEdit: loaded.canSave,
+          canEdit: loaded.canSave && this.mayEdit,
           isWrapping: isWrapping.value,
           onSave: () => void this.save(file),
           onUpdate: (update) => this.follow(file, update),
@@ -254,6 +262,12 @@ export class FileStore {
     file.language = id
     const [{ languagePart }, language] = await Promise.all([loadEditor(), LANGUAGES.find((x) => x.id === id)!.load()])
     if (file.language === id) await this.change(file, { effects: languagePart.reconfigure(language ?? []) })
+  }
+
+  /** The owner can give or take the right to change files while some are open. What was typed stays. */
+  async refreshEditing() {
+    const { editing } = await loadEditor()
+    for (const file of this.files) await this.change(file, { effects: editing(file.canSave && this.mayEdit) })
   }
 
   setLineEnd(file: OpenFile, lineEnd: LineEnd) {
@@ -306,7 +320,7 @@ export class FileStore {
 
   /** `isForced` replaces what someone else wrote. */
   async save(file: OpenFile, isForced = false) {
-    if (!file.state || !file.canSave || file.isSaving || (!file.isDirty && !isForced)) return
+    if (!file.state || !file.canSave || !this.mayEdit || file.isSaving || (!file.isDirty && !isForced)) return
     if (file.isStale && !isForced) return void toast('bad', `${file.name} changed on the server. Choose above the text which one to keep.`)
     file.isSaving = true
     const { state, lineEnd } = file
@@ -329,12 +343,13 @@ export class FileStore {
 const stores = new Map<unknown, FileStore>()
 
 /** One for each saved server. The demo starts over with its connection. */
-export function storeOf(entry: ServerEntry, link: ServerLink) {
+export function storeOf(entry: ServerEntry, session: Session) {
+  const { link } = session
   const key = entry.isDemo ? link : entry.key
   if (entry.isDemo) for (const [other, store] of stores) if (store.link.kind === 'demo' && other !== key) stores.delete(other)
   let store = stores.get(key)
   if (!store) stores.set(key, (store = new FileStore()))
-  store.link = link
+  store.session = session
   return store
 }
 

@@ -37,6 +37,8 @@ export const PERMISSIONS = [
   'draw_ui',
   'content_view',
   'content_edit',
+  'files_view',
+  'files_edit',
 ] as const
 
 export type Permission = (typeof PERMISSIONS)[number]
@@ -69,11 +71,12 @@ export interface AccountGroup {
 export const noPermissions = () => Object.fromEntries(PERMISSIONS.map((x) => [x, false])) as AccountPermissions
 const readRights = (r: Reader) => {
   const allowed = list(r, () => r.bool())
-  return Object.fromEntries(PERMISSIONS.map((x, i) => [x, allowed[i] ?? false])) as AccountPermissions
+  return { count: allowed.length, permissions: Object.fromEntries(PERMISSIONS.map((x, i) => [x, allowed[i] ?? false])) as AccountPermissions }
 }
-const writeRights = (w: Writer, permissions: AccountPermissions) => {
-  w.int32(PERMISSIONS.length)
-  for (const name of PERMISSIONS) w.bool(permissions[name])
+/** Only the ones the server knows: older ones would take the rest for what comes after them. */
+const writeRights = (w: Writer, permissions: AccountPermissions, available: Permission[]) => {
+  w.int32(available.length)
+  for (const name of available) w.bool(permissions[name])
 }
 const writeNames = (w: Writer, names: string[]) => {
   w.int32(names.length)
@@ -82,16 +85,21 @@ const writeNames = (w: Writer, names: string[]) => {
 
 export const accounts = (server: ServerConnection) =>
   server.call('Accounts', (reader) => {
+    let count = 0
     const all = list(reader, (r): Account => {
       const [steamId, name, isOwner, isConnected] = [r.string(), r.string(), r.bool(), r.bool()]
       const devices = list(r, () => ({ name: r.string(), lastUsed: r.int32() }))
-      return { steamId, name, isOwner, isConnected, devices, permissions: readRights(r), groups: [] }
+      const rights = readRights(r)
+      count = rights.count
+      return { steamId, name, isOwner, isConnected, devices, permissions: rights.permissions, groups: [] }
     })
+    /** The rights this server has. */
+    const available = PERMISSIONS.slice(0, count)
     // Servers from before there were groups end here.
-    if (!reader.remaining) return { accounts: all, groups: null }
-    const groups = list(reader, (r): AccountGroup => ({ name: r.string(), permissions: readRights(r) }))
+    if (!reader.remaining) return { accounts: all, groups: null, available }
+    const groups = list(reader, (r): AccountGroup => ({ name: r.string(), permissions: readRights(r).permissions }))
     for (const account of all) account.groups = list(reader, (r) => r.string())
-    return { accounts: all, groups }
+    return { accounts: all, groups, available }
   })
 
 /** Says what is wrong when the server didn't do it. */
@@ -100,12 +108,12 @@ async function changeAccount(answer: Promise<string>) {
   if (problem) throw new Error(problem)
 }
 /** One that had a password, by its name, can be replaced. The password stops working then. */
-export const saveAccount = (server: ServerConnection, account: Pick<Account, 'steamId' | 'name' | 'permissions'>, replaces?: string) =>
+export const saveAccount = (server: ServerConnection, account: Pick<Account, 'steamId' | 'name' | 'permissions'>, available: Permission[], replaces?: string) =>
   changeAccount(
     server.call('SaveAccount', (r) => r.string(), (w) => {
       w.string(account.steamId)
       w.string(account.name)
-      writeRights(w, account.permissions)
+      writeRights(w, account.permissions, available)
       w.bool(replaces !== undefined)
       w.string(replaces ?? '')
     })
@@ -126,12 +134,12 @@ export const setAccountGroups = (server: ServerConnection, steamId: string, grou
     })
   )
 /** Adds a group, or changes the one with the old name. Exactly these accounts are in it afterwards. */
-export const saveGroup = (server: ServerConnection, group: AccountGroup, steamIds: string[], oldName = '') =>
+export const saveGroup = (server: ServerConnection, group: AccountGroup, available: Permission[], steamIds: string[], oldName = '') =>
   changeAccount(
     server.call('SaveGroup', (r) => r.string(), (w) => {
       w.string(oldName)
       w.string(group.name)
-      writeRights(w, group.permissions)
+      writeRights(w, group.permissions, available)
       writeNames(w, steamIds)
     })
   )

@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import { ShieldAlert } from '@lucide/vue'
 import { computed, useId } from 'vue'
-import { PERMISSIONS, type AccountPermissions, type Permission } from '../server/calls'
+import type { AccountPermissions, Permission } from '../server/calls'
 import { FULL_CONTROL, GROUPS, PRESETS, WHAT } from './rights'
 
 /** Rights to tick. The ones someone has from a group are ticked already and can't be changed here. */
-const { from = {} } = defineProps<{ title: string; from?: Partial<Record<Permission, string[]>> }>()
+const { from = {}, available } = defineProps<{ title: string; available: Permission[]; from?: Partial<Record<Permission, string[]>> }>()
 const rights = defineModel<AccountPermissions>({ required: true })
 const id = useId()
 
-const isPreset = (names: Permission[]) => PERMISSIONS.every((x) => rights.value[x] === names.includes(x))
-const usePreset = (names: Permission[]) => PERMISSIONS.forEach((x) => (rights.value[x] = names.includes(x)))
+/** Older servers don't have all of them. */
+const groups = computed(() =>
+  GROUPS.map(({ label, rights }) => ({ label, rights: (Object.entries(rights) as [Permission, string][]).filter(([x]) => available.includes(x)) })).filter((x) => x.rights.length)
+)
+const isPreset = (names: Permission[]) => available.every((x) => rights.value[x] === names.includes(x))
+const usePreset = (names: Permission[]) => available.forEach((x) => (rights.value[x] = names.includes(x)))
 const hasFullControl = computed(() => FULL_CONTROL.some((x) => rights.value[x] || from[x]))
 const hint = (right: Permission) => (from[right] ? `${WHAT[right]}, from ${from[right].join(' and ')}` : WHAT[right])
 </script>
@@ -25,10 +29,10 @@ const hint = (right: Permission) => (from[right] ? `${WHAT[right]}, from ${from[
     </div>
     <slot />
     <div class="rights">
-      <div v-for="(group, i) in GROUPS" :key="group.label" class="choices" role="group" :aria-labelledby="`${id}-${i}`">
+      <div v-for="(group, i) in groups" :key="group.label" class="choices" role="group" :aria-labelledby="`${id}-${i}`">
         <span :id="`${id}-${i}`" class="choices-name">{{ group.label }}</span>
         <div class="choices-list">
-          <label v-for="(text, right) in group.rights" :key="right" class="check" :class="{ given: from[right] }" :title="hint(right)">
+          <label v-for="[right, text] in group.rights" :key="right" class="check" :class="{ given: from[right] }" :title="hint(right)">
             <input type="checkbox" :checked="rights[right] || !!from[right]" :disabled="!!from[right]" @change="rights[right] = ($event.target as HTMLInputElement).checked" />
             <span>{{ text }}<ShieldAlert v-if="FULL_CONTROL.includes(right)" class="full" :size="14" role="img" aria-label="Full control" /></span>
           </label>
