@@ -19,6 +19,8 @@ const UP = new THREE.Vector3(0, 1, 0)
 export class Navigation {
   private mode: Mode | null = null
   private isDrag = false
+  /** The browser was asked to lock the mouse and didn't answer yet. */
+  private isLocking = false
   private readonly last = new THREE.Vector2()
   private readonly start = new THREE.Vector2()
   private readonly pivot = new THREE.Vector3()
@@ -47,7 +49,8 @@ export class Navigation {
     this.canvas.addEventListener('pointerdown', this.onDown, true)
     this.canvas.addEventListener('pointermove', this.onMove, true)
     this.canvas.addEventListener('pointerup', this.onUp, true)
-    this.canvas.addEventListener('lostpointercapture', this.stop)
+    this.canvas.addEventListener('lostpointercapture', this.onLost)
+    document.addEventListener('pointerlockchange', this.onLock)
     this.canvas.addEventListener('wheel', this.onWheel, { capture: true, passive: false })
   }
 
@@ -81,20 +84,56 @@ export class Navigation {
   private readonly onMove = (event: PointerEvent) => {
     if (!this.mode) return
     event.stopImmediatePropagation()
+    if (this.isLocked) return this.look(event.movementX, event.movementY)
     this.last.set(event.clientX, event.clientY)
     if (!this.isDrag && this.start.distanceTo(this.last) < CLICK) return
     if (!this.isDrag) {
       this.isDrag = true
       this.start.copy(this.last)
+      if (this.mode === 'look') this.lock()
       return
     }
     const x = this.last.x - this.start.x
     const y = this.last.y - this.start.y
     this.start.copy(this.last)
     if (this.mode === 'orbit') this.turn(this.pivot, -x * SPEED, -y * SPEED)
-    else if (this.mode === 'look') this.turn(this.scene.camera.position, -x * this.lookSpeed, -y * this.lookSpeed)
+    else if (this.mode === 'look') this.look(x, y)
     else if (this.mode === 'pan') this.pan(x, y)
     else this.scene.zoomAbout(this.pivot, -(x - y) * 0.006)
+  }
+
+  private get isLocked() {
+    return document.pointerLockElement === this.canvas
+  }
+
+  /** The mouse stays where it is and only says how far it moved, so the edges of the screen don't end a turn. */
+  private lock() {
+    this.isLocking = true
+    const failed = () => (this.isLocking = false)
+    try {
+      const request = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined
+      request?.catch?.(failed)
+    } catch {
+      // Not allowed here: then it goes as far as the screen does.
+      failed()
+    }
+  }
+
+  private readonly onLock = () => {
+    if (this.scene.walking) return
+    this.isLocking = false
+    // Let go of before the browser was done, or Esc.
+    if (this.isLocked && this.mode !== 'look') document.exitPointerLock()
+    else if (!this.isLocked && this.mode === 'look') this.stop()
+  }
+
+  /** Locking the mouse ends its capture too, which isn't the end of looking around. */
+  private readonly onLost = () => {
+    if (!this.isLocking && !this.isLocked) this.stop()
+  }
+
+  private look(x: number, y: number) {
+    this.turn(this.scene.camera.position, -x * this.lookSpeed, -y * this.lookSpeed)
   }
 
   /** Radians per pixel: what is in the middle of the view moves as far as the mouse does. */
@@ -108,13 +147,14 @@ export class Navigation {
     event.stopImmediatePropagation()
     if (event.button !== (mode === 'orbit' ? 0 : mode === 'pan' ? 1 : 2)) return
     this.stop()
-    this.canvas.releasePointerCapture(event.pointerId)
+    if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId)
     if (mode === 'orbit' && !this.isDrag) this.events.altClick(event)
   }
 
   private readonly stop = () => {
     this.mode = null
     this.canvas.style.cursor = ''
+    if (this.isLocked && !this.scene.walking) document.exitPointerLock()
   }
 
   private readonly onWheel = (event: WheelEvent) => {
@@ -217,7 +257,9 @@ export class Navigation {
     this.canvas.removeEventListener('pointerdown', this.onDown, true)
     this.canvas.removeEventListener('pointermove', this.onMove, true)
     this.canvas.removeEventListener('pointerup', this.onUp, true)
-    this.canvas.removeEventListener('lostpointercapture', this.stop)
+    this.canvas.removeEventListener('lostpointercapture', this.onLost)
+    document.removeEventListener('pointerlockchange', this.onLock)
+    if (this.mode) this.stop()
     this.canvas.removeEventListener('wheel', this.onWheel, true)
     this.scene.pilot = null
   }
