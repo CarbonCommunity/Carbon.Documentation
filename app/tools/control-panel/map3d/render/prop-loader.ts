@@ -764,7 +764,7 @@ export class PropLoader implements PathResources {
       return false
     }
     this.unread = this.unread.filter((seed) => seed.state !== 'gone')
-    return this.full || !this.unread.some((seed) => !seed.tooBig && this.isWithin(seed, x, z, SOLID_REACH))
+    return !this.unread.some((seed) => !seed.tooBig && this.isWithin(seed, x, z, SOLID_REACH))
   }
 
   private isWithin({ min, max }: Chunk, x: number, z: number, reach: number) {
@@ -1302,11 +1302,9 @@ export class PropLoader implements PathResources {
     // In steps of PLAN_STEP metres rather than sorted: there can be tens of thousands.
     const candidates: Chunk[][] = []
     for (const chunk of this.pending.slice()) {
-      if (this.full) {
-        break
-      }
       if (++n % PLAN_BATCH === 0) yield
-      if (chunk.state !== 'pending') {
+      // Reading what a prefab is made of takes no memory to speak of, and its volumes, lamps and walls count without its models.
+      if (chunk.state !== 'pending' || (this.full && chunk.template)) {
         continue
       }
       if (chunk.tooBig || !this.inRange(chunk, camera)) {
@@ -1464,7 +1462,10 @@ export class PropLoader implements PathResources {
     if (this.used >= this.memoryBudget) {
       // The next plan makes room, or finds that there is none to make.
       this.planDirty ||= !this.full
-      return
+      this.queue = this.queue.slice(this.cursor).filter((chunk) => !chunk.template)
+      this.cursor = 0
+      this.copies = []
+      this.copyCursor = 0
     }
     const isTight = this.used > this.memoryBudget * TIGHT
     while (this.copying < (isTight ? CONCURRENCY : COPIES) && this.copyCursor < this.copies.length) {

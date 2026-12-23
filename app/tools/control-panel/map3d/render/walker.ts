@@ -113,8 +113,8 @@ export class Walker {
     }
     this.wasJumpHeld = input.jump
     this.rest = Math.min(this.rest + dt, 0.25)
-    if (world ? !world.covers(this.x, this.z) : this.y < this.ground.heightAt(this.x, this.z) - GROUND_THICK) {
-      // What is to stand on hasn't loaded here yet, or went away with the models.
+    if (this.y < this.ground.heightAt(this.x, this.z) - GROUND_THICK && !world?.covers(this.x, this.z)) {
+      // Under the ground nothing but models holds anyone up, and what is here hasn't loaded yet. Anywhere else the ground does.
       this.rest = 0
       this.wantsJump = false
     }
