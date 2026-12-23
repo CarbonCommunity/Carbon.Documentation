@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRe
 import type { Catalog } from '../rust-files/catalog'
 import FolderPicker from '../rust-files/FolderPicker.vue'
 import { useRustFiles } from '../rust-files/use-rust-files'
+import { HANDS } from './animation-models'
 import { followAddress, openAsset, openFolder, openSection, place } from './address'
 import AssetDetail from './AssetDetail.vue'
 import AssetGrid from './AssetGrid.vue'
@@ -82,6 +83,12 @@ const crumbs = computed(() => {
 watch(
   () => place.section,
   () => (collection.value = '')
+)
+// The first model takes a while, because it is looked up in a list that has to be read first. Who looks through clips will want one.
+watch(
+  () => place.section === 'animation' && catalog.value,
+  (isWanted) => isWanted && void client.value?.prefab(HANDS).catch(() => {}),
+  { immediate: true }
 )
 watch(shown, () => grid.value?.toStart(), { flush: 'post' })
 

@@ -69,6 +69,14 @@ export class ModelAssets {
     return entry.loaded
   }
 
+  /** A texture for whoever asks, who also has to dispose it. */
+  loose(key: string, linear: boolean): Promise<THREE.Texture | null> {
+    return this.client.texture(key, this.textureSize).then(
+      (data) => data && createTexture(data, this.caps, { linear }),
+      () => null
+    )
+  }
+
   /** Lets go of what only the models before this one used. */
   keepOnly(used: { materials: Set<string>; meshes: Set<string> }) {
     for (const key of this.materials.keys()) {

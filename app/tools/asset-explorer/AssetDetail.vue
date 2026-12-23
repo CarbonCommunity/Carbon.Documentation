@@ -31,7 +31,7 @@ const isSliceable = ref(false)
 /** The number the game knows a prefab by. */
 const id = computed(() => (props.section === 'prefab' ? String(prefabId(props.path)) : ''))
 const isPicture = computed(() => ['cui', 'sprite', 'texture', 'skin'].includes(props.section))
-const isModel = computed(() => ['prefab', 'model', 'material'].includes(props.section))
+const isModel = computed(() => ['prefab', 'model', 'material', 'animation'].includes(props.section))
 const isSprite = computed(() => isPicture.value && (props.section !== 'texture' || props.catalog.paths.sprite.includes(props.path)))
 const isKnown = computed(() => {
   const { paths } = props.catalog
@@ -49,7 +49,7 @@ const snippet = computed(() => snippets.value.find((x) => x.name === codeTab.val
 const kindName = computed(() => {
   if (prefab.value?.entity) return 'Entity'
   if (prefab.value?.isEffect) return 'Effect'
-  return { cui: 'Sprite', prefab: 'Prefab', model: 'Model', texture: isSprite.value ? 'Texture and sprite' : 'Texture', sprite: 'Sprite', material: 'Material', sound: 'Sound', skin: 'Skin icon', other: 'File' }[props.section]
+  return { cui: 'Sprite', prefab: 'Prefab', model: 'Model', texture: isSprite.value ? 'Texture and sprite' : 'Texture', sprite: 'Sprite', material: 'Material', sound: 'Sound', animation: 'Animation', skin: 'Skin icon', other: 'File' }[props.section]
 })
 
 /** What someone should know before they use the path. */
@@ -98,7 +98,7 @@ onBeforeUnmount(() => {
 
     <template v-if="isKnown">
       <PictureStage v-if="isPicture" :path="path" :client="client" :is-sprite="isSprite" @facts="facts = $event" @sliceable="isSliceable = true" />
-      <ModelStage v-else-if="isModel" :path="path" :section="section" :client="client" :thumbnails="thumbnails" :is-effect="!!prefab?.isEffect" @facts="facts = $event" />
+      <ModelStage v-else-if="isModel" :path="path" :section="section" :catalog="catalog" :client="client" :thumbnails="thumbnails" :is-effect="!!prefab?.isEffect" @facts="facts = $event" />
       <SoundStage v-else-if="section === 'sound'" :path="path" @facts="facts = $event" />
     </template>
 

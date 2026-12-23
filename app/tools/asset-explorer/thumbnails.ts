@@ -122,7 +122,8 @@ export class Thumbnails {
   private async model(section: Section, path: string): Promise<Blob | null> {
     const view = (this.view ??= new PrefabView(document.createElement('canvas'), this.client, { size: MODEL_SIZE, textureSize: 256, maxMeshes: MAX_MESHES }))
     if (section !== 'material') {
-      return (await view.show([{ paths: [path], position: STILL, rotation: STILL }], () => {})) ? view.picture() : null
+      const effect = section === 'prefab' ? await this.client.effect(path).catch(() => null) : null
+      return (await view.show([{ paths: [path], position: STILL, rotation: STILL }], () => {}, { effect })) ? view.picture() : null
     }
     const key = await this.client.materialKey(path)
     return key && (await view.showMaterial(key)) ? view.picture() : null

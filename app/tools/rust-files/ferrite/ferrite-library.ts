@@ -20,10 +20,16 @@ import { decodeTexture } from './texture'
 const CLASS_MATERIAL = 21
 const CLASS_TEXTURE = 28
 const CLASS_MESH = 43
+const CLASS_ANIMATIONCLIP = 74
+const CLASS_AUDIOCLIP = 83
 const CLASS_OTHER = 0
 const MATERIAL_ID = 2100000n
 /** The ids Unity gives a file's texture: a plain one, and an array of them. */
 const TEXTURE_IDS = [2800000n, 18700000n]
+const PLAYED: [Kind, number][] = [
+  [Kind.Clip, CLASS_ANIMATIONCLIP],
+  [Kind.Sound, CLASS_AUDIOCLIP],
+]
 const ITEM_SUFFIX = '.item.prefab'
 const LEVEL_FOLDER = 'assets/scenes/release/'
 const PROCEDURAL_SCENE = `${LEVEL_FOLDER}procedural map.unity`
@@ -98,6 +104,11 @@ class FerriteSource implements AssetSource {
     if (entries.some((x) => this.pack.kindOf(x) === Kind.Mesh && this.pack.idOf(x) === id)) {
       return named(CLASS_MESH)
     }
+    for (const [kind, classID] of PLAYED) {
+      if (entries.some((x) => this.pack.kindOf(x) === kind && this.pack.idOf(x) === id)) {
+        return named(classID)
+      }
+    }
     const file = await this.file(guid)
     if (!file) {
       return named(CLASS_OTHER)
@@ -144,6 +155,8 @@ export class FerriteLibrary extends AssetLibrary {
   readonly info: LibraryInfo
   /** What the pack's own list of paths leaves out: pictures, materials and sounds. */
   private drawn: Promise<Map<string, number>> | null = null
+  /** The clips of every file that has any. */
+  private animated: Promise<Map<string, number[]>> | null = null
 
   private constructor(private readonly pack: ContentPack) {
     super()
@@ -178,6 +191,7 @@ export class FerriteLibrary extends AssetLibrary {
     const { paths } = catalog
     const others = new Set<string>()
     const known = new Set<string>()
+    const animated = new Set<string>()
     const add = (list: string[], path: string) => {
       list.push(path)
       known.add(path)
@@ -195,6 +209,10 @@ export class FerriteLibrary extends AssetLibrary {
         case Kind.GpuTexture:
           if (isInterfacePath(path)) paths.sprite.push(path)
           return add(isSkinPath(path) ? paths.skin : paths.texture, path)
+        case Kind.Clip:
+          animated.add(path)
+          known.add(path)
+          return
         case Kind.Scene:
         case Kind.Data:
         case Kind.Text:
@@ -202,6 +220,7 @@ export class FerriteLibrary extends AssetLibrary {
           others.add(path)
       }
     })
+    paths.animation = [...animated]
     paths.other = [...others].filter((x) => !known.has(x))
     return sortCatalog(catalog)
   }
@@ -234,6 +253,40 @@ export class FerriteLibrary extends AssetLibrary {
   async sound(path: string): Promise<Sound | null> {
     const entry = await this.drawnAt(path, Kind.Sound)
     return entry >= 0 ? decodeSound(await this.pack.read(entry)) : null
+  }
+
+  async soundOf(key: AssetKey): Promise<Sound | null> {
+    const { guid } = splitKey(key)
+    const entry = this.pack.entriesOf(guid).find((x) => this.pack.kindOf(x) === Kind.Sound)
+    return entry === undefined ? null : decodeSound(await this.pack.read(entry))
+  }
+
+  protected async clipsIn(path: string) {
+    this.animated ??= (async () => {
+      const out = new Map<string, number[]>()
+      await this.pack.listPaths((entry, path) => {
+        if (this.pack.kindOf(entry) === Kind.Clip) {
+          out.set(path, [...(out.get(path) ?? []), entry])
+        }
+      })
+      return out
+    })()
+    const entries = (await this.animated).get(path) ?? []
+    return Promise.all(entries.map(async (x) => ({ name: decodeClip(await this.pack.read(x)).name, key: assetKey({ name: this.pack.guidOf(x) }, this.pack.idOf(x)) })))
+  }
+
+  private async readClip(key: AssetKey) {
+    const { guid, id } = splitKey(key)
+    const entry = this.pack.find(guid, id, Kind.Clip)
+    return entry >= 0 ? decodeClip(await this.pack.read(entry)) : null
+  }
+
+  protected async clipName(key: AssetKey): Promise<string> {
+    return (await this.readClip(key))?.name ?? ''
+  }
+
+  async clip(key: AssetKey): Promise<ClipData | null> {
+    return (await this.readClip(key))?.clip ?? null
   }
 
   protected levelFile(name: string) {

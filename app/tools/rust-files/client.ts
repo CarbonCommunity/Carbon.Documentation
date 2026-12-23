@@ -135,6 +135,30 @@ export class AssetClient {
     return this.request(this.geometry, { type: 'prefabFacts', path })
   }
 
+  /** The particles and sounds a prefab starts by itself. */
+  effect(path: string) {
+    return this.request(this.geometry, { type: 'effect', path })
+  }
+
+  /** What a prefab's animators can play, or the clips in a file. */
+  animations(path: string) {
+    return this.request(this.textures, { type: 'animations', path })
+  }
+
+  clip(key: string) {
+    return this.request(this.textures, { type: 'clip', key })
+  }
+
+  /** The first of these paths that has something the clip can move. */
+  modelFor(clip: string, candidates: string[]) {
+    return this.request(this.geometry, { type: 'modelFor', clip, candidates })
+  }
+
+  /** A sound by its key, for what has no path of it. */
+  soundOf(key: string) {
+    return this.request(this.textures, { type: 'soundOf', key })
+  }
+
   terrainTextures(bundle: string, albedo: string[], normal: string[], maxSize: number) {
     return this.request(this.textures, { type: 'terrainTextures', bundle, albedo, normal, maxSize })
   }

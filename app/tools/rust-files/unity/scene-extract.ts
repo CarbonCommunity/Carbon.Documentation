@@ -32,8 +32,22 @@ export interface RenderItem {
    */
   hlodMax?: number
   hlodCenter?: [number, number, number]
+  /** Its place in `nodes`, and those of its bones (-1 for one that isn't there). Only when the template has them. */
+  node?: number
+  boneNodes?: number[]
   /** Only for meshes that follow a skeleton: a column-major 4x4 per bone, where the prefab has it, relative to the template root. */
   bones?: number[][]
+}
+
+/** An object of the prefab, for what moves it. */
+export interface RigNode {
+  /** Names from below the root down to it, with slashes. The root's is empty. */
+  path: string
+  /** -1 for the root. */
+  parent: number
+  position: [number, number, number]
+  rotation: [number, number, number, number]
+  scale: [number, number, number]
 }
 
 /** A nested prefab referenced by GUID (TreeEntity.prefab and friends keep their visuals in another prefab). */
@@ -58,6 +72,8 @@ export interface TemplateData {
   items: RenderItem[]
   refs: PrefabRef[]
   colliders: ColliderData[]
+  /** Only when what follows a skeleton was asked for. Parents come before their children. */
+  nodes?: RigNode[]
 }
 
 const CLASS_GAMEOBJECT = 1
@@ -94,15 +110,15 @@ const BIOME_TEMPERATE = 2
 /** BiomeVisuals has no jungle field: the jungle gets the temperate variant. */
 const BIOME_JUNGLE = 16
 
-type Mat4 = Float64Array
+export type Mat4 = Float64Array
 
-function mat4Identity(): Mat4 {
+export function mat4Identity(): Mat4 {
   const m = new Float64Array(16)
   m[0] = m[5] = m[10] = m[15] = 1
   return m
 }
 
-function mat4FromTRS(p: any, q: any, s: any): Mat4 {
+export function mat4FromTRS(p: any, q: any, s: any): Mat4 {
   const { x, y, z, w } = q
   const x2 = x + x
   const y2 = y + y
@@ -133,7 +149,7 @@ function mat4FromTRS(p: any, q: any, s: any): Mat4 {
   return m
 }
 
-function mat4Multiply(a: Mat4, b: Mat4): Mat4 {
+export function mat4Multiply(a: Mat4, b: Mat4): Mat4 {
   const out = new Float64Array(16)
   for (let c = 0; c < 4; c++) {
     for (let r = 0; r < 4; r++) {
@@ -148,6 +164,7 @@ function translation(m: Mat4): [number, number, number] {
 }
 
 interface NodeInfo {
+  rig: number
   goPathID: bigint
   matrix: Mat4
   biome: number
@@ -207,6 +224,9 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
   const masters: MasterMesh[] = []
   /** Transform → where it is, for the bones of skinned meshes. */
   const transforms = new Map<bigint, Mat4>()
+  const rig: RigNode[] = []
+  /** Transform → its place in the rig. */
+  const rigPlaces = new Map<bigint, number>()
   /** LOD component → the node it sits on, and the renderers it switches (RendererLOD and kin). */
   const componentNodes = new Map<bigint, NodeInfo>()
   const componentRenderers = new Map<bigint, bigint[]>()
@@ -220,7 +240,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     return info ? { info, data: await file.read(info) } : null
   }
 
-  const visit = async (transformInfo: AssetObject, parent: Mat4, biome: number, biomeCenter: [number, number, number], isRoot: boolean, dormant: boolean) => {
+  const visit = async (transformInfo: AssetObject, parent: Mat4, biome: number, biomeCenter: [number, number, number], isRoot: boolean, dormant: boolean, above = -1) => {
     if (transformInfo.classID === CLASS_RECTTRANSFORM) {
       return // UI
     }
@@ -246,6 +266,17 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     const local = mat4FromTRS(transform.m_LocalPosition, transform.m_LocalRotation, transform.m_LocalScale)
     const matrix = isRoot && !options.keepRootTransform ? mat4Identity() : mat4Multiply(parent, local)
     transforms.set(transformInfo.pathID, matrix)
+    const place = options.withSkinned ? rig.length : -1
+    if (options.withSkinned) {
+      const { m_LocalPosition: p, m_LocalRotation: q, m_LocalScale: s } = transform
+      const stem = above >= 0 ? rig[above].path : ''
+      rigPlaces.set(transformInfo.pathID, place)
+      rig.push(
+        isRoot
+          ? { path: '', parent: -1, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }
+          : { path: stem ? `${stem}/${go.data.m_Name}` : go.data.m_Name, parent: above, position: [p.x, p.y, p.z], rotation: [q.x, q.y, q.z, q.w], scale: [s.x, s.y, s.z] }
+      )
+    }
     if (variant) {
       biome = biome === 0 ? variant.biome : biome & variant.biome
       if (biome === 0) {
@@ -254,7 +285,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
       biomeCenter = variant.center
     }
 
-    const node: NodeInfo = { goPathID: go.info.pathID, matrix, biome, biomeCenter, meshFilter: null, renderer: null, meshLOD: null, cullDistance: Infinity, isDecal: false, isImpostor: false }
+    const node: NodeInfo = { rig: place, goPathID: go.info.pathID, matrix, biome, biomeCenter, meshFilter: null, renderer: null, meshLOD: null, cullDistance: Infinity, isDecal: false, isImpostor: false }
     const position = translation(matrix)
 
     for (const entry of go.data.m_Component ?? []) {
@@ -404,7 +435,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     for (const child of transform.m_Children ?? []) {
       const info = child.m_FileID === 0 ? file.getObject(child.m_PathID) : undefined
       if (info && (info.classID === CLASS_TRANSFORM || info.classID === CLASS_RECTTRANSFORM)) {
-        await visit(info, matrix, biome, biomeCenter, false, dormant)
+        await visit(info, matrix, biome, biomeCenter, false, dormant, place)
       }
     }
   }
@@ -526,6 +557,8 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
       biomeCenter: node.biomeCenter,
       castShadows,
       ...(hlod ? { hlodMax: hlod.max, hlodCenter: hlod.center } : {}),
+      ...(options.withSkinned ? { node: node.rig } : {}),
+      ...(renderer.isSkinned ? { boneNodes: (renderer.data.m_Bones ?? []).map((x: PPtr) => rigPlaces.get(x.m_PathID) ?? -1) } : {}),
       ...(renderer.isSkinned ? { bones: (renderer.data.m_Bones ?? []).map((x: PPtr) => Array.from(transforms.get(x.m_PathID) ?? node.matrix)) } : {}),
     }
     const itemsBefore = items.length
@@ -596,7 +629,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     }
   }
 
-  return { name, items, refs, colliders }
+  return { name, items, refs, colliders, ...(options.withSkinned ? { nodes: rig } : {}) }
 }
 
 const isSet = (pptr: PPtr | null | undefined): pptr is PPtr => !!pptr && pptr.m_PathID !== 0n
