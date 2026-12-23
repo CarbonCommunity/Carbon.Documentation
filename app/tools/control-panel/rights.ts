@@ -27,17 +27,32 @@ export const WHAT: Record<Permission, string> = {
   content_edit: 'Remove what players made',
 }
 
-export const GROUPS: { label: string; names: Permission[] }[] = [
-  { label: 'Console', names: ['console_view', 'console_input'] },
-  { label: 'Chat', names: ['chat_view', 'chat_input'] },
-  { label: 'Players', names: ['players_view', 'players_ip', 'players_inventory'] },
-  { label: 'Map', names: ['map_view', 'map_entities', 'map_terrain', 'map_data'] },
-  { label: 'Entities', names: ['entities_view', 'entities_edit'] },
-  { label: 'Plugins', names: ['plugins_view', 'plugins_edit'] },
-  { label: 'Permissions', names: ['permissions_view', 'permissions_edit'] },
-  { label: 'What players made', names: ['content_view', 'content_edit'] },
-  { label: 'Profiler', names: ['profiler_view', 'profiler_load', 'profiler_edit'] },
-  { label: 'Layout Designer', names: ['draw_ui'] },
+/** The same in fewer words, for next to the name of their group. */
+export const GROUPS: { label: string; rights: Partial<Record<Permission, string>> }[] = [
+  { label: 'Console', rights: { console_view: 'Read', console_input: 'Run commands' } },
+  { label: 'Chat', rights: { chat_view: 'Read', chat_input: 'Send messages' } },
+  { label: 'Players', rights: { players_view: 'See players, teams and clans', players_ip: 'See IP addresses', players_inventory: 'See and move items' } },
+  { label: 'Map', rights: { map_view: 'See the map', map_entities: 'Players on it', map_terrain: '3D terrain', map_data: '3D objects' } },
+  { label: 'Entities', rights: { entities_view: 'Look up', entities_edit: 'Change and kill' } },
+  { label: 'Plugins', rights: { plugins_view: 'See', plugins_edit: 'Load and unload' } },
+  { label: 'Permissions', rights: { permissions_view: 'See', permissions_edit: 'Change' } },
+  { label: 'What players made', rights: { content_view: 'See', content_edit: 'Remove' } },
+  { label: 'Profiler', rights: { profiler_view: 'See recordings', profiler_load: 'Open recordings', profiler_edit: 'Record and delete' } },
+  { label: 'Layout Designer', rights: { draw_ui: 'Show interfaces' } },
+]
+
+const ALL = Object.keys(WHAT) as Permission[]
+
+/** Starting points for an account. */
+export const PRESETS: { label: string; what: string; rights: Permission[] }[] = [
+  { label: 'Nothing', what: 'No rights', rights: [] },
+  { label: 'Look only', what: 'Sees everything except IP addresses, changes nothing', rights: ALL.filter((x) => x.endsWith('_view') || x.startsWith('map_')) },
+  {
+    label: 'Moderator',
+    what: 'Console to read, chat, players and their items, map, and what players made',
+    rights: ['console_view', 'chat_view', 'chat_input', 'players_view', 'players_inventory', 'map_view', 'map_entities', 'map_terrain', 'map_data', 'entities_view', 'content_view', 'content_edit'],
+  },
+  { label: 'Everything', what: 'Every right, which is full control of the server', rights: ALL },
 ]
 
 /** Rights that let someone get all the others. */

@@ -37,6 +37,8 @@ Open the [Control Panel](/tools/control-panel/), add a server and enter the ID. 
 
 The server remembers your browser, so you only do that once. After 30 days without using it, or on another browser, you sign in again.
 
+On a computer that isn’t yours, press **Sign out** at the top when you’re done. The server then forgets that browser. **Disconnect** only ends the connection.
+
 You don't need an open port, a domain or a certificate. Your server and your browser both connect out to `panel.carbon-relay.workers.dev`, and it passes on what they send each other.
 
 ### What the relay can see

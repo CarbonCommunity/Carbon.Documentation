@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { PERMISSIONS, signOut } from '../../server/calls'
+import { PERMISSIONS } from '../../server/calls'
 import GameFolder from '../GameFolder.vue'
 import ServerSettings from '../ServerSettings.vue'
 import { bytes, number } from '../format'
 import { usePanel } from '../panel'
 import { WHAT } from '../rights'
+import { signOutHere } from '../sign-out'
 
 const { entry, session, detail, can } = usePanel()
 const account = computed(() => session.link.account?.value)
@@ -47,7 +48,7 @@ const color = computed({
         <h3 id="account">What your account may do</h3>
         <p v-if="account" class="who">
           <span>Signed in as <b>{{ account.name }}</b> <span class="muted numbers">{{ account.steamId }}</span></span>
-          <button v-if="!entry.isDemo" type="button" class="button small" @click="signOut(session.link)">Sign out</button>
+          <button v-if="!entry.isDemo" type="button" class="button small" @click="signOutHere(entry)">Sign out</button>
         </p>
         <ul>
           <li v-for="name in PERMISSIONS" :key="name" :class="{ no: !can(name) }">

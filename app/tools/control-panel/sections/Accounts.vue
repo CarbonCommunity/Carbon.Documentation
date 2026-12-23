@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
 import { ref } from 'vue'
-import { PERMISSIONS, accounts, removeAccount, signOutAccount, type Account } from '../../server/calls'
+import { PERMISSIONS, accounts, removeAccount, signOutAccount, type Account, type Permission } from '../../server/calls'
 import AccountForm from '../AccountForm.vue'
+import { GROUPS } from '../rights'
 import { ask } from '../ask'
 import { date, plural } from '../format'
 import { usePanel, usePoll } from '../panel'
@@ -26,6 +27,8 @@ async function load() {
 }
 usePoll(load, 10_000)
 
+/** The parts of the panel it can do something in. */
+const areasOf = (account: Account) => GROUPS.filter((x) => (Object.keys(x.rights) as Permission[]).some((right) => account.permissions[right])).map((x) => x.label)
 const rightsOf = (account: Account) => PERMISSIONS.filter((x) => account.permissions[x]).length
 
 async function run(work: Promise<void>, done: string) {
@@ -77,10 +80,16 @@ function saved() {
             <a v-if="account.steamId" class="link numbers" :href="`https://steamcommunity.com/profiles/${account.steamId}`" target="_blank" rel="noopener">{{ account.steamId }}</a>
             <template v-else>From before signing in with Steam. Its password works until you add a Steam ID or turn passwords off.</template>
           </p>
-          <p class="small-text">{{ account.isOwner ? 'Can do everything' : `${rightsOf(account)} of ${PERMISSIONS.length} rights` }}</p>
-          <p v-for="(device, i) in account.devices" :key="i" class="small-text">{{ device.name || 'A browser' }}, last used {{ date(device.lastUsed) }}</p>
-          <p v-if="account.steamId && !account.devices.length" class="small-text">Not signed in anywhere</p>
         </div>
+        <div class="what">
+          <p>{{ account.isOwner ? 'Can do everything' : `${rightsOf(account)} of ${PERMISSIONS.length} rights` }}</p>
+          <p v-if="!account.isOwner && rightsOf(account) < PERMISSIONS.length" class="small-text">{{ areasOf(account).join(', ') }}</p>
+        </div>
+        <div v-if="account.steamId" class="where">
+          <p v-for="(device, i) in account.devices" :key="i">{{ device.name || 'A browser' }} <span class="small-text">{{ date(device.lastUsed) }}</span></p>
+          <p v-if="!account.devices.length" class="small-text">Not signed in anywhere</p>
+        </div>
+        <div v-else></div>
         <div class="tools">
           <button v-if="!account.isOwner" type="button" class="button small" @click="edited = account">{{ account.steamId ? 'Change' : 'Add Steam ID' }}</button>
           <button v-if="account.devices.length" type="button" class="button small quiet" :title="`Signs out ${plural(account.devices.length, 'browser')}`" @click="signOut(account)">Sign out</button>
@@ -99,23 +108,25 @@ function saved() {
 }
 
 ul {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.1fr) minmax(160px, 1fr) minmax(200px, 1fr) auto;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px 24px;
-  padding: 16px 20px;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: start;
+  gap: 8px 24px;
+  padding: 12px 20px;
   border-bottom: 1px solid var(--line);
+  font-size: 14.5px;
 }
 
-.who {
-  flex: 1 1 260px;
+li > * {
   min-width: 0;
 }
 
@@ -128,7 +139,28 @@ li {
 .tools {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
+}
+
+@media (max-width: 1100px) {
+  ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  li > :empty {
+    display: none;
+  }
+
+  .tools {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 700px) {
+  li {
+    padding-inline: 14px;
+  }
 }
 
 .accounts > .block {

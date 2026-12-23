@@ -179,87 +179,128 @@ const MAX_FOUND = 100
     <button type="button" class="button" @click="load">Try again</button>
   </Notice>
   <Notice v-else-if="!metadata" title="Loading permissions" is-loading />
-  <div v-else class="section">
-    <div class="toolbar">
-      <div class="segments" role="group" aria-label="Whose permissions">
-        <button type="button" :aria-pressed="!isUsers" @click="pick(`group:${metadata.groups[0] ?? ''}`)">Groups</button>
-        <button type="button" :aria-pressed="isUsers" @click="pick('user:')">Players</button>
+  <div v-else class="split">
+    <aside aria-label="Whose permissions">
+      <div class="side-top">
+        <div class="segments" role="group" aria-label="Groups or players">
+          <button type="button" :aria-pressed="!isUsers" @click="pick(`group:${metadata.groups[0] ?? ''}`)">Groups</button>
+          <button type="button" :aria-pressed="isUsers" @click="pick('user:')">Players</button>
+        </div>
+        <form v-if="isUsers" class="search" @submit.prevent="searchUsers">
+          <input v-model="search" type="search" class="field" placeholder="Name or full Steam ID" aria-label="Find a player by name or full Steam ID" />
+          <button type="submit" class="button small" :disabled="isSearching || !search.trim()">{{ isSearching ? 'Looking' : 'Find' }}</button>
+        </form>
       </div>
-      <form v-if="isUsers" class="search" @submit.prevent="searchUsers">
-        <input v-model="search" type="search" class="field" placeholder="Name or full Steam ID" aria-label="Find a player by name or full Steam ID" />
-        <button type="submit" class="button small" :disabled="isSearching || !search.trim()">{{ isSearching ? 'Looking' : 'Find' }}</button>
-      </form>
-    </div>
+      <div class="names">
+        <template v-if="!isUsers">
+          <button v-for="group in metadata.groups" :key="group" type="button" class="row-button ellipsis" :title="group" :aria-pressed="group === target" @click="pick(`group:${group}`)">{{ group }}</button>
+          <button v-if="canEdit && can('console_input')" type="button" class="row-button new" @click="addGroup"><Plus :size="15" />New group</button>
+        </template>
+        <template v-else-if="found">
+          <button v-for="user in found.slice(0, MAX_FOUND)" :key="user.steamId" type="button" class="row-button ellipsis" :aria-pressed="user.steamId === target" :title="user.steamId" @click="pick(`user:${user.steamId}`)">{{ user.name || user.steamId }}</button>
+          <p v-if="found.length === 0" class="hint small-text">Nobody by that name has been on this server.</p>
+          <p v-if="found.length > MAX_FOUND" class="hint small-text">These are the first {{ MAX_FOUND }} of {{ found.length }}. Type more of the name.</p>
+        </template>
+      </div>
+    </aside>
 
     <div class="scroll">
-      <div v-if="!isUsers" class="picks">
-        <button v-for="group in metadata.groups" :key="group" type="button" class="button small" :aria-pressed="group === target" @click="pick(`group:${group}`)">{{ group }}</button>
-        <button v-if="canEdit && can('console_input')" type="button" class="button small quiet" @click="addGroup"><Plus :size="15" />New group</button>
-      </div>
-      <div v-else-if="found" class="picks">
-        <button v-for="user in found.slice(0, MAX_FOUND)" :key="user.steamId" type="button" class="button small" :aria-pressed="user.steamId === target" :title="user.steamId" @click="pick(`user:${user.steamId}`)">{{ user.name || user.steamId }}</button>
-        <p v-if="found.length === 0" class="muted">Nobody by that name has been on this server.</p>
-        <p v-if="found.length > MAX_FOUND" class="muted">These are the first {{ MAX_FOUND }} of {{ found.length }}. Type more of the name.</p>
-      </div>
-
-      <Notice v-if="isUsers && !target && !found" title="Find a player" text="Everyone who has been on the server can be found, online or not." />
+      <Notice v-if="isUsers && !target" title="Find a player" text="Everyone who has been on the server can be found, online or not." />
       <template v-else-if="target">
         <div class="who">
           <h2>{{ isUsers ? (nameOfUser ?? target) : target }}</h2>
           <span v-if="isUsers && nameOfUser" class="small-text numbers">{{ target }}</span>
-          <p v-if="!isUsers" class="small-text">Includes what it gets from parent groups.</p>
+          <p class="small-text">{{ isUsers ? 'Ticked is what this player was given directly, not what they get from their groups.' : 'Includes what it gets from parent groups.' }}<template v-if="!canEdit"> Your account can look at permissions, not change them.</template></p>
           <button v-if="!isUsers && canEdit && can('console_input')" type="button" class="button small quiet danger" @click="removeGroup">Delete group</button>
         </div>
         <p v-if="problem" class="state muted">{{ problem }}</p>
         <p v-else-if="!granted" class="state muted" role="status">Loading</p>
-        <template v-else>
-          <fieldset v-if="isUsers" class="groups">
-            <legend>Groups</legend>
-            <label v-for="group in metadata.groups" :key="group" class="check"><input type="checkbox" :checked="groups.includes(group)" :disabled="!canEdit || busy !== ''" @click.prevent="toggleGroup(group)" />{{ group }}</label>
-          </fieldset>
-          <p v-if="isUsers" class="state small-text">Below is what this player was given directly. What they get from their groups isn’t ticked.</p>
-          <PermissionList :owners="owners" :granted="granted" :can-edit="canEdit" :busy="busy" :has-all="!isUsers" @toggle="toggle" @all="toggleAll" />
-          <p v-if="!canEdit" class="state small-text">Your account can look at permissions, not change them.</p>
-        </template>
+        <PermissionList v-else :owners="owners" :granted="granted" :can-edit="canEdit" :busy="busy" :has-all="!isUsers" @toggle="toggle" @all="toggleAll">
+          <section v-if="isUsers" class="choices groups" aria-label="Groups">
+            <h3 class="choices-name">Groups</h3>
+            <div class="choices-list">
+              <label v-for="group in metadata.groups" :key="group" class="check"><input type="checkbox" :checked="groups.includes(group)" :disabled="!canEdit || busy !== ''" @click.prevent="toggleGroup(group)" />{{ group }}</label>
+            </div>
+          </section>
+        </PermissionList>
       </template>
     </div>
   </div>
 </template>
 
 <style scoped>
+.split {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+
+aside {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+}
+
+.side-top {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.side-top .segments > button {
+  flex: 1;
+}
+
 .search {
   display: flex;
-  flex: 1 1 260px;
-  gap: 8px;
+  gap: 6px;
+}
+
+.search .field {
+  flex: 1;
+  min-width: 0;
 }
 
 .search .button {
   min-height: 34px;
 }
 
-.picks {
+.names {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.names .row-button {
+  padding: 8px 16px;
+  font-size: 14.5px;
+}
+
+.names .new {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--line);
+  border: 0;
+  color: var(--muted);
 }
 
-.picks .button[aria-pressed='true'] {
-  border-color: var(--ember);
-  background: var(--ember-tint);
+.names .new:hover {
+  color: var(--text);
 }
 
-.picks .button[aria-pressed='false'] {
-  background: none;
+.hint {
+  padding: 12px 16px;
 }
 
 .who {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 14px;
-  padding: 18px 20px 0;
+  gap: 2px 14px;
+  padding: 12px 20px 4px;
 }
 
 .who .button {
@@ -268,32 +309,51 @@ const MAX_FOUND = 100
 
 h2 {
   font-size: 19px;
+  overflow-wrap: anywhere;
 }
 
 .state {
-  padding: 14px 20px 0;
+  padding: 14px 20px;
 }
 
 .groups {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
-  margin: 0;
-  padding: 14px 20px 0;
-  border: 0;
+  background: var(--surface);
 }
 
-.groups legend {
-  padding: 14px 0 0;
-  font-size: 15px;
-  font-weight: 600;
+/* Who it's about goes on top, in a row. */
+@media (max-width: 900px) {
+  .split {
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  aside {
+    border-right: 0;
+  }
+
+  .names {
+    display: flex;
+    flex: none;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .names:empty {
+    display: none;
+  }
+
+  .names .row-button {
+    flex: none;
+    width: auto;
+    border: 0;
+  }
+
+  .names .row-button[aria-pressed='true'] {
+    box-shadow: inset 0 -2px var(--ember);
+  }
 }
 
 @media (max-width: 700px) {
-  .picks,
   .who,
-  .state,
-  .groups {
+  .state {
     padding-inline: 14px;
   }
 }
