@@ -22,10 +22,10 @@ const TIERS = T.Tier0 | T.Tier1 | T.Tier2
 const FIXED_GROUND = T.Road | T.Rail | T.Monument | T.Building
 const DEEP = -30
 
-/** Makes the land of a new map. */
-export function createLand(options: LandOptions, onProgress: (part: number) => void = () => {}): Grids {
+/** Makes the land of a new map. A picture of it does with far fewer cells. */
+export function createLand(options: LandOptions, onProgress: (part: number) => void = () => {}, cells?: number): Grids {
   const { size, shape } = options
-  const grids = emptyGrids(size)
+  const grids = cells ? emptyGrids(size, cells + 1, cells) : emptyGrids(size)
   const noise = new Noise(options.seed)
   buildHeights(grids.height, options, noise)
   onProgress(0.55)
@@ -40,7 +40,7 @@ export function createLand(options: LandOptions, onProgress: (part: number) => v
 function buildHeights({ res, data }: Grid, { size, shape, mountains, land }: LandOptions, noise: Noise) {
   if (shape === 'ocean') return void data.fill(shortOf(-60))
   // The big shapes come from a coarse grid and only the small ones from every cell, or it would take ages.
-  const step = 4
+  const step = res > 600 ? 4 : 1
   const coarse = Math.ceil((res - 1) / step) + 3
   const base = new Float32Array(coarse * coarse)
   const rough = new Float32Array(coarse * coarse)

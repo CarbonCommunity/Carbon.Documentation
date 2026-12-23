@@ -38,8 +38,8 @@ function show(keys: number[]) {
     <section>
       <h3>View</h3>
       <label class="check"><input v-model="editor.view.grid" type="checkbox" /> Map squares</label>
-      <label class="check"><input v-model="editor.view.contours" type="checkbox" /> Height lines, every 5 m</label>
-      <label class="check"><input v-model="editor.view.labels" type="checkbox" /> Names of monuments</label>
+      <label class="check"><input v-model="editor.view.contours" type="checkbox" /> Height lines</label>
+      <label class="check"><input v-model="editor.view.labels" type="checkbox" /> Monument names</label>
       <RangeField v-model="editor.view.hour" label="Time of day" :min="6.5" :max="17.5" :step="0.25" unit="h" />
     </section>
     <section>

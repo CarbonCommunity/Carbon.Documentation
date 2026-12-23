@@ -1,4 +1,5 @@
 import type { AnimationInfo } from './animations'
+import type { DoorData } from './door'
 import type { Catalog, Picture, PrefabFacts, Sound } from './catalog'
 import type { EffectData } from './effect'
 import type { FontData } from './font'
@@ -9,6 +10,7 @@ import type { MaterialData } from './unity/material'
 import type { MeshData } from './unity/mesh'
 import type { TemplateData } from './unity/scene-extract'
 import type { TextureData } from './unity/texture'
+import type { PrefabStamp, WorldRules } from './world-rules'
 import type { MergeRequest, MergeResult } from './render/static-merge'
 
 /** A game file handed to the worker: its path relative to the Bundles (or Ferrite's content) folder, and the File itself. */
@@ -40,7 +42,10 @@ export type AssetRequest =
   | { type: 'sound'; path: string }
   | { type: 'font'; path: string }
   | { type: 'prefabFacts'; path: string }
+  | { type: 'worldRules' }
+  | { type: 'stamp'; path: string }
   | { type: 'effect'; path: string }
+  | { type: 'door'; path: string }
   | { type: 'animations'; path: string }
   | { type: 'clip'; key: string }
   | { type: 'soundOf'; key: string }
@@ -63,7 +68,10 @@ export interface AssetResults {
   sound: Sound | null
   font: FontData | null
   prefabFacts: PrefabFacts | null
+  worldRules: WorldRules
+  stamp: PrefabStamp | null
   effect: EffectData | null
+  door: DoorData | null
   animations: AnimationInfo[]
   clip: ClipData | null
   soundOf: Sound | null

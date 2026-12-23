@@ -209,6 +209,9 @@ export class CollisionWorld {
   private disposed = false
   private readonly meshCache = new Map<string, { mesh: Promise<MeshData | null>; used: number }>()
 
+  /** Whether the door of a placed prefab is shut, where doors can be opened. Without it none is in the way. */
+  isShut: ((matrix: ArrayLike<number>) => boolean) | null = null
+
   constructor(private readonly source: CollisionSource) {}
 
   get ready() {
@@ -256,7 +259,10 @@ export class CollisionWorld {
 
   private async gather(x: number, z: number) {
     this.gatherCount++
-    const sources = this.source.collisionSources(x, z, GATHER_RADIUS)
+    const sources = this.source.collisionSources(x, z, GATHER_RADIUS).map((s) => {
+      const isOpen = s.colliders.some((c) => c.isDoor) && !this.isShut?.(s.matrix)
+      return isOpen ? { ...s, colliders: s.colliders.filter((c) => !c.isDoor) } : s
+    })
     const meshes = new Map<string, MeshData | null>()
     const wanted = new Set<string>()
     for (const s of sources) {

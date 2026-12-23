@@ -21,9 +21,11 @@ onMounted(() => load().then(() => (isLoaded.value = true)))
 
 # Map Editor
 
-Make a Rust map or change one you have. Shape the land, paint the ground and its biomes, place any prefab of the game, draw roads, rails and rivers, and save the result as a `.map` file your server can load.
+Make a Rust map or change one you have. Shape the land, paint the ground and its biomes, place any prefab of the game, draw roads, rails and rivers, and save the result as a `.map` file your server can load. The editor can also make a whole island from a size and a seed, with monuments, roads and everything else on it.
 
-On a Carbon server, a map can also bring its own route for the cargo ship, places for Bradleys to patrol, and wires between switches, doors and lights. [Use your own map](/owners/custom-maps) says how to load it.
+Walk around in your map to see how big things are, and open the doors you placed.
+
+On a Carbon server, a map can also bring its own route for the cargo ship, places for Bradleys to patrol, wires between switches, doors and lights, loot, shops, and points where players start. [Use your own map](/owners/custom-maps) says how to load it.
 
 Your maps stay on your computer. Nothing is uploaded.
 

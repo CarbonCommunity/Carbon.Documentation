@@ -27,6 +27,6 @@ const MODES = [
     <p class="note">{{ MODES.find((x) => x.id === sculpt.mode)?.about }}</p>
     <RangeField v-if="sculpt.mode === 'height'" v-model="sculpt.height" label="Height" :min="-100" :max="480" :step="0.5" unit="m" />
     <BrushFields />
-    <label class="check"><input v-model="sculpt.movesObjects" type="checkbox" /> Objects move with the ground</label>
+    <label class="check" title="Objects on it go up and down with the ground"><input v-model="sculpt.movesObjects" type="checkbox" /> Move objects too</label>
   </div>
 </template>

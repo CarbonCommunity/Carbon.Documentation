@@ -1,5 +1,6 @@
 import type { AssetObject } from '../asset-source'
 import { type AssetKey, AssetDatabase, assetKey, type ResolvedObject } from './asset-database'
+import { DOOR_EFFECTS } from './door-effects'
 import { type ClipData, decodeClip } from './clip'
 import { decodeMaterial, type MaterialData } from './material'
 import { builtinMesh } from './builtin-meshes'
@@ -110,7 +111,13 @@ export class UnityLibrary extends AssetLibrary {
   }
 
   protected async prefabOfGuid(guid: string, from: string): Promise<string | undefined> {
-    return (await this.guidMap()).get(guid) ?? this.sourcePrefabFor(from)
+    return (await this.guidMap()).get(guid) ?? DOOR_EFFECTS.get(guid) ?? this.sourcePrefabFor(from)
+  }
+
+  protected async pictureOfGuid(guid: string): Promise<TextureData | null> {
+    const path = (await this.guidMap()).get(guid)
+    const key = path && (await this.objectAt((await this.paths()).get(path), CLASS_TEXTURE))
+    return key ? decodeTexture(await key.file.read(key.info), this.db, 8192) : null
   }
 
   /**

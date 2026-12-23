@@ -156,6 +156,8 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
       return { result: await library.materialKey(message.path), transfer }
     case 'effect':
       return { result: await library.effect(message.path), transfer }
+    case 'door':
+      return { result: await library.door(message.path), transfer }
     case 'animations':
       return { result: await library.animations(message.path), transfer }
     case 'clip':
@@ -178,6 +180,13 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
     }
     case 'prefabFacts':
       return { result: await library.prefabFacts(message.path), transfer }
+    case 'worldRules':
+      return { result: await library.worldRules(), transfer }
+    case 'stamp': {
+      const stamp = await library.stamp(message.path)
+      for (const x of stamp ? Object.values(stamp) : []) if (x?.pixels) transfer.push(x.pixels.buffer as ArrayBuffer)
+      return { result: stamp, transfer }
+    }
     case 'merge': {
       // Monument content is decoded and baked here, so its meshes never pass through the render thread.
       const { meshKeys, ...rest } = message.request

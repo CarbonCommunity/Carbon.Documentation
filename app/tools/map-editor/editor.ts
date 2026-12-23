@@ -15,7 +15,7 @@ import { leaning, matrixOf, placeOfMatrix } from './model/transform'
 import type { Brush, Limits, PaintLayer, SculptMode } from './terrain/brush'
 
 export type ToolId = 'select' | 'place' | 'sculpt' | 'paint' | 'paths' | 'logic'
-export type LogicTab = 'cargo' | 'bradley' | 'wires'
+export type LogicTab = 'cargo' | 'bradley' | 'wires' | 'loot' | 'shops' | 'rules'
 
 export interface Spot {
   position: Vec3
@@ -40,6 +40,10 @@ export class Editor {
   focus: (position: Vec3, distance?: number) => void = () => {}
   finishDrawing: () => void = () => {}
   cancelDrawing: () => void = () => {}
+  /** Shows what is about to be placed under the mouse. False as long as there is nothing to see. */
+  dragOver: (event: PointerEvent | null) => boolean = () => false
+  /** Places it there. Gives the keys of what is new. */
+  dropPrefab: (event: PointerEvent) => number[] = () => []
 
   readonly gizmo = ref<'move' | 'turn' | 'scale'>('move')
   readonly snap = reactive({ isOn: false, move: 1, turn: 15, scale: 0.1, isLocal: false, followsGround: true })
@@ -102,12 +106,18 @@ export class Editor {
     this.selection.value = new Set([...this.document.value!.objects.values()].filter((x) => ids.has(x.prefab)).map((x) => x.key))
   }
 
+  /** Takes the camera to what is selected: objects, or the road or route that is being changed. */
   focusSelection() {
+    const document = this.document.value
+    const path = this.tool.value === 'paths' && this.route.key !== null ? document?.paths.get(this.route.key) : null
+    if (path) return this.focus(path.nodes[path.nodes.length >> 1], 200)
+    const route = this.tool.value === 'logic' && this.logic.key !== null ? document?.logic.get(this.logic.key) : null
+    if (route?.kind === 'cargo' || route?.kind === 'bradley') return this.focus(route.nodes[0], route.kind === 'cargo' ? 600 : 120)
     const { value: selected } = this.selected
     if (!selected.length) return
     const middle = middleOf(selected)
     const far = Math.max(...selected.map((x) => Math.hypot(x.position[0] - middle[0], x.position[2] - middle[2])))
-    this.focus(middle, Math.max(25, far * 2.5))
+    this.focus(middle, Math.max(selected.some((x) => x.category === 'Monument') ? 160 : 14, far * 2.5))
   }
 
   // ---------- Objects ----------

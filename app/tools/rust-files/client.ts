@@ -140,9 +140,24 @@ export class AssetClient {
     return this.request(this.geometry, { type: 'prefabFacts', path })
   }
 
+  /** The settings of the game's own map generator, and what it knows about the prefabs it places. */
+  worldRules() {
+    return this.request(this.geometry, { type: 'worldRules' })
+  }
+
+  /** The land that comes with a monument. */
+  stamp(path: string) {
+    return this.request(this.textures, { type: 'stamp', path })
+  }
+
   /** The particles and sounds a prefab starts by itself. */
   effect(path: string) {
     return this.request(this.geometry, { type: 'effect', path })
+  }
+
+  /** How a door, gate or hatch opens and closes. Null for what doesn't. */
+  door(path: string) {
+    return this.request(this.textures, { type: 'door', path })
   }
 
   /** What a prefab's animators can play, or the clips in a file. */

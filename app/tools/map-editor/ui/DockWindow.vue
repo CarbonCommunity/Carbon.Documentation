@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronRight, X } from '@lucide/vue'
+import { ChevronDown, ChevronUp, PictureInPicture2, X } from '@lucide/vue'
 import { computed } from 'vue'
 import { TITLE, type WindowId, type Workspace } from './workspace'
 
@@ -66,11 +66,11 @@ function resize(event: PointerEvent) {
 
 <template>
   <section v-if="box" class="dock-window" :class="{ floating: isFloating }" :aria-label="title" :style="{ transform: `translate(${box.x}px, ${box.y}px)`, width: `${box.width}px`, height: `${box.height}px`, zIndex: isFloating ? 10 + state.z : 2 }" @pointerdown.capture="workspace.raise(id)">
-    <header :style="{ height: `${TITLE}px` }" title="Drag to move or dock. Double click to fold" @pointerdown="drag" @dblclick="state.isCollapsed = !state.isCollapsed">
-      <button type="button" class="tiny" :aria-label="state.isCollapsed ? 'Unfold' : 'Fold'" :aria-expanded="!state.isCollapsed" @pointerdown.stop @dblclick.stop @click="state.isCollapsed = !state.isCollapsed"><component :is="state.isCollapsed ? ChevronRight : ChevronDown" :size="13" /></button>
+    <header :style="{ height: `${TITLE}px` }" title="Drag to move or dock it. Double click folds it" @pointerdown="drag" @dblclick="state.isCollapsed = !state.isCollapsed">
       <h2>{{ title }}</h2>
-      <slot name="actions" />
-      <button type="button" class="tiny" aria-label="Close" @pointerdown.stop @dblclick.stop @click="state.isOpen = false"><X :size="13" /></button>
+      <button type="button" class="tiny" :aria-label="state.isCollapsed ? 'Unfold' : 'Fold'" :title="state.isCollapsed ? 'Unfold' : 'Fold'" :aria-expanded="!state.isCollapsed" @pointerdown.stop @dblclick.stop @click="state.isCollapsed = !state.isCollapsed"><component :is="state.isCollapsed ? ChevronDown : ChevronUp" :size="13" /></button>
+      <button v-if="!workspace.isNarrow.value" type="button" class="tiny" :aria-label="isFloating ? 'Dock it' : 'Make it a window of its own'" :title="isFloating ? 'Dock it' : 'Make it a window of its own'" @pointerdown.stop @dblclick.stop @click="workspace.toggleFloat(id)"><PictureInPicture2 :size="13" /></button>
+      <button type="button" class="tiny" aria-label="Close" title="Close. The Windows menu opens it again" @pointerdown.stop @dblclick.stop @click="state.isOpen = false"><X :size="13" /></button>
     </header>
     <div v-show="!state.isCollapsed" class="content"><slot /></div>
     <span v-if="isFloating && !state.isCollapsed" class="corner" @pointerdown.stop="resize" />
@@ -85,24 +85,25 @@ function resize(event: PointerEvent) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border: solid var(--edge);
+  border-width: 0 1px 1px 0;
+  background: var(--panel);
   contain: strict;
 }
 
 .floating {
+  border-width: 1px;
   border-color: var(--line-strong);
-  border-radius: 5px;
-  box-shadow: 0 6px 22px rgb(0 0 0 / 0.45);
+  border-radius: 3px;
+  box-shadow: 0 10px 34px rgb(0 0 0 / 0.55);
 }
 
 header {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 4px;
-  padding: 0 4px;
-  background: var(--raised);
+  gap: 1px;
+  padding: 0 5px 0 9px;
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -113,12 +114,37 @@ header:active {
 }
 
 h2 {
+  position: relative;
   flex: 1;
+  align-self: stretch;
   overflow: hidden;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 720;
+  line-height: 24px;
+  letter-spacing: 0.035em;
   text-overflow: ellipsis;
+  text-transform: uppercase;
   white-space: nowrap;
+}
+
+h2::after {
+  position: absolute;
+  bottom: 1px;
+  left: 0;
+  width: 16px;
+  height: 2px;
+  background: var(--ember);
+  content: '';
+}
+
+/* Only there when someone is at the window, so the titles stay calm. */
+.tiny {
+  opacity: 0.55;
+}
+
+.dock-window:hover .tiny,
+.tiny:focus-visible {
+  opacity: 1;
 }
 
 .content {
@@ -126,6 +152,8 @@ h2 {
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+  container-type: inline-size;
 }
 
 .corner {

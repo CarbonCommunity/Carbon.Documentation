@@ -17,52 +17,49 @@ export type { Vec3 }
 </script>
 
 <template>
-  <fieldset>
-    <legend>{{ label }}</legend>
+  <div class="vector" role="group" :aria-label="label">
+    <span class="what">{{ label }}</span>
     <label v-for="(axis, i) in AXES" :key="axis" :class="axis.toLowerCase()">
       <span>{{ axis }}</span>
       <input type="number" :aria-label="`${label} ${axis}`" :value="show(value[i])" :step="step ?? 1" :placeholder="value[i] === null ? 'mixed' : ''" @change="change(i, $event)" @keydown.enter="($event.target as HTMLInputElement).blur()" />
     </label>
-  </fieldset>
+  </div>
 </template>
 
 <style scoped>
-fieldset {
+.vector {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
+  grid-template-columns: 24% repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  align-items: center;
 }
 
-legend {
-  margin-bottom: 3px;
+.what {
   color: var(--muted);
 }
 
 label {
   display: flex;
   align-items: center;
-  gap: 5px;
-  height: 24px;
+  gap: 4px;
+  height: 21px;
   padding: 0 5px;
   border-radius: 2px;
   background: var(--well);
-  font-size: 12px;
 }
 
 label:hover {
-  background: var(--fill);
+  background: var(--well-hover);
 }
 
 label:focus-within {
-  outline: 1px solid var(--muted);
+  outline: 1px solid var(--ember);
   outline-offset: -1px;
 }
 
-span {
-  font-weight: 650;
+label span {
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .x span {
@@ -70,7 +67,7 @@ span {
 }
 
 .y span {
-  color: #7fbf7a;
+  color: #8fc46f;
 }
 
 .z span {
@@ -78,10 +75,10 @@ span {
 }
 
 input {
-  padding: 0;
-  border: 0;
   width: 100%;
   min-width: 0;
+  padding: 0;
+  border: 0;
   outline: none;
   background: none;
   font-variant-numeric: tabular-nums;

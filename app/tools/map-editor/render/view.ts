@@ -20,8 +20,10 @@ import { matrixOf, mirrored, placeOfMatrix } from '../model/transform'
 import { type Paint, paintDab, sample, SculptStroke, buildRamp, weightAt } from '../terrain/brush'
 import { applyRoadbed } from '../terrain/roadbed'
 import { DepthProbe } from './depth-probe'
+import { Doors } from './doors'
 import { fieldOf, GroundLayer, placeOf } from './ground-layer'
 import { Dots, type Line, Lines } from './lines'
+import { Navigation } from './navigation'
 import { ObjectLayer } from './object-layer'
 import { GroundOverlay } from './overlay'
 import { Shapes } from './shapes'
@@ -33,6 +35,8 @@ const GRAB = 11
 /** Objects that are drawn while they are being moved. More only show their boxes. */
 const MOST_HELD = 40
 const MOST_BOXES = 400
+/** Green goes unseen on grass, so what is picked is this on the map. */
+const PICKED = '#ffd54a'
 const WIRES: Record<string, string> = { Gray: '#9a9a9a', Red: '#e04a3f', Green: '#58b95a', Blue: '#4a7fe0', Yellow: '#e8c93f', Pink: '#ee7fb5', Purple: '#9a5fd0', Orange: '#ee8a3a', White: '#f2f2f2', LightBlue: '#7fd0ee', Invisible: '#5b5b5b' }
 
 type Held = { object: THREE.Group; release: () => void }
@@ -59,6 +63,9 @@ export class EditorView {
   private readonly dots = new Dots()
   private readonly scope = effectScope()
   private readonly raycaster = new THREE.Raycaster()
+  private readonly looking = new THREE.Vector3()
+  private readonly navigation: Navigation
+  private placed: number[] = []
   private readonly frame: HTMLDivElement
   private document: MapDocument | null = null
   private info: MapWorldInfo | null = null
@@ -94,18 +101,20 @@ export class EditorView {
   constructor(
     container: HTMLElement,
     private readonly editor: Editor,
-    readonly events: { onLoad: (text: string, part: number) => void; onProblem: (text: string) => void; onLost: () => void }
+    readonly events: { onLoad: (text: string, part: number) => void; onProblem: (text: string) => void; onLost: () => void; onTurn: (heading: number, pitch: number) => void; onWalk: (isOn: boolean) => void; onAim: (text: string) => void }
   ) {
     const settings = loadSettings()
     this.scene = new MapScene(container, viewerSettings({ ...settings, fog: 0 }), openMemory())
     this.scene.terrainOverlay = this.overlay
     this.scene.onFrame = this.update
     this.scene.onContextLost = () => events.onLost()
+    this.scene.onWalkChange = this.onWalk
+    document.addEventListener('pointerlockchange', this.onLock)
     this.probe = new DepthProbe(this.scene)
     const { controls, renderer, camera } = this.scene
-    controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
+    this.navigation = new Navigation(this.scene, { middle: () => this.middle(), altClick: (event) => this.pickUp(event) })
     const canvas = renderer.domElement
-    canvas.setAttribute('aria-label', 'The map. Right button turns the view, middle button moves it, the wheel zooms. W A S D also move.')
+    canvas.setAttribute('aria-label', 'The map. Alt and the left button go around the selection, the right button looks around, the middle one moves the view and the wheel zooms.')
     this.gizmo = new TransformControls(camera, canvas)
     this.gizmo.setSize(0.9)
     this.scene.scene.add(this.handle, this.gizmo.getHelper())
@@ -132,6 +141,8 @@ export class EditorView {
     this.editor.focus = (position, far) => this.scene.focus(position, far)
     this.editor.finishDrawing = () => this.finishDrawing()
     this.editor.cancelDrawing = () => this.cancelDrawing()
+    this.editor.dragOver = (event) => this.dragOver(event)
+    this.editor.dropPrefab = (event) => this.drop(event)
     this.scope.run(() => this.watch())
   }
 
@@ -154,14 +165,14 @@ export class EditorView {
       const size = editor.document.value?.size ?? 0
       u.editorGrid.value = editor.view.grid && size ? gridOf(size).square : 0
       u.editorContours.value = editor.view.contours ? 5 : 0
-      this.scene.setMarkersEnabled(editor.view.labels)
+      this.scene.setMarkersEnabled(editor.view.labels && !this.isWalking)
     })
     watchEffect(() => {
       const { layer, topology, opacity } = editor.paint
       if (editor.tool.value !== 'paint' || layer === 'alpha' || layer === 'water') return this.overlay.show('none', 0)
       if (layer !== 'topology') return this.overlay.show(layer === 'splat' ? 'ground' : 'biome', opacity)
       const only = TOPOLOGIES.find((x) => 1 << x.index === topology)
-      this.overlay.show('topology', opacity, topology, only?.color ?? '#ff5b38')
+      this.overlay.show('topology', opacity, topology, only?.color ?? PICKED)
     })
     watch([() => editor.route.key, () => editor.logic.key, () => editor.logic.tab, () => editor.logic.object, () => editor.tool.value], () => {
       this.isRoutesDirty = this.isWiresDirty = true
@@ -173,6 +184,7 @@ export class EditorView {
   // ---------- The map ----------
 
   private open(document: MapDocument | null) {
+    this.walk(false)
     this.stopListening()
     this.objects?.dispose()
     this.objects = null
@@ -199,6 +211,8 @@ export class EditorView {
     if (!client || !this.editor.prefabs.isKnown.value) return
     const isCurrent = () => !this.isDisposed && this.document === document && this.editor.client.value === client
     this.isMonumentsDirty = true
+    // Doors belong to the files that were open.
+    this.walk(false)
     try {
       this.events.onLoad('Reading what the ground looks like', 0)
       this.procedural = await client.procedural()
@@ -270,7 +284,7 @@ export class EditorView {
     const spot = this.isOver || this.press ? this.pickGround() : null
     const tool = editor.tool.value
     const isBrush = tool === 'sculpt' || tool === 'paint' || (tool === 'place' && editor.place.isScatter)
-    this.overlay.brush(isBrush && spot ? [spot[0], spot[2]] : null, editor.brush, this.stroke || this.isPainting ? '#ff5b38' : '#ffffff')
+    this.overlay.brush(isBrush && spot ? [spot[0], spot[2]] : null, editor.brush, this.stroke || this.isPainting ? PICKED : '#ffffff')
     if (spot) {
       const moved = !this.lastSpot || distance(spot, this.lastSpot) > 0.01
       if (moved) editor.spot.value = { position: spot, slope: (Math.acos(document.normalAt(spot[0], spot[2])[1]) * 180) / Math.PI }
@@ -280,7 +294,11 @@ export class EditorView {
     this.showGhost(spot)
     this.ground?.update()
     this.objects?.update()
+    if (this.isWalking && !this.doors) this.findDoors()
+    this.doors?.update(seconds)
     const { camera } = this.scene
+    camera.getWorldDirection(this.looking)
+    this.events.onTurn(Math.atan2(this.looking.x, -this.looking.z), Math.asin(Math.min(1, Math.max(-1, -this.looking.y))))
     if (!this.grabbed && !this.points.length && this.dots.points.visible && this.seenFrom.distanceTo(camera.position) > camera.position.y * 0.05) {
       this.seenFrom.copy(camera.position)
       this.dots.set(this.apart(this.route()?.nodes ?? []))
@@ -288,6 +306,72 @@ export class EditorView {
     if (this.isRoutesDirty) this.showRoutes()
     if (this.isWiresDirty) void this.showWires()
     this.showSketch(spot)
+  }
+
+  // ---------- Walking ----------
+
+  private doors: Doors | null = null
+  private wasLocked = false
+
+  get isWalking() {
+    return this.scene.walking
+  }
+
+  /** On foot from the middle of the view, or back to looking from above. */
+  walk(isOn: boolean) {
+    if (isOn === this.scene.walking || !this.document) return
+    if (isOn) {
+      this.editor.cancelDrawing()
+      this.editor.tool.value = 'select'
+      this.editor.select([])
+      this.navigation.settle()
+    }
+    this.scene.setWalking(isOn)
+  }
+
+  /** Opens or closes the door in front. */
+  useDoor() {
+    this.doors?.use()
+  }
+
+  /** The game's files may still be opening when someone starts to walk. */
+  private findDoors() {
+    const client = this.editor.client.value
+    if (!client || !this.objects || !this.shapes || !this.editor.prefabs.isKnown.value) return
+    this.doors = new Doors(this.document!, this.scene, this.editor.prefabs, client, this.objects, this.shapes, this.events.onAim)
+  }
+
+  private readonly onWalk = (isOn: boolean) => {
+    this.isOver = this.wasLocked = false
+    this.editor.spot.value = null
+    this.doors?.dispose()
+    this.doors = null
+    // On foot the map looks the way it does in the game, without names and what only helps editing.
+    this.scene.setMarkersEnabled(this.editor.view.labels && !isOn)
+    const { boxes, routes, sketch, wires, objects } = this
+    for (const group of [boxes.group, routes.group, sketch.group, wires.group, objects?.markers]) if (group) group.visible = !isOn
+    this.scene.props.version++
+    this.events.onWalk(isOn)
+  }
+
+  /** The browser gives the mouse back on Escape and doesn't tell of the key. */
+  private readonly onLock = () => {
+    const isLocked = document.pointerLockElement === this.scene.renderer.domElement
+    if (this.wasLocked && !isLocked && document.hasFocus()) this.walk(false)
+    this.wasLocked = isLocked
+  }
+
+  /** Turns the view to a side of the map, as steep as it was, or lets it look straight down. */
+  lookTo(side: 'N' | 'E' | 'S' | 'W' | 'top') {
+    const { camera, controls } = this.scene
+    this.navigation.settle()
+    const from = camera.position.clone().sub(controls.target).normalize()
+    const flat = Math.hypot(from.x, from.z)
+    // Not all the way: straight above, there would be no telling which way is up.
+    if (side === 'top') return this.scene.swing(new THREE.Vector3((from.x / (flat || 1)) * 0.02, 1, (from.z / (flat || 1)) * 0.02 || 0.02))
+    const height = Math.min(0.85, Math.max(0.35, from.y))
+    const angle = { N: 0, E: 90, S: 180, W: 270 }[side] * THREE.MathUtils.DEG2RAD
+    this.scene.swing(new THREE.Vector3(-Math.sin(angle), height / Math.sqrt(1 - height * height), Math.cos(angle)))
   }
 
   /** The place on the ground or the sea bed under the pointer. */
@@ -321,13 +405,42 @@ export class EditorView {
 
   // ---------- The mouse ----------
 
+  /** The middle of what the camera goes around: the selection, or what was placed last. */
+  private middle() {
+    const { editor } = this
+    const objects = editor.tool.value === 'place' ? this.placed.flatMap((key) => this.document?.objects.get(key) ?? []) : editor.selected.value
+    if (!objects.length) return null
+    const box = new THREE.Box3()
+    for (const object of objects.slice(0, 500)) {
+      const path = editor.prefabs.pathOf(object.prefab)
+      const own = path && this.shapes?.peek(path)?.box
+      if (own) box.union(own.clone().applyMatrix4(matrixOf(object)))
+      else box.expandByPoint(new THREE.Vector3(...object.position))
+    }
+    const middle = box.getCenter(new THREE.Vector3())
+    return middle.setZ(-middle.z)
+  }
+
+  /** Alt and a click takes the paint from the ground. */
+  private pickUp(event: PointerEvent) {
+    if (this.editor.tool.value !== 'paint' || !this.document) return
+    this.aim(event)
+    const spot = this.pickGround()
+    if (spot) this.pickLayer(spot)
+  }
+
+  /** Letters fly now, and don't pick tools. */
+  get isFlying() {
+    return this.navigation.isFlying
+  }
+
   private aim(event: PointerEvent | MouseEvent) {
     const rect = this.scene.renderer.domElement.getBoundingClientRect()
     this.pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
   }
 
   private readonly onDown = (event: PointerEvent) => {
-    if (event.button !== 0 || event.pointerType === 'touch' || !this.document) return
+    if (event.button !== 0 || event.pointerType === 'touch' || !this.document || this.scene.walking) return
     this.aim(event)
     if (this.gizmo.object && this.gizmo.axis) return
     this.scene.renderer.domElement.setPointerCapture(event.pointerId)
@@ -345,11 +458,8 @@ export class EditorView {
         this.noteHeights()
       }
     } else if (tool === 'paint' && spot) {
-      if (event.altKey) this.pickLayer(spot)
-      else {
-        document.begin('Paint')
-        this.isPainting = true
-      }
+      document.begin('Paint')
+      this.isPainting = true
     } else if (tool === 'place' && editor.place.isScatter && spot) {
       document.begin('Scatter')
       this.isPainting = true
@@ -357,6 +467,7 @@ export class EditorView {
   }
 
   private readonly onMove = (event: PointerEvent) => {
+    if (this.scene.walking) return
     this.aim(event)
     this.isOver = true
     const { press } = this
@@ -574,12 +685,27 @@ export class EditorView {
   private placeAt(spot: Vec3) {
     const { editor, document } = this
     const objects = editor.objectsAt(this.snapped(spot), this.turn + editor.place.turn, this.size)
-    if (!objects.length) return
+    if (!objects.length) return []
     document!.edit('Place', () => {
       document!.change('objects', objects)
       document!.change('logic', editor.logicAt(objects))
     })
     this.roll()
+    this.placed = objects.map((x) => x.key)
+    return this.placed
+  }
+
+  /** Something from the library, which has the mouse until it is let go of. */
+  private dragOver(event: PointerEvent | null) {
+    this.isOver = !!event && document.elementFromPoint(event.clientX, event.clientY) === this.scene.renderer.domElement
+    if (event && this.isOver) this.aim(event)
+    return this.isOver && !!this.ghost
+  }
+
+  private drop(event: PointerEvent) {
+    this.dragOver(event)
+    const spot = this.isOver && this.document ? this.pickGround() : null
+    return spot ? this.placeAt(spot) : []
   }
 
   private snapped(spot: Vec3): Vec3 {
@@ -679,7 +805,7 @@ export class EditorView {
       const half = object.category === 'Monument' ? 4 : 1.1
       const box = (path && this.shapes?.peek(path)?.box) || new THREE.Box3(new THREE.Vector3(-half, 0, -half), new THREE.Vector3(half, half * 2.4, half))
       const corner = (x: number, y: number, z: number) => at.set(x ? box.max.x : box.min.x, y ? box.max.y : box.min.y, z ? box.max.z : box.min.z).applyMatrix4(matrix).toArray() as Vec3
-      const color = '#ff7455'
+      const color = PICKED
       return [
         ...[0, 1].map((y) => ({ points: [corner(0, y, 0), corner(1, y, 0), corner(1, y, 1), corner(0, y, 1)], isClosed: true, color })),
         ...[[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, z]) => ({ points: [corner(x, 0, z), corner(x, 1, z)], color })),
@@ -958,13 +1084,13 @@ export class EditorView {
     if (tool === 'paths') {
       for (const path of document!.paths.values()) {
         const isChosen = path.key === editor.route.key
-        lines.push({ points: path.nodes.map(lifted), color: isChosen ? '#ff5b38' : routeColor(routeKind(path)), width: isChosen ? 4 : 2.5, opacity: isChosen ? 1 : 0.75 })
+        lines.push({ points: path.nodes.map(lifted), color: isChosen ? PICKED : routeColor(routeKind(path)), width: isChosen ? 4 : 2.5, opacity: isChosen ? 1 : 0.75 })
       }
     } else if (tool === 'logic' && editor.logic.tab !== 'wires') {
       for (const item of document!.logic.values()) {
         if (item.kind !== 'cargo' && item.kind !== 'bradley') continue
         const isChosen = item.key === editor.logic.key
-        lines.push({ points: item.nodes.map(lifted), isClosed: item.kind === 'cargo' || item.isLoop, color: isChosen ? '#ff5b38' : item.kind === 'cargo' ? '#7fd0ee' : '#e8c93f', width: isChosen ? 4 : 2.5, opacity: isChosen ? 1 : 0.75 })
+        lines.push({ points: item.nodes.map(lifted), isClosed: item.kind === 'cargo' || item.isLoop, color: isChosen ? PICKED : item.kind === 'cargo' ? '#7fd0ee' : '#e8c93f', width: isChosen ? 4 : 2.5, opacity: isChosen ? 1 : 0.75 })
       }
     }
     this.routes.set(lines)
@@ -1001,7 +1127,7 @@ export class EditorView {
       if (wasDrawing) this.isRoutesDirty = true
       return
     }
-    if (ramp) return this.sketch.set(spot ? [{ points: [[ramp[0], this.document!.heightAt(...ramp) + 0.5, ramp[1]], lifted(spot)], color: '#ff5b38', width: 3 }] : [])
+    if (ramp) return this.sketch.set(spot ? [{ points: [[ramp[0], this.document!.heightAt(...ramp) + 0.5, ramp[1]], lifted(spot)], color: PICKED, width: 3 }] : [])
     if (this.grabbed) {
       const { now } = this.grabbed
       this.sketch.set([{ points: now.map(lifted), color: '#ffffff', width: 3, isClosed: this.editor.tool.value === 'logic' && this.route()?.isClosed }])
@@ -1010,7 +1136,7 @@ export class EditorView {
     const all = spot ? [...this.points, spot] : this.points
     const color = route.isDrawing ? ROUTES[route.kind].color : '#7fd0ee'
     this.sketch.set(all.length > 1 ? [{ points: this.lineOf(all).map(lifted), color, width: 4 }] : [])
-    this.dots.set(this.points.map((at, i) => ({ at: lifted(at), color: i ? '#ffffff' : '#ff5b38' })))
+    this.dots.set(this.points.map((at, i) => ({ at: lifted(at), color: i ? '#ffffff' : PICKED })))
   }
 
   // ---------- Wires ----------
@@ -1051,6 +1177,9 @@ export class EditorView {
   }
 
   dispose() {
+    document.removeEventListener('pointerlockchange', this.onLock)
+    this.doors?.dispose()
+    this.navigation.dispose()
     this.isDisposed = true
     this.scope.stop()
     this.stopListening()

@@ -35,9 +35,7 @@ const closestPower = (value: number) => {
 export const heightResFor = (size: number) => Math.min(4096, closestPower(size)) + 1
 export const splatResFor = (size: number) => Math.min(2048, nextPower(Math.trunc(size * 0.5)))
 
-export function emptyGrids(size: number): Grids {
-  const heights = heightResFor(size)
-  const splat = splatResFor(size)
+export function emptyGrids(size: number, heights = heightResFor(size), splat = splatResFor(size)): Grids {
   const cells = splat * splat
   return {
     height: { name: 'height', res: heights, channels: 1, data: new Int16Array(heights * heights) },

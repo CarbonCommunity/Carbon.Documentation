@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 
-/** A number between two others, all in one bar: drag anywhere on it to change it, click it to type. */
+/** A number between two others on a line: drag anywhere on it to change it, click it to type. */
 const props = withDefaults(defineProps<{ label: string; min: number; max: number; step?: number; unit?: string; /** Shown and typed this many times as large, for parts of 1 as percent. */ scale?: number }>(), { step: 1, unit: '', scale: 1 })
 const value = defineModel<number>({ required: true })
 const input = useTemplateRef('input')
@@ -16,7 +16,7 @@ const partOf = (x: number) => Math.min(1, Math.max(0, (x - props.min) / (props.m
 const fill = computed(() => {
   const from = props.min < 0 && props.max > 0 ? partOf(0) : 0
   const to = partOf(value.value)
-  return { left: `${Math.min(from, to) * 100}%`, width: `${Math.abs(to - from) * 100}%` }
+  return { '--from': Math.min(from, to), '--to': Math.max(from, to), '--at': to }
 })
 
 function set(next: number) {
@@ -87,92 +87,102 @@ async function leave(isKept: boolean) {
 </script>
 
 <template>
-  <div v-if="isTyping" class="scrub typing">
+  <div class="range">
     <span>{{ label }}</span>
-    <input ref="input" type="text" inputmode="decimal" :aria-label="label" :value="shown" @blur="finish(true)" @keydown.enter.prevent.stop="leave(true)" @keydown.esc.prevent.stop="leave(false)" />
-    <i v-if="unit">{{ unit }}</i>
-  </div>
-  <div
-    v-else
-    ref="bar"
-    class="scrub"
-    :class="{ dragging: isDragging }"
-    role="slider"
-    tabindex="0"
-    :aria-label="label"
-    :aria-valuemin="min * scale"
-    :aria-valuemax="max * scale"
-    :aria-valuenow="Number(shown)"
-    :aria-valuetext="`${shown} ${unit}`"
-    title="Drag to change, with Shift for small steps. Click to type."
-    @pointerdown="down"
-    @pointermove="move"
-    @pointerup="up"
-    @pointercancel="stop"
-    @keydown="press"
-  >
-    <s :style="fill" />
-    <span>{{ label }}</span>
-    <b>{{ shown }}</b>
-    <i v-if="unit">{{ unit }}</i>
+    <div v-if="isTyping" class="scrub typing"><input ref="input" type="text" inputmode="decimal" :aria-label="label" :value="shown" @blur="finish(true)" @keydown.enter.prevent.stop="leave(true)" @keydown.esc.prevent.stop="leave(false)" /><i v-if="unit">{{ unit }}</i></div>
+    <div
+      v-else
+      ref="bar"
+      class="scrub"
+      :class="{ dragging: isDragging }"
+      :style="fill"
+      role="slider"
+      tabindex="0"
+      :aria-label="label"
+      :aria-valuemin="min * scale"
+      :aria-valuemax="max * scale"
+      :aria-valuenow="Number(shown)"
+      :aria-valuetext="`${shown} ${unit}`"
+      title="Drag to change, with Shift for small steps. Click to type."
+      @pointerdown="down"
+      @pointermove="move"
+      @pointerup="up"
+      @pointercancel="stop"
+      @keydown="press"
+    >
+      <b>{{ shown }}</b><i v-if="unit">{{ unit }}</i>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.range {
+  display: grid;
+  grid-template-columns: var(--columns, 42% minmax(0, 1fr));
+  align-items: center;
+  color: var(--muted);
+}
+
+.range > span {
+  overflow: hidden;
+  padding-right: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .scrub {
   position: relative;
   display: flex;
   align-items: center;
-  height: var(--control, 24px);
-  padding: 0 8px;
+  height: var(--control, 21px);
+  padding: 0 7px;
   overflow: hidden;
   border-radius: 2px;
   background: var(--well);
-  color: var(--text);
   cursor: ew-resize;
   touch-action: pan-y;
   user-select: none;
 }
 
-s {
+/* Where the number is between the two ends, along the bottom. */
+.scrub:not(.typing)::after {
   position: absolute;
-  top: 0;
   bottom: 0;
-  background: var(--fill);
+  left: calc(var(--from) * 100%);
+  width: max(2px, calc((var(--to) - var(--from)) * 100%));
+  height: 2px;
+  background: var(--ember);
+  opacity: 0.75;
+  content: '';
+  transition: height 0.1s, opacity 0.1s;
 }
 
-.scrub:hover s {
-  background: var(--fill-over);
+.scrub:hover,
+.scrub.dragging {
+  background: var(--well-hover);
 }
 
-.scrub.dragging s {
-  background: var(--fill-on);
+.scrub:hover::after,
+.scrub.dragging::after {
+  height: 4px;
+  opacity: 1;
 }
 
 .scrub:focus-visible,
 .typing {
-  outline: 1px solid var(--muted);
+  outline: 1px solid var(--ember);
   outline-offset: -1px;
 }
 
-span {
-  position: relative;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 b {
-  position: relative;
-  font-weight: 500;
+  color: var(--text);
+  font-weight: 520;
   font-variant-numeric: tabular-nums;
 }
 
 i {
-  position: relative;
   margin-left: 3px;
-  color: var(--muted);
+  color: var(--faint);
   font-style: normal;
 }
 
@@ -180,17 +190,13 @@ i {
   cursor: text;
 }
 
-.typing span {
-  color: var(--muted);
-}
-
 input {
-  width: 72px;
+  width: 100%;
   padding: 0;
   border: 0;
   outline: none;
   background: none;
-  text-align: right;
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 </style>

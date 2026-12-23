@@ -1,14 +1,20 @@
 <script setup lang="ts">
-import { ArrowDownToLine, Boxes, Copy, Crosshair, Group, Save, Trash2, Ungroup } from '@lucide/vue'
+import { ArrowDownToLine, Boxes, Copy, Crosshair, Group, MousePointerClick, Save, Trash2, Ungroup } from '@lucide/vue'
 import { computed, inject, ref, watch } from 'vue'
 import { editorKey } from '../editor'
 import type { Vec3 } from '../format/world-file'
+import type { Thumbnails } from '../../asset-explorer/thumbnails'
 import type { PrefabFacts } from '../../rust-files/catalog'
 import { readableName } from '../model/prefabs'
 import VectorField from './VectorField.vue'
 
+const props = defineProps<{ thumbnails: Thumbnails | null }>()
 const editor = inject(editorKey)!
 const { selected, prefabs } = editor
+
+/** The game's scripts for things with an inventory anyone can look into. */
+const CONTAINERS = /^(LootContainer|LootContainerAchievement|FreeableLootContainer|HackableLockedCrate|LockedByEntCrate|SupplyDrop|WhitelistLootContainer|StorageContainer|BoxStorage|DisplayingBoxStorage|VisualStorageContainer|StashContainer|Locker)$/
+const SHOPS = /^(NPCVendingMachine|InvisibleVendingMachine)$/
 
 const same = (key: 'position' | 'rotation' | 'scale') =>
   [0, 1, 2].map((i) => {
@@ -33,12 +39,33 @@ watch(path, async (value) => {
   const found = value ? await editor.factsOf(value) : null
   if (path.value === value) facts.value = found
 }, { immediate: true })
+const picture = ref<string | null>(null)
+watch([path, () => props.thumbnails], async ([value, thumbnails], _, onCleanup) => {
+  picture.value = null
+  if (!value || !thumbnails) return
+  const { url, cancel } = thumbnails.ask('prefab', value)
+  onCleanup(cancel)
+  const found = await url
+  if (path.value === value) picture.value = found
+}, { immediate: true })
+
 const options = computed(() => {
   void editor.document.value?.revision.value
   return one.value ? editor.optionsOf(one.value.key) : null
 })
 const isOn = computed(() => (options.value?.isOn === undefined ? '' : options.value.isOn ? 'on' : 'off'))
 const isSpawned = computed(() => !!facts.value?.entity)
+const profiles = (kind: 'loot' | 'shop') => {
+  void editor.document.value?.revision.value
+  return [...(editor.document.value?.logic.values() ?? [])].flatMap((x) => (x.kind === kind ? [x.name] : []))
+}
+const isShop = computed(() => !!facts.value?.scripts.some((x) => SHOPS.test(x)))
+const holds = computed(() => !isShop.value && !!facts.value?.scripts.some((x) => CONTAINERS.test(x)))
+
+function open(tab: 'loot' | 'shops') {
+  editor.logic.tab = tab
+  editor.tool.value = 'logic'
+}
 
 function option(change: Parameters<typeof editor.setOptions>[1]) {
   if (one.value) editor.setOptions([one.value.key], change, `options-${one.value.key}`)
@@ -57,8 +84,10 @@ function saveAs() {
   <div class="panel-body">
     <template v-if="selected.length">
       <section>
-        <h3>{{ title }}</h3>
-        <p v-if="path" class="path">{{ path }}</p>
+        <div class="head">
+          <span v-if="one && picture" class="picture"><img :src="picture" alt="" /></span>
+          <div><h3>{{ title }}</h3><p v-if="path" class="path">{{ path }}</p></div>
+        </div>
         <div class="row">
           <button type="button" class="button small" title="Duplicate (Ctrl D)" @click="editor.duplicate()"><Copy :size="15" /> Duplicate</button>
           <button type="button" class="button small" title="Drop to the ground (End)" @click="editor.drop()"><ArrowDownToLine :size="15" /> To ground</button>
@@ -77,9 +106,27 @@ function saveAs() {
 
       <section v-if="isSpawned && one">
         <h3>On a Carbon server</h3>
-        <label class="check"><input type="checkbox" :checked="options?.isInvincible" @change="option({ isInvincible: ($event.target as HTMLInputElement).checked || undefined })" /> Can’t be damaged</label>
-        <label class="check"><input type="checkbox" :checked="options?.isLocked" @change="option({ isLocked: ($event.target as HTMLInputElement).checked || undefined })" /> Players can’t pick it up or rewire it</label>
-        <label v-if="facts?.inputs" class="check"><input type="checkbox" :checked="options?.isPowered" @change="option({ isPowered: ($event.target as HTMLInputElement).checked || undefined })" /> Runs without power</label>
+        <label v-if="holds || isShop" class="named">{{ holds ? 'Holds' : 'Sells' }}
+          <span class="pick">
+            <select class="field" :value="(holds ? options?.loot : options?.shop) ?? ''" @change="option({ [holds ? 'loot' : 'shop']: ($event.target as HTMLSelectElement).value || undefined })">
+              <option value="">As the game has it</option>
+              <option v-for="x in profiles(holds ? 'loot' : 'shop')" :key="x" :value="x">{{ x }}</option>
+            </select>
+            <button type="button" class="button small" @click="open(holds ? 'loot' : 'shops')">{{ holds ? 'Loot' : 'Shops' }}</button>
+          </span>
+        </label>
+        <label class="named">Comes back after
+          <input class="field" type="number" min="0" max="10000" :value="options?.respawnMinutes ?? ''" placeholder="Minutes, or by the rules" @change="option({ respawnMinutes: ($event.target as HTMLInputElement).value === '' ? undefined : Math.max(0, Number(($event.target as HTMLInputElement).value)) })" />
+        </label>
+        <label class="named">Damage
+          <select class="field" :value="options?.isInvincible === undefined ? '' : options.isInvincible ? 'no' : 'yes'" @change="option({ isInvincible: ($event.target as HTMLSelectElement).value === '' ? undefined : ($event.target as HTMLSelectElement).value === 'no' })">
+            <option value="">As the map’s rules say</option>
+            <option value="no">Can’t be damaged</option>
+            <option value="yes">Can be damaged</option>
+          </select>
+        </label>
+        <label class="check" title="Players can’t pick it up or rewire it"><input type="checkbox" :checked="options?.isLocked" @change="option({ isLocked: ($event.target as HTMLInputElement).checked || undefined })" /> Locked</label>
+        <label v-if="facts?.inputs" class="check"><input type="checkbox" :checked="options?.isPowered" @change="option({ isPowered: ($event.target as HTMLInputElement).checked || undefined })" /> Always powered</label>
         <label class="named">Starts
           <select class="field" :value="isOn" @change="option({ isOn: ($event.target as HTMLSelectElement).value === '' ? undefined : ($event.target as HTMLSelectElement).value === 'on' })">
             <option value="">As the game has it</option>
@@ -108,11 +155,66 @@ function saveAs() {
         </form>
       </section>
     </template>
-    <p v-else class="note">Nothing is selected.</p>
+    <div v-else class="nothing">
+      <MousePointerClick :size="22" />
+      <p>Nothing is selected. {{ editor.tool.value === 'select' ? 'Click something on the map, or drag a box around several things.' : 'Pick the Select tool, then click something on the map.' }}</p>
+      <button v-if="editor.document.value?.objects.size" type="button" class="button small" @click="(editor.tool.value = 'select'), editor.select(editor.document.value!.objects.keys())">Select everything</button>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.picture {
+  flex: none;
+  width: 84px;
+  height: 63px;
+  border-radius: 2px;
+  background: var(--well);
+}
+
+.picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.head h3 {
+  color: var(--text);
+  font-size: 13.5px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.nothing {
+  display: grid;
+  gap: 9px;
+  justify-items: center;
+  max-width: 230px;
+  margin: 22px auto;
+  color: var(--muted);
+  text-align: center;
+}
+
+.nothing svg {
+  color: var(--faint);
+}
+
+.pick {
+  display: flex;
+  gap: 4px;
+}
+
+.pick .field {
+  flex: 1;
+  min-width: 0;
+}
+
 .path {
   margin-bottom: 4px;
   color: var(--faint);
