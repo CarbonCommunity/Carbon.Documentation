@@ -23,6 +23,9 @@ export class Navigation {
   private isDrag = false
   /** The browser was asked to lock the mouse and didn't answer yet. */
   private isLocking = false
+  /** The mouse was let go of, but the browser isn't done with that. */
+  private isLeaving = false
+  private pointer: number | null = null
   private readonly last = new THREE.Vector2()
   private readonly start = new THREE.Vector2()
   private readonly pivot = new THREE.Vector3()
@@ -74,6 +77,7 @@ export class Navigation {
     this.scene.halt()
     this.mode = mode
     this.button = event.button
+    this.pointer = event.pointerId
     this.isDrag = false
     this.last.set(event.clientX, event.clientY)
     this.start.copy(this.last)
@@ -126,8 +130,13 @@ export class Navigation {
     if (this.scene.walking) return
     this.isLocking = false
     // Let go of before the browser was done, or Esc.
-    if (this.isLocked && this.mode !== 'look') document.exitPointerLock()
-    else if (!this.isLocked && this.mode === 'look') this.stop()
+    if (this.isLocked && this.mode !== 'look') this.leave()
+    else if (!this.isLocked && this.mode === 'look') {
+      // The last turn just ended, and another one began before the browser was done with it.
+      if (this.isLeaving && this.pointer !== null) this.canvas.setPointerCapture(this.pointer)
+      else this.stop()
+    }
+    if (!this.isLocked) this.isLeaving = false
   }
 
   /** Locking the mouse ends its capture too, which isn't the end of looking around. */
@@ -157,7 +166,12 @@ export class Navigation {
   private readonly stop = () => {
     this.mode = null
     this.canvas.style.cursor = ''
-    if (this.isLocked && !this.scene.walking) document.exitPointerLock()
+    if (this.isLocked && !this.scene.walking) this.leave()
+  }
+
+  private leave() {
+    this.isLeaving = true
+    document.exitPointerLock()
   }
 
   private readonly onWheel = (event: WheelEvent) => {
