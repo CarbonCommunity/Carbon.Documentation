@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { Check, Copy, File, LoaderCircle, Play, Square } from '@lucide/vue'
-import { computed, inject } from 'vue'
+import { Check, Copy, LoaderCircle, Play, Square } from '@lucide/vue'
+import { type Component, computed, inject } from 'vue'
 import { folderOf, nameOf } from './kinds'
 import { playerKey } from './player'
 import { useCopy } from './use-copy'
 
-const props = defineProps<{ path: string; isSound: boolean; isSelected: boolean }>()
+const props = defineProps<{ path: string; icon: Component; isSound: boolean; isSelected: boolean }>()
 defineEmits<{ pick: [] }>()
 
 const player = inject(playerKey)!
@@ -21,7 +21,7 @@ const problem = computed(() => (props.isSound ? player.problemOf(props.path) : '
       <Square v-else-if="isCurrent && player.state.isPlaying" :size="13" fill="currentColor" />
       <Play v-else :size="15" fill="currentColor" />
     </button>
-    <span v-else class="play"><File :size="16" /></span>
+    <span v-else class="play"><component :is="icon" :size="16" /></span>
     <button type="button" class="open" :data-path="path" :aria-pressed="isSelected" :title="path" @click="$emit('pick')">
       <strong>{{ nameOf(path) }}</strong>
       <span :class="{ problem }">{{ problem || folderOf(path) }}</span>

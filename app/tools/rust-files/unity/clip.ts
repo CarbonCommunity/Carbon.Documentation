@@ -18,8 +18,8 @@ const KINDS: Record<number, { kind: ClipTrack['kind'] | null; size: number }> = 
   1: { kind: 'position', size: 3 },
   2: { kind: 'rotation', size: 4 },
   3: { kind: 'scale', size: 3 },
-  // Euler angles: Rust's player clips don't have any.
-  4: { kind: null, size: 3 },
+  // Angles in degrees.
+  4: { kind: 'rotation', size: 3 },
 }
 const CLASS_TRANSFORM = 4
 const SAMPLE_RATE = 30
@@ -37,7 +37,8 @@ export function decodeClip(clip: any): ClipData | null {
   const start: number = clip.m_MuscleClip.m_StartTime
   const duration: number = clip.m_MuscleClip.m_StopTime - start
   const samples = Math.max(2, Math.round(duration * SAMPLE_RATE) + 1)
-  const streamedCount: number = data.m_StreamedClip.curveCount
+  // On and off ones are counted by themselves, but come right after the others.
+  const streamedCount: number = data.m_StreamedClip.curveCount + (data.m_StreamedClip.discreteCurveCount ?? 0)
   const dense = data.m_DenseClip
   const constant: Float32Array = data.m_ConstantClip.data
   const count = streamedCount + dense.m_CurveCount + constant.length
@@ -93,11 +94,27 @@ export function decodeClip(clip: any): ClipData | null {
           track[s * size + i] = values[(curve + i) * samples + s]
         }
       }
-      tracks.push({ path: binding.path, kind, values: track })
+      tracks.push({ path: binding.path, kind, values: kind === 'rotation' && size === 3 ? turnsOf(track) : track })
     }
     curve += size
   }
   return { duration, samples, tracks }
+}
+
+/** Unity turns around Z first, then X, then Y. */
+export function quaternionOf(x: number, y: number, z: number): [number, number, number, number] {
+  const [sx, sy, sz] = [x, y, z].map((a) => Math.sin((a * Math.PI) / 360))
+  const [cx, cy, cz] = [x, y, z].map((a) => Math.cos((a * Math.PI) / 360))
+  return [cy * sx * cz + sy * cx * sz, sy * cx * cz - cy * sx * sz, cy * cx * sz - sy * sx * cz, cy * cx * cz + sy * sx * sz]
+}
+
+/** Angles in degrees as quaternions. */
+export function turnsOf(angles: Float32Array): Float32Array {
+  const out = new Float32Array((angles.length / 3) * 4)
+  for (let i = 0; i * 3 < angles.length; i++) {
+    out.set(quaternionOf(angles[i * 3], angles[i * 3 + 1], angles[i * 3 + 2]), i * 4)
+  }
+  return out
 }
 
 /** One clip that plays these one after another. Only what moves in all of them. */

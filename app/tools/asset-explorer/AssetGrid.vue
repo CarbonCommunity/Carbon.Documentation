@@ -98,7 +98,7 @@ defineExpose({
     <div class="space" :style="{ height: `${rowCount * rowHeight + 20}px` }">
       <ul :style="{ gap: `${gap}px`, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, padding: `0 ${side}px`, transform: `translateY(${first * rowHeight}px)` }">
         <li v-for="path in visible" :key="path" :style="{ height: `${rowHeight - gap}px` }">
-          <AssetRow v-if="section.isList" :path="path" :is-sound="section.id === 'sound'" :is-selected="path === selected" @pick="$emit('pick', path)" />
+          <AssetRow v-if="section.isList" :path="path" :icon="section.icon" :is-sound="section.id === 'sound'" :is-selected="path === selected" @pick="$emit('pick', path)" />
           <AssetCard v-else :path="path" :section="section" :thumbnails="thumbnails" :picture-height="pictureHeight" :is-selected="path === selected" @pick="$emit('pick', path)" />
         </li>
       </ul>

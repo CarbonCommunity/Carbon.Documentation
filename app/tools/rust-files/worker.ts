@@ -124,8 +124,17 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
     }
     case 'materialKey':
       return { result: await library.materialKey(message.path), transfer }
+    case 'effect':
+      return { result: await library.effect(message.path), transfer }
+    case 'animations':
+      return { result: await library.animations(message.path), transfer }
+    case 'clip':
+      return { result: await library.clip(message.key), transfer }
+    case 'modelFor':
+      return { result: await library.modelFor(message.clip, message.candidates), transfer }
+    case 'soundOf':
     case 'sound': {
-      const sound = await library.sound(message.path)
+      const sound = await (message.type === 'sound' ? library.sound(message.path) : library.soundOf(message.key))
       if (sound) {
         sound.bytes = owned(sound.bytes)
         transfer.push(sound.bytes.buffer as ArrayBuffer)

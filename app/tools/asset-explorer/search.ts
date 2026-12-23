@@ -11,16 +11,18 @@ export function searchId(all: string[], paths: string[], digits: string): string
   return paths.filter((x) => byPath.get(x)?.startsWith(digits))
 }
 
-/** Paths with every word in them. Those with all of them in the file's name come first. */
+/** Paths with every word in them. Those with exactly that name come first, then those with all of them in it. */
 export function search(paths: string[], query: string): string[] {
   const words = query.toLowerCase().replaceAll('\\', '/').split(/\s+/).filter(Boolean)
   if (!words.length) return paths
+  const whole = words.join(' ')
+  const exact: string[] = []
   const first: string[] = []
   const rest: string[] = []
   for (const path of paths) {
     if (!words.every((x) => path.includes(x))) continue
     const name = nameOf(path)
-    ;(words.every((x) => name.includes(x)) ? first : rest).push(path)
+    ;(name === whole || name.replace(/\.[^.]+$/, '') === whole ? exact : words.every((x) => name.includes(x)) ? first : rest).push(path)
   }
-  return [...first, ...rest]
+  return [...exact, ...first, ...rest]
 }

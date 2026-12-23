@@ -177,6 +177,7 @@ export class UnityLibrary extends AssetLibrary {
       for (const key of keys) {
         classes.add((await this.db.resolveKey(key))?.info.classID ?? 0)
       }
+      if (classes.has(CLASS_ANIMATIONCLIP)) paths.animation.push(path)
       if (path.endsWith('.prefab')) prefabs.add(path)
       else if (classes.has(CLASS_TEXTURE)) {
         // The other pictures of a skin are packed in a way browsers can't undo.
@@ -190,7 +191,7 @@ export class UnityLibrary extends AssetLibrary {
       else if (path.endsWith('.mat') && classes.has(CLASS_MATERIAL)) paths.material.push(path)
       else if (classes.has(CLASS_GAMEOBJECT)) models.add(path)
       else if (classes.has(CLASS_SPRITE)) paths.sprite.push(path)
-      else if (!isSkinPath(path)) paths.other.push(path)
+      else if (!isSkinPath(path) && !classes.has(CLASS_ANIMATIONCLIP)) paths.other.push(path)
     }
     paths.prefab = [...prefabs]
     paths.model = [...models]
@@ -236,7 +237,14 @@ export class UnityLibrary extends AssetLibrary {
   }
 
   async sound(path: string): Promise<Sound | null> {
-    const found = await this.objectAt((await this.container(SOUNDS)).get(path.toLowerCase()), CLASS_AUDIOCLIP)
+    return this.decodeSound(await this.objectAt((await this.container(SOUNDS)).get(path.toLowerCase()), CLASS_AUDIOCLIP))
+  }
+
+  async soundOf(key: AssetKey): Promise<Sound | null> {
+    return this.decodeSound(await this.objectAt([key], CLASS_AUDIOCLIP))
+  }
+
+  private async decodeSound(found: ResolvedObject | null): Promise<Sound | null> {
     if (!found) {
       return null
     }
@@ -292,6 +300,26 @@ export class UnityLibrary extends AssetLibrary {
       }
     }
     return out
+  }
+
+  protected async clipsIn(path: string) {
+    const out: { name: string; key: AssetKey }[] = []
+    for (const key of (await this.paths()).get(path) ?? []) {
+      if ((await this.db.resolveKey(key))?.info.classID === CLASS_ANIMATIONCLIP) {
+        out.push({ name: await this.clipName(key), key })
+      }
+    }
+    return out
+  }
+
+  protected async clipName(key: AssetKey): Promise<string> {
+    const found = await this.db.resolveKey(key)
+    return found ? (await found.file.readUntil(found.info, 'm_Name')).m_Name : ''
+  }
+
+  async clip(key: AssetKey): Promise<ClipData | null> {
+    const found = await this.db.resolveKey(key)
+    return found?.info.classID === CLASS_ANIMATIONCLIP ? decodeClip(await found.file.read(found.info)) : null
   }
 
   /** Every asset path of a bundle and what it leads to: a model file holds many assets. */

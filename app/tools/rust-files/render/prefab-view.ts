@@ -1,9 +1,14 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { AssetClient } from '../client'
+import type { EffectData } from '../effect'
 import { HIDDEN, ModelAssets, TEXTURE_SIZE, type LoadedMesh } from './model-assets'
+import { ParticleLook } from './particle-look'
+import { ParticleEffect, type ShapeMesh } from './particles'
+import { Rig } from './rig'
 import { studio } from './studio'
-import type { RenderItem } from '../unity/scene-extract'
+import type { ClipData } from '../unity/clip'
+import type { RenderItem, RigNode } from '../unity/scene-extract'
 
 const FIELD_OF_VIEW = 30
 /** TerrainBiome.Temperate. Some prefabs look different in every biome. */
@@ -14,6 +19,12 @@ const STAND_IN = 1000
 const PLAIN = new THREE.MeshStandardMaterial({ color: 0xb8b4ae, roughness: 0.75 })
 /** Stands for the ball a material is shown on, where a mesh of the game has its key. */
 const BALL = 'ball'
+/** Effects are looked at for this long to find out how big they get. */
+const LOOK_AHEAD = 4
+/** Between one round of an effect and the next. */
+const PAUSE = 0.6
+/** A slow frame doesn't make things jump. */
+const MAX_FRAME = 0.1
 
 /** A prefab and where it goes, in Unity's axes and angles. */
 export interface PrefabPart {
@@ -29,6 +40,17 @@ interface Model {
   own: THREE.BufferGeometry[]
   materials: Set<string>
   meshes: Set<string>
+  rig: Rig | null
+  skeletons: THREE.Skeleton[]
+}
+
+/** The particles of a prefab, and what draws them. */
+interface Effect {
+  particles: ParticleEffect
+  looks: ParticleLook[]
+  root: THREE.Group
+  /** When there is the most to see, in seconds. */
+  peak: number
 }
 
 export interface ViewOptions {
@@ -37,6 +59,22 @@ export interface ViewOptions {
   textureSize?: number
   /** Prefabs with more different meshes than this count as having nothing to draw. */
   maxMeshes?: number
+}
+
+export interface ShowOptions {
+  /** Built out of moving parts, for a clip. Only the first prefab can have one. */
+  isRigged?: boolean
+  /** Particles to have in it. */
+  effect?: EffectData | null
+}
+
+/** What goes on while something plays. */
+export interface PlaybackEvents {
+  /** Seconds since the start. */
+  onTime?: (time: number) => void
+  /** It started from the beginning. */
+  onStart?: () => void
+  onEnd?: () => void
 }
 
 /** Metres. */
@@ -61,6 +99,15 @@ export class PrefabView {
   private asked = 0
   private isDisposed = false
   private ball: LoadedMesh | null = null
+  private effect: Effect | null = null
+  private clip: ClipData | null = null
+  private isPlaying = false
+  private frame = 0
+  private last = 0
+  private time = 0
+  speed = 1
+  isLooping = true
+  events: PlaybackEvents = {}
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -94,7 +141,7 @@ export class PrefabView {
    * Swaps in other prefabs once everything of them is there. Null when there is nothing to draw in them,
    * and undefined when something newer was asked for meanwhile.
    */
-  async show(parts: PrefabPart[], onProgress: (done: number, total: number) => void): Promise<Size | null | undefined> {
+  async show(parts: PrefabPart[], onProgress: (done: number, total: number) => void, { isRigged = false, effect = null }: ShowOptions = {}): Promise<Size | null | undefined> {
     const current = ++this.asked
     const isStale = () => this.isDisposed || current !== this.asked
     const templates = await Promise.all(parts.map((x) => this.template(x.paths)))
@@ -106,7 +153,7 @@ export class PrefabView {
       return finest(x?.items ?? []).map((item) => ({ item, place }))
     })
     const isModel = parts.every((x) => x.paths.every((path) => !path.toLowerCase().endsWith('.prefab')))
-    return this.present(current, items, onProgress, isModel ? PLAIN : HIDDEN)
+    return this.present(current, items, onProgress, { missing: isModel ? PLAIN : HIDDEN, nodes: isRigged ? templates[0]?.nodes : undefined, effect })
   }
 
   /** A material on a ball. Null when it is one that can't be drawn. */
@@ -115,18 +162,26 @@ export class PrefabView {
     return this.present(++this.asked, [{ item, place: new THREE.Matrix4() }], onProgress)
   }
 
-  private async present(current: number, items: { item: RenderItem; place: THREE.Matrix4 }[], onProgress: (done: number, total: number) => void, missing: THREE.Material = HIDDEN): Promise<Size | null | undefined> {
+  private async present(
+    current: number,
+    items: { item: RenderItem; place: THREE.Matrix4 }[],
+    onProgress: (done: number, total: number) => void,
+    { missing = HIDDEN, nodes, effect: data }: { missing?: THREE.Material; nodes?: RigNode[]; effect?: EffectData | null } = {}
+  ): Promise<Size | null | undefined> {
     const isStale = () => this.isDisposed || current !== this.asked
     const meshKeys = new Set(items.map((x) => x.item.mesh))
-    if (items.length === 0 || meshKeys.size > (this.options.maxMeshes ?? Infinity)) {
+    const systems = data?.systems.filter((x) => x.look) ?? []
+    if ((items.length === 0 && systems.length === 0) || meshKeys.size > (this.options.maxMeshes ?? Infinity)) {
       this.clear()
       this.draw()
       return null
     }
 
     const materialKeys = new Set(items.flatMap((x) => x.item.materials.filter((m) => m !== null)))
+    const effectMeshes = new Set((data?.systems ?? []).flatMap((x) => [x.look?.mesh, x.shape?.mesh].filter((m) => m != null)))
+    const effectMaterials = new Set(systems.map((x) => x.look!.material))
     let done = 0
-    let total = meshKeys.size + materialKeys.size
+    let total = meshKeys.size + materialKeys.size + effectMeshes.size + effectMaterials.size
     const count = <T>(pending: Promise<T>) =>
       pending.then((x) => {
         if (!isStale()) {
@@ -134,32 +189,41 @@ export class PrefabView {
         }
         return x
       })
-    const [meshes, materials] = await Promise.all([
+    const [meshes, materials, particleMeshes, particleMaterials] = await Promise.all([
       Promise.all([...meshKeys].map(async (key) => [key, await count(key === BALL ? Promise.resolve((this.ball ??= ball())) : this.assets.mesh(key))] as const)),
       Promise.all([...materialKeys].map(async (key) => [key, await count(this.client.material(key).catch(() => null))] as const)),
+      Promise.all([...effectMeshes].map(async (key) => [key, await count(this.assets.mesh(key))] as const)),
+      Promise.all([...effectMaterials].map(async (key) => [key, await count(this.client.material(key).catch(() => null))] as const)),
     ])
     if (isStale()) {
       return undefined
     }
     const drawn = new Map(materials.map(([key, data]) => [key, data ? this.assets.material(key, data) : missing]))
-    const next = build(items, new Map(meshes), drawn, missing)
+    const next = build(items, new Map(meshes), drawn, missing, nodes)
+    effectMeshes.forEach((x) => next.meshes.add(x))
+    const effect = data && systems.length ? this.buildEffect(data, new Map(particleMeshes), new Map(particleMaterials)) : null
 
-    const textures = this.assets.loadingTextures
+    const textures = [...this.assets.loadingTextures, ...(effect?.looks.flatMap((x) => x.loading) ?? [])]
     total += textures.length
-    await Promise.all(textures.map(count))
+    await Promise.all(textures.map((x) => count<unknown>(x)))
     if (!isStale()) {
       // Compiles in the background where the browser can.
       await this.renderer.compileAsync(next.root, this.camera, this.scene).catch(() => {})
     }
     if (isStale()) {
-      next.own.forEach((x) => x.dispose())
+      letGo(next, effect)
       return undefined
     }
     this.clear()
     this.model = next
     this.stage.add(next.root)
     this.assets.keepOnly(next)
+    if (effect) {
+      this.effect = effect
+      this.stage.add(effect.root)
+    }
     const size = this.aim()
+    this.seekEffect(this.options.size ? (effect?.peak ?? 0) : 0)
     this.draw()
     return size
   }
@@ -176,13 +240,28 @@ export class PrefabView {
 
   /** Has all of it in view and the light around it. Null when none of it can be seen. */
   private aim(): Size | null {
-    this.stage.updateMatrixWorld(true)
     const box = new THREE.Box3()
-    this.model!.root.traverse((x) => {
-      if (x instanceof THREE.Mesh && (x.material as THREE.Material[]).some((m) => m !== HIDDEN)) {
-        box.expandByObject(x)
+    const { rig } = this.model!
+    // A clip can reach further than the model does when it stands still.
+    for (const part of rig && this.clip ? [0, 0.25, 0.5, 0.75] : [0]) {
+      if (this.clip) {
+        rig?.pose(part * this.clip.duration)
       }
-    })
+      this.stage.updateMatrixWorld(true)
+      this.model!.root.traverse((x) => {
+        if (x instanceof THREE.Mesh && (x.material as THREE.Material[]).some((m) => m !== HIDDEN)) {
+          if (x instanceof THREE.SkinnedMesh) {
+            x.skeleton.update()
+            x.computeBoundingBox()
+          }
+          box.expandByObject(x)
+        }
+      })
+    }
+    rig?.pose(this.time)
+    if (this.effect) {
+      box.union(this.reachOf(this.effect).applyMatrix4(this.stage.matrixWorld))
+    }
     if (box.isEmpty()) {
       return null
     }
@@ -224,6 +303,199 @@ export class PrefabView {
     this.controls.update()
   }
 
+  // ---------- Playing ----------
+
+  private buildEffect(data: EffectData, meshes: Map<string, LoadedMesh | null>, materials: Map<string, Parameters<typeof ParticleLook.make>[1] | null>): Effect {
+    const shapes = new Map<string, ShapeMesh>([...meshes].flatMap(([key, x]) => (x ? [[key, x.data] as const] : [])))
+    const particles = new ParticleEffect(data, shapes)
+    const loaded = new Map<string, Promise<THREE.Texture | null>>()
+    const load = (key: string, linear: boolean) => {
+      const id = `${key}|${linear}`
+      const pending = loaded.get(id) ?? this.assets.loose(key, linear)
+      loaded.set(id, pending)
+      return pending
+    }
+    const root = new THREE.Group()
+    const looks = particles.systems.flatMap((system) => {
+      const { look } = system.data
+      const material = look && materials.get(look.material)
+      const made = material && ParticleLook.make(system, material, look.mesh ? (meshes.get(look.mesh) ?? null) : null, load)
+      return made ? [made] : []
+    })
+    looks.forEach((x) => root.add(x.mesh))
+    return { particles, looks, root, peak: 0 }
+  }
+
+  /** Where nearly all of an effect happens. A few sparks that fly far don't make the rest tiny. */
+  private reachOf(effect: Effect) {
+    const { particles, looks } = effect
+    const drawn = new Set(looks.map((x) => x.mesh))
+    const systems = particles.systems.filter((_, i) => particles.systems[i].data.look && drawn.size)
+    const spots: { at: THREE.Vector3; reach: number; weight: number }[] = []
+    let most = 0
+    particles.restart()
+    for (let time = 0; time <= LOOK_AHEAD && !particles.isFinished; time += 1 / 15) {
+      particles.advance(1 / 15)
+      let seen = 0
+      for (const { particles: all } of systems) {
+        for (const p of all) {
+          const reach = Math.min(Math.abs(p.size.x), 50) / 2
+          const weight = reach * reach * Math.min(p.color.w, 1)
+          seen += weight
+          if (weight > 1e-6) {
+            spots.push({ at: p.position.clone(), reach, weight: reach * Math.min(p.color.w, 1) })
+          }
+        }
+      }
+      if (seen > most) {
+        most = seen
+        effect.peak = time + 1 / 15
+      }
+    }
+    particles.restart()
+    const box = new THREE.Box3()
+    if (spots.length) {
+      const span = (axis: 'x' | 'y' | 'z') => {
+        const all = spots.reduce((sum, s) => sum + s.weight, 0)
+        /** Past all but a small part of them, where big ones count for more. */
+        const edge = (side: 1 | -1) => {
+          const ends = spots.map((s) => ({ at: s.at[axis] + s.reach * 0.7 * side, weight: s.weight })).sort((a, b) => (b.at - a.at) * side)
+          let left = all * 0.07
+          return (ends.find((s) => (left -= s.weight) <= 0) ?? ends[ends.length - 1]).at
+        }
+        return [edge(-1), edge(1)]
+      }
+      const [x, y, z] = [span('x'), span('y'), span('z')]
+      box.set(new THREE.Vector3(x[0], y[0], z[0]), new THREE.Vector3(x[1], y[1], z[1]))
+      const smallest = 0.05
+      const size = box.getSize(new THREE.Vector3())
+      box.expandByVector(new THREE.Vector3(...size.toArray().map((s) => Math.max(0, smallest - s) / 2)))
+    }
+    return box
+  }
+
+  /** An effect at the moment there is the most of it, for who doesn't want it to move. */
+  showPeak() {
+    this.seekEffect(this.effect?.peak ?? 0)
+    this.draw()
+  }
+
+  private seekEffect(time: number) {
+    if (this.effect) {
+      this.effect.particles.restart()
+      this.effect.particles.advance(time)
+    }
+  }
+
+  /** Has the model that is shown play this. False when it doesn't have what the clip moves. */
+  setClip(clip: ClipData | null, below = ''): boolean {
+    const rig = this.model?.rig
+    if (!rig) {
+      return false
+    }
+    // Going from one clip to the next doesn't turn it back to the front.
+    const isFirst = !this.clip
+    this.clip = clip
+    this.time = 0
+    const isFitting = rig.use(clip, below)
+    if (isFirst && clip) {
+      this.aim()
+    }
+    rig.pose(0)
+    this.draw()
+    return isFitting
+  }
+
+  play() {
+    if (this.isPlaying || this.isDisposed) {
+      return
+    }
+    if (this.clip && !this.isLooping && this.time >= this.clip.duration) {
+      this.time = 0
+    }
+    if (this.time === 0) {
+      this.effect?.particles.restart()
+      this.events.onStart?.()
+    }
+    this.isPlaying = true
+    this.last = performance.now()
+    this.frame = requestAnimationFrame(this.tick)
+  }
+
+  pause() {
+    this.isPlaying = false
+    cancelAnimationFrame(this.frame)
+  }
+
+  restart() {
+    this.pause()
+    this.time = 0
+    this.effect?.particles.restart()
+    this.play()
+  }
+
+  /** Only clips can go to any time. */
+  seek(time: number) {
+    this.time = time
+    this.model?.rig?.pose(time)
+    this.draw()
+  }
+
+  private readonly tick = (now: number) => {
+    if (!this.isPlaying) {
+      return
+    }
+    // The first frame can be from just before it started.
+    const seconds = Math.min(Math.max(now - this.last, 0) / 1000, MAX_FRAME) * this.speed
+    this.last = now
+    this.time += seconds
+    if (this.effect) {
+      this.effect.particles.advance(seconds)
+      if (this.effect.particles.isFinished && !this.clip) {
+        this.finish(PAUSE)
+      }
+    }
+    if (this.clip) {
+      if (this.time >= this.clip.duration) {
+        if (this.isLooping) {
+          this.time %= Math.max(this.clip.duration, 1e-3)
+        } else {
+          this.time = this.clip.duration
+          this.end()
+        }
+      }
+      this.model?.rig?.pose(this.time)
+    }
+    this.events.onTime?.(this.time)
+    this.draw()
+    if (this.isPlaying) {
+      this.frame = requestAnimationFrame(this.tick)
+    }
+  }
+
+  private rested = 0
+
+  private finish(pause: number) {
+    if (!this.isLooping) {
+      this.end()
+      this.time = 0
+      this.effect?.particles.restart()
+      return
+    }
+    this.rested ||= this.time
+    if (this.time - this.rested >= pause) {
+      this.rested = 0
+      this.time = 0
+      this.effect?.particles.restart()
+      this.events.onStart?.()
+    }
+  }
+
+  private end() {
+    this.pause()
+    this.events.onEnd?.()
+  }
+
   /** For the keyboard. Radians. */
   turn(angle: number) {
     const { target } = this.controls
@@ -251,15 +523,28 @@ export class PrefabView {
 
   private draw() {
     if (!this.isDisposed) {
+      if (this.effect) {
+        this.camera.updateMatrixWorld()
+        const eye = this.stage.worldToLocal(this.camera.position.clone())
+        this.effect.looks.forEach((x) => x.update(eye))
+      }
       this.renderer.render(this.scene, this.camera)
     }
   }
 
   private clear() {
+    this.pause()
+    this.time = 0
+    this.rested = 0
+    this.clip = null
     if (this.model) {
       this.stage.remove(this.model.root)
-      this.model.own.forEach((x) => x.dispose())
+      if (this.effect) {
+        this.stage.remove(this.effect.root)
+      }
+      letGo(this.model, this.effect)
       this.model = null
+      this.effect = null
     }
   }
 
@@ -292,6 +577,12 @@ const BALL_ITEM: RenderItem = {
   castShadows: true,
 }
 
+function letGo(model: Model, effect: Effect | null) {
+  model.own.forEach((x) => x.dispose())
+  model.skeletons.forEach((x) => x.dispose())
+  effect?.looks.forEach((x) => x.dispose())
+}
+
 /** With everything a mesh of the game has, for the shaders that ask for it. */
 function ball(): LoadedMesh {
   const geometry = new THREE.SphereGeometry(0.5, 64, 48)
@@ -317,8 +608,9 @@ function placeOf({ position, rotation }: PrefabPart) {
   return new THREE.Matrix4().compose(new THREE.Vector3(...position), new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z, 'YXZ')), new THREE.Vector3(1, 1, 1))
 }
 
-function build(items: { item: RenderItem; place: THREE.Matrix4 }[], meshes: Map<string, LoadedMesh | null>, materials: Map<string, THREE.Material | null>, missing: THREE.Material): Model {
-  const model: Model = { root: new THREE.Group(), own: [], materials: new Set(), meshes: new Set() }
+function build(items: { item: RenderItem; place: THREE.Matrix4 }[], meshes: Map<string, LoadedMesh | null>, materials: Map<string, THREE.Material | null>, missing: THREE.Material, nodes?: RigNode[]): Model {
+  const root = new THREE.Group()
+  const model: Model = { root, own: [], materials: new Set(), meshes: new Set(), rig: nodes ? new Rig(nodes, root) : null, skeletons: [] }
   for (const { item, place } of items) {
     const loaded = meshes.get(item.mesh)
     if (!loaded) {
@@ -340,6 +632,14 @@ function build(items: { item: RenderItem; place: THREE.Matrix4 }[], meshes: Map<
     }
     model.meshes.add(item.mesh)
     const { skin } = loaded.data
+    const { rig } = model
+    if (rig && item.node !== undefined) {
+      const mesh = moving(loaded, drawn, item, rig, model)
+      mesh.castShadow = item.castShadows
+      mesh.receiveShadow = true
+      mesh.frustumCulled = false
+      continue
+    }
     const isPosed = skin && item.bones && item.bones.length * 16 >= skin.bindPoses.length
     const geometry = isPosed ? posed(loaded, item.bones!) : loaded.geometry
     if (isPosed) {
@@ -357,6 +657,25 @@ function build(items: { item: RenderItem; place: THREE.Matrix4 }[], meshes: Map<
     model.root.add(mesh)
   }
   return model
+}
+
+/** Follows the rig: with its bones, or as a whole on the object it belongs to. */
+function moving({ geometry, data: { skin } }: LoadedMesh, materials: THREE.Material[], { node, boneNodes }: RenderItem, rig: Rig, model: Model): THREE.Mesh {
+  if (!skin || !boneNodes || boneNodes.length * 16 < skin.bindPoses.length) {
+    const mesh = new THREE.Mesh(geometry, materials)
+    rig.bones[node!].add(mesh)
+    return mesh
+  }
+  const mesh = new THREE.SkinnedMesh(geometry, materials)
+  const skeleton = new THREE.Skeleton(
+    // Without its bone, that part follows the object the mesh is on.
+    boneNodes.map((x) => rig.bones[x < 0 ? node! : x]),
+    boneNodes.map((_, i) => new THREE.Matrix4().fromArray(skin.bindPoses, i * 16))
+  )
+  mesh.bind(skeleton, new THREE.Matrix4())
+  model.skeletons.push(skeleton)
+  model.root.add(mesh)
+  return mesh
 }
 
 /** The mesh the way its bones stand in the prefab. */

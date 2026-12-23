@@ -1,7 +1,7 @@
 ---
 layout: app
 title: Asset Explorer
-description: Look through every prefab, model, texture, sprite, material and sound in Rust, and copy the paths your plugin needs. Reads the game's files on your computer.
+description: Look through every prefab, model, effect, animation, texture, sprite, material and sound in Rust, and copy the paths your plugin needs. Reads the game's files on your computer.
 ---
 
 <script setup>
@@ -21,7 +21,7 @@ onMounted(() => load().then(() => (isLoaded.value = true)))
 
 # Asset Explorer
 
-Look through everything in Rust's files: prefabs and models in 3D, textures, materials, sounds, and the sprites a [CUI](/devs/cui) or [LUI](/devs/lui) interface can use. Every asset comes with its path, ready for your plugin.
+Look through everything in Rust's files: prefabs and models in 3D, effects and animations you can play, textures, materials, sounds, and the sprites a [CUI](/devs/cui) or [LUI](/devs/lui) interface can use. Every asset comes with its path, ready for your plugin.
 
 You pick the folder Rust is installed in. The files are read on your computer and never uploaded.
 
