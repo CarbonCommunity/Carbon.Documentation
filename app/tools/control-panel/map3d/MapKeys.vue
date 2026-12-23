@@ -13,8 +13,10 @@ const MAP = [
 const WALK = [
   [['Mouse'], 'Look around'],
   [['W', 'A', 'S', 'D'], 'Walk'],
-  [['Shift'], 'Run'],
-  [['Space'], 'Jump'],
+  [['Shift'], 'Run straight ahead'],
+  [['Space'], 'Jump, or swim up'],
+  [['C'], 'Crouch'],
+  [['L'], 'Flashlight'],
   [['Esc'], 'Let go of the mouse'],
   [['V'], 'Back to the map'],
 ] as const

@@ -24,12 +24,12 @@ export function gridSquare(position: Vec3, worldSize: number) {
 
 /**
  * What a monument is called. Where the map maker gave it no name, the server sends its file's path or the
- * object's own name. Those become words, but plain markers get no name: it would say nothing about the place.
+ * object's own name. Those become words, but plain markers and invisible zones get no name: it would say nothing about the place.
  */
 export function placeName(label: string) {
   if (!/[\\/]|\.prefab$|^[^\s]+_[^\s]+$/i.test(label)) return label.trim()
   const file = label.split(/[\\/]/).at(-1)!.replace(/\.prefab$|\(Clone\)$/gi, '')
-  if (/^monument_marker/i.test(file)) return ''
+  if (/^(monument_marker|prevent_building)/i.test(file) || /volumes_and_triggers/i.test(label)) return ''
   const words = file.replace(/[_\s]+/g, ' ').trim()
   return words.charAt(0).toUpperCase() + words.slice(1)
 }

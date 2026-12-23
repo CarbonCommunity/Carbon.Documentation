@@ -7,6 +7,26 @@ export interface CollisionSource {
   collisionMesh(key: string): Promise<MeshData | null>
 }
 
+/** Where the body touches something: how high, and which way it is pushed. */
+export interface Contact {
+  y: number
+  nx: number
+  ny: number
+  nz: number
+}
+
+export interface RayHit {
+  distance: number
+  /** How much the surface faces up or down. */
+  ny: number
+}
+
+/** A box that isn't solid, with what takes the world to it, by rows. */
+interface Zone {
+  matrix: Float64Array
+  inverse: Float64Array
+}
+
 /** Triangles are gathered this far around the walker, and re-gathered once it strays half as far. */
 const GATHER_RADIUS = 60
 const REGATHER_DISTANCE = 25
@@ -150,7 +170,10 @@ function set(x: number, y: number, z: number) {
  */
 export class CollisionWorld {
   private grid: TriangleGrid | null = null
+  private openings: Zone[] = []
+  private ladders: Zone[] = []
   private readonly gatherCenter = { x: Infinity, z: Infinity }
+  private readonly known = { x: Infinity, z: Infinity }
   private gathering = false
   private gatherCount = 0
   private disposed = false
@@ -160,6 +183,11 @@ export class CollisionWorld {
 
   get ready() {
     return this.grid !== null
+  }
+
+  /** Whether what is solid around a place is known, or can't be. */
+  covers(x: number, z: number) {
+    return Math.hypot(x - this.known.x, z - this.known.z) < GATHER_RADIUS - 5
   }
 
   /** Re-gathers once the walker has moved far enough from the last gather. */
@@ -172,6 +200,7 @@ export class CollisionWorld {
       // The walker then keeps to the terrain, and the next move tries again.
       .catch(() => {})
       .finally(() => {
+        Object.assign(this.known, { x, z })
         this.gathering = false
       })
   }
@@ -231,9 +260,18 @@ export class CollisionWorld {
       count++
     }
     let work = 0
+    const openings: Zone[] = []
+    const ladders: Zone[] = []
     for (const s of sources) {
       for (const c of s.colliders) {
         multiply(s.matrix, c.matrix, m)
+        if (c.kind === 'opening' || c.kind === 'ladder') {
+          const inverse = invert(m)
+          if (inverse) {
+            ;(c.kind === 'opening' ? openings : ladders).push({ matrix: m.slice(), inverse })
+          }
+          continue
+        }
         if (c.kind === 'box') {
           for (let i = 0; i < 8; i++) {
             const [cx, cy, cz] = BOX_CORNERS[i]
@@ -280,15 +318,17 @@ export class CollisionWorld {
       grid.insert(t)
     }
     this.grid = grid
+    this.openings = openings
+    this.ladders = ladders
     this.gatherCenter.x = x
     this.gatherCenter.z = z
   }
 
   /**
    * Pushes a sphere (Unity space) out of every triangle it overlaps. Returns true if it touched any;
-   * `out` gets the corrected centre.
+   * `out` gets the corrected centre, and `onContact` each push.
    */
-  pushSphere(cx: number, cy: number, cz: number, r: number, out: Float64Array) {
+  pushSphere(cx: number, cy: number, cz: number, r: number, out: Float64Array, onContact?: (contact: Contact) => void) {
     out[0] = cx
     out[1] = cy
     out[2] = cz
@@ -305,12 +345,17 @@ export class CollisionWorld {
       const d2 = dx * dx + dy * dy + dz * dz
       if (d2 >= r * r) return
       hit = true
+      const { contact } = this
+      contact.y = closest[1]
       const d = Math.sqrt(d2)
       if (d > 1e-6) {
         const k = (r - d) / d
         out[0] += dx * k
         out[1] += dy * k
         out[2] += dz * k
+        contact.nx = dx / d
+        contact.ny = dy / d
+        contact.nz = dz / d
       } else {
         // Centre exactly on the surface: push along the face normal.
         const ux = v[o + 3] - v[o], uy = v[o + 4] - v[o + 1], uz = v[o + 5] - v[o + 2]
@@ -321,30 +366,70 @@ export class CollisionWorld {
         out[0] += nx * r
         out[1] += ny * r
         out[2] += nz * r
+        contact.nx = nx
+        contact.ny = ny
+        contact.nz = nz
       }
+      onContact?.(contact)
     })
     return hit
   }
 
-  /**
-   * Highest surface under (x, z) (Unity space) that lies below `top`, or -Infinity. Casts a few
-   * vertical rays across a disc of `radius`, so grates and stair edges still hold the walker up.
-   */
-  groundBelow(x: number, z: number, top: number, radius: number) {
+  private readonly contact: Contact = { y: 0, nx: 0, ny: 1, nz: 0 }
+
+  /** Whether a sphere (Unity space) overlaps anything solid. */
+  touches(cx: number, cy: number, cz: number, r: number) {
     const grid = this.grid
-    if (!grid) return -Infinity
-    let best = -Infinity
-    const v = grid.tris
-    const r = radius * 0.7
-    const rays = [x, z, x + r, z, x - r, z, x, z + r, x, z - r]
-    grid.query(x - radius, z - radius, x + radius, z + radius, (t) => {
-      const o = t * 9
-      for (let i = 0; i < rays.length; i += 2) {
-        const h = heightOnTriangle(v, o, rays[i], rays[i + 1])
-        if (h !== null && h <= top && h > best) best = h
+    let isHit = false
+    grid?.query(cx - r, cz - r, cx + r, cz + r, (t) => {
+      if (!isHit) {
+        closestPointOnTriangle(grid.tris, t * 9, cx, cy, cz)
+        const dx = cx - closest[0]
+        const dy = cy - closest[1]
+        const dz = cz - closest[2]
+        isHit = dx * dx + dy * dy + dz * dz < r * r
       }
     })
-    return best
+    return isHit
+  }
+
+  /** The first solid surface along a ray (Unity space, unit direction), from either side, or null. */
+  raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, length: number): RayHit | null {
+    const grid = this.grid
+    if (!grid) return null
+    const v = grid.tris
+    let distance = length
+    let facing: number | null = null
+    const ex = ox + dx * length
+    const ez = oz + dz * length
+    grid.query(Math.min(ox, ex), Math.min(oz, ez), Math.max(ox, ex), Math.max(oz, ez), (t) => {
+      const o = t * 9
+      const ax = v[o + 3] - v[o], ay = v[o + 4] - v[o + 1], az = v[o + 5] - v[o + 2]
+      const bx = v[o + 6] - v[o], by = v[o + 7] - v[o + 1], bz = v[o + 8] - v[o + 2]
+      const px = dy * bz - dz * by, py = dz * bx - dx * bz, pz = dx * by - dy * bx
+      const det = ax * px + ay * py + az * pz
+      if (Math.abs(det) < 1e-12) return
+      const sx = ox - v[o], sy = oy - v[o + 1], sz = oz - v[o + 2]
+      const u = (sx * px + sy * py + sz * pz) / det
+      if (u < 0 || u > 1) return
+      const qx = sy * az - sz * ay, qy = sz * ax - sx * az, qz = sx * ay - sy * ax
+      const w = (dx * qx + dy * qy + dz * qz) / det
+      if (w < 0 || u + w > 1) return
+      const at = (bx * qx + by * qy + bz * qz) / det
+      if (at < 0 || at >= distance) return
+      distance = at
+      facing = (az * bx - ax * bz) / (Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx) || 1)
+    })
+    return facing === null ? null : { distance, ny: facing }
+  }
+
+  /** Whether a body standing at a point is where the ground doesn't hold it, like the way into a tunnel. */
+  isInOpening(x: number, y: number, z: number, radius: number, height: number) {
+    return this.openings.some((zone) => isBodyIn(zone, x, y, z, radius, height))
+  }
+
+  isAtLadder(x: number, y: number, z: number, radius: number, height: number) {
+    return this.ladders.some((zone) => isBodyIn(zone, x, y, z, radius, height))
   }
 
   dispose() {
@@ -354,18 +439,42 @@ export class CollisionWorld {
   }
 }
 
-/** Height of triangle o at (x, z), if (x, z) lies inside its XZ projection. */
-function heightOnTriangle(v: Float32Array, o: number, x: number, z: number): number | null {
-  const ax = v[o], az = v[o + 2]
-  const bx = v[o + 3], bz = v[o + 5]
-  const cx = v[o + 6], cz = v[o + 8]
-  const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz)
-  if (Math.abs(det) < 1e-9) return null
-  const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det
-  const l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det
-  const l3 = 1 - l1 - l2
-  if (l1 < -1e-5 || l2 < -1e-5 || l3 < -1e-5) return null
-  return l1 * v[o + 1] + l2 * v[o + 4] + l3 * v[o + 7]
+/** Whether a capsule standing at a point overlaps a box, looked at in a few places up its middle. */
+function isBodyIn({ matrix: m, inverse: i }: Zone, x: number, y: number, z: number, radius: number, height: number) {
+  const inner = height - radius * 2
+  const steps = Math.max(1, Math.ceil(inner / 0.4))
+  for (let s = 0; s <= steps; s++) {
+    const py = y + radius + (inner * s) / steps
+    const ux = clampHalf(i[0] * x + i[1] * py + i[2] * z + i[3])
+    const uy = clampHalf(i[4] * x + i[5] * py + i[6] * z + i[7])
+    const uz = clampHalf(i[8] * x + i[9] * py + i[10] * z + i[11])
+    const dx = m[0] * ux + m[4] * uy + m[8] * uz + m[12] - x
+    const dy = m[1] * ux + m[5] * uy + m[9] * uz + m[13] - py
+    const dz = m[2] * ux + m[6] * uy + m[10] * uz + m[14] - z
+    if (dx * dx + dy * dy + dz * dz < radius * radius) return true
+  }
+  return false
+}
+
+const clampHalf = (v: number) => Math.min(0.5, Math.max(-0.5, v))
+
+/** The inverse of an affine column-major matrix, by rows (3x4), or null for a flat one. */
+function invert(m: ArrayLike<number>) {
+  const c0 = m[5] * m[10] - m[9] * m[6]
+  const c1 = m[8] * m[6] - m[4] * m[10]
+  const c2 = m[4] * m[9] - m[8] * m[5]
+  const det = m[0] * c0 + m[1] * c1 + m[2] * c2
+  if (Math.abs(det) < 1e-12) return null
+  const r = Float64Array.of(
+    c0, c1, c2, 0,
+    m[9] * m[2] - m[1] * m[10], m[0] * m[10] - m[8] * m[2], m[8] * m[1] - m[0] * m[9], 0,
+    m[1] * m[6] - m[5] * m[2], m[4] * m[2] - m[0] * m[6], m[0] * m[5] - m[4] * m[1], 0
+  )
+  for (let row = 0; row < 12; row += 4) {
+    for (let k = 0; k < 3; k++) r[row + k] /= det
+    r[row + 3] = -(r[row] * m[12] + r[row + 1] * m[13] + r[row + 2] * m[14])
+  }
+  return r
 }
 
 function multiply(a: ArrayLike<number>, b: ArrayLike<number>, out: Float64Array) {

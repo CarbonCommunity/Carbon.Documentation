@@ -13,6 +13,8 @@ import { MarkerLayer } from './marker-layer'
 import { PathRenderer } from './path-renderer'
 import { PostProcessing } from './post-processing'
 import { CollisionWorld } from './collision-world'
+import { FLASHLIGHT, isSunless } from './environment-volumes'
+import { Walker, type WalkInput, type WalkGround } from './walker'
 import { type LoadProgress, type MemoryUse, PropLoader } from './prop-loader'
 import { PropRenderer } from './prop-renderer'
 import { ShaderWarmup } from './shader-warmup'
@@ -67,20 +69,11 @@ function shaderLabel(program: { name: string; cacheKey: string }) {
 }
 /** Main-thread time per frame for putting loaded content into the scene and uploading textures (ms). */
 const FRAME_WORK_BUDGET = 4
-const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'])
+const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyC'])
 
-/** First-person walking, in metres and seconds (roughly a Rust player's). */
-const EYE_HEIGHT = 1.7
-const WALK_SPEED = 5.5
-const RUN_SPEED = 9
-const JUMP_SPEED = 5
-const GRAVITY = 18
-/** Walker body: capsule radius, the tallest ledge it steps onto, and how far it snaps down slopes / stairs. */
-const BODY_RADIUS = 0.35
-const STEP_HEIGHT = 0.45
-const STEP_DOWN = 0.6
-/** Heights above the feet of the spheres that stand in for the body against walls (above step height). */
-const BODY_SPHERES = [STEP_HEIGHT + BODY_RADIUS + 0.05, 1.15, EYE_HEIGHT - 0.15]
+const FLASHLIGHT_POWER = 5
+/** This far under the ground (m), in a place without daylight, nothing of the surface can be seen. */
+const DEEP = 15
 /** Radians per pixel of mouse movement. */
 const LOOK_SENSITIVITY = 0.0022
 
@@ -231,6 +224,9 @@ export class MapScene {
     shadow.updateMatrices = (light) => {
       this.props.beginShadows()
       this.isInShadowPass = true
+      if (this.terrain?.canCast) {
+        this.terrain.caster.mesh.visible = true
+      }
       updateMatrices(light)
     }
 
@@ -276,10 +272,18 @@ export class MapScene {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
+    if (e.code === 'KeyL' && this.walking && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      this.toggleFlashlight()
+      e.preventDefault()
+    }
     if (KEYS.has(e.code)) {
       this.keys.add(e.code)
       e.preventDefault()
     }
+  }
+
+  toggleFlashlight() {
+    FLASHLIGHT.x = FLASHLIGHT.x > 0 ? 0 : FLASHLIGHT_POWER
   }
 
   private onKeyUp = (e: KeyboardEvent) => {
@@ -305,13 +309,20 @@ export class MapScene {
   walking = false
   private walkYaw = 0
   private walkPitch = 0
-  private walkVelocityY = 0
-  private walkGrounded = true
+  private readonly walkInput: WalkInput = { forward: 0, right: 0, yaw: 0, pitch: 0, run: false, duck: false, jump: false }
+  private readonly ground: WalkGround = {
+    heightAt: (x, z) => this.field?.heightAt(x, z) ?? 0,
+    waterAt: (x, z) => Math.max(this.field?.waterHeightAt(x, z) ?? 0, this.field?.oceanLevel ?? 0),
+  }
+  private readonly walker = new Walker(this.ground)
+  private readonly eye = { x: 0, y: 0, z: 0 }
   /** Prefab colliders around the walker; built from the loaded props. */
   private collision: CollisionWorld | null = null
+  private isSurfaceHidden = false
+  /** Lamps go by the clock. */
+  private hour = 12
   private collisionLoaded = -1
   private collisionCheck = 0
-  private readonly pushed = new Float64Array(3)
   /** Called when walking starts or stops (also when focus() ends it). */
   onWalkChange: ((walking: boolean) => void) | null = null
 
@@ -333,11 +344,11 @@ export class MapScene {
     this.walkPitch = THREE.MathUtils.clamp(this.walkPitch - e.movementY * LOOK_SENSITIVITY, -1.5, 1.5)
   }
 
-  /** Ground height for the walker (three.js space), with water as a floor to swim on. */
+  /** The ground, or the water over it (three.js space). */
   private walkGround(x: number, z: number) {
     const field = this.field
     if (!field) return 0
-    return Math.max(field.heightAt(x, -z), field.oceanLevel - EYE_HEIGHT + 0.4)
+    return Math.max(field.heightAt(x, -z), field.oceanLevel - 1.1)
   }
 
   /** Starts or stops first-person walking. Starting takes the mouse (pointer lock) where allowed. */
@@ -357,13 +368,12 @@ export class MapScene {
       const t = this.controls.target
       this.walkYaw = Math.atan2(-forward.x, -forward.z)
       this.walkPitch = 0
-      this.walkVelocityY = 0
-      this.walkGrounded = true
-      this.camera.position.set(t.x, this.walkGround(t.x, t.z) + EYE_HEIGHT, t.z)
-      this.camera.rotation.set(0, this.walkYaw, 0, 'YXZ')
+      this.walker.place(t.x, this.walkGround(t.x, t.z), -t.z)
+      this.walk(0)
       this.renderer.domElement.focus()
       this.lockPointer()
     } else {
+      FLASHLIGHT.x = 0
       if (document.pointerLockElement === this.renderer.domElement) {
         document.exitPointerLock()
       }
@@ -379,27 +389,33 @@ export class MapScene {
     this.onWalkChange?.(on)
   }
 
-  private walk(dt: number) {
-    const keys = this.keys
-    const run = keys.has('ShiftLeft') || keys.has('ShiftRight')
-    const yaw = this.walkYaw
-    // Facing -Z at yaw 0, like the camera.
-    const fx = -Math.sin(yaw)
-    const fz = -Math.cos(yaw)
-    let mx = 0
-    let mz = 0
-    if (keys.has('KeyW') || keys.has('ArrowUp')) { mx += fx; mz += fz }
-    if (keys.has('KeyS') || keys.has('ArrowDown')) { mx -= fx; mz -= fz }
-    if (keys.has('KeyD') || keys.has('ArrowRight')) { mx -= fz; mz += fx }
-    if (keys.has('KeyA') || keys.has('ArrowLeft')) { mx += fz; mz -= fx }
-    const length = Math.hypot(mx, mz)
-    const p = this.camera.position
-    if (length > 0) {
-      const step = ((run ? RUN_SPEED : WALK_SPEED) * dt) / length
-      p.x += mx * step
-      p.z += mz * step
+  /** Deep in a tunnel nothing of the surface shows, but all of it would still be drawn behind the walls. */
+  private hideSurface() {
+    const { x, y, z } = this.cameraUnity
+    const ground = this.field?.heightAt(x, z) ?? -Infinity
+    const isDeep = ground - y > DEEP && isSunless(this.loader?.volumes.typeAt(x, y, z) ?? 0)
+    this.props.setCeiling(isDeep ? ground - 5 : Infinity)
+    if (!isDeep && !this.isSurfaceHidden) {
+      return
     }
-    let feet = p.y - EYE_HEIGHT
+    this.isSurfaceHidden = isDeep
+    for (const part of [this.terrain?.mesh, this.water?.group, this.grass?.group, this.paths?.group]) {
+      if (part) {
+        part.visible = !isDeep
+      }
+    }
+  }
+
+  private walk(dt: number) {
+    const { keys, walkInput: input, eye } = this
+    const held = (...codes: string[]) => (codes.some((code) => keys.has(code)) ? 1 : 0)
+    input.forward = held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown')
+    input.right = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft')
+    input.run = !!held('ShiftLeft', 'ShiftRight')
+    input.duck = !!held('KeyC')
+    input.jump = !!held('Space')
+    input.yaw = -this.walkYaw
+    input.pitch = this.walkPitch
     const world = this.collision
     if (world) {
       // Re-gather when the walker moved on, or when more props finished loading nearby.
@@ -409,58 +425,13 @@ export class MapScene {
         this.collisionLoaded = this.loader.loadedCount
         world.invalidate()
       }
-      world.update(p.x, -p.z)
+      world.update(this.walker.x, this.walker.z)
     }
-    if (world?.ready) {
-      // Walls: slide the body spheres out of anything they overlap (horizontally; the floor is below).
-      const out = this.pushed
-      for (let iteration = 0; iteration < 3; iteration++) {
-        let moved = false
-        for (const h of BODY_SPHERES) {
-          if (world.pushSphere(p.x, feet + h, -p.z, BODY_RADIUS, out)) {
-            moved = true
-            p.x = out[0]
-            p.z = -out[2]
-          }
-        }
-        if (!moved) break
-      }
-      // Ceilings stop a jump.
-      if (this.walkVelocityY > 0 && world.pushSphere(p.x, feet + EYE_HEIGHT + 0.1, -p.z, BODY_RADIUS * 0.8, out) && out[1] < feet + EYE_HEIGHT + 0.1) {
-        this.walkVelocityY = 0
-      }
-    }
-    // Ground: the terrain (or water), or the highest collider surface no more than a step above the feet.
-    let ground = this.walkGround(p.x, p.z)
-    if (world?.ready) {
-      ground = Math.max(ground, world.groundBelow(p.x, -p.z, feet + STEP_HEIGHT, BODY_RADIUS))
-    }
-    if (this.walkGrounded && keys.has('Space')) {
-      this.walkVelocityY = JUMP_SPEED
-      this.walkGrounded = false
-    }
-    if (this.walkGrounded) {
-      if (ground >= feet - STEP_DOWN) {
-        // Follow the ground down slopes and stairs, and up steps, instead of floating off them.
-        feet = ground
-      } else {
-        this.walkGrounded = false
-        this.walkVelocityY = 0
-      }
-    }
-    if (!this.walkGrounded) {
-      this.walkVelocityY -= GRAVITY * dt
-      feet += this.walkVelocityY * dt
-      if (feet <= ground) {
-        feet = ground
-        this.walkVelocityY = 0
-        this.walkGrounded = true
-      }
-    }
-    p.y = feet + EYE_HEIGHT
-    this.camera.rotation.set(this.walkPitch, yaw, 0, 'YXZ')
+    this.walker.update(input, world, dt, eye)
+    this.camera.position.set(eye.x, eye.y, -eye.z)
+    this.camera.rotation.set(this.walkPitch, this.walkYaw, 0, 'YXZ')
     // Shadows and fog follow the walker.
-    this.controls.target.set(p.x, feet, p.z)
+    this.controls.target.set(eye.x, this.walker.y, -eye.z)
   }
 
   private onWheel = (e: WheelEvent) => {
@@ -639,7 +610,7 @@ export class MapScene {
     this.markers.setMonuments(info.monuments, field)
     this.terrain = new TerrainRenderer(field, (objects) => this.warmup.prepare(objects))
     this.terrain.setSplats(info.config?.splats ?? null)
-    this.root.add(this.terrain.mesh)
+    this.root.add(this.terrain.mesh, this.terrain.caster.mesh)
     this.water = new WaterRenderer(field, this.renderer, this.environment.clouds)
     this.root.add(this.water.group)
     this.props.biomeAt = (x, z) => field.dominantBiome(x, z)
@@ -662,7 +633,7 @@ export class MapScene {
     this.environment.setWorld(span, field.oceanLevel, (x, z, out) => field.biomeWeights(x, z, out))
 
     if (info.time) {
-      this.setTime(info.time.sunDirection, info.time.moonDirection)
+      this.setTime(info.time.sunDirection, info.time.moonDirection, info.time.hour)
     }
   }
 
@@ -699,7 +670,8 @@ export class MapScene {
     }
   }
 
-  setTime(sun: [number, number, number], moon?: [number, number, number]) {
+  setTime(sun: [number, number, number], moon?: [number, number, number], hour = this.hour) {
+    this.hour = hour
     this.environment.setDirections(new THREE.Vector3(...sun), moon ? new THREE.Vector3(...moon) : undefined)
   }
 
@@ -827,7 +799,7 @@ export class MapScene {
     this.clearAssets()
     this.post.setTerrain(null)
     if (this.terrain) {
-      this.root.remove(this.terrain.mesh)
+      this.root.remove(this.terrain.mesh, this.terrain.caster.mesh)
       this.terrain.dispose()
       this.terrain = null
     }
@@ -942,10 +914,20 @@ export class MapScene {
     this.frustum.setFromProjectionMatrix(this.viewProjection, THREE.WebGLCoordinateSystem, reversed)
     this.terrain?.update(this.cameraUnity, this.viewProjection, reversed)
     profiler.lap('terrain')
+    this.hideSurface()
     this.props.update(this.camera, this.cameraUnity)
     profiler.lap('props')
     this.loader?.update(this.cameraUnity, this.frustum)
     profiler.lap('loader')
+    const volumes = this.loader?.volumes
+    volumes?.update(this.cameraUnity)
+    this.loader?.lights.setHour(this.hour)
+    this.loader?.lights.update(this.cameraUnity)
+    const { x, y, z } = this.cameraUnity
+    const type = volumes?.typeAt(x, y, z) ?? 0
+    // Rooms under the sea are dry.
+    const isInWater = this.field && type === 0 && y > this.ground.heightAt(x, z)
+    this.environment.setCamera(type, dt, isInWater ? Math.max(0, this.ground.waterAt(x, z) - y) : 0)
     this.environment.update(this.camera, this.controls.target, time, dt)
     this.water?.update(time, this.environment.waterLighting)
     this.shared.rustWind.value.z = 1
@@ -975,12 +957,16 @@ export class MapScene {
     const shadowView = this.environment.updateShadow(this.walking ? this.camera.position : this.controls.target, this.camera.position, this.props.version)
     if (shadowView) {
       this.props.updateCasters(shadowView)
+      this.terrain?.caster.place(shadowView.center.x, shadowView.center.z, shadowView.radius)
     }
     this.water?.beforeDraw(this.post.sceneTarget)
     this.renderer.setRenderTarget(this.post.sceneTarget)
     this.renderer.render(this.scene, this.camera)
     if (this.isInShadowPass) {
       this.isInShadowPass = false
+      if (this.terrain) {
+        this.terrain.caster.mesh.visible = false
+      }
       this.props.endShadows()
     }
     const sceneCalls = this.renderer.info.render.calls

@@ -136,6 +136,8 @@ export abstract class AssetLibrary {
     }
     const items = [...template.items]
     const colliders = [...template.colliders]
+    const volumes = [...template.volumes]
+    const lights = [...template.lights]
     // Each extraction numbers its LOD chains from 0: move nested ones past what is already here.
     let chainBase = items.reduce((m, i) => Math.max(m, i.lodChain ?? -1), -1) + 1
     for (const ref of template.refs) {
@@ -162,8 +164,14 @@ export abstract class AssetLibrary {
       for (const collider of nested.colliders) {
         colliders.push({ ...collider, matrix: multiply(ref.matrix, collider.matrix) })
       }
+      for (const volume of nested.volumes) {
+        volumes.push({ ...volume, matrix: multiply(ref.matrix, volume.matrix) })
+      }
+      for (const light of nested.lights) {
+        lights.push({ ...light, matrix: multiply(ref.matrix, light.matrix) })
+      }
     }
-    return { name: template.name, items, refs: [], colliders, nodes: template.nodes }
+    return { name: template.name, items, refs: [], colliders, volumes, lights, nodes: template.nodes }
   }
 
   /** A picture by its path, no larger than `maxSize` where it has smaller levels. */
