@@ -41,6 +41,8 @@ const MOST_HELD = 40
 const MOST_BOXES = 400
 /** Green goes unseen on grass, so what is picked is this on the map. */
 const PICKED = '#ffd54a'
+/** How often the numbers of the place under the mouse change (ms). */
+const SPOT_TIME = 60
 const WIRES: Record<string, string> = { Gray: '#9a9a9a', Red: '#e04a3f', Green: '#58b95a', Blue: '#4a7fe0', Yellow: '#e8c93f', Pink: '#ee7fb5', Purple: '#9a5fd0', Orange: '#ee8a3a', White: '#f2f2f2', LightBlue: '#7fd0ee', Invisible: '#5b5b5b' }
 
 type Held = { object: THREE.Group; release: () => void }
@@ -89,6 +91,7 @@ export class EditorView {
   private isPainting = false
   private rampStart: [number, number] | null = null
   private lastSpot: Vec3 | null = null
+  private spotShown = -Infinity
   private before: Float32Array | null = null
   private touchedArea: { x0: number; z0: number; x1: number; z1: number } | null = null
   /** The points of a line that is being drawn. */
@@ -335,8 +338,11 @@ export class EditorView {
     const isBrush = tool === 'sculpt' || tool === 'paint' || (tool === 'place' && editor.place.isScatter)
     this.overlay.brush(isBrush && spot ? [spot[0], spot[2]] : null, editor.brush, this.stroke || this.isPainting ? PICKED : '#ffffff')
     if (spot) {
-      const moved = !this.lastSpot || distance(spot, this.lastSpot) > 0.01
-      if (moved) editor.spot.value = { position: spot, slope: (Math.acos(document.normalAt(spot[0], spot[2])[1]) * 180) / Math.PI }
+      // The numbers in the page don't have to be new in every frame.
+      const now = performance.now()
+      const isNews = !editor.spot.value || (now - this.spotShown > SPOT_TIME && distance(spot, editor.spot.value.position) > 0.01)
+      if (isNews) this.spotShown = now
+      if (isNews) editor.spot.value = { position: spot, slope: (Math.acos(document.normalAt(spot[0], spot[2])[1]) * 180) / Math.PI }
       this.work(spot, seconds)
       this.lastSpot = spot
     }
