@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ArrowDownToLine, Boxes, Copy, Crosshair, Group, MousePointerClick, Save, Trash2, Ungroup, Unlink } from '@lucide/vue'
+import { ArrowDownToLine, Boxes, Copy, Crosshair, Group, MousePointerClick, Replace, Save, Trash2, Ungroup, Unlink } from '@lucide/vue'
 import { computed, inject, ref, watch } from 'vue'
 import { editorKey } from '../editor'
 import type { Vec3 } from '../format/world-file'
 import type { Thumbnails } from '../../asset-explorer/thumbnails'
 import type { PrefabFacts } from '../../rust-files/catalog'
 import { readableName } from '../model/prefabs'
+import ArrangeFields from './ArrangeFields.vue'
 import VectorField from './VectorField.vue'
 
 const props = defineProps<{ thumbnails: Thumbnails | null }>()
@@ -119,6 +120,8 @@ function saveAs() {
         </label>
       </section>
 
+      <ArrangeFields />
+
       <section v-if="isSpawned && one">
         <h3>On a Carbon server</h3>
         <label v-if="holds || isShop" class="named">{{ holds ? 'Holds' : 'Sells' }}
@@ -163,6 +166,7 @@ function saveAs() {
           <button v-if="isGroup" type="button" class="button small" @click="editor.ungroup()"><Ungroup :size="15" /> Ungroup</button>
           <button v-if="canBreak" type="button" class="button small" title="Into the prefabs it is made of (Ctrl B)" :disabled="breaking?.isReading" @click="editor.startBreak()"><Unlink :size="15" /> Break apart</button>
           <button type="button" class="button small" title="Every object of the same prefab (Shift A)" @click="editor.selectSame()"><Boxes :size="15" /> Select all like it</button>
+          <button type="button" class="button small" title="Another prefab in the same place, turned and sized the same" :disabled="!prefabs.isKnown.value" @click="editor.quick.value = { use: 'replace', at: null }"><Replace :size="15" /> Replace</button>
           <button type="button" class="button small" @click="isNaming = !isNaming"><Save :size="15" /> Save as prefab</button>
         </div>
         <div v-if="breaking" class="break" role="status">
@@ -185,7 +189,7 @@ function saveAs() {
     <div v-else class="nothing">
       <MousePointerClick :size="22" />
       <p>Nothing is selected. {{ editor.tool.value === 'select' ? 'Click something on the map, or drag a box around several things.' : 'Pick the Select tool, then click something on the map.' }}</p>
-      <button v-if="editor.document.value?.objects.size" type="button" class="button small" @click="(editor.tool.value = 'select'), editor.select(editor.document.value!.objects.keys())">Select everything</button>
+      <button v-if="editor.document.value?.objects.size" type="button" class="button small" @click="editor.selectAll()">Select everything</button>
     </div>
   </div>
 </template>

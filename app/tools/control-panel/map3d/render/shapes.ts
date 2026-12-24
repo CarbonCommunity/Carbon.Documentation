@@ -9,11 +9,19 @@ import type { RenderItem } from '../../../rust-files/unity/scene-extract'
 const MANY = 260
 /** A held copy of a prefab draws no more parts than this. */
 const MOST_PARTS = 500
+/** More copies than this are drawn with less detail. */
+const FINE_COPIES = 60
 
 export interface Shape {
   box: THREE.Box3
   /** Parts to test a click against. Empty for whole monuments. */
   parts: { matrix: THREE.Matrix4; mesh: MeshData }[]
+}
+
+export interface HeldShape {
+  object: THREE.Group
+  place: (index: number, at: THREE.Matrix4) => void
+  release: () => void
 }
 
 /** One level of everything in a prefab: the finest or the coarsest. */
@@ -112,31 +120,47 @@ export class Shapes {
     return geometry
   }
 
-  /** A copy of a prefab that can be moved around freely. Give it back with `release`. */
-  async hold(path: string): Promise<{ object: THREE.Group; release: () => void } | null> {
+  /**
+   * Copies of a prefab that can be moved around freely, `count` of them drawn in one go. Give them back with `release`.
+   * One is moved by the matrix of the object, more of them each by `place`.
+   */
+  async hold(path: string, count = 1): Promise<HeldShape | null> {
     const loader = this.loader()
     if (!loader) return null
-    let items = await this.items(path, false)
+    let items = await this.items(path, count > FINE_COPIES)
     if (items.length > MOST_PARTS) items = await this.items(path, true)
     // The parts that make up most of it.
     items = items.slice(0, MOST_PARTS)
     if (!items.length) return null
     const { parts, drop } = await this.holdParts(loader, items)
     const object = new THREE.Group()
+    const copies: { part: THREE.InstancedMesh; matrix: THREE.Matrix4 }[] = []
     for (const { item, geometry, materials } of parts) {
-      const part = new THREE.Mesh(geometry, materials)
+      // Instanced even when it's one: the map draws them that way, so their shaders are there already.
+      const part = new THREE.InstancedMesh(geometry, materials, count)
+      const matrix = new THREE.Matrix4().fromArray(item.matrix)
+      part.setMatrixAt(0, matrix)
       part.matrixAutoUpdate = false
-      part.matrix.fromArray(item.matrix)
+      part.frustumCulled = false
       part.receiveShadow = true
+      copies.push({ part, matrix })
       object.add(part)
     }
     object.matrixAutoUpdate = false
+    const own = new THREE.Matrix4()
+    const place = (index: number, at: THREE.Matrix4) => {
+      for (const { part, matrix } of copies) {
+        part.setMatrixAt(index, own.multiplyMatrices(at, matrix))
+        part.instanceMatrix.needsUpdate = true
+      }
+    }
     const release = () => {
       object.removeFromParent()
+      for (const { part } of copies) part.dispose()
       drop()
     }
-    await loader.prepare([object])
-    return { object, release }
+    await loader.prepare(object.children)
+    return { object, place, release }
   }
 
   private async holdParts(loader: PropLoader, items: RenderItem[]) {
@@ -200,13 +224,19 @@ export class Shapes {
       for (const skeleton of skeletons) skeleton.dispose()
       drop()
     }
-    await loader!.prepare([group])
+    await loader!.prepare(parts.length ? meshesOf(group) : [])
     return { group, rig, release }
   }
 
   dispose() {
     for (const geometry of this.geometries.values()) geometry.dispose()
   }
+}
+
+function meshesOf(group: THREE.Object3D) {
+  const out: THREE.Object3D[] = []
+  group.traverse((x) => (x as THREE.Mesh).isMesh && out.push(x))
+  return out
 }
 
 const NOTHING = new THREE.MeshBasicMaterial({ visible: false })

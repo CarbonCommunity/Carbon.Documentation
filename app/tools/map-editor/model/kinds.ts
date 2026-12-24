@@ -23,5 +23,19 @@ export const KINDS: Kind[] = [
 /** What none of them fits. */
 export const OTHER: Kind = { name: 'Other things', icon: Box, category: 'Decor', has: () => true }
 
+const NAMED = KINDS.slice(1)
+const known = new Map<string, Kind>()
+
 /** The first one that fits says what it is mostly. */
-export const kindOf = (path: string) => KINDS.slice(1).find((x) => x.has(path)) ?? OTHER
+export function kindOf(path: string) {
+  let kind = known.get(path)
+  if (!kind) known.set(path, (kind = NAMED.find((x) => x.has(path)) ?? OTHER))
+  return kind
+}
+
+/** What never belongs on a map. */
+const USELESS = /^assets\/(content\/ui|bundled\/prefabs\/ui|bundled\/prefabs\/fx|content\/effects|prefabs\/(clothing|weapons?|player|misc\/.*viewmodel))|\.(viewmodel|worldmodel|item|guide|skinnable|gib)s?\.prefab$|_gibs?\.prefab$|\/fx\/|\/effects\//
+export const isPlaceable = (path: string) => !USELESS.test(path)
+
+/** How the map file calls what a prefab is. */
+export const categoryOf = (path: string) => (KINDS[1].has(path) ? 'Monument' : /monument_marker/.test(path) ? 'New place' : 'Decor')

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { Box } from '@lucide/vue'
+import { Box, Star } from '@lucide/vue'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import type { Thumbnails } from '../../asset-explorer/thumbnails'
 import { readableName } from '../model/prefabs'
 
-const props = defineProps<{ path: string; thumbnails: Thumbnails | null; isChosen: boolean }>()
+const props = defineProps<{ path: string; thumbnails: Thumbnails | null; isChosen: boolean; isMarked: boolean }>()
+defineEmits<{ choose: []; mark: []; grab: [event: PointerEvent] }>()
 const url = ref<string | null>(null)
 let cancel = () => {}
 
@@ -21,13 +22,53 @@ onBeforeUnmount(() => cancel())
 </script>
 
 <template>
-  <button type="button" class="card" :aria-pressed="isChosen" :title="`${path}\nDrag it onto the map`">
-    <img v-if="url" :src="url" alt="" /><span v-else class="none"><Box :size="20" /></span>
-    <span class="name">{{ readableName(path) }}</span>
-  </button>
+  <div class="cell">
+    <button type="button" class="card" :aria-pressed="isChosen" :title="`${path}\nDrag it onto the map`" @click="$emit('choose')" @pointerdown="$emit('grab', $event)">
+      <img v-if="url" :src="url" alt="" /><span v-else class="none"><Box :size="20" /></span>
+      <span class="name">{{ readableName(path) }}</span>
+    </button>
+    <button type="button" class="star" :aria-pressed="isMarked" :aria-label="`${isMarked ? 'Take' : 'Keep'} ${readableName(path)} ${isMarked ? 'out of' : 'with'} the favourites`" :title="isMarked ? 'Take it out of the favourites' : 'Keep it with the favourites'" @click="$emit('mark')"><Star :size="12" /></button>
+  </div>
 </template>
 
 <style scoped>
+.cell {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.star {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 2px;
+  color: var(--muted);
+  opacity: 0;
+}
+
+.star:hover {
+  color: var(--text);
+}
+
+.star[aria-pressed='true'] {
+  color: #ffd54a;
+}
+
+.star[aria-pressed='true'] svg {
+  fill: currentcolor;
+}
+
+.star[aria-pressed='true'],
+.star:focus-visible,
+.cell:hover .star {
+  opacity: 1;
+}
+
 .card {
   display: grid;
   grid-template-rows: 62px 1fr;

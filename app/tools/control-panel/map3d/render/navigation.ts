@@ -24,6 +24,8 @@ interface NavigationOptions {
   middle?: () => THREE.Vector3 | null
   /** Alt and a click that didn't move. */
   altClick?: (event: PointerEvent) => void
+  /** The right button without having looked around. */
+  rightClick?: (event: PointerEvent) => void
   /** Nothing else needs the left button and the letters, so they move the map at any time. */
   isViewer?: boolean
 }
@@ -38,6 +40,7 @@ export class Navigation {
   /** The mouse button that holds it. */
   private button = 0
   private isDrag = false
+  private downAt = 0
   /** The browser was asked to lock the mouse and didn't answer yet. */
   private isLocking = false
   /** The mouse was let go of, but the browser isn't done with that. */
@@ -94,6 +97,7 @@ export class Navigation {
     this.button = event.button
     this.pointer = event.pointerId
     this.isDrag = false
+    this.downAt = performance.now()
     this.last.set(event.clientX, event.clientY)
     this.start.copy(this.last)
     this.canvas.style.cursor = CURSORS[mode]
@@ -194,6 +198,8 @@ export class Navigation {
     this.stop()
     if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId)
     if (mode === 'orbit' && !this.isDrag) this.options.altClick?.(event)
+    // Held for longer, it flew somewhere.
+    if (mode === 'look' && !this.isDrag && performance.now() - this.downAt < 400) this.options.rightClick?.(event)
   }
 
   private readonly stop = () => {

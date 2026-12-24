@@ -14,6 +14,11 @@ const MARKER_COLORS: Record<string, string> = { Monument: '#ff5b38', Decor: '#8f
 const markerColor = (category: string) => new THREE.Color(MARKER_COLORS[category.split(' ')[0]] ?? '#d9d3ca')
 
 const PICK_TIME = 250
+/** How long changes may take in a frame (ms). */
+const FLUSH_SHARE = 4
+/** Metres between the places cells are looked up at. No cell is smaller. */
+const CELL_STEP = 90
+const largest = (scale: readonly number[]) => Math.max(Math.abs(scale[0]), Math.abs(scale[1]), Math.abs(scale[2]))
 
 /** Everything placed on the map, drawn from the game's files, or as plain blocks without them. */
 export class ObjectLayer {
@@ -30,8 +35,14 @@ export class ObjectLayer {
   /** Where each object is drawn now. */
   private readonly homes = new Map<number, { path: string; cell: number }>()
   private readonly dirty = new Map<string, Set<number>>()
-  /** Drawn by whoever moves them for now. */
-  private lifted = new Set<number>()
+  /** Prefabs whose last change the scene is still busy with. The next one has to wait, or both would stay in the picture. */
+  private readonly busy = new Map<string, Promise<void>>()
+  /** Not drawn here: those someone hid, and those that are drawn by whoever moves them for now. */
+  private lifted: ReadonlySet<number> = new Set<number>()
+  private held: ReadonlySet<number> = new Set<number>()
+  private hidden: ReadonlySet<number> = new Set<number>()
+  /** The largest any object of a prefab is, against the prefab itself. */
+  private readonly sizes = new Map<string, number>()
   private isStreaming = false
   private isMarksDirty = true
   private checked = 0
@@ -95,6 +106,8 @@ export class ObjectLayer {
 
   private put(object: MapObject, path: string, cell: number) {
     this.homes.set(object.key, { path, cell })
+    const size = largest(this.prefabs.shown(object).scale)
+    if (size > (this.sizes.get(path) ?? 0)) this.sizes.set(path, size)
     let cells = this.cells.get(path)
     if (!cells) this.cells.set(path, (cells = new Map()))
     const keys = cells.get(cell)
@@ -133,19 +146,50 @@ export class ObjectLayer {
 
   /** Takes objects out of the picture while something else draws them. Lifting nothing puts them back. */
   lift(keys: Iterable<number>) {
-    const before = this.lifted
-    this.lifted = new Set(keys)
-    this.isMarksDirty = true
-    if (!this.scene.loader) return Promise.resolve()
-    for (const key of new Set([...before, ...this.lifted])) this.place(key)
-    return this.flush()
+    this.held = new Set(keys)
+    return this.lacking()
   }
 
-  private flush() {
+  /** Takes objects out of the picture until they are shown again. */
+  hide(keys: ReadonlySet<number>) {
+    this.hidden = keys
+    return this.lacking()
+  }
+
+  private lacking() {
+    const before = this.lifted
+    this.lifted = this.held.size && this.hidden.size ? new Set([...this.held, ...this.hidden]) : this.held.size ? this.held : this.hidden
+    this.isMarksDirty = true
+    if (!this.scene.loader) return Promise.resolve()
+    const paths = new Set<string>()
+    const place = (key: number) => {
+      this.place(key)
+      const object = this.document.objects.get(key)
+      const path = object && this.prefabs.pathOf(object.prefab)
+      if (path) paths.add(path)
+    }
+    for (const key of before) if (!this.lifted.has(key)) place(key)
+    for (const key of this.lifted) if (!before.has(key)) place(key)
+    return this.settle([...paths])
+  }
+
+  /** Resolves once the scene shows the last changes of these prefabs. */
+  private async settle(paths: string[]) {
+    for (;;) {
+      this.flush(Infinity)
+      const waits = paths.flatMap((x) => this.busy.get(x) ?? [])
+      if (!waits.length) return
+      await Promise.all(waits)
+    }
+  }
+
+  /** What changed goes to the scene. Of a lot, as much as fits in this many ms, and the rest with the next frames. */
+  private flush(share: number) {
     const { loader } = this
-    if (!loader || !this.dirty.size) return Promise.resolve()
-    const tasks: Promise<void>[] = []
+    if (!loader || !this.dirty.size) return
+    const until = performance.now() + share
     for (const [path, cells] of this.dirty) {
+      if (this.busy.has(path)) continue
       const all = new Map<number, Placement[]>()
       for (const cell of cells) {
         const keys = [...(this.cells.get(path)?.get(cell) ?? [])]
@@ -154,14 +198,14 @@ export class ObjectLayer {
           return { matrix: matrixOf(this.prefabs.shown(object)).toArray(new Float32Array(16)), biome: this.scene.field!.dominantBiome(object.position[0], object.position[2]) }
         }))
       }
-      tasks.push(loader.setPlacements(path, all))
+      this.dirty.delete(path)
+      this.busy.set(path, loader.setPlacements(path, all).catch(() => {}).finally(() => this.busy.delete(path)))
+      if (performance.now() > until) break
     }
-    this.dirty.clear()
-    return Promise.all(tasks).then(() => {})
   }
 
   update() {
-    void this.flush()
+    this.flush(FLUSH_SHARE)
     // Which prefabs draw nothing only turns out as they are read.
     if (this.isStreaming && performance.now() - this.checked > 2000) {
       this.checked = performance.now()
@@ -232,20 +276,19 @@ export class ObjectLayer {
     const shapes = this.shapes()
     if (!loader || !shapes || !point) return zone
     const close: { object: MapObject; path: string }[] = []
-    for (const placed of this.document.objects.values()) {
-      if (hidden.has(placed.key)) continue
-      const object = this.prefabs.shown(placed)
-      const dx = object.position[0] - point.x
-      const dz = object.position[2] - point.z
-      const far = dx * dx + dz * dz
-      if (far > 640000) continue
-      const path = this.prefabs.pathOf(object.prefab)
-      if (!path) continue
+    for (const [path, cells] of this.cells) {
       const extent = loader.extentOf(path)
       // Not `!extent`: things of a single part have an extent of 0.
       if (extent === null) continue
-      const radius = extent * Math.max(...object.scale.map(Math.abs)) + 12
-      if (far < radius * radius) close.push({ object, path })
+      const most = Math.min(800, extent * (this.sizes.get(path) ?? 1) + 12)
+      for (const keys of this.cellsNear(cells, point, most)) {
+        for (const key of keys) {
+          const placed = this.document.objects.get(key)
+          if (!placed || hidden.has(key)) continue
+          const object = this.prefabs.shown(placed)
+          if (Math.hypot(object.position[0] - point.x, object.position[2] - point.z) < extent * largest(object.scale) + 12) close.push({ object, path })
+        }
+      }
     }
     const slack = 0.12 + reach * 0.004
     const inverse = new THREE.Matrix4()
@@ -268,8 +311,8 @@ export class ObjectLayer {
       if (Math.abs(matrix.determinant()) < 1e-9) continue
       inverse.copy(matrix).invert()
       at.copy(point).applyMatrix4(inverse)
-      if (shape.box.distanceToPoint(at) * Math.max(...object.scale.map(Math.abs)) > slack + 0.2) continue
-      const size = shape.box.getSize(new THREE.Vector3()).length() * Math.max(...object.scale.map(Math.abs))
+      if (shape.box.distanceToPoint(at) * largest(object.scale) > slack + 0.2) continue
+      const size = shape.box.getSize(new THREE.Vector3()).length() * largest(object.scale)
       let score = 1000 + size
       if (shape.parts.length) {
         const miss = missOf(local.copy(ray).applyMatrix4(inverse), shape.parts, matrix, point)
@@ -280,6 +323,63 @@ export class ObjectLayer {
     }
     // What was hit itself goes before the zones around it.
     return best && best.score < 500 ? best.key : (zone ?? best?.key ?? null)
+  }
+
+  /** The keys in the cells within a distance of a point. */
+  private *cellsNear(cells: Map<number, Set<number>>, { x, z }: THREE.Vector3, radius: number) {
+    const loader = this.scene.loader!
+    const steps = Math.ceil(radius / CELL_STEP)
+    if ((steps * 2 + 1) ** 2 > cells.size) return void (yield* cells.values())
+    const seen = new Set<number>()
+    for (let i = -steps; i <= steps; i++) {
+      for (let j = -steps; j <= steps; j++) {
+        const cell = loader.cellOf(x + i * CELL_STEP, z + j * CELL_STEP)
+        if (seen.has(cell)) continue
+        seen.add(cell)
+        const keys = cells.get(cell)
+        if (keys) yield keys
+      }
+    }
+  }
+
+  /** Everything a ray goes through, from near to far, as far as the shapes were read. */
+  through(ray: THREE.Ray, hidden: ReadonlySet<number>) {
+    const { loader } = this
+    const shapes = this.shapes()
+    const found: { key: number; far: number }[] = []
+    if (!loader || !shapes) return []
+    const { origin, direction } = ray
+    const inverse = new THREE.Matrix4()
+    const local = new THREE.Ray()
+    const at = new THREE.Vector3()
+    for (const [path, cells] of this.cells) {
+      const extent = loader.extentOf(path)
+      const shape = shapes.peek(path)
+      if (extent === null || !shape) continue
+      for (const keys of cells.values()) {
+        for (const key of keys) {
+          const placed = this.document.objects.get(key)
+          if (!placed || hidden.has(key)) continue
+          const object = this.prefabs.shown(placed)
+          const [x, y, z] = [object.position[0] - origin.x, object.position[1] - origin.y, object.position[2] - origin.z]
+          const along = x * direction.x + y * direction.y + z * direction.z
+          const radius = extent * largest(object.scale) + 8
+          if (along < -radius || along > 3000 || x * x + y * y + z * z - along * along > radius * radius) continue
+          const matrix = matrixOf(object)
+          if (Math.abs(matrix.determinant()) < 1e-9) continue
+          local.copy(ray).applyMatrix4(inverse.copy(matrix).invert())
+          if (!local.intersectBox(shape.box, at)) continue
+          const far = at.applyMatrix4(matrix).distanceTo(origin)
+          // What has no parts is a whole monument, all around the rest.
+          if (!shape.parts.length) found.push({ key, far: far + 1e5 })
+          else {
+            const miss = missOf(local, shape.parts, matrix, origin)
+            if (miss < Infinity) found.push({ key, far: miss })
+          }
+        }
+      }
+    }
+    return found.sort((a, b) => a.far - b.far).map((x) => x.key)
   }
 
   private pickMark(ray: THREE.Ray, reach: number, hidden: ReadonlySet<number>) {
