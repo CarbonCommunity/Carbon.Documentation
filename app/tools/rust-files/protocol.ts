@@ -14,7 +14,7 @@ import type { MaterialData } from './unity/material'
 import type { MeshData } from './unity/mesh'
 import type { TemplateData } from './unity/scene-extract'
 import type { TextureData } from './unity/texture'
-import type { SpawnRule } from './spawn-rules'
+import type { GrowthRule, SpawnRule } from './spawn-rules'
 import type { PlacedPrefab, PrefabStamp, WorldRules } from './world-rules'
 import type { MergeRequest, MergeResult } from './render/static-merge'
 
@@ -59,6 +59,7 @@ export type AssetRequest =
   | { type: 'stamp'; path: string }
   | { type: 'placed'; path: string }
   | { type: 'spawnRules' }
+  | { type: 'growth' }
   | { type: 'effect'; path: string }
   | { type: 'door'; path: string }
   | { type: 'animations'; path: string }
@@ -95,6 +96,7 @@ export interface AssetResults {
   stamp: PrefabStamp | null
   placed: PlacedPrefab | null
   spawnRules: SpawnRule[]
+  growth: GrowthRule[]
   effect: EffectData | null
   door: DoorData | null
   animations: AnimationInfo[]

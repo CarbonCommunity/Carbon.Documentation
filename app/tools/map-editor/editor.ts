@@ -128,7 +128,7 @@ export class Editor {
   readonly logic = reactive({ tab: 'cargo' as LogicTab, key: null as number | null, isDrawing: false, points: 0, object: null as number | null, from: null as { object: number; output: number } | null, color: 'Yellow' as WireColor })
   /** The shape zones are drawn in, and what they start with. */
   readonly zones = reactive({ shape: 'sphere' as ZoneShape, preset: 'safe' })
-  readonly view = reactive({ grid: false, contours: false, wireless: false, labels: true, zones: false, zoneRange: 600, hour: 11, fog: 0 })
+  readonly view = reactive({ grid: false, contours: false, wireless: false, labels: true, growth: true, zones: false, zoneRange: 600, hour: 11, fog: 0 })
   /** Shared with the 3D map, but for the fog: that is in the way of work. */
   readonly graphics = loadSettings()
   readonly stats = shallowRef<FrameStats | null>(null)

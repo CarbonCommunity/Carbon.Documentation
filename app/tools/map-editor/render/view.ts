@@ -40,6 +40,7 @@ import { Crowd } from './crowd'
 import { DepthProbe, type Seen } from './depth-probe'
 import { fieldOf, GroundLayer, placeOf } from './ground-layer'
 import { Dots, type Line, Lines } from './lines'
+import { GrowthLayer } from './growth-layer'
 import { ObjectLayer } from './object-layer'
 import { GroundOverlay } from './overlay'
 import { Readout } from './readout'
@@ -251,6 +252,7 @@ export class EditorView {
     // How much room each needs, before the brush asks.
     watch([() => editor.place.mix.map((x) => x.path), () => editor.place.isScatter, editor.client], ([paths, isScatter]) => isScatter && void editor.readShapes(paths.filter(Boolean)))
     watch(() => [editor.view.zones, editor.view.zoneRange], () => this.showZones())
+    watch(() => editor.view.growth, (isShown) => this.growth?.show(isShown))
     watch([editor.tool, () => editor.logic.tab, () => editor.logic.key, () => editor.view.zones], () => (this.zones.isDirty = true))
     watch(() => editor.logic.isDrawing, () => this.zones.cancel())
     watchEffect(() => {
@@ -296,7 +298,7 @@ export class EditorView {
     this.walk(false)
     this.stopListening()
     this.objects?.dispose()
-    this.objects = null
+    this.objects = this.growth = null
     this.ground?.dispose()
     this.ground = null
     this.document = document
@@ -315,7 +317,10 @@ export class EditorView {
     this.objects = new ObjectLayer(document, this.scene, this.editor.prefabs, () => this.shapes)
     this.objects.showZonesOf(this.editor.selection.value)
     this.showZones()
-    this.stopListening = document.listen({ onItems: (change) => this.onItems(change), onGrid: (name, rect) => this.ground?.change(name, rect) })
+    this.stopListening = document.listen({ onItems: (change) => this.onItems(change), onGrid: (name, rect) => {
+      this.ground?.change(name, rect)
+      this.growth?.change(name, rect)
+    } })
     this.isRoutesDirty = this.isWiresDirty = this.isMonumentsDirty = this.zones.isDirty = true
     void this.loadAssets()
   }
@@ -349,6 +354,7 @@ export class EditorView {
       void this.learnSizes(document.objects.values())
       this.scene.onPlaced = () => {
         objects.begin()
+        void this.startGrowth(client, objects, isCurrent)
         void this.loadGhost()
         const { paths } = this.scene
         void paths?.loadKits(procedural).then(() => {
@@ -369,6 +375,17 @@ export class EditorView {
       if (isCurrent()) this.events.onProblem(ex instanceof Error ? ex.message : String(ex))
     }
     if (isCurrent()) this.events.onLoad('', 0)
+  }
+
+  private growth: GrowthLayer | null = null
+
+  /** Trees and bushes come once everything else has its place. */
+  private async startGrowth(client: AssetClient, objects: ObjectLayer, isCurrent: () => boolean) {
+    const growth = new GrowthLayer(this.document!, this.scene.field!, (x, z) => this.scene.loader!.cellOf(x, z), (path, cell) => objects.spoil(path, cell))
+    this.growth = objects.growth = growth
+    growth.show(this.editor.view.growth)
+    const rules = await client.growth().catch(() => [])
+    if (isCurrent() && this.growth === growth) growth.setRules(rules)
   }
 
   /** What the colours of the land from far away were made with. */
@@ -476,6 +493,7 @@ export class EditorView {
     for (const boxes of [this.boxes, this.copyBoxes]) boxes.update()
     this.brushes.update(spot, seconds, (at) => this.onScreen(at))
     this.ground?.update(this.brushes.isWorking)
+    this.growth?.update(this.scene.camera.position.x, -this.scene.camera.position.z)
     this.objects?.update()
     if (this.isWalking && !this.doors) this.findDoors()
     this.doors?.update(seconds)

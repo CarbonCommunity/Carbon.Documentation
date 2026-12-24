@@ -964,10 +964,8 @@ export class PropLoader implements PathResources {
       seeds.push(seed)
     }
     const drop = () => {
-      for (const chunk of old) {
-        this.retire(chunk)
-      }
       const gone = new Set(old)
+      this.retire(gone)
       this.solids = this.solids.filter((x) => !gone.has(x.seed))
       this.lights.removeOf(gone)
       this.volumes.removeOf(gone)
@@ -1001,14 +999,11 @@ export class PropLoader implements PathResources {
     }
   }
 
-  private retire(chunk: Chunk) {
-    chunk.isDropped = true
-    if (chunk.state === 'loaded' && chunk.ready) {
-      this.unload(new Set([chunk]))
-    }
-    if (chunk.state === 'pending') {
-      chunk.state = 'gone'
-    }
+  private retire(gone: Set<Chunk>) {
+    for (const chunk of gone) chunk.isDropped = true
+    // All in one go: taking anything out looks through everything there is.
+    this.unload(new Set([...gone].filter((x) => x.state === 'loaded' && x.ready)))
+    for (const chunk of gone) if (chunk.state === 'pending') chunk.state = 'gone'
     this.planDirty = true
   }
 
@@ -1730,7 +1725,7 @@ export class PropLoader implements PathResources {
     group.seen[chunk.tier] = true
     content.reveal()
     if (chunk.isDropped) {
-      this.retire(chunk)
+      this.retire(new Set([chunk]))
     }
     // Now that it can be taken out, the next plan may find room.
     this.planDirty ||= this.used > this.memoryBudget

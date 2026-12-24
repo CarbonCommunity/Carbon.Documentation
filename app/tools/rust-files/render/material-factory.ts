@@ -383,6 +383,9 @@ vec3 rustBiomeTint(float layer, vec2 xz) {
 
 // The terrain's albedo at a point: the same height-blended splat layers the terrain draws. up is the
 // world-space up component of the surface taking it on, which decides how much overlay coat settles.
+// The ground is never quite level: this is how much its leaves and stones lean. Without them the moss that only settles
+// on level spots would cover everything.
+#define RUST_UNEVEN 0.95
 vec3 rustTerrainAlbedo(vec2 xz, float up) {
   vec2 uv = rustTerrainUv(xz);
   vec3 macro = texture2D(tTerrainMacro, uv).rgb;
@@ -414,7 +417,7 @@ vec3 rustTerrainAlbedo(vec2 xz, float up) {
     vec4 ovp = splatOverlayParamsShared[base] * b.r + splatOverlayParamsShared[base + 1] * b.g + splatOverlayParamsShared[base + 2] * b.b + splatOverlayParamsShared[base + 3] * b.a + splatOverlayParamsShared[base + 4] * jungle;
     vec3 c = albedos[i].rgb * rustSplatTint(i, b, jungle);
     if (ov.a > 0.0 && ovp.z > 0.0) {
-      c = mix(c, ov.rgb, ov.a * saturate(pow(saturate(up), max(ovp.w, 1e-3)) * ovp.z));
+      c = mix(c, ov.rgb, ov.a * saturate(pow(saturate(up * RUST_UNEVEN), max(ovp.w, 1e-3)) * ovp.z));
     }
     sum += c * w;
     total += w;
@@ -528,7 +531,7 @@ const TRANSLUCENCY = /* glsl */ `
   float rustBack = saturate( dot( -normal, rustL ) );
   float rustThrough = pow( saturate( dot( -geometryViewDir, rustL ) ), 6.0 );
   // Saturated like albedo: Icicles_SSS carries an HDR _Translucency (≈ 6) that would glow.
-  reflectedLight.directDiffuse += saturate( rustSurf.translucency ) * directionalLights[ 0 ].color * rustShadow * ( rustBack + rustThrough ) * RECIPROCAL_PI;
+  reflectedLight.directDiffuse += saturate( rustSurf.translucency ) * directionalLights[ 0 ].color * rustShadow * min( rustBack + rustThrough, 1.0 ) * 0.75 * RECIPROCAL_PI;
 }
 #endif
 `
@@ -1039,7 +1042,9 @@ function foliageFamily(b: Builder) {
   // FoliageGrid's instanced grass materials (_FOLIAGE_INSTANCING_ON) carry a dark _BaseColor (~0.1) that isn't a
   // tint: their atlas already holds the plants' colours, and multiplying by it turns the grass black. The same
   // ground_plants materials placed by clutter prefabs (road/monument grass) lack that keyword but fade with distance.
-  const ignoreBase = b.hasKeyword('_FOLIAGE_INSTANCING_ON') || b.hasKeyword('_DISTANCEFADEENABLED_ON')
+  // The jungle's plants are shaded by themselves: their base colour is one, and they say how much light each corner gets.
+  const isShaded = (d.floats._VertexOcclusionStrength ?? 0) > 0
+  const ignoreBase = !isShaded && (b.hasKeyword('_FOLIAGE_INSTANCING_ON') || b.hasKeyword('_DISTANCEFADEENABLED_ON'))
   // Core/Foliage's colours are HDR properties, used as stored (linear): decoding them as sRGB turns the swamp
   // trees' 0.33 grey into 0.09, near black, and the icicles' 5.5 into 40.
   const linear = d.shader === 'Core/Foliage'
