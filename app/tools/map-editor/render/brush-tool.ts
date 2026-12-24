@@ -43,7 +43,7 @@ interface Point {
   pressure: number
 }
 
-type Work = { kind: 'sculpt'; stroke: SculptStroke } | { kind: 'paint' } | { kind: 'ramp' | 'stamp' | 'copy'; from: Vec3; isDrag: boolean; startX: number; startY: number; lastY: number }
+type Work = { kind: 'sculpt'; stroke: SculptStroke } | { kind: 'paint' } | { kind: 'ramp' | 'stamp' | 'copy'; from: Vec3; isDrag: boolean; startX: number; startY: number; lastY: number; steep: number }
 
 export interface BrushHost {
   document: () => MapDocument | null
@@ -53,6 +53,8 @@ export interface BrushHost {
   /** Whether the pointer is over the map, and nothing else has it. */
   isFree: () => boolean
 }
+
+const heightFor = (radius: number, steep: number) => Math.round(Math.min(500, Math.max(1, radius * steep)) * 10) / 10
 
 /** Shaping and painting the land with the pointer. */
 export class BrushTool {
@@ -163,7 +165,7 @@ export class BrushTool {
     const { mode } = this
     if (tool === 'sculpt' && (mode === 'stamp' || mode === 'ramp')) {
       const kind = mode === 'stamp' && editor.stamp.isCopying ? 'copy' : mode
-      this.work = { kind, from: spot, isDrag: false, startX: event.clientX, startY: event.clientY, lastY: event.clientY }
+      this.work = { kind, from: spot, isDrag: false, startX: event.clientX, startY: event.clientY, lastY: event.clientY, steep: editor.stamp.height / editor.stamp.radius }
       return true
     }
     // What is still being caught up with has to be there first.
@@ -206,6 +208,7 @@ export class BrushTool {
     work.lastY = event.clientY
     if (this.isCtrl || this.isShift) {
       stamp.height = Math.round(Math.max(1, stamp.height + up * Math.max(0.2, stamp.radius / 300)) * 10) / 10
+      work.steep = stamp.height / stamp.radius
       return
     }
     const spot = this.host.pick(event.clientX, event.clientY)
@@ -213,6 +216,8 @@ export class BrushTool {
     const dx = spot[0] - work.from[0]
     const dz = spot[2] - work.from[2]
     stamp.radius = Math.round(Math.min(MOST_STAMP, Math.max(4, Math.hypot(dx, dz))))
+    // Else a small mountain would be a needle.
+    stamp.height = heightFor(stamp.radius, work.steep)
     stamp.turn = Math.round((Math.atan2(dz, dx) * 180) / Math.PI + 360) % 360
   }
 
@@ -481,8 +486,11 @@ export class BrushTool {
   private setSize(radius: number) {
     const { brush, stamp } = this.editor
     const exact = radius < 10 ? Math.round(radius * 2) / 2 : Math.round(radius)
-    if (this.isStamp) stamp.radius = Math.min(MOST_STAMP, Math.max(4, exact))
-    else brush.radius = Math.min(MOST_SIZE, Math.max(1, exact))
+    if (this.isStamp) {
+      const steep = stamp.height / stamp.radius
+      stamp.radius = Math.min(MOST_STAMP, Math.max(4, exact))
+      stamp.height = heightFor(stamp.radius, steep)
+    } else brush.radius = Math.min(MOST_SIZE, Math.max(1, exact))
   }
 
   private setAmount(amount: number) {
