@@ -22,8 +22,10 @@ import { canDownload, DOWNLOAD } from './model/desktop'
 import { MapDocument, type MapPathItem } from './model/document'
 import { GRID_NAMES } from './model/grids'
 import { type Draft, keepDraft, openDraft } from './model/draft'
+import { keepLastPicture, type MapHandle, rememberMap } from './model/recent'
 import { loadSession, restoreSession, saveSession, sessionOf } from './model/session'
 import type { EditorView } from './render/view'
+import { type LandPicture, pictureOf } from './terrain/land-picture'
 import type { LandOptions } from './terrain/landscape'
 import GraphicsPanel from './ui/GraphicsPanel.vue'
 import DockWindow from './ui/DockWindow.vue'
@@ -181,7 +183,10 @@ const savedNote = ref('')
 
 const mayLeave = () => !document.value?.isChanged.value || confirm('The open map has changes that aren’t in its file yet. Go on without them?')
 
+const start = useTemplateRef('start')
+
 async function show(file: WorldFile, name: string, draft?: Draft) {
+  await start.value?.handOver()
   if (!(await draw())) return null
   const next = new MapDocument(file, name)
   if (draft?.id) {
@@ -198,6 +203,10 @@ async function show(file: WorldFile, name: string, draft?: Draft) {
     note()
   })
   editor.setDocument(next)
+  if (view) view.scene.isResting = false
+  await nextTick()
+  // The start screen goes once there is a first picture of the map below it.
+  if (start.value) await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
   isStarting.value = false
   busy.value = null
   return next
@@ -212,6 +221,7 @@ async function attempt(text: string, run: () => Promise<void>) {
     if (!(ex instanceof DOMException && ex.name === 'AbortError')) problem.value = ex instanceof Error ? ex.message : String(ex)
   }
   busy.value = null
+  if (isStarting.value) void start.value?.comeBack()
 }
 
 /** What there is of the world that is being made, for the model on the start screen. */
@@ -251,10 +261,11 @@ const isRefused = ref(false)
 const isPlain = ref(false)
 onMounted(() => (isPlain.value = !!needsPlainPicker('map')))
 
-const open = (picked: File | null, isFromInput = false) => mayLeave() && attempt('Reading the map', async () => {
+const open = (picked: File | null, isFromInput = false, known: MapHandle | null = null) => mayLeave() && attempt('Reading the map', async () => {
   isRefused.value = false
   let from = picked
-  let next: SaveHandle | null = null
+  let next = known as SaveHandle | null
+  let land: LandPicture | null = null
   if (!from) {
     try {
       ;[next] = await (window as unknown as { showOpenFilePicker(options: object): Promise<SaveHandle[]> }).showOpenFilePicker({ types: TYPES })
@@ -265,10 +276,14 @@ const open = (picked: File | null, isFromInput = false) => mayLeave() && attempt
     from = await next.getFile()
   }
   try {
-    const file = await readFile(from, onMaking)
+    const file = await readFile(from, (progress) => {
+      land = progress.picture ?? land
+      onMaking(progress)
+    })
     handle = next
-    if (next || (isFromInput && 'showOpenFilePicker' in window)) setPlainPicker('map', (isPlain.value = !next))
-    await show(file, from.name.replace(/\.map$/i, ''))
+    if ((next && !known) || (isFromInput && 'showOpenFilePicker' in window)) setPlainPicker('map', (isPlain.value = !next))
+    const map = await show(file, from.name.replace(/\.map$/i, ''))
+    if (map && next) void rememberMap(next, { name: map.name.value, size: map.size, objects: file.objects.count }, land)
   } finally {
     making.value = null
   }
@@ -332,6 +347,7 @@ async function save(isNew = false) {
       setTimeout(() => URL.revokeObjectURL(url), 60_000)
     }
     map.markSaved()
+    if (canPick && handle) void rememberMap(handle, { name: map.name.value, size: map.size, objects: map.objects.size }, pictureOf(map.grids, map.size, SEEN))
     // The copy in the browser is to know of the file.
     map.unsaved.lists = true
     note()
@@ -351,6 +367,14 @@ function note() {
   changedFrom ||= changedAt
 }
 
+/** Cells along each side of the picture that is kept of a map. */
+const SEEN = 128
+const lookAt = (map: MapDocument) => keepLastPicture(pictureOf(map.grids, map.size, SEEN), map.size)
+watch(isStarting, (isOn) => {
+  if (view) view.scene.isResting = isOn
+  if (isOn && document.value) void lookAt(document.value)
+})
+
 /** Keeps the map in the browser, so a reload or a closed tab loses nothing. */
 let isKeeping = false
 async function keep() {
@@ -361,6 +385,7 @@ async function keep() {
   const session = sessionOf(editor, map, view?.pose ?? null)
   try {
     await keepDraft(map, handle)
+    void lookAt(map)
     saveSession(session)
   } catch {
     // Most likely there is no room. Not again right away: it takes a while.
@@ -699,7 +724,9 @@ const KEYS: [string, string][] = [
     </footer>
 
     <p v-if="isStarting && isReopening" class="reopening" role="status">{{ busy ? 'Opening your map' : '' }}</p>
-    <StartScreen v-else-if="isStarting" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :is-refused="isRefused" :is-plain="isPlain" :can-go-back="!!document" @create="create" @stop="stop?.abort()" @open="open" @draft="resume()" @back="isStarting = false" />
+    <Transition name="start">
+      <StartScreen v-if="isStarting && !isReopening" ref="start" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :is-refused="isRefused" :is-plain="isPlain" :current="document && { name: document.name.value, size: document.size, objects: document.objects.size }" @create="create" @stop="stop?.abort()" @open="open" @draft="resume()" @back="isStarting = false" />
+    </Transition>
   </div>
 </template>
 
