@@ -238,11 +238,20 @@ async function showNew(file: WorldFile) {
   await show(file, 'New map')
 }
 
+/** The file picker closed without a map. Chrome won't open anything in Program Files with it, and reports that as a cancel. */
+const isRefused = ref(false)
+
 const open = (picked: File | null) => mayLeave() && attempt('Reading the map', async () => {
+  isRefused.value = false
   let from = picked
   let next: SaveHandle | null = null
   if (!from) {
-    ;[next] = await (window as unknown as { showOpenFilePicker(options: object): Promise<SaveHandle[]> }).showOpenFilePicker({ types: TYPES })
+    try {
+      ;[next] = await (window as unknown as { showOpenFilePicker(options: object): Promise<SaveHandle[]> }).showOpenFilePicker({ types: TYPES })
+    } catch (ex) {
+      isRefused.value = ex instanceof DOMException && ex.name === 'AbortError'
+      throw ex
+    }
     from = await next.getFile()
   }
   try {
@@ -673,7 +682,7 @@ const KEYS: [string, string][] = [
     </footer>
 
     <p v-if="isStarting && isReopening" class="reopening" role="status">{{ busy ? 'Opening your map' : '' }}</p>
-    <StartScreen v-else-if="isStarting" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :can-go-back="!!document" @create="create" @stop="stop?.abort()" @open="open" @draft="resume()" @back="isStarting = false" />
+    <StartScreen v-else-if="isStarting" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :is-refused="isRefused" :can-go-back="!!document" @create="create" @stop="stop?.abort()" @open="open" @draft="resume()" @back="isStarting = false" />
   </div>
 </template>
 
