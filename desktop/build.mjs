@@ -13,7 +13,7 @@ await build({
   resolve: { alias: { '@': at('../app') } },
   plugins: [vue(), tailwindcss()],
   // Nuxt sets these for the site.
-  define: { 'import.meta.client': 'true', 'import.meta.server': 'false' },
+  define: { 'import.meta.client': 'true', 'import.meta.server': 'false', 'import.meta.dev': 'false' },
   worker: { format: 'es' },
   build: { outDir: at('dist/page'), emptyOutDir: true, target: 'esnext', chunkSizeWarningLimit: 4000 },
 })

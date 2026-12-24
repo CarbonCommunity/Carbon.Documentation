@@ -10,6 +10,8 @@ import LootFields from './LootFields.vue'
 import RangeField from './RangeField.vue'
 import RulesFields from './RulesFields.vue'
 import ShopFields from './ShopFields.vue'
+import { HAS_NEXT_CARBON } from '../model/awaited'
+import ZoneFields from './ZoneFields.vue'
 
 const editor = inject(editorKey)!
 const { logic, prefabs } = editor
@@ -20,6 +22,7 @@ const TABS: { id: LogicTab; name: string; about: string }[] = [
   { id: 'wires', name: 'Wires', about: 'Connects switches, doors, lights, pumps and the like that are on the map.' },
   { id: 'loot', name: 'Loot', about: 'What is in crates, barrels and boxes. Make a list here, then select crates and pick it for them.' },
   { id: 'shops', name: 'Shops', about: 'What vending machines sell. Make a shop here, then select machines and pick it for them.' },
+  ...(HAS_NEXT_CARBON ? [{ id: 'zones' as const, name: 'Zones', about: 'Areas with rules: no building or PvP, radiation, messages, NPCs, or a way to somewhere else.' }] : []),
   { id: 'rules', name: 'Rules', about: 'What happens to everything you place, after players got to it.' },
 ]
 const tab = computed(() => TABS.find((x) => x.id === logic.tab)!)
@@ -33,6 +36,9 @@ const cargo = computed(() => items.value.find((x) => x.kind === 'cargo') ?? null
 const bradleys = computed(() => items.value.filter((x): x is BradleyPath => x.kind === 'bradley'))
 const bradley = computed(() => bradleys.value.find((x) => x.key === logic.key) ?? null)
 const wires = computed(() => items.value.filter((x): x is Connection => x.kind === 'wire'))
+/** Maps can have thousands, so it's those of the object at hand, or the first few. */
+const MOST_WIRES = 50
+const listed = computed(() => (logic.object === null ? wires.value.slice(0, MOST_WIRES) : wires.value.filter((x) => x.from === logic.object || x.to === logic.object)))
 
 function edit(name: string, change: Partial<BradleyPath>, series = '') {
   const document = editor.document.value!
@@ -106,29 +112,30 @@ function look(key: number) {
 </script>
 
 <template>
-  <div class="panel-body">
-    <div class="segments wide tabs" role="group" aria-label="What to set up">
+  <div class="panel-body logic-panel">
+    <div class="choices parts" role="group" aria-label="What to set up">
       <button v-for="x in TABS" :key="x.id" type="button" :aria-pressed="logic.tab === x.id" @click="(logic.tab = x.id), (logic.key = null), editor.cancelDrawing()">{{ x.name }}</button>
     </div>
     <p class="note">{{ tab.about }} Needs a server with Carbon. Others ignore it.</p>
 
     <LootFields v-if="logic.tab === 'loot'" />
     <ShopFields v-if="logic.tab === 'shops'" />
+    <ZoneFields v-if="logic.tab === 'zones'" />
     <RulesFields v-if="logic.tab === 'rules'" />
 
     <template v-if="logic.tab === 'cargo' || logic.tab === 'bradley'">
-      <div v-if="logic.isDrawing" class="row">
+      <div v-if="logic.isDrawing" class="two">
         <button type="button" class="button small primary" :disabled="logic.points < (logic.tab === 'cargo' ? 3 : 2)" @click="editor.finishDrawing()"><Check :size="15" /> Finish</button>
         <button type="button" class="button small quiet" @click="editor.cancelDrawing()"><X :size="15" /> Cancel</button>
       </div>
-      <button v-else type="button" class="button small primary" @click="draw"><Pencil :size="15" /> {{ logic.tab === 'cargo' ? (cargo ? 'Draw a new route' : 'Draw the route') : 'Draw a patrol' }}</button>
+      <button v-else type="button" class="button small primary main" @click="draw"><Pencil :size="15" /> {{ logic.tab === 'cargo' ? (cargo ? 'Draw a new route' : 'Draw the route') : 'Draw a patrol' }}</button>
       <p v-if="logic.isDrawing" class="note">Click around the {{ logic.tab === 'cargo' ? 'island, on the water. The ship is 150 m long and turns slowly, so keep well away from land.' : 'place it should patrol.' }} Enter or a double click finishes.</p>
     </template>
 
     <section v-if="logic.tab === 'cargo' && cargo">
       <h3>Ship route</h3>
       <p class="note">{{ (lengthOf([...cargo.nodes, cargo.nodes[0]]) / 1000).toFixed(1) }} km around. Click it on the map, then its points to move them.</p>
-      <div class="row">
+      <div class="two">
         <button type="button" class="button small" :aria-pressed="logic.key === cargo.key" @click="logic.key = cargo.key">Edit points</button>
         <button type="button" class="button small danger" @click="remove('Delete ship route', cargo.key)"><Trash2 :size="15" /> Delete</button>
       </div>
@@ -155,7 +162,7 @@ function look(key: number) {
 
     <template v-if="logic.tab === 'wires'">
       <p v-if="!prefabs.isKnown.value" class="note">Open Rust’s folder first, so the editor can read which sockets things have.</p>
-      <label class="named">Color of new wires
+      <label class="named" title="Of the wires you connect from now on">Color
         <select v-model="logic.color" class="field"><option v-for="x in WIRE_COLORS" :key="x" :value="x">{{ x === 'LightBlue' ? 'Light blue' : x === 'Invisible' ? 'Can’t be seen' : x }}</option></select>
       </label>
       <p v-if="logic.from" class="busy">From {{ nameOf(logic.from.object) }}. Click what it goes to, then pick an input. <button type="button" class="link" @click="logic.from = null">Cancel</button></p>
@@ -175,23 +182,37 @@ function look(key: number) {
         </template>
       </section>
       <p v-else class="note">Click a switch, a door controller or anything else with sockets. Pick an output, click the next thing, and pick its input.</p>
-      <section v-if="wires.length">
-        <h3>Wires</h3>
+      <section v-if="listed.length">
+        <h3>{{ logic.object === null ? `Wires (${wires.length.toLocaleString('en-US')})` : 'Its wires' }}</h3>
         <ul class="items">
-          <li v-for="x in wires" :key="x.key">
+          <li v-for="x in listed" :key="x.key">
             <button type="button" @click="look(x.from)"><span>{{ nameOf(x.from) }} to {{ nameOf(x.to) }}</span></button>
             <button type="button" class="icon" aria-label="Delete this wire" @click="remove('Delete wire', x.key)"><Trash2 :size="14" /></button>
           </li>
         </ul>
+        <p v-if="logic.object === null && wires.length > MOST_WIRES" class="note">Click something on the map to see the wires it has.</p>
       </section>
     </template>
   </div>
 </template>
 
 <style scoped>
-.segments.tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+.logic-panel.panel-body.panel-body .parts {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  background: var(--well);
+}
+
+.logic-panel.panel-body.panel-body .parts button {
+  justify-content: center;
+  padding: 0 4px;
+  color: var(--muted);
+  font-weight: 560;
+}
+
+.logic-panel.panel-body.panel-body .parts button:hover,
+.logic-panel.panel-body.panel-body .parts button[aria-pressed='true'] {
+  color: #fff;
 }
 
 h4 {
@@ -210,9 +231,9 @@ h4 {
   display: flex;
   justify-content: space-between;
   gap: 10px;
+  min-height: 24px;
   padding: 2px 6px;
   border: 1px solid var(--line-strong);
-  border-radius: 3px;
   background: var(--well);
   text-align: left;
 }

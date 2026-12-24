@@ -173,6 +173,7 @@ export class GpuTimer {
   private total = 0
   private count = 0
   private max = 0
+  private latest: number | null = null
 
   constructor(private readonly gl: WebGL2RenderingContext) {
     this.ext = gl.getExtension('EXT_disjoint_timer_query_webgl2')
@@ -191,12 +192,15 @@ export class GpuTimer {
   }
 
   end() {
-    if (!this.ext || !this.active) {
+    if (!this.ext) {
       return
     }
-    this.gl.endQuery(this.ext.TIME_ELAPSED_EXT)
-    this.pending.push(this.active)
-    this.active = null
+    if (this.active) {
+      this.gl.endQuery(this.ext.TIME_ELAPSED_EXT)
+      this.pending.push(this.active)
+      this.active = null
+    }
+    // Also when none was started, as too many waiting is what keeps new ones from starting.
     this.poll()
   }
 
@@ -212,10 +216,18 @@ export class GpuTimer {
         this.total += ms
         this.count++
         this.max = Math.max(this.max, ms)
+        this.latest = ms
       }
       this.pending.shift()
       this.free.push(query)
     }
+  }
+
+  /** The newest frame that is known, once. Null when nothing came in. */
+  takeLatest() {
+    const { latest } = this
+    this.latest = null
+    return latest
   }
 
   /** The window's numbers; starts a new window. */

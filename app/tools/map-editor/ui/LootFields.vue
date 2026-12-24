@@ -30,7 +30,7 @@ const typed = (event: Event, least = 1) => Math.max(least, Math.round(Number((ev
     </label>
     <section v-if="open">
       <label class="named">Name <input class="field" :value="open.name" maxlength="40" @change="rename(($event.target as HTMLInputElement).value)" /></label>
-      <p class="note">{{ wearers.length ? `${wearers.length} on the map ${wearers.length === 1 ? 'has' : 'have'} it.` : 'Select crates or barrels and pick it under Properties.' }} <button v-if="wearers.length" type="button" class="link" @click="show">Select them</button></p>
+      <p class="note">{{ wearers.length ? `${wearers.length} on the map ${wearers.length === 1 ? 'has' : 'have'} it.` : 'Select crates or barrels, then pick it under Holds.' }} <button v-if="wearers.length" type="button" class="link" @click="show">Select them</button></p>
       <RangeField :model-value="open.min" label="Items at least" :min="0" :max="12" @update:model-value="(x) => change('Change loot', { min: x, max: Math.max(x, open!.max) }, 'min')" />
       <RangeField :model-value="open.max" label="Items at most" :min="1" :max="12" @update:model-value="(x) => change('Change loot', { max: x, min: Math.min(x, open!.min) }, 'max')" />
       <RangeField :model-value="open.refreshMinutes" label="New loot after" :min="1" :max="180" unit="min" @update:model-value="(x) => change('Change loot', { refreshMinutes: x }, 'refresh')" />
@@ -99,7 +99,6 @@ const typed = (event: Event, least = 1) => Math.max(least, Math.round(Number((ev
 .line :deep(.picker input) {
   height: 25px;
   border-color: var(--line-strong);
-  border-radius: 3px;
   background: var(--well);
 }
 

@@ -255,6 +255,9 @@ function ringGeometry(radius: number) {
   return geometry
 }
 
+/** Rivers and lakes are drawn in this many tiles a side, and only those that have some. */
+const TILES = 32
+
 /**
  * The ocean (rings around the camera, at the server's ocean level reaching past the map) and rivers / lakes (a grid
  * displaced by the server's water map, cut away wherever the water isn't above the terrain).
@@ -266,7 +269,11 @@ export class WaterRenderer {
   private readonly copy: SceneCopy
   private frame = 0
   private readonly ripples: THREE.WebGLRenderTarget
-  private rivers: THREE.Mesh | null = null
+  private rivers: THREE.Mesh<THREE.InstancedBufferGeometry> | null = null
+  /** The lowest and highest water of each tile. The highest is -Infinity for one that is dry. */
+  private readonly wet = new Float32Array(TILES * TILES * 2)
+  private dry: { x0: number; z0: number; x1: number; z1: number } | null = null
+  private readonly box = new THREE.Box3()
 
   constructor(
     private readonly field: TerrainField,
@@ -369,9 +376,14 @@ void main() {
     this.uniforms.tWaterHeight.value = f.waterTexture
     this.uniforms.waterRes.value = f.waterRes
     const segments = Math.max(128, Math.min(768, Math.round((f.waterRes - 1) / 2)))
-    const geometry = new THREE.PlaneGeometry(f.size[0], f.size[2], segments, segments)
-    geometry.rotateX(-Math.PI / 2)
-    geometry.translate(f.position[0] + f.size[0] / 2, 0, f.position[2] + f.size[2] / 2)
+    // One tile, 1 by 1, drawn once for each place with water.
+    const tile = new THREE.PlaneGeometry(1, 1, Math.ceil(segments / TILES), Math.ceil(segments / TILES)).rotateX(-Math.PI / 2).translate(0.5, 0, 0.5)
+    const geometry = new THREE.InstancedBufferGeometry()
+    geometry.setAttribute('position', tile.getAttribute('position'))
+    geometry.setIndex(tile.getIndex())
+    geometry.setAttribute('tile', new THREE.InstancedBufferAttribute(new Float32Array(TILES * TILES * 2), 2).setUsage(THREE.DynamicDrawUsage))
+    geometry.instanceCount = 0
+    this.changed(f.position[0], f.position[2], f.position[0] + f.size[0], f.position[2] + f.size[2])
     const sampleWater = /* glsl */ `
 uniform sampler2D tWaterHeight;
 uniform float waterRes;
@@ -396,11 +408,12 @@ float waterHeight(vec2 xz) {
 #include <fog_pars_vertex>
 ${TERRAIN_GLSL}
 ${sampleWater}
+attribute vec2 tile;
 varying vec3 vUnity;
 varying float vAhead;
 void main() {
-  // The plane is authored in Unity space (the parent mirrors Z).
-  vec2 xz = position.xz;
+  // In Unity space (the parent mirrors Z).
+  vec2 xz = terrainRect.xy + (tile + position.xz) / ${TILES}.0 * terrainRect.zw;
   float y = waterHeight(xz);
   vec4 world = modelMatrix * vec4(xz.x, y, xz.y, 1.0);
   vUnity = vec3(xz.x, y, xz.y);
@@ -436,6 +449,76 @@ void main() {
     this.group.add(this.rivers)
   }
 
+  /** The water or the ground under it is another here now (Unity space). */
+  changed(x0: number, z0: number, x1: number, z1: number) {
+    const dry = (this.dry ??= { x0, z0, x1, z1 })
+    dry.x0 = Math.min(dry.x0, x0)
+    dry.z0 = Math.min(dry.z0, z0)
+    dry.x1 = Math.max(dry.x1, x1)
+    dry.z1 = Math.max(dry.z1, z1)
+  }
+
+  /** Looks where there is water that isn't the sea's. */
+  private findWater() {
+    const { x0, z0, x1, z1 } = this.dry!
+    this.dry = null
+    const { position, size, water, waterRes: res, heights, heightRes, oceanLevel } = this.field
+    if (!water || !heights) return
+    const cells = (res - 1) / TILES
+    const scale = (heightRes - 1) / (res - 1)
+    const tileOf = (at: number, from: number, span: number) => Math.min(TILES - 1, Math.max(0, Math.floor(((at - from) / span) * TILES)))
+    for (let tz = tileOf(z0, position[2], size[2]); tz <= tileOf(z1, position[2], size[2]); tz++) {
+      for (let tx = tileOf(x0, position[0], size[0]); tx <= tileOf(x1, position[0], size[0]); tx++) {
+        let low = Infinity
+        let high = -Infinity
+        let isWet = false
+        for (let z = Math.floor(tz * cells); z <= Math.min(res - 1, Math.ceil((tz + 1) * cells)); z++) {
+          const ground = Math.round(z * scale) * heightRes
+          for (let x = Math.floor(tx * cells); x <= Math.min(res - 1, Math.ceil((tx + 1) * cells)); x++) {
+            const surface = water[z * res + x]
+            if (surface < low) low = surface
+            if (surface > high) high = surface
+            // With some room, as the ground can be lower between the places looked at.
+            isWet ||= surface > oceanLevel + 0.1 && surface > heights[ground + Math.round(x * scale)] - 3
+          }
+        }
+        this.wet[(tz * TILES + tx) * 2] = low
+        this.wet[(tz * TILES + tx) * 2 + 1] = isWet ? high : -Infinity
+      }
+    }
+  }
+
+  private placeTiles(frustum: THREE.Frustum) {
+    if (!this.rivers) return
+    if (this.dry) this.findWater()
+    const { position, size } = this.field
+    const { geometry } = this.rivers
+    const tiles = geometry.getAttribute('tile') as THREE.InstancedBufferAttribute
+    const { box, wet } = this
+    let count = 0
+    let isSame = true
+    for (let i = 0; i < TILES * TILES; i++) {
+      const high = wet[i * 2 + 1]
+      if (high === -Infinity) continue
+      const x = i % TILES
+      const z = Math.floor(i / TILES)
+      box.min.set(position[0] + (x / TILES) * size[0], wet[i * 2], position[2] + (z / TILES) * size[2])
+      box.max.set(box.min.x + size[0] / TILES, high, box.min.z + size[2] / TILES)
+      if (!frustum.intersectsBox(box)) continue
+      isSame &&= tiles.array[count * 2] === x && tiles.array[count * 2 + 1] === z
+      tiles.array[count * 2] = x
+      tiles.array[count * 2 + 1] = z
+      count++
+    }
+    geometry.instanceCount = count
+    this.rivers.visible = count > 0
+    if (!isSame) {
+      tiles.clearUpdateRanges()
+      tiles.addUpdateRange(0, count * 2)
+      tiles.needsUpdate = true
+    }
+  }
+
   /** Right before the frame is drawn to a target: gets ready to copy what is behind the water. */
   beforeDraw(target: THREE.WebGLRenderTarget) {
     this.copy.resize(target.width, target.height)
@@ -456,7 +539,9 @@ void main() {
     this.copy.take(this.frame)
   }
 
-  update(time: number, lighting: WaterLighting) {
+  /** `frustum` is what the camera sees, in Unity space. */
+  update(time: number, lighting: WaterLighting, frustum: THREE.Frustum) {
+    this.placeTiles(frustum)
     this.uniforms.time.value = time
     this.uniforms.sunDirection.value.copy(lighting.sunDirection)
     this.uniforms.sunColor.value.copy(lighting.sunColor)

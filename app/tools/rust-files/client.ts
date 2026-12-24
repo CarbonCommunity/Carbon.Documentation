@@ -155,6 +155,11 @@ export class AssetClient {
     return this.request(this.textures, { type: 'ambience' })
   }
 
+  /** What steps sound like on each kind of ground, in these shoes. */
+  footsteps(shoes: string) {
+    return this.request(this.textures, { type: 'footsteps', shoes })
+  }
+
   /** Those of these prefabs that players always see at full size, whatever size a map gives them. */
   fixedSize(paths: string[]) {
     return this.request(this.textures, { type: 'fixedSize', paths })
@@ -168,6 +173,16 @@ export class AssetClient {
   /** The land that comes with a monument. */
   stamp(path: string) {
     return this.request(this.textures, { type: 'stamp', path })
+  }
+
+  /** What a prefab's own scripts say about where it stands. */
+  placed(path: string) {
+    return this.request(this.textures, { type: 'placed', path })
+  }
+
+  /** Where the game lets trees, ore and animals come up. */
+  spawnRules() {
+    return this.request(this.textures, { type: 'spawnRules' })
   }
 
   /** The particles and sounds a prefab starts by itself. */
@@ -230,6 +245,11 @@ export class AssetClient {
   /** Everything players can put on. */
   wardrobe() {
     return this.request(this.geometry, { type: 'wardrobe' })
+  }
+
+  /** What the game calls the things players put down, by the path of their prefab. */
+  placedNames() {
+    return this.request(this.geometry, { type: 'placedNames' })
   }
 
   /** Road / rail mesh generators and grass rules from the procedural map scene. */

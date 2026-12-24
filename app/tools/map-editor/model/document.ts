@@ -1,10 +1,13 @@
 import { computed, ref, shallowRef } from 'vue'
-import type { FileMap, FilePath, Vec3, WorldFile } from '../format/world-file'
-import { FILE_VERSION } from '../format/world-file'
-import { FLOOR, type GridName, type Grids, gridsOf, HEIGHT, mapsOf, type Rect } from './grids'
-import { LOGIC_MAP, type LogicFile, logicFile, type LogicItem, logicItems } from './logic'
-import { fileObjectsOf, type MapObject, objectsOf } from './objects'
-import { applyTiles, type TileChange, TileRecorder } from './tiles'
+import type { TerrainPictures } from '../../control-panel/map3d/render/terrain-field'
+import type { FilePath, Vec3, WorldFile } from '../format/world-file'
+import { noteBlocks } from './cells'
+import { FLOOR, GRID_NAMES, type GridName, type Grids, gridsOf, HEIGHT, type Rect } from './grids'
+import type { MapKeeper } from './keeper'
+import { LOGIC_MAP, type LogicFile, type LogicItem, logicItems } from './logic'
+import { type MapObject, objectsOf } from './objects'
+import { isRustEdit, linkThings, type RustEditData } from './rustedit-data'
+import { swapTiles, type TileChange, TileRecorder } from './tiles'
 
 export interface MapPathItem extends FilePath {
   key: number
@@ -15,6 +18,7 @@ interface Kinds {
   objects: MapObject
   paths: MapPathItem
   logic: LogicItem
+  old: RustEditData
 }
 export type Kind = keyof Kinds
 
@@ -39,6 +43,7 @@ export interface Change {
   objects: ItemChange[]
   paths: ItemChange[]
   logic: ItemChange[]
+  old: ItemChange[]
 }
 
 type Listener = { onItems?: (change: Change) => void; onGrid?: (name: GridName, rect: Rect) => void }
@@ -47,6 +52,8 @@ const UNDO_BYTES = 512 * 1024 * 1024
 const UNDO_STEPS = 400
 /** Steps of a series further apart than this are undone one by one (ms). */
 const SERIES_GAP = 1500
+/** For so long a slow step may hold up a frame (ms). */
+const SLICE = 8
 
 const NOWHERE: Step = { name: '', items: [], tiles: null, series: '', time: 0 }
 
@@ -55,6 +62,8 @@ export class MapDocument {
   readonly objects = new Map<number, MapObject>()
   readonly paths = new Map<number, MapPathItem>()
   readonly logic = new Map<number, LogicItem>()
+  /** What RustEdit has in the map for its own extension. */
+  readonly old = new Map<number, RustEditData>()
   readonly grids: Grids
   readonly size: number
   /** Goes up with every change to a list, for what is worked out from them. */
@@ -62,15 +71,20 @@ export class MapDocument {
   readonly name = ref('')
   /** Tells maps apart that are open in several tabs. */
   id: string = crypto.randomUUID()
-  private readonly rest: FileMap[]
   private readonly listeners = new Set<Listener>()
   private readonly past = shallowRef<Step[]>([])
   private readonly future = shallowRef<Step[]>([])
   private lastKey = 0
-  private open: { name: string; series: string; items: Map<string, ItemChange>; tiles: TileRecorder } | null = null
+  private open: { name: string; series: string; items: Map<string, ItemChange>; tiles: TileRecorder; rest?: Generator<void> | null } | null = null
+  /** Whether the step that goes on over several frames is having its turn. */
+  private isWorking = false
 
-  /** Which parts changed since the last time they were kept. */
-  readonly unsaved = { grids: new Set<GridName>(), lists: false }
+  /** Which parts changed since the copy beside the page got them. */
+  readonly unsaved = { blocks: Object.fromEntries(GRID_NAMES.map((x) => [x, new Set<number>()])) as Record<GridName, Set<number>>, lists: false }
+  /** The worker with a copy of it, and what that worked out for the picture. */
+  beside: { keeper: MapKeeper; pictures: TerrainPictures | null } | null = null
+  /** Whether anything was ever done to it. A file that was only opened is written as it was. */
+  isTouched = false
   /** The step at which the file on disk was written. */
   private readonly savedAt = shallowRef<Step | null>(null)
 
@@ -84,8 +98,12 @@ export class MapDocument {
     this.size = file.size
     this.name.value = name
     const extra = rest.find((x) => x.name === LOGIC_MAP)
-    this.rest = rest.filter((x) => x !== extra)
     const objects = objectsOf(file.objects, this.nextKey)
+    for (const map of rest.filter(isRustEdit)) {
+      const old = { ...map, key: this.nextKey() }
+      linkThings(old, objects)
+      this.old.set(old.key, old)
+    }
     for (const path of file.paths) {
       const key = this.nextKey()
       this.paths.set(key, { ...path, key })
@@ -112,21 +130,6 @@ export class MapDocument {
     for (const item of logicItems(file, keys, this.nextKey)) this.logic.set(item.key, item)
   }
 
-  /** Everything of the map, ready to write. The grids aren't copied. */
-  toFile(): WorldFile {
-    const objects = [...this.objects.values()]
-    const logic = logicFile(this.logic.values(), objects)
-    const extra: FileMap[] = [{ name: LOGIC_MAP, data: new TextEncoder().encode(JSON.stringify(logic)) }]
-    return {
-      version: FILE_VERSION,
-      time: Date.now(),
-      size: this.size,
-      maps: mapsOf(this.grids, [...this.rest, ...extra]),
-      objects: fileObjectsOf(objects),
-      paths: [...this.paths.values()].map(({ key: _, ...path }) => path),
-    }
-  }
-
   // ---------- Listening ----------
 
   listen(listener: Listener) {
@@ -136,15 +139,16 @@ export class MapDocument {
 
   private tellItems(items: ItemChange[]) {
     if (!items.length) return
-    this.unsaved.lists = true
+    this.unsaved.lists = this.isTouched = true
     this.revision.value++
-    const change: Change = { objects: [], paths: [], logic: [] }
+    const change: Change = { objects: [], paths: [], logic: [], old: [] }
     for (const item of items) change[item.kind].push(item)
     for (const { onItems } of this.listeners) onItems?.(change)
   }
 
   private tellGrid(name: GridName, rect: Rect) {
-    this.unsaved.grids.add(name)
+    noteBlocks(this.unsaved.blocks[name], this.grids[name], rect)
+    this.isTouched = true
     for (const { onGrid } of this.listeners) onGrid?.(name, rect)
   }
 
@@ -162,7 +166,7 @@ export class MapDocument {
 
   /** Runs one step from beginning to end. Inside another step it becomes part of that one. */
   edit(name: string, run: () => void, series = '') {
-    if (this.open) return run()
+    if (this.open && (!this.open.rest || this.isWorking)) return run()
     this.begin(name, series)
     try {
       run()
@@ -171,7 +175,52 @@ export class MapDocument {
     }
   }
 
+  /**
+   * One step that is done a little every frame, up to each `yield`, so the map never stands still. Whatever
+   * comes before it's done, like the next step or saving, gets the rest at once. What changed in the grids is
+   * found and told at the end: there is no need for `touched`.
+   */
+  async editSlowly(name: string, work: () => Generator<void>) {
+    this.begin(name)
+    const open = this.open!
+    open.rest = (function* (tell: (name: GridName, rect: Rect) => void) {
+      yield* work()
+      yield* open.tiles.finishing(tell)
+    })((name, rect) => this.tellGrid(name, rect))
+    try {
+      while (this.open === open && !this.workOn(performance.now() + SLICE)) {
+        // A page that can't be seen gets no frames.
+        await new Promise((resolve) => (requestAnimationFrame(resolve), setTimeout(resolve, 100)))
+      }
+    } finally {
+      if (this.open === open) this.commit()
+    }
+  }
+
+  /** Whether that was all of it. */
+  private workOn(until: number) {
+    const open = this.open!
+    this.isWorking = true
+    try {
+      let isDone = false
+      do isDone = !!open.rest!.next().done
+      while (!isDone && performance.now() < until)
+      if (isDone) open.rest = null
+      return isDone
+    } catch (ex) {
+      open.rest = null
+      throw ex
+    } finally {
+      this.isWorking = false
+    }
+  }
+
+  private finishRest() {
+    if (this.open?.rest && !this.isWorking) this.workOn(Infinity)
+  }
+
   commit() {
+    this.finishRest()
     const { open } = this
     if (!open) return
     this.open = null
@@ -263,7 +312,7 @@ export class MapDocument {
       if (after) list.set(key, after)
       else list.delete(key)
     }
-    if (step.tiles) applyTiles(this.grids, step.tiles, isUndo, (name, rect) => this.tellGrid(name, rect))
+    if (step.tiles) swapTiles(this.grids, step.tiles, (name, rect) => this.tellGrid(name, rect))
     this.tellItems(items)
     return true
   }
@@ -281,13 +330,18 @@ export class MapDocument {
     this.savedAt.value = NOWHERE
   }
 
-  /** Whether anything isn't in the browser's copy yet. */
+  /** Whether the copy beside the page misses anything. */
   get hasUnsaved() {
-    return this.unsaved.lists || this.unsaved.grids.size > 0
+    return this.unsaved.lists || GRID_NAMES.some((x) => this.unsaved.blocks[x].size > 0)
   }
 
-  markSaved() {
-    this.savedAt.value = this.past.value.at(-1) ?? null
+  /** The newest step, to say later that the file has everything up to it. */
+  get newest(): object | null {
+    return this.past.value.at(-1) ?? null
+  }
+
+  markSaved(newest = this.newest) {
+    this.savedAt.value = newest as Step | null
   }
 
   // ---------- Reading the ground ----------

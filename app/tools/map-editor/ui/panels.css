@@ -1,0 +1,270 @@
+/* What the panels have in common on the inside: names on the left, values on the right, a line from side to side between the parts. */
+
+/* The site draws its headings wide. */
+.map-editor .dock-window :is(h2, h3, h4) {
+  font-stretch: inherit;
+  letter-spacing: 0;
+}
+
+.map-editor .panel-body.panel-body {
+  --columns: 86px minmax(0, 1fr);
+  --control: 24px;
+  gap: 3px;
+  padding: 0 11px 10px;
+}
+
+.map-editor .panel-body.panel-body section,
+.map-editor .panel-body.panel-body .fields {
+  gap: 3px;
+}
+
+.map-editor .panel-body.panel-body section {
+  margin: 7px -11px 0;
+  padding: 9px 11px 0;
+  border-top: 1px solid var(--line);
+}
+
+.map-editor .panel-body.panel-body > section:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.map-editor .panel-body.panel-body h3 {
+  margin-bottom: 2px;
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 18px;
+  text-transform: none;
+}
+
+.map-editor .panel-body.panel-body .note {
+  padding: 2px 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.map-editor .panel-body.panel-body .named {
+  min-height: var(--control);
+}
+
+.map-editor .panel-body.panel-body .named > :first-child:not(:last-child) {
+  padding-right: 4px;
+}
+
+.map-editor .panel-body.panel-body .field {
+  height: var(--control);
+  min-height: var(--control);
+}
+
+/* A name on the left, the key for it and a switch at the end. */
+.map-editor .panel-body.panel-body .check {
+  display: flex;
+  align-items: center;
+  min-height: 20px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.map-editor .panel-body.panel-body .check:hover {
+  color: #fff;
+}
+
+.map-editor .panel-body.panel-body .check kbd {
+  order: 1;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--faint);
+  font: inherit;
+  font-size: 11.5px;
+}
+
+.map-editor .panel-body.panel-body .check input {
+  order: 2;
+  flex: none;
+  width: 28px;
+  height: 15px;
+  margin: 0 0 0 auto;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px #55584d;
+}
+
+.map-editor .panel-body.panel-body .check:has(kbd) input {
+  margin-left: 9px;
+}
+
+.map-editor .panel-body.panel-body .check input::before {
+  top: 4px;
+  left: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 0;
+}
+
+.map-editor .panel-body.panel-body .check input:checked {
+  background: var(--ember-deep);
+  box-shadow: none;
+}
+
+.map-editor .panel-body.panel-body .check input:checked::before {
+  transform: translateX(13px);
+}
+
+.map-editor .panel-body.panel-body .segments > button {
+  min-height: 26px;
+  padding: 0 5px;
+  font-weight: 560;
+}
+
+/* Of a small window, with a scrollbar: six tabs and three long numbers still fit. */
+@container (max-width: 290px) {
+  .map-editor .panel-body.panel-body {
+    --label: 67px;
+  }
+
+  .map-editor .panel-body.panel-body .segments > button {
+    padding: 0 2px;
+  }
+}
+
+.map-editor .panel-body.panel-body .named .segments > button {
+  min-height: var(--control);
+}
+
+.map-editor .panel-body.panel-body .segments > button:hover {
+  background: var(--hover);
+}
+
+.map-editor .panel-body.panel-body .segments > button[aria-pressed='true'] {
+  background: var(--picked);
+}
+
+.map-editor .panel-body.panel-body .choices,
+.map-editor .panel-body.panel-body .swatches {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+}
+
+/* Four fit in one row. */
+.map-editor .panel-body.panel-body .choices:has(> :nth-child(4):last-child) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.map-editor .panel-body.panel-body > .segments + :not(section) {
+  margin-top: 5px;
+}
+
+.map-editor .panel-body.panel-body :is(.range, .named, .check, .vector) + :is(.two, .button, .main) {
+  margin-top: 5px;
+}
+
+.map-editor .panel-body.panel-body .swatches.list {
+  max-height: none;
+}
+
+.map-editor .panel-body.panel-body :is(.choices, .swatches) button {
+  gap: 7px;
+  min-height: 26px;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+
+.map-editor .panel-body.panel-body :is(.choices, .swatches) button:hover {
+  background: var(--hover);
+}
+
+.map-editor .panel-body.panel-body :is(.choices, .swatches) button[aria-pressed='true'] {
+  background: var(--picked);
+}
+
+.map-editor .panel-body.panel-body .choices svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+
+.map-editor .panel-body.panel-body .choices button[aria-pressed='true'] svg {
+  color: #fff;
+}
+
+.map-editor .panel-body.panel-body .button {
+  gap: 7px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 9px;
+  font-weight: 540;
+  white-space: nowrap;
+}
+
+.map-editor .panel-body.panel-body .button:not(.primary, .danger, :disabled):hover {
+  background: var(--hover);
+}
+
+.map-editor .panel-body.panel-body .button svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+.map-editor .panel-body.panel-body .button:not(.primary, .danger) svg {
+  color: var(--muted);
+}
+
+/* The one thing to press. */
+.map-editor .panel-body.panel-body .button.main {
+  justify-content: center;
+  justify-self: stretch;
+  width: 100%;
+  height: 28px;
+  font-weight: 620;
+}
+
+/* Two next to each other, as wide as each other. */
+.map-editor .panel-body.panel-body .two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.map-editor .panel-body.panel-body .two .button {
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.map-editor .panel-body.panel-body .two .button[aria-expanded='true'] {
+  background: var(--picked);
+  color: #fff;
+}
+
+/* Says that it unfolds something. */
+.map-editor .panel-body.panel-body .two .button .down {
+  width: 13px;
+  height: 13px;
+  margin-left: auto;
+  color: var(--faint);
+}
+
+.map-editor .panel-body.panel-body .two .button[aria-expanded='true'] .down {
+  transform: rotate(180deg);
+}
+
+.map-editor .panel-body.panel-body .unfolded {
+  display: grid;
+  gap: 3px;
+  padding: 5px 0 6px;
+}
+
+.map-editor .panel-body.panel-body .items li > button:first-child {
+  gap: 8px;
+  min-height: 23px;
+  padding: 0 7px;
+}
+
+.map-editor .panel-body.panel-body .items {
+  margin: 0 -7px;
+}

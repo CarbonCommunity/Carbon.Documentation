@@ -49,6 +49,12 @@ If it says fewer than the map has, or nothing at all, [update Carbon](/owners/up
 
 Doors, lights, furniture and other things you place don't decay, and players can't pick them up. The arm of a giant excavator points the way you turned the excavator.
 
+## Maps made with RustEdit
+
+RustEdit keeps wires, loot, shops, NPCs and routes in the map in its own way, and only its extension for the server reads them. You can go on using it: when you move, copy or delete something here, its wires follow.
+
+Some maps made with RustEdit 2 are locked. They work as before, but nobody can change what is locked.
+
 ## The size and seed of the editor
 
 A size and a seed make the same map in the editor every time. It isn't the map a Rust server makes from them: the editor has its own generator. To change a map your server made, open its `.map` file in the editor. It's in your server's `server/<identity>` folder.

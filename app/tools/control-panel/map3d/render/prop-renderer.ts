@@ -12,6 +12,8 @@ import { indexLods, isStandIn, type LodBand, lodBand, type LodState } from './pr
  * a big monument's buffers otherwise all upload in the frame it first appears.
  */
 const UPLOAD_BYTES_PER_FRAME = 3 * 1024 * 1024
+/** Less while the camera moves, as every frame counts then. */
+const UPLOAD_BYTES_MOVING = 1024 * 1024
 /** Objects smaller than this part of their distance cast no shadow: it would be a pixel or two. */
 const SHADOW_SIZE = 1 / 120
 /** After moving this far, content is put in order from near to far again, so near things hide far ones early. */
@@ -94,6 +96,8 @@ export interface ShadowView {
   radius: number
   /** Detail levels are the ones the camera sees. */
   camera: THREE.Vector3
+  /** The shadows there are still right, unless something else casts them now. */
+  isKept: boolean
 }
 
 /**
@@ -251,9 +255,12 @@ class InstancedBatch {
     this.uploaded = this.hash
   }
 
+  /** Gives whether something else casts shadows now. */
   endCaster() {
-    this.finish(this.caster!, this.hash !== this.uploadedCaster || this.caster!.count !== this.written)
+    const isOther = this.hash !== this.uploadedCaster || this.caster!.count !== this.written
+    this.finish(this.caster!, isOther)
     this.uploadedCaster = this.hash
+    return isOther
   }
 
   dispose() {
@@ -369,6 +376,8 @@ export class PropRenderer {
   private casting = new Set<InstancedBatch>()
   private drawnStatics: StaticGroup[] = []
   private castingStatics: StaticGroup[] = []
+  private lastStatics: StaticGroup[] = []
+  private lastCasting = 0
   /** Merged groups waiting for their buffers to be uploaded. */
   private uploadQueue: StaticGroup[] = []
   private readonly draws = new Map<string, PooledDraw>()
@@ -900,10 +909,10 @@ export class PropRenderer {
   }
 
   /** Sends merged geometry to the GPU, within the byte budget. */
-  private stepUploads() {
+  private stepUploads(most: number) {
     let bytes = 0
     let next = 0
-    while (next < this.uploadQueue.length && bytes < UPLOAD_BYTES_PER_FRAME) {
+    while (next < this.uploadQueue.length && bytes < most) {
       const s = this.uploadQueue[next++]
       if (s.removed || !s.data) {
         continue
@@ -967,10 +976,10 @@ export class PropRenderer {
   }
 
   /** Works out what draws. Costs nothing while the camera hardly moves and nothing loads. position: the camera's, in Unity space. */
-  update(camera: THREE.PerspectiveCamera, position: THREE.Vector3) {
+  update(camera: THREE.PerspectiveCamera, position: THREE.Vector3, isMoving = false) {
     const uploads = this.uploadQueue.length > 0
     if (uploads) {
-      this.stepUploads()
+      this.stepUploads(isMoving ? UPLOAD_BYTES_MOVING : UPLOAD_BYTES_PER_FRAME)
     }
     camera.getWorldDirection(this.forward)
     const zoom = camera.projectionMatrix.elements[0] * 4096 + camera.projectionMatrix.elements[5]
@@ -1200,6 +1209,9 @@ export class PropRenderer {
     this.frame++
     const casting = this.casting
     casting.clear()
+    const before = this.castingStatics
+    this.castingStatics = this.lastStatics
+    this.lastStatics = before
     this.castingStatics.length = 0
     const { center, direction, radius } = view
     const { x: cx, y: cy, z: cz } = view.camera
@@ -1256,9 +1268,15 @@ export class PropRenderer {
         }
       }
     }
+    let count = 0
+    let isOther = false
     for (const batch of casting) {
-      batch.endCaster()
+      if (batch.written) count++
+      if (batch.endCaster()) isOther = true
     }
+    isOther ||= count !== this.lastCasting || before.length !== this.castingStatics.length || this.castingStatics.some((s, i) => s !== before[i])
+    this.lastCasting = count
+    return isOther
   }
 
   /** Swaps what draws for what casts shadows, around the shadow pass. */
@@ -1303,6 +1321,7 @@ export class PropRenderer {
     this.casting.clear()
     this.drawnStatics = []
     this.castingStatics = []
+    this.lastStatics = []
     this.uploadQueue = []
     this.draws.clear()
     this.pool.dispose()

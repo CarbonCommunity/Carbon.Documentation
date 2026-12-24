@@ -34,3 +34,15 @@ There are two kinds of apps, and each release has the files for both:
 ## Without internet
 
 Rust's items come with the app and are replaced by the newest list when there is internet. Pictures of items are kept once they were seen. Everything else is in the app or in the user's own Rust folder.
+
+## Opening maps
+
+A `.map` file opens in the app by a double click once the installer has told Windows about it. With the zip, pick the app under "Open with", or drop the file on its icon. Files the user opened are also in the app's list in the taskbar.
+
+The page never gets a path. `src/maps.ts` gives it a number for each of these files, and `app://editor/files/<number>` reads and writes only those. A file picked in the page itself goes through the browser's own file handles, which are faster than this.
+
+## What makes it fast
+
+- The scripts keep their compiled form between starts (`codeCache`), and the graphics card's shaders are kept in `GPUCache`, both in the app's folder in AppData.
+- While a map is opened, made or saved, the window isn't slowed down when it is behind others.
+- After a crash of the page it starts over by itself, with the map as it was kept a moment before.

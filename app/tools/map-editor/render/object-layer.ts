@@ -4,6 +4,7 @@ import type { MapScene } from '../../control-panel/map3d/render/map-scene'
 import type { Placement } from '../../control-panel/map3d/render/prop-renderer'
 import type { PrefabSet } from '../../control-panel/map3d/world/map-data'
 import type { MapDocument } from '../model/document'
+import type { Vec3 } from '../format/world-file'
 import type { MapObject } from '../model/objects'
 import { matrixOf, quaternionOf } from '../model/transform'
 import type { Prefabs } from '../model/prefabs'
@@ -11,9 +12,30 @@ import type { Shapes } from '../../control-panel/map3d/render/shapes'
 import { ZoneLayer } from '../../control-panel/map3d/render/zone-layer'
 
 const MARKER_COLORS: Record<string, string> = { Monument: '#ff5b38', Decor: '#8fae6a', Dungeon: '#8b7fd0', Road: '#a09a92', River: '#4aa3d8', Powerline: '#d8c14a' }
-const markerColor = (category: string) => new THREE.Color(MARKER_COLORS[category.split(' ')[0]] ?? '#d9d3ca')
+const markerColors = new Map<string, THREE.Color>()
+function markerColor(category: string) {
+  let color = markerColors.get(category)
+  if (!color) markerColors.set(category, (color = new THREE.Color(MARKER_COLORS[category.split(' ')[0]] ?? '#d9d3ca')))
+  return color
+}
 
 const PICK_TIME = 250
+/** Blocks and zones are worked out this long a frame (ms). */
+const MARKS_TIME = 1.5
+/** Objects worked on between looks at the time. */
+const MARKS_STEP = 128
+/** While files are read there is news all the time. It shows at most this often (ms). */
+const MARKS_NEWS = 400
+
+const FULL: Vec3 = [1, 1, 1]
+/** Metres a click looks past the middles of a prefab's parts, and how much farther for one whose real size isn't known yet. */
+const PART_REACH = 12
+const UNREAD_REACH = 45
+/** How long changes may take in a frame (ms). */
+const FLUSH_SHARE = 4
+/** Metres between the places cells are looked up at. No cell is smaller. */
+const CELL_STEP = 90
+const largest = (scale: readonly number[]) => Math.max(Math.abs(scale[0]), Math.abs(scale[1]), Math.abs(scale[2]))
 
 /** Everything placed on the map, drawn from the game's files, or as plain blocks without them. */
 export class ObjectLayer {
@@ -21,7 +43,10 @@ export class ObjectLayer {
   readonly markers = new THREE.Group()
   /** Once the game's files are open. */
   zones: ZoneLayer | null = null
-  private showsZones = true
+  /** All of them, or only those of what is selected. */
+  private showsZones = false
+  private picked: ReadonlySet<number> = new Set<number>()
+  private isPickDirty = false
   private zoneRange = Infinity
   private marks: THREE.InstancedMesh | null = null
   private markKeys: number[] = []
@@ -30,10 +55,21 @@ export class ObjectLayer {
   /** Where each object is drawn now. */
   private readonly homes = new Map<number, { path: string; cell: number }>()
   private readonly dirty = new Map<string, Set<number>>()
-  /** Drawn by whoever moves them for now. */
-  private lifted = new Set<number>()
+  /** Prefabs whose last change the scene is still busy with. The next one has to wait, or both would stay in the picture. */
+  private readonly busy = new Map<string, Promise<void>>()
+  /** Not drawn here: those someone hid, and those that are drawn by whoever moves them for now. */
+  private lifted: ReadonlySet<number> = new Set<number>()
+  private held: ReadonlySet<number> = new Set<number>()
+  private hidden: ReadonlySet<number> = new Set<number>()
+  /** The largest any object of a prefab is, against the prefab itself. */
+  private readonly sizes = new Map<string, number>()
   private isStreaming = false
   private isMarksDirty = true
+  /** Blocks and zones being worked out, a little every frame. */
+  private marking: Generator<void, void> | null = null
+  private marked = -Infinity
+  /** Objects whose prefab the game's files don't have, once the rest is drawn from those. */
+  private readonly unknown = new Set<number>()
   private checked = 0
 
   constructor(
@@ -49,17 +85,27 @@ export class ObjectLayer {
   /** For what can't be seen in the game. */
   useZones(client: AssetClient) {
     this.zones?.dispose()
-    this.zones = new ZoneLayer(client, () => (this.isMarksDirty = true))
-    this.zones.group.visible = this.showsZones
+    this.zones = new ZoneLayer(client, () => (this.hasNews = true))
+    this.zones.group.visible = this.isEditing
     this.zones.setRange(this.zoneRange)
     this.scene.root.add(this.zones.group)
   }
 
-  setZonesShown(isShown: boolean, range: number) {
+  /** All zones up to `range`, or only those of what is selected. On foot there are none. */
+  setZonesShown(isShown: boolean, range: number, isEditing: boolean) {
+    if (isShown !== this.showsZones) this.isMarksDirty = true
     this.showsZones = isShown
-    this.zoneRange = range
-    this.zones?.setRange(range)
-    if (this.zones) this.zones.group.visible = isShown
+    this.isEditing = isEditing
+    this.zoneRange = isShown ? range : Infinity
+    this.zones?.setRange(this.zoneRange)
+    if (this.zones) this.zones.group.visible = isEditing
+  }
+
+  private isEditing = true
+
+  showZonesOf(keys: ReadonlySet<number>) {
+    this.picked = keys
+    this.isPickDirty = true
   }
 
   private get loader() {
@@ -68,7 +114,12 @@ export class ObjectLayer {
 
   /** The placed prefabs the way the scene wants them to begin with. */
   start(): PrefabSet {
-    const objects = [...this.document.objects.values()].filter((x) => this.prefabs.pathOf(x.prefab))
+    const objects: MapObject[] = []
+    this.unknown.clear()
+    for (const object of this.document.objects.values()) {
+      if (this.prefabs.pathOf(object.prefab)) objects.push(object)
+      else this.unknown.add(object.key)
+    }
     const paths: string[] = []
     const known = new Map<string, number>()
     const set: PrefabSet = { paths, count: objects.length, pathIndex: new Int32Array(objects.length), positions: new Float32Array(objects.length * 3), rotations: new Float32Array(objects.length * 4), scales: new Float32Array(objects.length * 3), categories: null }
@@ -95,6 +146,8 @@ export class ObjectLayer {
 
   private put(object: MapObject, path: string, cell: number) {
     this.homes.set(object.key, { path, cell })
+    const size = largest(this.prefabs.shown(object).scale)
+    if (size > (this.sizes.get(path) ?? 0)) this.sizes.set(path, size)
     let cells = this.cells.get(path)
     if (!cells) this.cells.set(path, (cells = new Map()))
     const keys = cells.get(cell)
@@ -125,6 +178,8 @@ export class ObjectLayer {
     }
     const object = this.document.objects.get(key)
     const path = object && !this.lifted.has(key) && this.prefabs.pathOf(object.prefab)
+    if (object && !this.lifted.has(key) && !path) this.unknown.add(key)
+    else this.unknown.delete(key)
     if (!path) return
     const cell = loader.cellOf(object.position[0], object.position[2])
     this.put(object, path, cell)
@@ -133,19 +188,50 @@ export class ObjectLayer {
 
   /** Takes objects out of the picture while something else draws them. Lifting nothing puts them back. */
   lift(keys: Iterable<number>) {
-    const before = this.lifted
-    this.lifted = new Set(keys)
-    this.isMarksDirty = true
-    if (!this.scene.loader) return Promise.resolve()
-    for (const key of new Set([...before, ...this.lifted])) this.place(key)
-    return this.flush()
+    this.held = new Set(keys)
+    return this.lacking()
   }
 
-  private flush() {
+  /** Takes objects out of the picture until they are shown again. */
+  hide(keys: ReadonlySet<number>) {
+    this.hidden = keys
+    return this.lacking()
+  }
+
+  private lacking() {
+    const before = this.lifted
+    this.lifted = this.held.size && this.hidden.size ? new Set([...this.held, ...this.hidden]) : this.held.size ? this.held : this.hidden
+    this.isMarksDirty = true
+    if (!this.scene.loader) return Promise.resolve()
+    const paths = new Set<string>()
+    const place = (key: number) => {
+      this.place(key)
+      const object = this.document.objects.get(key)
+      const path = object && this.prefabs.pathOf(object.prefab)
+      if (path) paths.add(path)
+    }
+    for (const key of before) if (!this.lifted.has(key)) place(key)
+    for (const key of this.lifted) if (!before.has(key)) place(key)
+    return this.settle([...paths])
+  }
+
+  /** Resolves once the scene shows the last changes of these prefabs. */
+  private async settle(paths: string[]) {
+    for (;;) {
+      this.flush(Infinity)
+      const waits = paths.flatMap((x) => this.busy.get(x) ?? [])
+      if (!waits.length) return
+      await Promise.all(waits)
+    }
+  }
+
+  /** What changed goes to the scene. Of a lot, as much as fits in this many ms, and the rest with the next frames. */
+  private flush(share: number) {
     const { loader } = this
-    if (!loader || !this.dirty.size) return Promise.resolve()
-    const tasks: Promise<void>[] = []
+    if (!loader || !this.dirty.size) return
+    const until = performance.now() + share
     for (const [path, cells] of this.dirty) {
+      if (this.busy.has(path)) continue
       const all = new Map<number, Placement[]>()
       for (const cell of cells) {
         const keys = [...(this.cells.get(path)?.get(cell) ?? [])]
@@ -154,14 +240,14 @@ export class ObjectLayer {
           return { matrix: matrixOf(this.prefabs.shown(object)).toArray(new Float32Array(16)), biome: this.scene.field!.dominantBiome(object.position[0], object.position[2]) }
         }))
       }
-      tasks.push(loader.setPlacements(path, all))
+      this.dirty.delete(path)
+      this.busy.set(path, loader.setPlacements(path, all).catch(() => {}).finally(() => this.busy.delete(path)))
+      if (performance.now() > until) break
     }
-    this.dirty.clear()
-    return Promise.all(tasks).then(() => {})
   }
 
   update() {
-    void this.flush()
+    this.flush(FLUSH_SHARE)
     // Which prefabs draw nothing only turns out as they are read.
     if (this.isStreaming && performance.now() - this.checked > 2000) {
       this.checked = performance.now()
@@ -173,51 +259,115 @@ export class ObjectLayer {
       const { missing } = loader ?? { missing: 0 }
       if (missing !== this.missing) {
         this.missing = missing
-        this.isMarksDirty = true
+        this.hasNews = true
       }
     }
-    if (this.isMarksDirty) this.drawMarks()
+    const now = performance.now()
+    // Never over again halfway: with changes every frame it wouldn't get to the end.
+    if (!this.marking && (this.isMarksDirty || (this.hasNews && now - this.marked > MARKS_NEWS))) {
+      this.isMarksDirty = this.hasNews = this.isPickDirty = false
+      this.marking = this.drawMarks()
+    } else if (!this.marking && this.isPickDirty) {
+      this.isPickDirty = false
+      if (!this.showsZones && this.zones) this.marking = this.showPicked(this.zones)
+    }
+    while (this.marking && performance.now() - now < MARKS_TIME) {
+      if (this.marking.next().done) {
+        this.marking = null
+        this.marked = now
+      }
+    }
   }
 
   private missing = 0
+  /** More was read of what prefabs look like. */
+  private hasNews = false
 
-  private needsMark(object: MapObject) {
-    if (this.lifted.has(object.key)) return false
-    if (!this.isStreaming) return true
-    const path = this.prefabs.pathOf(object.prefab)
-    if (path && this.zones?.has(path)) return false
-    return !path || !!this.scene.loader?.isEmpty(path)
+  /** The keys of what is drawn as a block. Goes by prefab, as there are far fewer of those than objects. */
+  private *markedKeys(): Iterable<number> {
+    if (!this.isStreaming) {
+      for (const key of this.document.objects.keys()) if (!this.lifted.has(key)) yield key
+      return
+    }
+    yield* this.unknown
+    for (const [path, cells] of this.cells) {
+      if ((this.showsZones && this.zones?.has(path)) || !this.scene.loader?.isEmpty(path)) continue
+      for (const keys of cells.values()) yield* keys
+    }
   }
 
-  private drawMarks() {
-    this.isMarksDirty = false
-    const objects = [...this.document.objects.values()].filter((x) => this.needsMark(x))
-    if (!this.marks || this.marks.instanceMatrix.count < objects.length) {
+  private *showPicked(zones: ZoneLayer): Generator<void, void> {
+    yield* zones.set(this.zonedObjects())
+    this.scene.props.version++
+  }
+
+  private *zonedObjects() {
+    if (!this.showsZones) {
+      for (const key of this.picked) {
+        const object = this.lifted.has(key) || this.hidden.has(key) ? undefined : this.document.objects.get(key)
+        const path = object && this.prefabs.pathOf(object.prefab)
+        if (path && this.zones?.has(path)) yield { key, path, matrix: matrixOf(this.prefabs.shown(object)) }
+      }
+      return
+    }
+    for (const [path, cells] of this.cells) {
+      if (!this.zones?.has(path)) continue
+      for (const keys of cells.values()) {
+        for (const key of keys) {
+          const object = this.document.objects.get(key)
+          if (object) yield { key, path, matrix: matrixOf(this.prefabs.shown(object)) }
+        }
+      }
+    }
+  }
+
+  private *drawMarks(): Generator<void, void> {
+    const objects: MapObject[] = []
+    let n = 0
+    for (const key of this.markedKeys()) {
+      const object = this.document.objects.get(key)
+      if (object) objects.push(object)
+      if (++n % (MARKS_STEP * 8) === 0) yield
+    }
+    const matrices = new Float32Array(objects.length * 16)
+    const colors = new Float32Array(objects.length * 3)
+    const matrix = new THREE.Matrix4()
+    const size = new THREE.Matrix4()
+    const width = this.isStreaming ? 0.8 : 2.2
+    for (const [i, { position, rotation, category }] of objects.entries()) {
+      const wide = category === 'Monument' ? 8 : width
+      matrixOf({ position, rotation, scale: FULL }, matrix).multiply(size.makeScale(wide, wide * 1.2, wide)).toArray(matrices, i * 16)
+      markerColor(category).toArray(colors, i * 3)
+      if (++n % MARKS_STEP === 0) yield
+    }
+    this.placeMarks(objects.length, matrices, colors)
+    this.markKeys = objects.map((x) => x.key)
+    this.scene.props.version++
+    if (this.zones) yield* this.zones.set(this.zonedObjects())
+  }
+
+  private placeMarks(count: number, matrices: Float32Array, colors: Float32Array) {
+    if (!this.marks || this.marks.instanceMatrix.count < count) {
       this.marks?.removeFromParent()
       this.marks?.dispose()
       const geometry = this.marks?.geometry ?? new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)
       const material = (this.marks?.material as THREE.Material) ?? new THREE.MeshStandardMaterial({ roughness: 0.8, emissive: '#ffffff', emissiveIntensity: 0.05 })
-      this.marks = new THREE.InstancedMesh(geometry, material, Math.max(256, Math.ceil(objects.length * 1.5)))
+      const room = Math.max(256, Math.ceil(count * 1.5))
+      this.marks = new THREE.InstancedMesh(geometry, material, room)
+      this.marks.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(room * 3), 3)
       this.marks.frustumCulled = false
       this.markers.add(this.marks)
     }
-    const matrix = new THREE.Matrix4()
-    const size = new THREE.Matrix4()
-    objects.forEach((object, i) => {
-      const width = object.category === 'Monument' ? 8 : this.isStreaming ? 0.8 : 2.2
-      matrixOf({ ...object, scale: [1, 1, 1] }, matrix).multiply(size.makeScale(width, width * 1.2, width))
-      this.marks!.setMatrixAt(i, matrix)
-      this.marks!.setColorAt(i, markerColor(object.category))
-    })
-    this.marks.count = objects.length
-    this.marks.instanceMatrix.needsUpdate = true
-    if (this.marks.instanceColor) this.marks.instanceColor.needsUpdate = true
-    this.markKeys = objects.map((x) => x.key)
-    this.zones?.set([...this.document.objects.values()].flatMap((object) => {
-      const path = this.lifted.has(object.key) ? undefined : this.prefabs.pathOf(object.prefab)
-      return path && this.zones!.has(path) ? [{ key: object.key, path, matrix: matrixOf(this.prefabs.shown(object)) }] : []
-    }))
-    this.scene.props.version++
+    const { marks } = this
+    marks.count = count
+    // Three.js would still set everything up for a draw of nothing.
+    marks.visible = count > 0
+    for (const [attribute, values] of [[marks.instanceMatrix, matrices], [marks.instanceColor!, colors]] as const) {
+      ;(attribute.array as Float32Array).set(values)
+      attribute.clearUpdateRanges()
+      attribute.addUpdateRange(0, values.length)
+      attribute.needsUpdate = true
+    }
   }
 
   // ---------- Picking ----------
@@ -227,25 +377,28 @@ export class ObjectLayer {
     const reach = point ? ray.origin.distanceTo(point) : 1e9
     const mark = this.pickMark(ray, reach + 1, hidden)
     if (mark !== null) return mark
-    const zone = this.zones?.pick(ray, reach, hidden) ?? null
+    const zone = (this.showsZones && this.zones?.pick(ray, reach, hidden)) || null
     const { loader } = this
     const shapes = this.shapes()
     if (!loader || !shapes || !point) return zone
-    const close: { object: MapObject; path: string }[] = []
-    for (const placed of this.document.objects.values()) {
-      if (hidden.has(placed.key)) continue
-      const object = this.prefabs.shown(placed)
-      const dx = object.position[0] - point.x
-      const dz = object.position[2] - point.z
-      const far = dx * dx + dz * dz
-      if (far > 640000) continue
-      const path = this.prefabs.pathOf(object.prefab)
-      if (!path) continue
+    const close: { object: MapObject; path: string; isNear: boolean }[] = []
+    for (const [path, cells] of this.cells) {
       const extent = loader.extentOf(path)
       // Not `!extent`: things of a single part have an extent of 0.
       if (extent === null) continue
-      const radius = extent * Math.max(...object.scale.map(Math.abs)) + 12
-      if (far < radius * radius) close.push({ object, path })
+      const reachOfAll = shapes.reachOf(path)
+      const own = Math.max(extent, reachOfAll ?? 0)
+      const past = reachOfAll === null ? UNREAD_REACH : PART_REACH
+      const most = Math.min(800, own * (this.sizes.get(path) ?? 1) + past)
+      for (const keys of this.cellsNear(cells, point, most)) {
+        for (const key of keys) {
+          const placed = this.document.objects.get(key)
+          if (!placed || hidden.has(key)) continue
+          const { position, scale } = placed
+          const away = Math.hypot(position[0] - point.x, position[2] - point.z) - own * Math.max(1, largest(scale))
+          if (away < past) close.push({ object: this.prefabs.shown(placed), path, isNear: away < PART_REACH })
+        }
+      }
     }
     const slack = 0.12 + reach * 0.004
     const inverse = new THREE.Matrix4()
@@ -256,20 +409,20 @@ export class ObjectLayer {
     // While a lot is loading a shape can take seconds. A click is answered with what is known by then.
     const late = new Promise<'late'>((resolve) => setTimeout(resolve, PICK_TIME, 'late'))
     const read = await Promise.all(close.map(({ path }) => shapes.peek(path) ?? Promise.race([shapes.of(path), late])))
-    for (const [i, { object, path }] of close.entries()) {
+    for (const [i, { object, path, isNear }] of close.entries()) {
       const shape = read[i]
       if (!shape) continue
       if (shape === 'late') {
         const score = 5000 + (loader.extentOf(path) ?? 0)
-        if (!isGround && score < (best?.score ?? Infinity)) best = { key: object.key, score }
+        if (!isGround && isNear && score < (best?.score ?? Infinity)) best = { key: object.key, score }
         continue
       }
       const matrix = matrixOf(object)
       if (Math.abs(matrix.determinant()) < 1e-9) continue
       inverse.copy(matrix).invert()
       at.copy(point).applyMatrix4(inverse)
-      if (shape.box.distanceToPoint(at) * Math.max(...object.scale.map(Math.abs)) > slack + 0.2) continue
-      const size = shape.box.getSize(new THREE.Vector3()).length() * Math.max(...object.scale.map(Math.abs))
+      if (shape.box.distanceToPoint(at) * largest(object.scale) > slack + 0.2) continue
+      const size = shape.box.getSize(new THREE.Vector3()).length() * largest(object.scale)
       let score = 1000 + size
       if (shape.parts.length) {
         const miss = missOf(local.copy(ray).applyMatrix4(inverse), shape.parts, matrix, point)
@@ -280,6 +433,66 @@ export class ObjectLayer {
     }
     // What was hit itself goes before the zones around it.
     return best && best.score < 500 ? best.key : (zone ?? best?.key ?? null)
+  }
+
+  /** The keys in the cells within a distance of a point. */
+  private *cellsNear(cells: Map<number, Set<number>>, { x, z }: THREE.Vector3, radius: number) {
+    const loader = this.scene.loader!
+    const steps = Math.ceil(radius / CELL_STEP)
+    if ((steps * 2 + 1) ** 2 > cells.size) return void (yield* cells.values())
+    const seen = new Set<number>()
+    for (let i = -steps; i <= steps; i++) {
+      for (let j = -steps; j <= steps; j++) {
+        const cell = loader.cellOf(x + i * CELL_STEP, z + j * CELL_STEP)
+        if (seen.has(cell)) continue
+        seen.add(cell)
+        const keys = cells.get(cell)
+        if (keys) yield keys
+      }
+    }
+  }
+
+  /** Everything a ray goes through up to a distance, from near to far. */
+  async through(ray: THREE.Ray, hidden: ReadonlySet<number>, reach = 3000) {
+    const { loader } = this
+    const shapes = this.shapes()
+    const found: { key: number; far: number }[] = []
+    if (!loader || !shapes) return []
+    const { origin, direction } = ray
+    const inverse = new THREE.Matrix4()
+    const local = new THREE.Ray()
+    const at = new THREE.Vector3()
+    const close: { placed: MapObject; path: string }[] = []
+    for (const [path, cells] of this.cells) {
+      const extent = loader.extentOf(path)
+      if (extent === null) continue
+      const own = Math.max(extent, shapes.reachOf(path) ?? 0)
+      for (const keys of cells.values()) {
+        for (const key of keys) {
+          const placed = this.document.objects.get(key)
+          if (!placed || hidden.has(key)) continue
+          const { position, scale } = placed
+          const [x, y, z] = [position[0] - origin.x, position[1] - origin.y, position[2] - origin.z]
+          const along = x * direction.x + y * direction.y + z * direction.z
+          const radius = own * Math.max(1, largest(scale)) + 8
+          if (along < -radius || along - radius > reach || x * x + y * y + z * z - along * along > radius * radius) continue
+          close.push({ placed, path })
+        }
+      }
+    }
+    const late = new Promise<null>((resolve) => setTimeout(resolve, PICK_TIME, null))
+    const read = await Promise.all(close.map(({ path }) => shapes.peek(path) ?? Promise.race([shapes.of(path), late])))
+    for (const [i, { placed }] of close.entries()) {
+      const shape = read[i]
+      const matrix = matrixOf(this.prefabs.shown(placed))
+      if (!shape || Math.abs(matrix.determinant()) < 1e-9) continue
+      local.copy(ray).applyMatrix4(inverse.copy(matrix).invert())
+      if (!local.intersectBox(shape.box, at)) continue
+      // What has no parts is a whole monument, all around the rest.
+      const far = shape.parts.length ? missOf(local, shape.parts, matrix, origin) : at.applyMatrix4(matrix).distanceTo(origin) + 1e5
+      if (far < (shape.parts.length ? reach : Infinity)) found.push({ key: placed.key, far })
+    }
+    return found.sort((a, b) => a.far - b.far).map((x) => x.key)
   }
 
   private pickMark(ray: THREE.Ray, reach: number, hidden: ReadonlySet<number>) {

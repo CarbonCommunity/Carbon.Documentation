@@ -1,4 +1,5 @@
 import { readAmbience } from './ambience'
+import { readFootsteps } from './footsteps'
 import type { AssetFile, AssetObject, AssetSource } from './asset-source'
 import { type AnimationInfo, fitClip, movesAny, pathsOfRig, pointsAlike, readAnimators } from './animations'
 import type { Catalog, Picture, PrefabFacts, Socket, Sound } from './catalog'
@@ -13,7 +14,8 @@ import { poseMesh, poseOf } from './unity/posed-mesh'
 import { extractHierarchy, sceneRoots, type TemplateData } from './unity/scene-extract'
 import { findParts, type PrefabParts } from './parts'
 import { readZones, type Zone } from './zones'
-import { type PrefabStamp, readStamp, readWorldRules, type RuleSource, type WorldRules } from './world-rules'
+import { readSpawnRules, type SpawnRule } from './spawn-rules'
+import { type PlacedPrefab, type PrefabStamp, readPlaced, readStamp, readWorldRules, type RuleSource, type WorldRules } from './world-rules'
 import { mipByteSize, type TextureData } from './unity/texture'
 
 /** Level scene roots that the viewer draws itself (terrain, water, sky) or that hold no visuals. */
@@ -408,6 +410,10 @@ export abstract class AssetLibrary {
     return readAmbience(this.db, (path) => this.prefabRoot(path))
   }
 
+  footsteps(shoes: string) {
+    return readFootsteps(this.db, (path) => this.prefabRoot(path), shoes)
+  }
+
   /** The server tells players where its entities are, but only of a few how large they are. */
   async fixedSize(paths: string[]) {
     const fixed: string[] = []
@@ -463,6 +469,15 @@ export abstract class AssetLibrary {
   /** The land that comes with a monument. */
   async stamp(path: string): Promise<PrefabStamp | null> {
     return readStamp(await this.forRules(), path.toLowerCase())
+  }
+
+  /** What the scripts of a prefab say about where it stands. */
+  async placed(path: string): Promise<PlacedPrefab | null> {
+    return readPlaced(await this.forRules(), path.toLowerCase())
+  }
+
+  async spawnRules(): Promise<SpawnRule[]> {
+    return readSpawnRules(await this.forRules())
   }
 
   private forRules() {

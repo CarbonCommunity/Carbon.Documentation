@@ -1,10 +1,19 @@
 <script setup lang="ts">
-import { Box } from '@lucide/vue'
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { Box, Star } from '@lucide/vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { Thumbnails } from '../../asset-explorer/thumbnails'
 import { readableName } from '../model/prefabs'
 
-const props = defineProps<{ path: string; thumbnails: Thumbnails | null; isChosen: boolean }>()
+const props = defineProps<{ path: string; thumbnails: Thumbnails | null; isChosen: boolean; isMarked: boolean; /** Others in the list have the same name. */ isDouble: boolean }>()
+defineEmits<{ choose: []; mark: []; grab: [event: PointerEvent] }>()
+/** With what its folder and file say beyond that, when others have the same name. */
+const name = computed(() => {
+  const name = readableName(props.path)
+  if (!props.isDouble) return name
+  const known = `${name.toLowerCase()} deployed prefab`
+  const more = new Set(props.path.split('/').slice(-2).join(' ').split(/[^a-z0-9]+/i).filter((x) => !known.includes(x.toLowerCase())))
+  return more.size ? `${name}, ${[...more].slice(0, 3).join(' ')}` : name
+})
 const url = ref<string | null>(null)
 let cancel = () => {}
 
@@ -21,22 +30,58 @@ onBeforeUnmount(() => cancel())
 </script>
 
 <template>
-  <button type="button" class="card" :aria-pressed="isChosen" :title="`${path}\nDrag it onto the map`">
-    <img v-if="url" :src="url" alt="" /><span v-else class="none"><Box :size="20" /></span>
-    <span class="name">{{ readableName(path) }}</span>
-  </button>
+  <div class="cell">
+    <button type="button" class="card" :aria-pressed="isChosen" :title="`${path}\nDrag it onto the map`" @click="$emit('choose')" @pointerdown="$emit('grab', $event)">
+      <img v-if="url" :src="url" alt="" /><span v-else class="none"><Box :size="20" /></span>
+      <span class="name">{{ name }}</span>
+    </button>
+    <button type="button" class="star" :aria-pressed="isMarked" :aria-label="`${isMarked ? 'Take' : 'Keep'} ${readableName(path)} ${isMarked ? 'out of' : 'with'} the favourites`" :title="isMarked ? 'Take it out of the favourites' : 'Keep it with the favourites'" @click="$emit('mark')"><Star :size="13" /></button>
+  </div>
 </template>
 
 <style scoped>
+.cell {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.star {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+  opacity: 0;
+}
+
+.star:hover {
+  color: var(--text);
+}
+
+.star[aria-pressed='true'] {
+  color: var(--folder);
+}
+
+.star[aria-pressed='true'] svg {
+  fill: currentcolor;
+}
+
+.star[aria-pressed='true'],
+.star:focus-visible,
+.cell:hover .star {
+  opacity: 1;
+}
+
 .card {
   display: grid;
-  grid-template-rows: 62px 1fr;
+  grid-template-rows: 68px 1fr;
   overflow: hidden;
-  border: 1px solid transparent;
-  border-radius: 2px;
   background: var(--well);
   cursor: grab;
-  transition: background 0.08s;
   text-align: left;
   user-select: none;
 }
@@ -46,20 +91,13 @@ img {
 }
 
 .card:hover {
-  background: var(--raised);
-}
-
-.card img {
-  transition: transform 0.16s var(--ease);
-}
-
-.card:hover img {
-  transform: scale(1.09);
+  background: var(--well-hover);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
 .card[aria-pressed='true'] {
-  border-color: var(--ember);
-  background: var(--picked);
+  background: #2c3a1c;
+  box-shadow: inset 0 0 0 2px var(--ember);
 }
 
 img,
@@ -67,7 +105,8 @@ img,
   display: grid;
   place-items: center;
   width: 100%;
-  height: 62px;
+  height: 68px;
+  padding: 6px 8px 2px;
   object-fit: contain;
   color: var(--line-strong);
 }
@@ -75,9 +114,10 @@ img,
 .name {
   display: -webkit-box;
   overflow: hidden;
-  padding: 2px 5px 3px;
-  font-size: 11px;
-  line-height: 1.25;
+  margin: 3px 7px 0;
+  max-height: 28px;
+  font-size: 12px;
+  line-height: 14px;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;

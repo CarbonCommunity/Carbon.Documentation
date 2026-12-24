@@ -118,14 +118,14 @@ async function leave(isKept: boolean) {
 <style scoped>
 .range {
   display: grid;
-  grid-template-columns: var(--columns, 42% minmax(0, 1fr));
+  grid-template-columns: var(--columns, 86px minmax(0, 1fr));
   align-items: center;
   color: var(--muted);
 }
 
 .range > span {
   overflow: hidden;
-  padding-right: 8px;
+  padding-right: 4px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -134,27 +134,23 @@ async function leave(isKept: boolean) {
   position: relative;
   display: flex;
   align-items: center;
-  height: var(--control, 21px);
+  height: var(--control, 24px);
   padding: 0 7px;
   overflow: hidden;
-  border-radius: 2px;
   background: var(--well);
   cursor: ew-resize;
   touch-action: pan-y;
   user-select: none;
 }
 
-/* Where the number is between the two ends, along the bottom. */
-.scrub:not(.typing)::after {
+/* Where the number is between the two ends. */
+.scrub:not(.typing)::before {
   position: absolute;
-  bottom: 0;
-  left: calc(var(--from) * 100%);
-  width: max(2px, calc((var(--to) - var(--from)) * 100%));
-  height: 2px;
-  background: var(--ember);
-  opacity: 0.75;
+  inset: 0 auto 0 calc(var(--from) * 100%);
+  width: calc((var(--to) - var(--from)) * 100%);
+  background: #34401f;
+  box-shadow: inset 0 -2px var(--ember);
   content: '';
-  transition: height 0.1s, opacity 0.1s;
 }
 
 .scrub:hover,
@@ -162,10 +158,9 @@ async function leave(isKept: boolean) {
   background: var(--well-hover);
 }
 
-.scrub:hover::after,
-.scrub.dragging::after {
-  height: 4px;
-  opacity: 1;
+.scrub:hover::before,
+.scrub.dragging::before {
+  background: #3f4e25;
 }
 
 .scrub:focus-visible,
@@ -174,9 +169,14 @@ async function leave(isKept: boolean) {
   outline-offset: -1px;
 }
 
+b,
+i {
+  position: relative;
+}
+
 b {
   color: var(--text);
-  font-weight: 520;
+  font-weight: 640;
   font-variant-numeric: tabular-nums;
 }
 

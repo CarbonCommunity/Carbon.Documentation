@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { SHADOW_TILES_GLSL } from './shadow-tiles'
 import { TemporalSmoothing } from './temporal-smoothing'
-import type { Grading } from './grading'
+import { EXPOSURE, type Grading, GRADING_GLSL } from './grading'
 import { TERRAIN_GLSL } from './terrain-renderer'
 
 /** What the volumetric pass needs from the sky each frame (all three.js world space, linear colours). */
@@ -37,8 +37,6 @@ const FOG_RANGE = 320
 const BLOOM_LEVELS = 5
 const OCCLUSION_SAMPLES = 10
 const CONTACT_STEPS = 9
-/** Turns the scene's light levels into the ones Rust's grading expects. */
-const EXPOSURE = 1.42
 
 const FULLSCREEN_VERTEX = /* glsl */ `
 varying vec2 vUv;
@@ -357,31 +355,18 @@ uniform sampler2D tScene;
 uniform sampler2D tFog;
 uniform sampler2D tBloom;
 uniform sampler2D tOcclusion;
-uniform sampler2D tCurve;
-uniform float curveEnd;
 uniform float bloomStrength;
-uniform float exposure;
-uniform vec3 whiteBalance;
-uniform float contrast;
-uniform float saturation;
-uniform vec3 lift;
-uniform vec3 inverseGamma;
 uniform float vignette;
 uniform vec2 sharpness;
 uniform vec2 texel;
 varying vec2 vUv;
 
-vec3 toSRGB(vec3 c) {
-  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
-}
+${GRADING_GLSL}
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
 }
 
 #ifdef GRADED
-const mat3 TO_LMS = mat3(vec3(0.390405, 0.0708416, 0.0231082), vec3(0.549941, 0.963172, 0.128021), vec3(0.00892632, 0.00135775, 0.936245));
-const mat3 FROM_LMS = mat3(vec3(2.85847, -0.210182, -0.0418120), vec3(-1.62879, 1.15820, -0.118169), vec3(-0.0248910, 0.000324281, 1.06867));
-
 vec3 sharp(vec3 c) {
   vec3 n = texture2D(tScene, vUv + vec2(0.0, texel.y)).rgb;
   vec3 s = texture2D(tScene, vUv - vec2(0.0, texel.y)).rgb;
@@ -392,10 +377,6 @@ vec3 sharp(vec3 c) {
   // Never far past what is next to it, so edges don't get a line around them.
   vec3 room = (high - low) * sharpness.y;
   return clamp(c + (c - (n + s + e + w) * 0.25) * sharpness.x, max(low - room, 0.0), high + room);
-}
-vec3 curved(vec3 c) {
-  vec3 at = sqrt(clamp(c / curveEnd, 0.0, 1.0)) * (255.0 / 256.0) + 0.5 / 256.0;
-  return vec3(texture2D(tCurve, vec2(at.r, 0.5)).r, texture2D(tCurve, vec2(at.g, 0.5)).r, texture2D(tCurve, vec2(at.b, 0.5)).r);
 }
 #else
 // ACES fitted (Stephen Hill), the same curve three.js uses.
@@ -431,15 +412,10 @@ void main() {
   hdr += texture2D(tBloom, vUv).rgb * bloomStrength;
   vec2 v = abs(vUv - 0.5) * vignette;
   hdr *= pow(clamp(1.0 - dot(v, v), 0.0, 1.0), 5.0);
-  hdr = 0.18 * exp2(log2(max(hdr * exposure, vec3(1e-6)) / 0.18) * contrast);
-  hdr = FROM_LMS * (TO_LMS * hdr * whiteBalance);
-  hdr = pow(max(hdr + lift, 0.0), inverseGamma);
-  hdr = max(mix(vec3(dot(hdr, vec3(0.2126, 0.7152, 0.0722))), hdr, saturation), 0.0);
-  vec3 color = clamp(curved(hdr), 0.0, 1.0);
+  vec3 color = graded(hdr);
 #else
-  vec3 color = acesFitted(hdr * exposure);
+  vec3 color = toSRGB(acesFitted(hdr * exposure));
 #endif
-  color = toSRGB(color);
   // Dither against banding in the sky and fog gradients.
   color += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
   gl_FragColor = vec4(color, 1.0);
@@ -500,6 +476,8 @@ export class PostProcessing {
   fadeEnd = 150
   private width = 1
   private height = 1
+  private fullWidth = 1
+  private fullHeight = 1
   private frame = 0
 
   constructor(
@@ -623,30 +601,30 @@ export class PostProcessing {
     else u.sharpness.value.set(0.32, 0.12)
   }
 
-  /** Drawing-buffer size, in pixels. */
-  setSize(width: number, height: number) {
+  /** The size the scene is drawn at and that of the canvas, in pixels. */
+  setSize(width: number, height: number, fullWidth: number, fullHeight: number) {
     this.width = width
     this.height = height
+    if (this.fullWidth !== fullWidth || this.fullHeight !== fullHeight) this.hasHistory = false
+    this.fullWidth = fullWidth
+    this.fullHeight = fullHeight
     // A target only gives its depth the new size once it is drawn into. The clouds look at it before that, which would
     // make it at the old size again, and then nothing draws at all.
     Object.assign(this.sceneTarget.depthTexture!.image, { width, height })
     this.sceneTarget.setSize(width, height)
-    this.smoothing.setSize(width, height)
+    this.smoothing.setSize(width, height, fullWidth, fullHeight)
     const hw = Math.max(1, Math.ceil(width / 2))
     const hh = Math.max(1, Math.ceil(height / 2))
     this.fogTarget.setSize(hw, hh)
     this.fogBlurTarget.setSize(hw, hh)
     this.occlusionTarget.setSize(hw, hh)
     this.occlusionBlurTarget.setSize(hw, hh)
-    this.steadyTargets.forEach((history) => history.setSize(hw, hh))
-    this.hasHistory = false
     for (let i = 0; i < BLOOM_LEVELS; i++) {
       const w = Math.max(1, Math.ceil(width / 2 ** (i + 1)))
       const h = Math.max(1, Math.ceil(height / 2 ** (i + 1)))
       this.bloomDown[i].setSize(w, h)
       this.bloomUp[i].setSize(w, h)
     }
-    this.composite.uniforms.texel.value.set(1 / width, 1 / height)
   }
 
   private draw(material: THREE.ShaderMaterial, output: THREE.WebGLRenderTarget | null) {
@@ -672,6 +650,9 @@ export class PostProcessing {
     this.quadCamera.position.copy(camera.position)
     const scene = this.smoothing.resolve(camera, (material, output) => this.draw(material, output)) ?? this.sceneTarget.texture
     this.composite.uniforms.tScene.value = this.prefilter.uniforms.tScene.value = scene
+    // Smoothed over time it is as large as the canvas already.
+    if (scene === this.sceneTarget.texture) this.composite.uniforms.texel.value.set(1 / this.width, 1 / this.height)
+    else this.composite.uniforms.texel.value.set(1 / this.fullWidth, 1 / this.fullHeight)
 
     // Ground fog is for walking around and low flights: it fades out as the camera climbs, and the
     // pass is skipped altogether over the map.
@@ -731,6 +712,8 @@ export class PostProcessing {
       o.frame.value = this.frame
       this.draw(this.occlusion, this.occlusionTarget)
       const [last, next] = this.steadyTargets
+      // The last one keeps its size, as it still has what this one goes on from.
+      next.setSize(this.occlusionTarget.width, this.occlusionTarget.height)
       const t = this.steady.uniforms
       t.tHistory.value = last.texture
       t.cameraWorld.value.copy(camera.matrixWorld)

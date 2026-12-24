@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { MovingShadows } from './moving-shadows'
 
 /**
  * Shadows in two sizes side by side in one texture: on the left the surroundings of the viewer, on the right
@@ -70,7 +71,7 @@ function patchShaders() {
 ${chunk.slice(at + SIGNATURE.length)}`
 }
 
-/** Has the renderer draw both sizes whenever the light's shadows are drawn. The camera is set up for the wide one. */
+/** Has the renderer draw both sizes whenever the light's shadows are drawn. The camera is set up for the wide one. Gives what puts the shadows of moving things on top. */
 export function useShadowTiles(renderer: THREE.WebGLRenderer, light: THREE.DirectionalLight) {
   patchShaders()
   const { shadow } = light
@@ -85,8 +86,36 @@ export function useShadowTiles(renderer: THREE.WebGLRenderer, light: THREE.Direc
   // One of its own: three.js only tells a shader about a camera's size when it's another camera than before.
   const fine = camera.clone()
   ;(fine as unknown as { _reversedDepth: boolean })._reversedDepth = renderer.capabilities.reversedDepthBuffer
+  const moving = new MovingShadows(renderer)
+
+  const drawMoving = (lights: THREE.Light[], view: THREE.Camera) => {
+    const { clear } = renderer
+    const { updateMatrices } = shadow
+    renderer.clear = () => {}
+    // Both cameras are still where the world's shadows were drawn from.
+    shadow.updateMatrices = () => {}
+    try {
+      moving.draw(shadow, [fine, camera], (object, tile) => {
+        viewport.set(tile, 0, 1, 1)
+        shadow.camera = tile ? camera : fine
+        shadow.needsUpdate = true
+        render(lights, object as THREE.Scene, view)
+      })
+    } finally {
+      renderer.clear = clear
+      shadow.updateMatrices = updateMatrices
+      shadow.camera = camera
+      shadow.needsUpdate = false
+    }
+  }
+
   map.render = (lights, scene, view) => {
-    if (!map.enabled || !shadow.needsUpdate || !lights.includes(light)) return render(lights, scene, view)
+    if (!map.enabled || !lights.includes(light)) return render(lights, scene, view)
+    if (!shadow.needsUpdate) {
+      render(lights, scene, view)
+      return drawMoving(lights, view)
+    }
+    moving.hide()
     viewport.set(0, 0, 1, 1)
     fine.right = fine.top = camera.right / SHADOW_RATIO
     fine.left = fine.bottom = -fine.right
@@ -106,6 +135,9 @@ export function useShadowTiles(renderer: THREE.WebGLRenderer, light: THREE.Direc
       render(lights, scene, view)
     } finally {
       renderer.clear = clear
+      moving.show()
     }
+    drawMoving(lights, view)
   }
+  return moving
 }

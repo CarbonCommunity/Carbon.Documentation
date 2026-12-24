@@ -1,64 +1,45 @@
+import { dropMap, keptVersions, type Version } from '../format/kept-maps'
 import type { WorldFile } from '../format/world-file'
-import type { MapDocument } from './document'
-import { GRID_NAMES, mapsOf, type Grids } from './grids'
+import { GRID_NAMES, type Grids, mapsOf } from './grids'
 import { keepAll, kept } from './storage'
 
-/** The map as it was last, in case the page closes before it is saved. */
+/** Where maps were kept before they had versions. What somebody still has there is opened once more, and kept the new way from then on. */
 const HEAD = 'draft'
-/** Which map the grids are from. */
-const OWNER = 'draft-id'
 const gridKey = (name: string) => `draft-${name}`
 
-interface Head {
-  id?: string
-  revision?: number
-  /** False when the file on disk is the same. */
+interface Old {
   isChanged?: boolean
-  /** The file it is saved to. */
   handle?: unknown
   name: string
   time: number
-  file: Omit<WorldFile, 'maps'>
-  rest: WorldFile['maps']
   size: number
   objects: number
+  file: Omit<WorldFile, 'maps'>
+  rest: WorldFile['maps']
 }
 
-export async function keepDraft(document: MapDocument, handle: unknown) {
-  const { unsaved, grids } = document
-  // Another tab kept its own map since, so none of the grids there are from this one.
-  if ((await kept(OWNER)) !== document.id) for (const x of GRID_NAMES) unsaved.grids.add(x)
-  const names = [...unsaved.grids]
-  unsaved.grids.clear()
-  unsaved.lists = false
-  const { maps, ...file } = document.toFile()
-  const rest = maps.filter((x) => x.name !== 'terrain' && !GRID_NAMES.includes(x.name as never))
-  const head: Head = { id: document.id, revision: document.revision.value, isChanged: document.isChanged.value, handle, name: document.name.value, time: Date.now(), file, rest, size: document.size, objects: file.objects.count }
-  try {
-    await keepAll([[HEAD, head], [OWNER, document.id], ...names.map((x) => [gridKey(x), grids[x]] as [string, unknown])])
-  } catch (ex) {
-    names.forEach((x) => unsaved.grids.add(x))
-    unsaved.lists = true
-    throw ex
-  }
-}
-
-export interface Draft extends Pick<Head, 'id' | 'revision' | 'isChanged' | 'handle' | 'name'> {
-  file: WorldFile
-}
-
-export type DraftInfo = Pick<Head, 'name' | 'time' | 'size' | 'objects'>
-
-export const draftInfo = (): Promise<DraftInfo | null> => kept<Head>(HEAD).catch(() => null)
-
-export async function openDraft(): Promise<Draft | null> {
-  const head = await kept<Head>(HEAD)
+export async function openOldDraft(): Promise<(Pick<Old, 'name' | 'handle' | 'isChanged'> & { file: WorldFile }) | null> {
+  const head = await kept<Old>(HEAD).catch(() => null)
   if (!head) return null
   const list = await Promise.all(GRID_NAMES.map((x) => kept<Grids['height']>(gridKey(x))))
   if (list.some((x) => !x)) return null
   const grids = Object.fromEntries(GRID_NAMES.map((x, i) => [x, list[i]])) as Grids
-  const { id, revision, isChanged, handle, name } = head
-  return { id, revision, isChanged, handle, name, file: { ...head.file, maps: mapsOf(grids, head.rest) } }
+  const { file, rest, name, handle, isChanged } = head
+  return { name, handle, isChanged, file: { ...file, maps: mapsOf(grids, rest) } }
 }
 
-export const dropDraft = () => keepAll([], [HEAD, OWNER, ...GRID_NAMES.map(gridKey)]).catch(() => {})
+export const dropOldDraft = () => keepAll([], [HEAD, 'draft-id', ...GRID_NAMES.map(gridKey)]).catch(() => {})
+
+/** The map that was open last. */
+export const lastKept = async (): Promise<Version | null> => (await keptVersions().catch(() => [])).find((x) => x.isLast) ?? null
+
+export type DraftInfo = Pick<Version, 'name' | 'time' | 'size' | 'objects'>
+
+export const draftInfo = async (): Promise<DraftInfo | null> => (await lastKept()) ?? (await kept<Old>(HEAD).catch(() => null))
+
+/** Lets go of the map that was open last, and of its earlier versions. */
+export async function dropDraft() {
+  const version = await lastKept()
+  if (version) await dropMap(version.map).catch(() => {})
+  await dropOldDraft()
+}

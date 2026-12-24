@@ -148,6 +148,9 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
     case 'wardrobe':
       figures ??= new FigureReader(library)
       return { result: await figures.wardrobe(), transfer }
+    case 'placedNames':
+      figures ??= new FigureReader(library)
+      return { result: await figures.placedNames(), transfer }
     case 'catalog':
       return { result: await library.catalog(), transfer }
     case 'picture': {
@@ -190,12 +193,18 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
       return { result: await library.fixedSize(message.paths), transfer }
     case 'ambience':
       return { result: await library.ambience(), transfer }
+    case 'footsteps':
+      return { result: await library.footsteps(message.shoes), transfer }
     case 'zones':
       return { result: await library.zones(message.path, message.isWhole), transfer }
     case 'parts':
       return { result: await library.parts(message.path), transfer }
     case 'worldRules':
       return { result: await library.worldRules(), transfer }
+    case 'placed':
+      return { result: await library.placed(message.path), transfer }
+    case 'spawnRules':
+      return { result: await library.spawnRules(), transfer }
     case 'stamp': {
       const stamp = await library.stamp(message.path)
       for (const x of stamp ? Object.values(stamp) : []) if (x?.pixels) transfer.push(x.pixels.buffer as ArrayBuffer)

@@ -89,7 +89,6 @@ progress {
   margin-top: 6px;
   overflow: hidden;
   border: 0;
-  border-radius: 2px;
   background: var(--line);
   appearance: none;
 }

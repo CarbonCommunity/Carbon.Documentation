@@ -1405,6 +1405,8 @@ const GLASS = /* glsl */ `
 export class MaterialFactory {
   private readonly cache = new Map<string, MaterialEntry | null>()
   private readonly holds = new Map<string, MaterialHolds>()
+  /** Who asked for each texture. */
+  private readonly users = new Map<string, Set<MaterialHolds>>()
 
   constructor(
     private readonly loadTexture: TextureLoader,
@@ -1429,7 +1431,7 @@ export class MaterialFactory {
 
   /** Puts another copy of a texture (another size of it) to use everywhere the texture is. */
   replaceTexture(key: string, linear: boolean, texture: THREE.Texture) {
-    for (const holds of this.holds.values()) {
+    for (const holds of this.users.get(key) ?? []) {
       holds.textures.forEach(([other, isLinear], i) => {
         if (other === key && isLinear === linear) {
           holds.uses[i](texture)
@@ -1458,6 +1460,13 @@ export class MaterialFactory {
     }
     holds.released = true
     holds.map?.dispose()
+    for (const [texture] of holds.textures) {
+      const users = this.users.get(texture)
+      users?.delete(holds)
+      if (users?.size === 0) {
+        this.users.delete(texture)
+      }
+    }
     return holds.textures
   }
 
@@ -1470,6 +1479,9 @@ export class MaterialFactory {
     this.holds.set(key, holds)
     const loads: Promise<unknown>[] = []
     const load = (textureKey: string, linear: boolean, use: (texture: THREE.Texture | null) => void) => {
+      const users = this.users.get(textureKey)
+      if (users) users.add(holds)
+      else this.users.set(textureKey, new Set([holds]))
       holds.textures.push([textureKey, linear])
       holds.uses.push(use)
       loads.push(
@@ -1648,5 +1660,6 @@ export class MaterialFactory {
     }
     this.cache.clear()
     this.holds.clear()
+    this.users.clear()
   }
 }
