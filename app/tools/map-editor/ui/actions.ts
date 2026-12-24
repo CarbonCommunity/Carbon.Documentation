@@ -32,7 +32,7 @@ export function addActions(editor: Editor, guide: Guide) {
   }
   const list: Command[] = [
     ...SHAPING.map(([mode, name, words]): Command => ({ id: `shape-${mode}`, name, kind: 'Brush', words, icon: Mountain, run: () => ((editor.sculpt.mode = mode), (editor.tool.value = 'sculpt')) })),
-    ...LANDFORMS.map((x): Command => ({ id: `stamp-${x.id}`, name: `Stamp a ${x.name.toLowerCase()}`.replace(/ a (?=[aeiou])/, ' an '), kind: 'Brush', words: 'landform terrain shape', icon: Mountain, run: () => {
+    ...LANDFORMS.map((x): Command => ({ id: `stamp-${x.id}`, name: `Stamp: ${x.name.toLowerCase()}`, kind: 'Brush', words: 'landform terrain shape', icon: Mountain, run: () => {
       editor.tool.value = 'sculpt'
       editor.sculpt.mode = 'stamp'
       void editor.stamp.pick(x)

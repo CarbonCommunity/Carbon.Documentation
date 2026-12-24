@@ -114,7 +114,7 @@ export const LESSONS: Lesson[] = [
         title: 'Paint the ground',
         ask: (x) => using(x, 'paint', 'Paint', 'B', x.editor.paint.layer === 'splat'
           ? { text: 'Pick a ground such as Rock or Snow, then draw on the map.', act: { mouse: 'left', isDrag: true }, at: inWindow('tool', '[aria-label="Ground"]') }
-          : showing(x, 'tool', 'Tool settings', { text: 'Pick Ground, the first of the layers.', at: LAYER })),
+          : showing(x, 'tool', 'Tool settings', { text: 'Pick Ground.', at: LAYER })),
         done: ({ since }) => yes(since.grids.has('splat')),
       },
       {
@@ -215,7 +215,7 @@ export const LESSONS: Lesson[] = [
     about: 'Grounds, topology and painting by rules.',
     tool: 'paint',
     steps: [
-      { title: 'Paint a ground', ask: (x) => using(x, 'paint', 'Paint', 'B', x.editor.paint.layer === 'splat' ? { text: 'Pick a ground and draw on the map.', act: { mouse: 'left', isDrag: true }, at: inWindow('tool', '[aria-label="Ground"]') } : showing(x, 'tool', 'Tool settings', { text: 'Pick Ground, the first of the layers.', at: LAYER })), done: ({ since }) => yes(since.grids.has('splat')) },
+      { title: 'Paint a ground', ask: (x) => using(x, 'paint', 'Paint', 'B', x.editor.paint.layer === 'splat' ? { text: 'Pick a ground and draw on the map.', act: { mouse: 'left', isDrag: true }, at: inWindow('tool', '[aria-label="Ground"]') } : showing(x, 'tool', 'Tool settings', { text: 'Pick Ground.', at: LAYER })), done: ({ since }) => yes(since.grids.has('splat')) },
       { title: 'Pick up a ground', ask: (x) => using(x, 'paint', 'Paint', 'B', { text: 'Hold Alt and click anywhere on the map. The brush takes what is there.', act: { mouse: 'left', keys: ['Alt'] } }), done: ({ since }) => yes(since.hadAlt) },
       { title: 'See the topology', ask: (x) => using(x, 'paint', 'Paint', 'B', showing(x, 'tool', 'Tool settings', { text: 'Pick Topology. It tells the game what a place is: a beach, a forest, a road. What spawns goes by it.', at: LAYER })), done: ({ editor }) => yes(editor.paint.layer === 'topology') },
       { title: 'Paint some', ask: (x) => using(x, 'paint', 'Paint', 'B', { text: 'Pick one in the list and draw it on the map. With Ctrl it goes away again.', act: { mouse: 'left', isDrag: true }, at: inWindow('tool', '[aria-label="Topology"]') }), done: ({ since }) => yes(since.grids.has('topology')) },
