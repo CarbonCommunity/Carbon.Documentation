@@ -6,6 +6,7 @@ import { Thumbnails } from '../asset-explorer/thumbnails'
 import { giveKeysBack, takeKeys } from '../control-panel/map3d/browser-keys'
 import { gridSquare } from '../control-panel/map3d/world/places'
 import FolderPicker from '../rust-files/FolderPicker.vue'
+import { needsPlainPicker, setPlainPicker } from '../rust-files/plain-picker'
 import { useRustFiles } from '../rust-files/use-rust-files'
 import { saveSettings } from '../control-panel/map3d/settings'
 import { Editor, editorKey, type ToolId } from './editor'
@@ -240,8 +241,11 @@ async function showNew(file: WorldFile) {
 
 /** The file picker closed without a map. Chrome won't open anything in Program Files with it, and reports that as a cancel. */
 const isRefused = ref(false)
+/** The browser's own picker refused a map before, so the <input> is asked right away. */
+const isPlain = ref(false)
+onMounted(() => (isPlain.value = needsPlainPicker('map')))
 
-const open = (picked: File | null) => mayLeave() && attempt('Reading the map', async () => {
+const open = (picked: File | null, isFromInput = false) => mayLeave() && attempt('Reading the map', async () => {
   isRefused.value = false
   let from = picked
   let next: SaveHandle | null = null
@@ -257,6 +261,7 @@ const open = (picked: File | null) => mayLeave() && attempt('Reading the map', a
   try {
     const file = await readFile(from, onMaking)
     handle = next
+    if (next || (isFromInput && 'showOpenFilePicker' in window)) setPlainPicker('map', (isPlain.value = !next))
     await show(file, from.name.replace(/\.map$/i, ''))
   } finally {
     making.value = null
@@ -682,7 +687,7 @@ const KEYS: [string, string][] = [
     </footer>
 
     <p v-if="isStarting && isReopening" class="reopening" role="status">{{ busy ? 'Opening your map' : '' }}</p>
-    <StartScreen v-else-if="isStarting" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :is-refused="isRefused" :can-go-back="!!document" @create="create" @stop="stop?.abort()" @open="open" @draft="resume()" @back="isStarting = false" />
+    <StartScreen v-else-if="isStarting" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :is-refused="isRefused" :is-plain="isPlain" :can-go-back="!!document" @create="create" @stop="stop?.abort()" @open="open" @draft="resume()" @back="isStarting = false" />
   </div>
 </template>
 

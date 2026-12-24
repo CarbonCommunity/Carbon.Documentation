@@ -6,11 +6,11 @@ import type { RustFiles } from './use-rust-files'
 
 /** The buttons that open Rust's folder, in any browser. */
 const props = defineProps<{ files: RustFiles }>()
-const { library, remembered, refused, pick, pickFromInput, reopen } = props.files
+const { library, remembered, refused, isPlain, pick, pickFromInput, reopen } = props.files
 const input = useTemplateRef('input')
 
 function choose() {
-  if (supportsDirectoryPicker) pick()
+  if (supportsDirectoryPicker && !isPlain.value) pick()
   else input.value?.click()
 }
 
@@ -31,7 +31,11 @@ function takeFiles() {
     <slot />
     <p v-if="refused" class="refused" role="status">
       Did the browser say the folder contains system files? It does that for anything in Program Files.
-      <button type="button" @click="input?.click()">Pick it the other way</button> and choose the <b>Bundles</b> folder inside Rust’s. The browser may call it an upload, but the files stay on this computer. You’ll have to pick it again on your next visit.
+      <button type="button" @click="input?.click()">Pick it the other way</button> and choose Rust’s folder there. The browser may call it an upload, but the files stay on this computer. From then on this button opens that way at once.
+    </p>
+    <p v-else-if="isPlain && !library && !remembered" class="refused">
+      The browser can’t remember a folder in Program Files, so you pick it on each visit. Is Rust somewhere else now?
+      <button type="button" @click="pick">Pick it so it’s remembered</button>
     </p>
     <input ref="input" type="file" webkitdirectory multiple hidden @change="takeFiles" />
   </div>

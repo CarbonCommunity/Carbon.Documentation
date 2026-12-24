@@ -1,7 +1,8 @@
 import { computed, onScopeDispose, ref, shallowRef } from 'vue'
 import { AssetClient } from './client'
-import { folderFromFileList, forgetFolder, pickWithDirectoryPicker, rememberedFolder, validate, type PickedFolder, type RememberedFolder } from './folder'
+import { folderFromFileList, forgetFolder, pickWithDirectoryPicker, rememberedFolder, supportsDirectoryPicker, validate, type PickedFolder, type RememberedFolder } from './folder'
 import type { LibraryInfo } from './library'
+import { needsPlainPicker, setPlainPicker } from './plain-picker'
 
 /**
  * The Rust client's folder, picked once for the whole site: every page that draws something out
@@ -17,6 +18,8 @@ const library = shallowRef<LibraryInfo | null>(null)
 const error = ref('')
 /** The folder picker closed without a folder. Chrome won't open anything in Program Files with it, and reports that as a cancel. */
 const refused = ref(false)
+/** The browser's own picker refused the folder before, so the <input> is asked right away. */
+const isPlain = ref(false)
 /** A folder from an earlier visit that the browser wants a click for. */
 const remembered = shallowRef<RememberedFolder | null>(null)
 /** Reads the folder. There as soon as it starts to open, ready once `library` is set. */
@@ -98,13 +101,17 @@ async function pick() {
   refused.value = false
   try {
     await open(await pickWithDirectoryPicker(onScan))
+    if (library.value && !error.value) setPlainPicker('folder', (isPlain.value = false))
   } catch (ex) {
     if (ex instanceof DOMException && ex.name === 'AbortError') refused.value = true
     else fail(ex)
   }
 }
 
-const pickFromInput = (files: FileList) => open(folderFromFileList(files))
+async function pickFromInput(files: FileList) {
+  await open(folderFromFileList(files))
+  if (library.value && !error.value && supportsDirectoryPicker) setPlainPicker('folder', (isPlain.value = true))
+}
 
 async function reopen() {
   const current = opening
@@ -125,6 +132,7 @@ async function forget() {
 async function wake(isOpening: boolean) {
   const current = opening
   const value = await rememberedFolder()
+  isPlain.value = supportsDirectoryPicker && needsPlainPicker('folder')
   if (current !== opening || users === 0 || client.value || step.value) return
   if (value) {
     remembered.value = value
@@ -148,7 +156,7 @@ export function useRustFiles(linger = 0, isOpening = true) {
     if (linger) resting = setTimeout(close, linger)
     else close()
   })
-  return { folder, step, found, indexed, library, known, error, remembered, refused, client, pick, pickFromInput, reopen, forget }
+  return { folder, step, found, indexed, library, known, error, remembered, refused, isPlain, client, pick, pickFromInput, reopen, forget }
 }
 
 export type RustFiles = ReturnType<typeof useRustFiles>
