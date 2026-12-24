@@ -500,6 +500,8 @@ export class PostProcessing {
   fadeEnd = 150
   private width = 1
   private height = 1
+  private fullWidth = 1
+  private fullHeight = 1
   private frame = 0
 
   constructor(
@@ -623,30 +625,30 @@ export class PostProcessing {
     else u.sharpness.value.set(0.32, 0.12)
   }
 
-  /** Drawing-buffer size, in pixels. */
-  setSize(width: number, height: number) {
+  /** The size the scene is drawn at and that of the canvas, in pixels. */
+  setSize(width: number, height: number, fullWidth: number, fullHeight: number) {
     this.width = width
     this.height = height
+    if (this.fullWidth !== fullWidth || this.fullHeight !== fullHeight) this.hasHistory = false
+    this.fullWidth = fullWidth
+    this.fullHeight = fullHeight
     // A target only gives its depth the new size once it is drawn into. The clouds look at it before that, which would
     // make it at the old size again, and then nothing draws at all.
     Object.assign(this.sceneTarget.depthTexture!.image, { width, height })
     this.sceneTarget.setSize(width, height)
-    this.smoothing.setSize(width, height)
+    this.smoothing.setSize(width, height, fullWidth, fullHeight)
     const hw = Math.max(1, Math.ceil(width / 2))
     const hh = Math.max(1, Math.ceil(height / 2))
     this.fogTarget.setSize(hw, hh)
     this.fogBlurTarget.setSize(hw, hh)
     this.occlusionTarget.setSize(hw, hh)
     this.occlusionBlurTarget.setSize(hw, hh)
-    this.steadyTargets.forEach((history) => history.setSize(hw, hh))
-    this.hasHistory = false
     for (let i = 0; i < BLOOM_LEVELS; i++) {
       const w = Math.max(1, Math.ceil(width / 2 ** (i + 1)))
       const h = Math.max(1, Math.ceil(height / 2 ** (i + 1)))
       this.bloomDown[i].setSize(w, h)
       this.bloomUp[i].setSize(w, h)
     }
-    this.composite.uniforms.texel.value.set(1 / width, 1 / height)
   }
 
   private draw(material: THREE.ShaderMaterial, output: THREE.WebGLRenderTarget | null) {
@@ -672,6 +674,9 @@ export class PostProcessing {
     this.quadCamera.position.copy(camera.position)
     const scene = this.smoothing.resolve(camera, (material, output) => this.draw(material, output)) ?? this.sceneTarget.texture
     this.composite.uniforms.tScene.value = this.prefilter.uniforms.tScene.value = scene
+    // Smoothed over time it is as large as the canvas already.
+    if (scene === this.sceneTarget.texture) this.composite.uniforms.texel.value.set(1 / this.width, 1 / this.height)
+    else this.composite.uniforms.texel.value.set(1 / this.fullWidth, 1 / this.fullHeight)
 
     // Ground fog is for walking around and low flights: it fades out as the camera climbs, and the
     // pass is skipped altogether over the map.
@@ -731,6 +736,8 @@ export class PostProcessing {
       o.frame.value = this.frame
       this.draw(this.occlusion, this.occlusionTarget)
       const [last, next] = this.steadyTargets
+      // The last one keeps its size, as it still has what this one goes on from.
+      next.setSize(this.occlusionTarget.width, this.occlusionTarget.height)
       const t = this.steady.uniforms
       t.tHistory.value = last.texture
       t.cameraWorld.value.copy(camera.matrixWorld)

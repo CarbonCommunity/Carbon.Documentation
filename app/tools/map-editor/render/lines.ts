@@ -61,6 +61,9 @@ export class Lines {
   }
 }
 
+/** Of a dot (px). */
+const DOT_SIZE = 13
+
 /** Points to take hold of, the same size on screen from any distance. */
 export class Dots {
   readonly points: THREE.Points
@@ -78,9 +81,14 @@ export class Dots {
     context.fillStyle = '#fff'
     context.fill()
     this.texture = new THREE.CanvasTexture(canvas)
-    this.points = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ map: this.texture, size: 13, sizeAttenuation: false, vertexColors: true, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }))
+    this.points = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ map: this.texture, size: DOT_SIZE, sizeAttenuation: false, vertexColors: true, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }))
     this.points.frustumCulled = false
     this.points.renderOrder = 51
+    // The same size on the page, also while the 3D picture is drawn smaller than the canvas.
+    this.points.onBeforeRender = (renderer, _scene, _camera, _geometry, material) => {
+      const target = renderer.getRenderTarget()
+      ;(material as THREE.PointsMaterial).size = target ? DOT_SIZE * (target.width / renderer.domElement.width) : DOT_SIZE
+    }
   }
 
   set(dots: { at: Vec3; color: string }[]) {

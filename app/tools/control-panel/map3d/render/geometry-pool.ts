@@ -13,6 +13,9 @@ const ATTRIBUTES = [
   { name: 'color', field: 'colors', size: 4 },
 ] as const
 
+/** What a group's buffers are, however it was made. */
+export type PooledBuffers = Pick<MergedGroup, (typeof ATTRIBUTES)[number]['field'] | 'indices'>
+
 /** Free room in a page, as [start, length] pieces in order. */
 class Room {
   private readonly free: [number, number][]
@@ -150,13 +153,17 @@ export class GeometryPool {
     multiDrawElementsInstancedWEBGL(mode: number, counts: Int32Array, countsOffset: number, type: number, offsets: Int32Array, offsetsOffset: number, instances: Int32Array, instancesOffset: number, drawCount: number): void
   } | null
 
-  constructor(private readonly renderer: THREE.WebGLRenderer) {
+  /** `part` is how much of the usual size its pages are, for what never needs that much. */
+  constructor(
+    private readonly renderer: THREE.WebGLRenderer,
+    private readonly part = 1
+  ) {
     this.gl = renderer.getContext() as WebGL2RenderingContext
     this.multi = this.gl.getExtension('WEBGL_multi_draw')
   }
 
   /** Room for a group. Kinds don't share pages, so what draws together stays together. */
-  take(group: MergedGroup, kind: number): PooledRange {
+  take(group: PooledBuffers, kind: number): PooledRange {
     const vertexCount = group.positions.length / 3
     const indexCount = group.indices.length
     for (const page of this.pages) {
@@ -174,7 +181,7 @@ export class GeometryPool {
       }
       return { page, vertex, vertexCount, index, indexCount }
     }
-    const page = this.createPage(kind, Math.max(PAGE_VERTICES, vertexCount), Math.max(PAGE_INDICES, indexCount))
+    const page = this.createPage(kind, Math.max(PAGE_VERTICES * this.part, vertexCount), Math.max(PAGE_INDICES * this.part, indexCount))
     this.pages.push(page)
     return { page, vertex: page.vertices.take(vertexCount), vertexCount, index: page.indices.take(indexCount), indexCount }
   }
@@ -209,7 +216,7 @@ export class GeometryPool {
     return { id: this.nextPage++, kind, vertices: new Room(vertexCount), indices: new Room(indexCount), buffers, index, geometry }
   }
 
-  upload(range: PooledRange, group: MergedGroup) {
+  upload(range: PooledRange, group: PooledBuffers) {
     const { gl } = this
     for (const { name, field, size } of ATTRIBUTES) {
       gl.bindBuffer(gl.COPY_WRITE_BUFFER, range.page.buffers[name])

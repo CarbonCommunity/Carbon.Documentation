@@ -3,7 +3,7 @@ import { Check, Copy } from '@lucide/vue'
 import { onScopeDispose, ref } from 'vue'
 import { soundSettings } from '../../sound'
 import type { FrameStats } from './render/map-scene'
-import { isQuality, QUALITY, type MapSettings } from './settings'
+import { FRAME_GOALS, isQuality, QUALITY, type MapSettings } from './settings'
 
 const props = defineProps<{ settings: MapSettings; stats: FrameStats | null; history: FrameStats[]; hasModels: boolean }>()
 
@@ -32,6 +32,12 @@ const megabytes = (bytes: number) => Math.round(bytes / 1024 / 1024).toLocaleStr
         <button v-for="{ name, values } in QUALITY" :key="name" type="button" :aria-pressed="isQuality(settings, values)" @click="Object.assign(settings, values)">{{ name }}</button>
       </div>
       <p>Lower it if the map stutters.</p>
+      <label class="range">
+        <span>Keep it smooth</span>
+        <select v-model.number="settings.frameGoal" class="field" title="Frames a second to keep up. The 3D picture gets a little less sharp when it would be slower">
+          <option v-for="x in FRAME_GOALS" :key="x.value" :value="x.value">{{ x.name }}{{ x.value === 60 || x.value === 120 ? ' fps' : '' }}</option>
+        </select>
+      </label>
     </div>
 
     <div class="group">
@@ -86,6 +92,7 @@ const megabytes = (bytes: number) => Math.round(bytes / 1024 / 1024).toLocaleStr
       <h3>Speed</h3>
       <dl>
         <div><dt>Frames per second</dt><dd>{{ stats.fps }}</dd></div>
+        <div v-if="stats.scale < 1"><dt>Picture size</dt><dd>{{ Math.round(stats.scale * 100) }}%</dd></div>
         <div><dt>Slowest frame</dt><dd>{{ stats.worstFrame }} ms</dd></div>
         <div><dt>Draw calls</dt><dd>{{ stats.calls.toLocaleString('en') }}</dd></div>
         <div><dt>Triangles</dt><dd>{{ (stats.triangles / 1e6).toFixed(2) }} million</dd></div>

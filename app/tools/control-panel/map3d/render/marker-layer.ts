@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { Monument } from '../world/map-data'
+import { MarkerSprites } from './marker-sprites'
 import type { TerrainField } from './terrain-field'
 import './marker-layer.css'
 
@@ -13,105 +14,124 @@ const PIN_SPACING = 22
 const PIN_HEIGHT = 18
 /** Occlusion is re-tested for this many markers per frame (round robin). */
 const OCCLUSION_PER_FRAME = 8
-
-const PIN_SVG =
-  '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></svg>'
+/** The pin's side, and how far left of and above its place it starts (px). */
+const PIN = 20
+const LEFT = 10
+const UP = 21
+/** The label starts this far right of and below the pin's corner (px). */
+const LABEL_X = 25
+const LABEL_Y = 1
+/** A press that moves farther than this isn't a click (px). */
+const CLICK = 5
 
 interface Marker {
   monument: Monument
-  root: HTMLButtonElement
-  label: HTMLSpanElement
+  /** Its name in the picture of all names. */
+  label: number
   /** Pin position, three.js world space. */
   world: THREE.Vector3
   occluded: boolean
-  shown: boolean
-  labelShown: boolean
   x: number
   y: number
-  opacity: number
-  width: number
+  distance: number
+}
+
+interface Placed {
+  marker: Marker
+  x0: number
+  x1: number
+  y0: number
+  y1: number
+  hasLabel: boolean
 }
 
 /**
- * Monument markers as persistent DOM elements positioned straight from the render loop (transforms
- * only, nothing re-created), so they track the camera every frame. Pins hide behind terrain, fade
- * with distance, and both pins and labels make room for nearer ones.
+ * Monument markers, drawn onto the finished picture in one go. As page elements that move every frame they cost
+ * more than a quarter of it. Pins hide behind terrain, fade with distance, and both pins and labels make room for nearer ones.
  */
 export class MarkerLayer {
-  readonly element = document.createElement('div')
   private markers: Marker[] = []
   private enabled = true
   private occlusionCursor = 0
   private readonly tmp = new THREE.Vector3()
-  private readonly placed: { x0: number; x1: number; y0: number; y1: number }[] = []
+  private readonly placed: Placed[] = []
+  private readonly visible: Marker[] = []
   private hovered: Marker | null = null
+  private press: { marker: Marker; x: number; y: number } | null = null
+  private readonly sprites: MarkerSprites
+  private readonly lastView = new THREE.Matrix4()
 
   constructor(
-    container: HTMLElement,
+    private readonly container: HTMLElement,
+    renderer: THREE.WebGLRenderer,
     private readonly onSelect: (monument: Monument) => void
   ) {
-    this.element.className = 'map-markers'
-    // The same places are in the monument list, in order and with their names.
-    this.element.setAttribute('aria-hidden', 'true')
-    container.appendChild(this.element)
+    this.sprites = new MarkerSprites(renderer, container)
+    // Before what else listens to the canvas: a press on a marker isn't one on the map.
+    container.addEventListener('pointerdown', this.onDown, true)
+    container.addEventListener('pointermove', this.onMove, true)
+    container.addEventListener('pointerup', this.onUp, true)
+    container.addEventListener('pointerleave', this.onLeave)
   }
 
   setEnabled(enabled: boolean) {
     this.enabled = enabled
-    this.element.style.display = enabled ? '' : 'none'
+    if (!enabled) this.hover(null)
   }
 
   setMonuments(monuments: Monument[], field: TerrainField | null) {
     this.clear()
+    const names: string[] = []
     for (const monument of monuments) {
       if (!monument.label) {
         continue
       }
       const [x, y, z] = monument.position
       const ground = field ? Math.max(field.heightAt(x, z), field.oceanLevel) : y
-      const root = document.createElement('button')
-      root.type = 'button'
-      root.tabIndex = -1
-      root.className = 'map-marker'
-      root.style.display = 'none'
-      root.innerHTML = `<span class="map-marker-pin">${PIN_SVG}</span>`
-      const label = document.createElement('span')
-      label.className = 'map-marker-label'
-      label.textContent = monument.label
-      root.appendChild(label)
-      const marker: Marker = {
-        monument,
-        root,
-        label,
-        world: new THREE.Vector3(x, Math.max(y, ground) + PIN_HEIGHT, -z),
-        occluded: false,
-        shown: false,
-        labelShown: true,
-        x: 0,
-        y: 0,
-        opacity: -1,
-        width: 0,
-      }
-      root.addEventListener('click', (e) => {
-        e.stopPropagation()
-        this.onSelect(monument)
-      })
-      root.addEventListener('pointerenter', () => (this.hovered = marker))
-      root.addEventListener('pointerleave', () => this.hovered === marker && (this.hovered = null))
-      // Don't let clicks on markers start a camera drag.
-      root.addEventListener('pointerdown', (e) => e.stopPropagation())
-      this.element.appendChild(root)
-      this.markers.push(marker)
+      this.markers.push({ monument, label: names.length, world: new THREE.Vector3(x, Math.max(y, ground) + PIN_HEIGHT, -z), occluded: false, x: 0, y: 0, distance: 0 })
+      names.push(monument.label)
     }
+    this.sprites.setNames(names)
   }
 
   clear() {
-    for (const m of this.markers) {
-      m.root.remove()
-    }
     this.markers = []
-    this.hovered = null
+    this.placed.length = 0
+    this.hover(null)
   }
+
+  private hover(marker: Marker | null) {
+    if (marker === this.hovered) return
+    this.hovered = marker
+    this.container.classList.toggle('on-marker', !!marker)
+  }
+
+  /** The nearest marker at a place of the picture. */
+  private at(event: PointerEvent) {
+    if (!this.enabled || !(event.target instanceof HTMLCanvasElement)) return null
+    const { offsetX: x, offsetY: y } = event
+    return this.placed.find((p) => x >= p.x0 && x <= p.x1 && y >= p.y0 && y <= p.y1)?.marker ?? null
+  }
+
+  private readonly onDown = (event: PointerEvent) => {
+    const marker = event.button === 0 ? this.at(event) : null
+    this.press = marker && { marker, x: event.clientX, y: event.clientY }
+    if (marker) event.stopPropagation()
+  }
+
+  private readonly onMove = (event: PointerEvent) => {
+    if (event.buttons === 0) this.hover(this.at(event))
+  }
+
+  private readonly onUp = (event: PointerEvent) => {
+    const { press } = this
+    this.press = null
+    if (!press) return
+    event.stopPropagation()
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < CLICK) this.onSelect(press.marker.monument)
+  }
+
+  private readonly onLeave = () => this.hover(null)
 
   /** Is the straight line from the camera to the pin under the terrain anywhere? */
   private occluded(camera: THREE.Vector3, target: THREE.Vector3, field: TerrainField) {
@@ -129,7 +149,14 @@ export class MarkerLayer {
     return false
   }
 
-  /** Call every frame after the camera moved. */
+  private isFree(x0: number, x1: number, y0: number, y1: number) {
+    for (const o of this.placed) {
+      if (x0 < o.x1 && x1 > o.x0 && y0 < o.y1 && y1 > o.y0) return false
+    }
+    return true
+  }
+
+  /** Call every frame after the picture is finished. */
   update(camera: THREE.PerspectiveCamera, width: number, height: number, field: TerrainField | null) {
     if (!this.enabled || this.markers.length === 0) {
       return
@@ -143,74 +170,51 @@ export class MarkerLayer {
       }
     }
 
-    const visible: { m: Marker; d: number }[] = []
+    const { visible, placed, hovered, sprites } = this
+    visible.length = placed.length = 0
     for (const m of this.markers) {
-      const d = m.world.distanceTo(cam)
+      m.distance = m.world.distanceTo(cam)
+      if (m.distance > MAX_DISTANCE || m.occluded) continue
       // In front of the camera, tested in view space: with the reversed depth buffer the projected z of
       // a point behind the camera can land inside the clip range, mirroring it onto the screen.
-      const ahead = this.tmp.copy(m.world).applyMatrix4(camera.matrixWorldInverse).z < -0.1
-      const p = this.tmp.copy(m.world).project(camera)
-      const onScreen = ahead && d <= MAX_DISTANCE && !m.occluded && Math.abs(p.x) < 1.1 && Math.abs(p.y) < 1.1
-      if (!onScreen) {
-        if (m.shown) {
-          m.root.style.display = 'none'
-          m.shown = false
-        }
-        continue
-      }
+      if (this.tmp.copy(m.world).applyMatrix4(camera.matrixWorldInverse).z >= -0.1) continue
+      const p = this.tmp.applyMatrix4(camera.projectionMatrix)
+      if (Math.abs(p.x) >= 1.1 || Math.abs(p.y) >= 1.1) continue
       m.x = ((p.x + 1) / 2) * width
       m.y = ((1 - p.y) / 2) * height
-      visible.push({ m, d })
+      visible.push(m)
     }
 
     // Nearest first: they claim label space; farther labels that would overlap fall back to pins.
-    visible.sort((a, b) => a.d - b.d)
-    this.placed.length = 0
-    for (const { m, d } of visible) {
-      const isCovered = m !== this.hovered && this.placed.some((o) => m.x > o.x0 - PIN_SPACING / 2 && m.x < o.x1 + PIN_SPACING / 2 && m.y > o.y0 && m.y < o.y1 + PIN_SPACING)
-      if (isCovered) {
-        if (m.shown) {
-          m.root.style.display = 'none'
-          m.shown = false
-        }
-        continue
-      }
-      if (!m.shown) {
-        m.root.style.display = ''
-        m.shown = true
-        m.width = 0
-      }
-      let wantLabel = d < LABEL_DISTANCE || m === this.hovered
-      if (wantLabel) {
-        if (m.width === 0) {
-          m.width = m.label.offsetWidth + 22
-        }
-        const box = { x0: m.x - 10, x1: m.x - 10 + m.width, y0: m.y - 19, y1: m.y + 1 }
-        if (m !== this.hovered && this.placed.some((o) => box.x0 < o.x1 && box.x1 > o.x0 && box.y0 < o.y1 && box.y1 > o.y0)) {
-          wantLabel = false
-        } else {
-          this.placed.push(box)
-        }
-      }
-      if (!wantLabel) {
-        this.placed.push({ x0: m.x - 10, x1: m.x + 10, y0: m.y - 19, y1: m.y + 1 })
-      }
-      if (wantLabel !== m.labelShown) {
-        m.label.style.display = wantLabel ? '' : 'none'
-        m.labelShown = wantLabel
-      }
-      const opacity = Math.round(Math.max(0.45, Math.min(1, 1.25 - d / MAX_DISTANCE)) * 20) / 20
-      if (opacity !== m.opacity) {
-        m.root.style.opacity = String(opacity)
-        m.opacity = opacity
-      }
-      m.root.style.transform = `translate3d(${m.x.toFixed(1)}px, ${m.y.toFixed(1)}px, 0)`
-      m.root.style.zIndex = String(Math.max(1, 10000 - Math.round(d)))
+    visible.sort((a, b) => a.distance - b.distance)
+    for (const m of visible) {
+      if (m !== hovered && placed.some((o) => m.x > o.x0 - PIN_SPACING / 2 && m.x < o.x1 + PIN_SPACING / 2 && m.y > o.y0 && m.y < o.y1 + PIN_SPACING)) continue
+      const x0 = m.x - LEFT
+      const y0 = m.y - UP
+      const wide = LABEL_X + sprites.widthOf(m.label)
+      const hasLabel = m === hovered || (m.distance < LABEL_DISTANCE && this.isFree(x0, x0 + wide, y0, y0 + PIN))
+      placed.push({ marker: m, x0, x1: x0 + (hasLabel ? wide : PIN), y0, y1: y0 + PIN, hasLabel })
     }
+
+    // Letters are sharpest right on the pixels, but would tremble there while they move.
+    const isStill = this.lastView.equals(camera.matrixWorld)
+    if (!isStill) this.lastView.copy(camera.matrixWorld)
+    sprites.begin(width, height, isStill)
+    for (let i = placed.length - 1; i >= 0; i--) {
+      const { marker, x0, y0, hasLabel } = placed[i]
+      const opacity = Math.max(0.45, Math.min(1, 1.25 - marker.distance / MAX_DISTANCE))
+      sprites.pin(x0, y0, opacity, marker === hovered)
+      if (hasLabel) sprites.name(marker.label, x0 + LABEL_X, y0 + LABEL_Y, opacity)
+    }
+    sprites.end()
   }
 
   dispose() {
     this.clear()
-    this.element.remove()
+    this.container.removeEventListener('pointerdown', this.onDown, true)
+    this.container.removeEventListener('pointermove', this.onMove, true)
+    this.container.removeEventListener('pointerup', this.onUp, true)
+    this.container.removeEventListener('pointerleave', this.onLeave)
+    this.sprites.dispose()
   }
 }

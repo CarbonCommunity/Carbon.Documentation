@@ -14,11 +14,13 @@ import { PathRenderer } from './path-renderer'
 import { PostProcessing } from './post-processing'
 import { CollisionWorld } from './collision-world'
 import { Ambience, type Place } from './ambience'
+import { FramePacer } from './frame-pacer'
 import { FLASHLIGHT, isSunless } from './environment-volumes'
 import { EYES, Walker, type WalkInput, type WalkGround } from './walker'
 import { Player } from './player'
 import { type LoadProgress, type MemoryUse, PropLoader } from './prop-loader'
 import { PropRenderer } from './prop-renderer'
+import { ProgramTuning } from './program-tuning'
 import { ShaderWarmup } from './shader-warmup'
 import { SkyEnvironment } from './sky-environment'
 import type { TerrainField } from './terrain-field'
@@ -44,6 +46,8 @@ export interface ViewerSettings {
   clouds: boolean
   /** Strength of all fog (ground fog and distance / valley haze): 0 = none, 1 = default, 2 = double. */
   fog: number
+  /** Frames a second the picture gives up some of its sharpness for. 0 never does. */
+  frameGoal: number
 }
 
 export interface FrameStats {
@@ -62,6 +66,8 @@ export interface FrameStats {
   queued: number
   /** Where the frames' time went over the last half second. */
   profile: ProfileReport
+  /** The size of the 3D picture as a part of the canvas's own. */
+  scale: number
 }
 
 const MIRROR = new THREE.Matrix4().makeScale(1, 1, -1)
@@ -75,8 +81,8 @@ function shaderLabel(program: { name: string; cacheKey: string }) {
   const builtIn = id.length > 0 && id.length <= 24 && !/\s/.test(id)
   return program.name ? `${builtIn ? id + ':' : ''}${program.name}` : builtIn ? id : 'custom'
 }
-/** Main-thread time per frame for putting loaded content into the scene and uploading textures (ms). */
-const FRAME_WORK_BUDGET = 4
+/** The camera counts as moving this long after it did (ms). */
+const MOVING = 250
 const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'])
 /** Only on foot: elsewhere they are part of the browser's own shortcuts. */
 const WALK_KEYS = new Set(['ControlLeft', 'KeyC'])
@@ -119,6 +125,7 @@ export class MapScene {
   /** Spreads scene insertions and texture uploads over frames. */
   readonly budget = new FrameBudget()
   readonly warmup: ShaderWarmup
+  private readonly tuning: ProgramTuning
   /** Monument markers, positioned from the render loop. */
   readonly markers: MarkerLayer
   /** Pending wheel zoom (log scale) and the point it zooms towards (three.js space). */
@@ -130,6 +137,12 @@ export class MapScene {
   /** Canvas size in CSS pixels, kept from resize() so the frame loop never reads layout. */
   private viewWidth = 1
   private viewHeight = 1
+  /** Says how large the picture is drawn and how long loading may take. */
+  private readonly pacer = new FramePacer(() => this.sizePicture())
+  private readonly canvasSize = new THREE.Vector2(1, 1)
+  private readonly lastView = new THREE.Matrix4()
+  private movedAt = -Infinity
+  private lastVersion = -1
 
   /** Fingers on the canvas, in page coordinates. */
   private readonly touches = new Map<number, THREE.Vector2>()
@@ -167,6 +180,7 @@ export class MapScene {
     work: 0,
     queued: 0,
     profile: emptyProfile(),
+    scale: 1,
   }
   private worstFrame = 0
   private readonly gpuTimer: GpuTimer
@@ -245,7 +259,9 @@ export class MapScene {
     this.environment.setShadows(settings.shadows)
     this.post = new PostProcessing(this.renderer, this.postSettings(settings))
     this.environment.setFogAmount(settings.fog ?? 1)
+    this.pacer.goal = settings.frameGoal
     this.warmup = new ShaderWarmup(this.renderer, this.scene, this.camera, this.budget)
+    this.tuning = new ProgramTuning(this.renderer)
 
     this.props = new PropRenderer({ detailFactor: 160 * settings.detail, maxDistance: settings.viewDistance, shadows: settings.shadows }, new GeometryPool(this.renderer))
     this.root.add(this.props.group)
@@ -257,6 +273,7 @@ export class MapScene {
     shadow.updateMatrices = (light) => {
       if (!this.isInShadowPass) {
         this.props.beginShadows()
+        this.paths?.beginShadows()
         this.player.beginShadows()
       }
       this.isInShadowPass = true
@@ -282,7 +299,7 @@ export class MapScene {
     document.addEventListener('mousemove', this.onMouseMove)
     window.addEventListener('beforeunload', this.onLeave)
     frameProfiler.start()
-    this.markers = new MarkerLayer(container, (monument) => this.focus(monument.position, 220))
+    this.markers = new MarkerLayer(container, this.renderer, (monument) => this.focus(monument.position, 220))
     this.frameHandle = requestAnimationFrame(this.frame)
   }
 
@@ -763,16 +780,25 @@ export class MapScene {
     this.viewWidth = width
     this.viewHeight = height
     this.renderer.setSize(width, height, false)
-    const buffer = this.renderer.getDrawingBufferSize(new THREE.Vector2())
-    this.post.setSize(buffer.x, buffer.y)
+    this.renderer.getDrawingBufferSize(this.canvasSize)
+    this.sizePicture()
+    this.pacer.wake()
     this.renderer.domElement.style.width = '100%'
     this.renderer.domElement.style.height = '100%'
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
   }
 
+  private sizePicture() {
+    const { x, y } = this.canvasSize
+    const { scale } = this.pacer
+    this.post.setSize(Math.max(1, Math.round(x * scale)), Math.max(1, Math.round(y * scale)), x, y)
+  }
+
   setSettings(settings: ViewerSettings) {
     this.settings = settings
+    this.pacer.goal = settings.frameGoal
+    this.pacer.wake()
     this.environment.setShadows(settings.shadows)
     this.post.setSettings(this.postSettings(settings))
     this.environment.setFogAmount(settings.fog ?? 1)
@@ -956,7 +982,7 @@ export class MapScene {
       }
       const list = await paths().catch(() => null)
       if (list && this.loader === loader) {
-        const renderer = new PathRenderer(field, loader, this.pathSettings())
+        const renderer = new PathRenderer(field, loader, this.pathSettings(), new GeometryPool(this.renderer, 1 / 8))
         this.paths = renderer
         this.root.add(renderer.group)
         await renderer.build(list, assets)
@@ -1122,15 +1148,22 @@ export class MapScene {
     }
   }
 
+  /** Something changes that people should see at once, so no frame may be left out. */
+  private isBusy(now: number) {
+    const { loader } = this
+    return this.walking || !!this.flight || this.zoomPending !== 0 || this.keys.size > 0 || now - this.movedAt < MOVING || this.budget.queued > 0 || !!loader?.isLoading || this.props.version !== this.lastVersion
+  }
+
   private frame = () => {
     if (this.disposed) return
     this.frameHandle = requestAnimationFrame(this.frame)
     const frameStart = performance.now()
+    if (!this.pacer.isDue(frameStart, this.isBusy(frameStart))) return
+    this.lastVersion = this.props.version
     const profiler = frameProfiler
     profiler.begin()
-    if (this.lastFrame > 0) {
-      this.worstFrame = Math.max(this.worstFrame, frameStart - this.lastFrame)
-    }
+    const interval = this.lastFrame > 0 ? frameStart - this.lastFrame : 0
+    this.worstFrame = Math.max(this.worstFrame, interval)
     this.lastFrame = frameStart
     this.timer.update()
     const dt = Math.min(0.1, this.timer.getDelta())
@@ -1157,6 +1190,11 @@ export class MapScene {
     this.onFrame?.(dt)
     profiler.lap('camera')
 
+    if (!this.lastView.equals(this.camera.matrixWorld)) {
+      this.lastView.copy(this.camera.matrixWorld)
+      this.movedAt = frameStart
+    }
+    const isMoving = frameStart - this.movedAt < MOVING
     this.cameraUnity.set(this.camera.position.x, this.camera.position.y, -this.camera.position.z)
     this.viewProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).multiply(MIRROR)
     const reversed = this.camera.reversedDepth
@@ -1164,7 +1202,7 @@ export class MapScene {
     this.terrain?.update(this.cameraUnity, this.viewProjection, reversed)
     profiler.lap('terrain')
     this.hideSurface()
-    this.props.update(this.camera, this.cameraUnity)
+    this.props.update(this.camera, this.cameraUnity, isMoving)
     profiler.lap('props')
     this.loader?.update(this.cameraUnity, this.frustum)
     profiler.lap('loader')
@@ -1189,20 +1227,22 @@ export class MapScene {
     // programs for content about to show, then new geometry, roads and grass, then textures.
     const workStart = performance.now()
     const timeLeft = () => this.budget.timeLeft()
-    this.budget.beginFrame(FRAME_WORK_BUDGET)
+    this.budget.beginFrame(this.pacer.work(isMoving, !!this.loader && !this.loader.isListed))
     this.budget.run(WorkPriority.Compile)
     profiler.lap('compile')
     this.budget.run(WorkPriority.Geometry)
     profiler.lap('geometry')
-    this.paths?.update(this.cameraUnity, timeLeft)
+    this.paths?.update(this.cameraUnity, this.frustum, timeLeft)
     profiler.lap('roads')
     this.grass?.update(this.cameraUnity, timeLeft)
     profiler.lap('grass')
     this.budget.run(WorkPriority.Texture)
     profiler.lap('textures')
-    this.workTime += performance.now() - workStart
+    const work = performance.now() - workStart
+    this.workTime += work
     const programList = this.renderer.info.programs ?? []
     const programs = programList.length
+    this.tuning.update()
     this.gpuTimer.begin()
     this.renderer.info.reset()
     const shadowView = this.environment.updateShadow(this.walking ? this.camera.position : this.controls.target, this.camera.position, this.isShadowMoving || this.player.isShadowMoving ? null : this.props.version + this.player.version)
@@ -1211,7 +1251,7 @@ export class MapScene {
       this.terrain?.caster.place(shadowView.center.x, shadowView.center.z, shadowView.radius)
     }
     const { sceneTarget } = this.post
-    this.environment.updateClouds(this.settings.clouds, this.camera, time, sceneTarget.width, sceneTarget.height, sceneTarget.depthTexture)
+    this.environment.updateClouds(this.settings.clouds, this.camera, time, this.canvasSize.x, this.canvasSize.y, sceneTarget.depthTexture)
     this.water?.beforeDraw(sceneTarget)
     this.renderer.setRenderTarget(this.post.sceneTarget)
     this.post.begin(this.camera)
@@ -1222,6 +1262,7 @@ export class MapScene {
         this.terrain.caster.mesh.visible = false
       }
       this.props.endShadows()
+      this.paths?.endShadows()
       this.player.endShadows()
     }
     const sceneCalls = this.renderer.info.render.calls
@@ -1239,6 +1280,7 @@ export class MapScene {
     this.markers.update(this.camera, this.viewWidth, this.viewHeight, this.field)
     profiler.lap('markers')
     profiler.end()
+    this.pacer.add(interval, performance.now() - frameStart, work, this.gpuTimer.takeLatest())
 
     this.frames++
     if (time - this.fpsTime >= 0.5) {
@@ -1254,6 +1296,7 @@ export class MapScene {
         work: Math.round((this.workTime / Math.max(1, this.frames)) * 10) / 10,
         queued: this.budget.queued,
         profile: { ...profiler.report(), gpu: this.gpuTimer.take() },
+        scale: this.pacer.scale,
       }
       this.worstFrame = 0
       this.workTime = 0
@@ -1272,6 +1315,7 @@ export class MapScene {
     this.ambience?.dispose()
     this.budget.dispose()
     this.gpuTimer.dispose()
+    this.pacer.dispose()
     this.warmup.dispose()
     this.post.dispose()
     this.impostors.dispose()
