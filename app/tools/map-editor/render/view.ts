@@ -23,6 +23,7 @@ import type { MapObject } from '../model/objects'
 import { readableName } from '../model/prefabs'
 import { countOf, distance, drawnPath, evenly, flatDistance, isLoop, nextName, routeColor, routeKind, ROUTES, settle, smoothLine, weightsOf, without } from '../model/routes'
 import { matrixOf, mirrored, placeOfMatrix } from '../model/transform'
+import { reshaped } from '../model/zones'
 import { type Paint, paintDab, sample, SculptStroke, buildRamp, weightAt } from '../terrain/brush'
 import { applyRoadbed } from '../terrain/roadbed'
 import { LandMemory, moveRoadbed } from '../terrain/roadbed-move'
@@ -31,6 +32,7 @@ import { fieldOf, GroundLayer, placeOf } from './ground-layer'
 import { Dots, type Line, Lines } from './lines'
 import { ObjectLayer } from './object-layer'
 import { GroundOverlay } from './overlay'
+import { ZoneTool } from './zone-tool'
 
 /** Pixels the pointer may move and still count as a click. */
 const CLICK = 4
@@ -66,6 +68,7 @@ export class EditorView {
   private readonly sketch = new Lines()
   private readonly wires = new Lines()
   private readonly dots = new Dots()
+  private readonly zones: ZoneTool
   private readonly scope = effectScope()
   private readonly raycaster = new THREE.Raycaster()
   private readonly looking = new THREE.Vector3()
@@ -139,6 +142,13 @@ export class EditorView {
     this.gizmo.addEventListener('objectChange', () => this.move())
     this.scene.root.add(this.boxes.group, this.routes.group, this.sketch.group, this.wires.group, this.dots.points)
     this.dots.points.visible = false
+    this.zones = new ZoneTool({
+      root: this.scene.root, camera, container, editor,
+      document: () => this.document,
+      onScreen: (at) => this.onScreen(at),
+      pointer: () => this.pointerOnScreen,
+      aim: () => (this.raycaster.setFromCamera(this.pointer, camera), this.raycaster),
+    })
     this.frame = document.createElement('div')
     this.frame.className = 'map-editor-frame'
     this.frame.hidden = true
@@ -176,6 +186,8 @@ export class EditorView {
     watch([editor.selection, editor.nodes, editor.tool, editor.gizmo, () => editor.snap.isLocal], () => this.showSelection())
     watch(editor.nodes, () => (this.isRoutesDirty = true))
     watch(() => [editor.view.zones, editor.view.zoneRange], () => this.showZones())
+    watch([editor.tool, () => editor.logic.tab, () => editor.logic.key, () => editor.view.zones], () => (this.zones.isDirty = true))
+    watch(() => editor.logic.isDrawing, () => this.zones.cancel())
     watchEffect(() => {
       const { isOn, move, turn, scale } = editor.snap
       this.gizmo.setTranslationSnap(isOn ? move : null)
@@ -225,7 +237,7 @@ export class EditorView {
     this.objects = new ObjectLayer(document, this.scene, this.editor.prefabs, () => this.shapes)
     this.showZones()
     this.stopListening = document.listen({ onItems: (change) => this.onItems(change), onGrid: (name, rect) => this.ground?.change(name, rect) })
-    this.isRoutesDirty = this.isWiresDirty = this.isMonumentsDirty = true
+    this.isRoutesDirty = this.isWiresDirty = this.isMonumentsDirty = this.zones.isDirty = true
     void this.loadAssets()
   }
 
@@ -298,7 +310,7 @@ export class EditorView {
     }
     for (const { key, after } of paths) this.scene.paths?.setPath(key, after ? drawnPath(after as MapPathItem) : null)
     if (paths.length) this.isRoutesDirty = true
-    if (logic.length) this.isRoutesDirty = this.isWiresDirty = true
+    if (logic.length) this.isRoutesDirty = this.isWiresDirty = this.zones.isDirty = true
     const { route, logic: routes, tool, nodes } = this.editor
     const change = (tool.value === 'paths' ? paths : logic).find((x) => x.key === (tool.value === 'paths' ? route.key : routes.key))
     if (!change || !nodes.value.size) return
@@ -352,6 +364,7 @@ export class EditorView {
       this.seenFrom.copy(camera.position)
       this.dots.set(this.apart(this.route()?.nodes ?? []))
     }
+    this.zones.update(spot, this.isOver, !!this.press?.isDrag)
     if (this.isRoutesDirty) this.showRoutes()
     if (this.isWiresDirty) void this.showWires()
     this.showSketch(spot)
@@ -421,6 +434,7 @@ export class EditorView {
     this.showZones()
     const { boxes, routes, sketch, wires, objects } = this
     for (const group of [boxes.group, routes.group, sketch.group, wires.group, objects?.markers]) if (group) group.visible = !isOn
+    this.zones.isVisible = !isOn
     this.scene.props.version++
     this.events.onWalk(isOn)
   }
@@ -570,7 +584,7 @@ export class EditorView {
     } else if (tool === 'place' && editor.place.isScatter && spot) {
       document.begin('Scatter')
       this.isPainting = true
-    } else if (tool === 'paths' || tool === 'logic') this.grab()
+    } else if ((tool === 'paths' || tool === 'logic') && !this.zones.down(spot)) this.grab()
   }
 
   private readonly onMove = (event: PointerEvent) => {
@@ -580,7 +594,7 @@ export class EditorView {
     const { press } = this
     if (!press) return
     if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > CLICK) press.isDrag = true
-    if (press.isDrag && (this.editor.tool.value === 'select' || (!this.grabbed && this.route()))) {
+    if (press.isDrag && (this.editor.tool.value === 'select' || (!this.grabbed && !this.zones.isBusy && this.route()))) {
       const rect = this.scene.renderer.domElement.getBoundingClientRect()
       this.frame.hidden = false
       Object.assign(this.frame.style, { left: `${Math.min(press.x, event.clientX) - rect.left}px`, top: `${Math.min(press.y, event.clientY) - rect.top}px`, width: `${Math.abs(press.x - event.clientX)}px`, height: `${Math.abs(press.y - event.clientY)}px` })
@@ -621,6 +635,7 @@ export class EditorView {
       })
       return
     }
+    if (this.zones.up(press.isDrag)) return
     const mode = press.keys.shift ? 'add' : press.keys.ctrl ? 'toggle' : 'set'
     if (this.grabbed) {
       const { index } = this.grabbed
@@ -652,7 +667,11 @@ export class EditorView {
       if (key !== null || !editor.nodes.value.size) editor.route.key = key
       editor.nodes.value = NONE
     } else if (tool === 'logic') {
-      if (editor.logic.tab === 'wires') void this.pickObject().then((key) => (editor.logic.object = key))
+      if (editor.logic.tab === 'zones') {
+        // Next to the zone, the first click only lets go of its points.
+        if (!editor.nodes.value.size) this.zones.pick(spot)
+        editor.nodes.value = NONE
+      } else if (editor.logic.tab === 'wires') void this.pickObject().then((key) => (editor.logic.object = key))
       else {
         const key = this.nearestLogic()
         if (key !== null || !editor.nodes.value.size) editor.logic.key = key
@@ -1143,6 +1162,7 @@ export class EditorView {
     }
     if (editor.tool.value !== 'logic' || editor.logic.key === null) return null
     const item = document.logic.get(editor.logic.key)
+    if (item?.kind === 'zone' && item.shape === 'outline') return { nodes: item.nodes, isClosed: true, isSea: false, set: (nodes, name) => document.edit(name, () => document.change('logic', [reshaped(item, { nodes }, (x, z) => document.heightAt(x, z))])) }
     if (item?.kind !== 'cargo' && item?.kind !== 'bradley') return null
     return { nodes: item.nodes, isClosed: item.kind === 'cargo' || item.isLoop, isSea: item.kind === 'cargo', set: (nodes, name) => document.edit(name, () => document.change('logic', [{ ...item, nodes }])) }
   }
@@ -1302,6 +1322,7 @@ export class EditorView {
   private lineOf(points: Vec3[]): Vec3[] {
     const { route, logic } = this.editor
     if (points.length < 2) return points
+    if (logic.isDrawing && logic.tab === 'zones') return [...points, points[0]]
     if (logic.isDrawing) {
       const line = points.length > 2 ? smoothLine(points, this.drawnKind === 'cargo', this.drawnKind === 'cargo' ? 60 : 12) : evenly(points, 12)
       return line.map(([x, , z]) => [x, this.drawnKind === 'cargo' ? 0 : this.document!.heightAt(x, z), z])
@@ -1326,7 +1347,8 @@ export class EditorView {
         document.change('paths', [path])
       })
       route.key = path.key
-    } else if (logic.isDrawing && points.length > (this.drawnKind === 'cargo' ? 2 : 1)) {
+    } else if (logic.isDrawing && logic.tab === 'zones') this.zones.finish(points)
+    else if (logic.isDrawing && points.length > (this.drawnKind === 'cargo' ? 2 : 1)) {
       const nodes = this.lineOf(points)
       const key = document.nextKey()
       if (this.drawnKind === 'cargo') {
@@ -1522,6 +1544,7 @@ export class EditorView {
     this.gizmo.dispose()
     for (const lines of [this.boxes, this.routes, this.sketch, this.wires]) lines.clear()
     this.dots.dispose()
+    this.zones.dispose()
     this.probe.dispose()
     this.frame.remove()
     this.scene.dispose()

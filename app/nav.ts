@@ -84,6 +84,7 @@ const developers: NavGroup[] = [
       { text: 'Interfaces with LUI', link: '/devs/lui' },
       { text: 'Custom vitals', link: '/devs/vitals' },
       { text: 'Client entities', link: '/devs/client-entities' },
+      { text: 'Map zones', link: '/devs/map-zones' },
     ],
   },
   {

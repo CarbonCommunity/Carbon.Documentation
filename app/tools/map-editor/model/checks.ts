@@ -2,6 +2,7 @@ import type { MapDocument } from './document'
 import { T } from './layers'
 import type { Prefabs } from './prefabs'
 import { flatDistance, isLoop, routeKind } from './routes'
+import { doesNothing, isCrossed, outlineOf, zonesIn } from './zones'
 
 export interface Finding {
   level: 'bad' | 'warn' | 'good'
@@ -64,7 +65,13 @@ export function checkMap(document: MapDocument, prefabs: Prefabs): Finding[] {
     }
     if (item.kind === 'bradley' && item.nodes.some((x, i) => i && flatDistance(x, item.nodes[i - 1]) > 80)) add('warn', `${item.name} has points more than 80 m apart. Bradley drives straight between them, whatever is in the way.`)
   }
-  if (hasScaled || logic.size) add('good', 'The map has parts only Carbon reads: ship routes, patrols, wires, behavior or the scale of entities. Other servers load the rest.')
+  const zones = zonesIn(logic.values())
+  for (const zone of zones) {
+    if (doesNothing(zone)) add('warn', `The zone “${zone.name}” does nothing. Give it rules under Logic, Zones, or delete it.`)
+    if (zone.shape === 'outline' && isCrossed(outlineOf(zone))) add('warn', `The sides of the zone “${zone.name}” cross each other, so parts of it count as outside.`)
+    if (zone.target && !zones.some((x) => x !== zone && x.name === zone.target)) add('warn', `The zone “${zone.name}” sends players to “${zone.target}”, which isn’t on the map.`)
+  }
+  if (hasScaled || logic.size) add('good', 'The map has parts only Carbon reads: ship routes, patrols, wires, zones, behavior or the scale of entities. Other servers load the rest.')
   if (!out.some((x) => x.level !== 'good')) add('good', 'Nothing found that would keep this map from working.')
   return out
 }
