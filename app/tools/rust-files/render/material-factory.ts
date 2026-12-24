@@ -690,6 +690,9 @@ function firstFloat(data: MaterialData, ...names: string[]) {
 // Rust shader families
 // ---------------------------------------------------------------------------------------------------
 
+/** These have no `_ApplyVertexColor`: with some, it's left over from another shader, and the colours are where the layers go. */
+const WITHOUT_VERTEX_COLOR = /Blend 4-Way|StandardWithDecal/
+
 /** Base layer of Rust/Standard (metallic or specular setup), shared by its Blend / Terrain variants. */
 function standardBase(b: Builder) {
   const d = b.data
@@ -739,7 +742,7 @@ function standardBase(b: Builder) {
   }
 
   // _ApplyVertexColor: Off / Albedo / AO; _ApplyVertexAlpha: Off / Alpha / AO.
-  if ((d.floats._ApplyVertexColor ?? 0) > 0.5) {
+  if ((d.floats._ApplyVertexColor ?? 0) > 0.5 && !WITHOUT_VERTEX_COLOR.test(d.shader)) {
     const mode = b.float('_ApplyVertexColor', 0)
     const strength = b.float('_ApplyVertexColorStrength', 1)
     b.line(
