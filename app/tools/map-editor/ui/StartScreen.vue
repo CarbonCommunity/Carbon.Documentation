@@ -14,8 +14,8 @@ import type { LandOptions, LandShape } from '../terrain/landscape'
 import RangeField from './RangeField.vue'
 
 /** What there is before a map is open. */
-const props = defineProps<{ files: RustFiles; busy: { text: string; part: number } | null; making: MakingProgress | null; canBuild: boolean; problem: string; isRefused: boolean; canGoBack: boolean }>()
-const emit = defineEmits<{ create: [options: LandOptions, parts: WorldParts | null]; stop: []; open: [file: File | null]; draft: []; back: [] }>()
+const props = defineProps<{ files: RustFiles; busy: { text: string; part: number } | null; making: MakingProgress | null; canBuild: boolean; problem: string; isRefused: boolean; isPlain: boolean; canGoBack: boolean }>()
+const emit = defineEmits<{ create: [options: LandOptions, parts: WorldParts | null]; stop: []; open: [file: File | null, isFromInput?: boolean]; draft: []; back: [] }>()
 
 const options = reactive<LandOptions>({ size: 3000, seed: Math.floor(Math.random() * 100000), shape: 'island', mountains: 0.5, land: 0.6, biome: 'bands' })
 const SHAPES: { id: LandShape; name: string; about: string }[] = [
@@ -37,7 +37,7 @@ onMounted(async () => (draft.value = await draftInfo()))
 
 function take() {
   const file = input.value?.files?.[0]
-  if (file) emit('open', file)
+  if (file) emit('open', file, true)
   input.value!.value = ''
 }
 
@@ -177,10 +177,14 @@ const when = (time: number) => new Date(time).toLocaleString('en-GB', { day: 'nu
         <section>
           <h2>Open a map</h2>
           <p>Any <code>.map</code> file works, from the game’s own generator or a map maker. Parts the editor doesn’t know are kept as they are.</p>
-          <button type="button" class="button small" @click="canPick ? emit('open', null) : input?.click()"><FileUp :size="15" /> Choose a file</button>
+          <button type="button" class="button small" @click="canPick && !isPlain ? emit('open', null) : input?.click()"><FileUp :size="15" /> Choose a file</button>
           <p v-if="isRefused" role="status">
             Did the browser say the folder contains system files? It does that for anything in Program Files, where Steam keeps Rust’s maps.
             <button type="button" class="link" @click="input?.click()">Pick it the other way</button>, or drop the file on this page. The first time you save, you choose where the changed map goes, outside of Program Files.
+          </p>
+          <p v-else-if="isPlain && canPick">
+            The first time you save, you choose where the changed map goes. For a map outside of Program Files,
+            <button type="button" class="link" @click="emit('open', null)">pick it so it saves into the same file</button>.
           </p>
           <input ref="input" type="file" accept=".map" hidden @change="take" />
         </section>
