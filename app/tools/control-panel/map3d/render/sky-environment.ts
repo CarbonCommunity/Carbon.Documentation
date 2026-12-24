@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { FOG_VALUES, installAtmosphere } from './atmosphere'
 import { type CloudLight, VolumetricClouds } from './clouds'
-import { ambientLeft, isSunless, VolumeType } from './environment-volumes'
+import { ambientLeft, isSunless, setLowSun, VolumeType } from './environment-volumes'
 import { BiomeGrading } from './grading'
 import { CLOUD_NOISE, drawNoise } from './noise-texture'
 import type { VolumetricInput } from './post-processing'
@@ -12,6 +12,8 @@ import type { WaterLighting } from './water-renderer'
 
 /** The sun at noon: sunlit dirt, sand and grass come out as bright as in the game. */
 const SUNLIGHT = 9.2
+/** What is left of the sky's light with the sun low. */
+const LOW_SKY = 0.4
 /** What the haze in the air catches of it. */
 const HAZE_SHARE = 0.72
 
@@ -490,8 +492,12 @@ void main() {
     this.hemisphere.color.copy(this.zenith).lerp(new THREE.Color(0.55, 0.74, 1), 0.5 * day)
     this.groundScale = (0.25 + 0.4 * day) * bounce
     this.hemisphere.groundColor.copy(this.fogState.ground).multiplyScalar(this.groundScale)
-    this.skyIntensity = 2.4 - 0.8 * day
-    this.reflectionIntensity = 1.3 - 0.55 * day
+    // The sky fades long before the sun is gone: rooms and shadows are dark in the morning and the evening.
+    const high = LOW_SKY + (1 - LOW_SKY) * THREE.MathUtils.smoothstep(sunY, 0.05, 0.55)
+    const sky = 1 + (high - 1) * day
+    setLowSun((1 - high) / (1 - LOW_SKY))
+    this.skyIntensity = (2.4 - 0.8 * day) * sky
+    this.reflectionIntensity = (1.3 - 0.55 * day) * sky
     this.applyCamera()
 
     this.lighting.sunDirection.copy(day > 0.02 ? this.sunDirection : this.moonDirection)

@@ -20,7 +20,7 @@ onMounted(() => root.value?.focus({ preventScroll: true }))
     <label class="check" title="As dark as in the game, or bright to work in (Shift D)"><input v-model="graphics.environmentVolumes" type="checkbox" /> Dark tunnels and rooms <kbd>Shift D</kbd></label>
     <div class="fields">
       <RangeField v-if="view.zones" v-model="view.zoneRange" label="Volumes up to" :min="50" :max="FAR_ZONES" :step="50" unit="m" title="How far away they are drawn. All the way up shows all of them" />
-      <RangeField v-model="view.hour" label="Time of day" :min="6.5" :max="17.5" :step="0.25" unit="h" />
+      <RangeField v-model="view.hour" label="Time of day" :min="0" :max="24" :step="0.25" is-clock />
       <RangeField v-model="view.fog" label="Fog" :min="0" :max="2" :step="0.05" :scale="100" unit="%" />
     </div>
     <h3>Kept views</h3>

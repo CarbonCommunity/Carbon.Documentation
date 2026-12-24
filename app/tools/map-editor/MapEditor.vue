@@ -635,6 +635,8 @@ function onKey(event: KeyboardEvent) {
   }
   if (event.key === 'Escape' && (event.target as Element).closest?.('[role="menu"], .view')) return
   if (isField(event.target)) return
+  // On a slider these go to its ends.
+  if (/^(Home|End)$/.test(event.key) && (event.target as Element).closest?.('[role="slider"]')) return
   // Else the browser goes to its menu when Alt comes up again.
   if (event.key === 'Alt') return event.preventDefault()
   if (view?.isFlying || (event.repeat && view?.isHeld(event.code))) return
