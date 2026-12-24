@@ -3,9 +3,11 @@ import { Brush, Cable, CircleCheck, FolderOpen, Footprints, Magnet, Maximize, Mo
 import { type Component, computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { Thumbnails } from '../asset-explorer/thumbnails'
 import { giveKeysBack, takeKeys } from '../control-panel/map3d/browser-keys'
+import ClothingPanel from '../control-panel/map3d/ClothingPanel.vue'
 import Compass from '../control-panel/map3d/Compass.vue'
 import HeadingStrip from '../control-panel/map3d/HeadingStrip.vue'
 import WalkSight from '../control-panel/map3d/WalkSight.vue'
+import type { PlayerState } from '../control-panel/map3d/render/player'
 import { gridSquare } from '../control-panel/map3d/world/places'
 import FolderPicker from '../rust-files/FolderPicker.vue'
 import { needsPlainPicker, setPlainPicker } from '../rust-files/plain-picker'
@@ -57,6 +59,7 @@ const graphics = ref<'fine' | 'missing' | 'lost'>('fine')
 const showsFiles = ref(false)
 const isWalking = ref(false)
 const isNoclip = ref(false)
+const player = ref<PlayerState>('none')
 /** What E does while walking. */
 const prompt = ref('')
 const walk = (isOn: boolean) => view?.walk(isOn)
@@ -86,6 +89,7 @@ const WINDOWS: { id: WindowId; name: string; key?: string }[] = [
   { id: 'properties', name: 'Properties', key: 'U' },
   { id: 'map', name: 'Map settings', key: 'M' },
   { id: 'graphics', name: 'Settings', key: ',' },
+  { id: 'clothes', name: 'Clothes', key: 'C' },
   { id: 'keys', name: 'Keys', key: '?' },
 ]
 /** With Shift, what is shown. */
@@ -136,6 +140,7 @@ async function draw() {
     },
     onWalk: (isOn) => (isWalking.value = isOn),
     onNoclip: (isOn) => (isNoclip.value = isOn),
+    onPlayer: (state) => (player.value = state),
     onAim: (text) => (prompt.value = text),
   })
   return true
@@ -445,6 +450,11 @@ function onKey(event: KeyboardEvent) {
     if (event.ctrlKey || event.metaKey) event.preventDefault()
     if (event.repeat) return
     if (event.code === 'KeyE') view?.useDoor()
+    // In a window it goes from one thing to the next, as everywhere. Shift is held to run.
+    else if (event.code === 'Tab' && (!event.shiftKey || window.document.pointerLockElement) && (event.target === window.document.body || canvas.value?.contains(event.target as Node))) {
+      workspace.toggle('clothes')
+      if (workspace.get('clothes').isOpen) view?.freeMouse()
+    }
     else if (event.key === 'Escape' || event.code === 'KeyG') walk(false)
     else return
     event.preventDefault()
@@ -595,7 +605,7 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
 const hints = computed<[string, string][]>(() => {
   const { route, logic, sculpt, paint } = editor
   if (isNoclip.value) return [['W A S D', 'fly through anything'], ['Shift', 'faster'], ['Space', 'up'], ['C', 'slower'], ['L', 'light'], ['O', 'walk again'], ['Esc', 'stop walking']]
-  if (isWalking.value) return [['W A S D', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['C', 'crouch'], ['L', 'light'], ['E', 'open doors'], ['O', 'noclip'], ['Esc', 'stop walking']]
+  if (isWalking.value) return [['W A S D', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['C', 'crouch'], ['L', 'light'], ['E', 'open doors'], ['Tab', 'clothes'], ['O', 'noclip'], ['G', 'step out of the body']]
   if (route.isDrawing || logic.isDrawing) return [['Click', 'next point'], ['Backspace', 'one back'], ['Enter', 'finish'], ['Esc', 'cancel']]
   const look: [string, string] = ['Right button', 'look and fly with W A S D']
   if (tool.value === 'place') {
@@ -617,8 +627,8 @@ const hints = computed<[string, string][]>(() => {
 
 const KEYS: [string, string][] = [
   ['Alt + left button', 'Go around the selection'], ['Right button', 'Look around'], ['… and W A S D, Q E', 'Fly, down and up. Shift is faster, the wheel sets the speed'], ['Middle button, or Ctrl + Alt + left button', 'Move the view'], ['Wheel, Alt + right button', 'Zoom'], ['Arrow keys', 'Move over the map'],
-  ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S, Ctrl Shift S', 'Save, save as'], ['Ctrl O', 'New or open'], ['W E R', 'Move, turn, scale'], ['Ctrl + drag the middle', 'Put it on the surface under the pointer'], ['N', 'Snap'], ['F11', 'Fullscreen. Ctrl W can’t close the page then, and holding Esc leaves'], ['F, Home', 'Look at the selection, at the whole map'], ['G', 'Walk around. E opens doors, L is a light'],
-  ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl A, Shift A', 'Select all, select all like it'], ['Ctrl G, Ctrl Shift G', 'Group, ungroup'], ['Ctrl B', 'Break a monument into its prefabs'], ['Del', 'Delete'], ['End', 'Drop to the ground'], ['[ ]', 'Brush size'], ['Shift, Ctrl', 'Smooth, reverse the brush'], ['Esc', 'Stop or deselect'], ['V P T B L I', 'Tools'], ['H O K U M ,', 'Hierarchy, prefabs, tool settings, properties, map settings, settings'],
+  ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S, Ctrl Shift S', 'Save, save as'], ['Ctrl O', 'New or open'], ['W E R', 'Move, turn, scale'], ['Ctrl + drag the middle', 'Put it on the surface under the pointer'], ['N', 'Snap'], ['F11', 'Fullscreen. Ctrl W can’t close the page then, and holding Esc leaves'], ['F, Home', 'Look at the selection, at the whole map'], ['G', 'Walk around. E opens doors, L is a light, Tab changes clothes. Afterwards the body stays there, to compare heights with'],
+  ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl A, Shift A', 'Select all, select all like it'], ['Ctrl G, Ctrl Shift G', 'Group, ungroup'], ['Ctrl B', 'Break a monument into its prefabs'], ['Del', 'Delete'], ['End', 'Drop to the ground'], ['[ ]', 'Brush size'], ['Shift, Ctrl', 'Smooth, reverse the brush'], ['Esc', 'Stop or deselect'], ['V P T B L I', 'Tools'], ['H O K U M , C', 'Hierarchy, prefabs, tool settings, properties, map settings, settings, clothes'],
   ...VIEWS.map((x): [string, string] => [`Shift ${x.key}`, x.name]), ['Shift D', 'Dark tunnels and rooms, or bright ones to work in'],
 ]
 </script>
@@ -659,6 +669,7 @@ const KEYS: [string, string][] = [
         <DockWindow id="tool" :title="current.name" :workspace="workspace"><KeepAlive><component :is="current.panel" @fit="fit" /></KeepAlive></DockWindow>
         <DockWindow id="properties" title="Properties" :workspace="workspace"><PropertiesPanel :thumbnails="thumbnails" /></DockWindow>
         <DockWindow id="graphics" title="Settings" :workspace="workspace"><GraphicsPanel /></DockWindow>
+        <DockWindow id="clothes" title="Clothes" :workspace="workspace"><ClothingPanel :client="editor.client.value" :state="player" /></DockWindow>
         <DockWindow id="keys" title="Keys" :workspace="workspace">
           <div class="panel-body"><dl class="keys"><div v-for="[key, what] in KEYS" :key="key"><dt>{{ key }}</dt><dd>{{ what }}</dd></div></dl></div>
         </DockWindow>

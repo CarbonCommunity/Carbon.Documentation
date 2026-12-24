@@ -1,4 +1,5 @@
 import type { CollisionWorld, Contact } from './collision-world'
+import type { Movement } from './player-motion'
 
 /** What the walker is told to do. Turning is by yaw and pitch, in radians, facing +Z at 0 (Unity space). */
 export interface WalkInput {
@@ -157,6 +158,15 @@ export class Walker {
     eye.x = this.x
     eye.y = this.y + this.eyes
     eye.z = this.z
+  }
+
+  /** What the body does, for someone whose eyes are there. */
+  movement(input: WalkInput, eye: { x: number; y: number; z: number }): Movement {
+    const { x, y, z } = eye
+    const { eyes, bump, vx, vy, vz, isJumping, isOnLadder, isSwimming } = this
+    // Through the step itself, as falling off something is only known after it.
+    const airTime = this.wasInAir ? this.time - this.groundTime : 0
+    return { x, y: y - eyes, z, eyes, bump, yaw: input.yaw, pitch: input.pitch, vx, vy, vz, isDucking: this.ducking > 0.5, isJumping, airTime, isOnLadder, isSwimming }
   }
 
   private step(input: WalkInput, world: CollisionWorld | null) {

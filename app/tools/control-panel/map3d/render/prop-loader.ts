@@ -682,6 +682,13 @@ export class PropLoader implements PathResources {
     }
   }
 
+  /** A material that was made from others and isn't in the files, like someone's skin. Call before holding it. */
+  knowMaterial(key: string, data: MaterialData) {
+    if (!this.materialData.has(key)) {
+      this.materialData.set(key, Promise.resolve(data))
+    }
+  }
+
   async holdMaterials(keys: string[]) {
     for (const key of keys) {
       this.heldMaterials.set(key, (this.heldMaterials.get(key) ?? 0) + 1)

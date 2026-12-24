@@ -222,6 +222,16 @@ export class AssetClient {
     return this.request(this.geometry, { type: 'figure', request })
   }
 
+  /** The clips that move a figure on foot, by name. */
+  moves() {
+    return this.request(this.textures, { type: 'moves' })
+  }
+
+  /** Everything players can put on. */
+  wardrobe() {
+    return this.request(this.geometry, { type: 'wardrobe' })
+  }
+
   /** Road / rail mesh generators and grass rules from the procedural map scene. */
   procedural() {
     return this.request(this.geometry, { type: 'procedural' })

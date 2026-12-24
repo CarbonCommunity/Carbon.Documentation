@@ -20,9 +20,10 @@ const WALK = [
   [['Left Ctrl', 'C'], 'Crouch'],
   [['E'], 'Open and close doors'],
   [['L'], 'Flashlight'],
+  [['Tab'], 'Change clothes'],
   [['O'], 'Fly through anything (noclip)'],
   [['Esc'], 'Let go of the mouse'],
-  [['G'], 'Back to the map'],
+  [['G'], 'Back to the map. Your body stays there, to compare heights with'],
 ] as const
 
 const TOUCH = [

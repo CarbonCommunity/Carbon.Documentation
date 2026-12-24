@@ -28,6 +28,26 @@ function shownItems(items: RenderItem[], isCoarse: boolean): RenderItem[] {
   return shown.filter((x) => x.lodChain < 0 || chains.get(x.lodChain) === x.lodLevel)
 }
 
+/** The attributes the map's materials read, with a group for each submesh. */
+export function toGeometry(mesh: MeshData) {
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3))
+  if (mesh.normals) geometry.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3))
+  const uv = new THREE.BufferAttribute(mesh.uv0 ?? new Float32Array(mesh.vertexCount * 2), 2)
+  geometry.setAttribute('uv', uv)
+  geometry.setAttribute('uv1', mesh.uv1 ? new THREE.BufferAttribute(mesh.uv1, 2) : uv)
+  geometry.setAttribute('color', new THREE.BufferAttribute(mesh.colors8 ?? packColors(mesh), 4, true))
+  if (mesh.skin) {
+    geometry.setAttribute('skinIndex', new THREE.BufferAttribute(mesh.skin.indices, 4))
+    geometry.setAttribute('skinWeight', new THREE.BufferAttribute(mesh.skin.weights, 4))
+    if (mesh.skin.uv2) geometry.setAttribute('uv2', new THREE.BufferAttribute(mesh.skin.uv2, 2))
+  }
+  geometry.setIndex(new THREE.BufferAttribute(mesh.indices, 1))
+  mesh.submeshes.forEach((x, i) => geometry.addGroup(x.start, x.count, i))
+  if (!mesh.normals) geometry.computeVertexNormals()
+  return geometry
+}
+
 /** How large prefabs are and what they look like, for selecting and moving them. */
 export class Shapes {
   private readonly shapes = new Map<string, Promise<Shape | null>>()
@@ -87,20 +107,7 @@ export class Shapes {
   private geometry(key: string, mesh: MeshData) {
     let geometry = this.geometries.get(key)
     if (geometry) return geometry
-    geometry = new THREE.BufferGeometry()
-    geometry.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3))
-    if (mesh.normals) geometry.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3))
-    const uv = new THREE.BufferAttribute(mesh.uv0 ?? new Float32Array(mesh.vertexCount * 2), 2)
-    geometry.setAttribute('uv', uv)
-    geometry.setAttribute('uv1', mesh.uv1 ? new THREE.BufferAttribute(mesh.uv1, 2) : uv)
-    geometry.setAttribute('color', new THREE.BufferAttribute(mesh.colors8 ?? packColors(mesh), 4, true))
-    if (mesh.skin) {
-      geometry.setAttribute('skinIndex', new THREE.BufferAttribute(mesh.skin.indices, 4))
-      geometry.setAttribute('skinWeight', new THREE.BufferAttribute(mesh.skin.weights, 4))
-    }
-    geometry.setIndex(new THREE.BufferAttribute(mesh.indices, 1))
-    mesh.submeshes.forEach((x, i) => geometry!.addGroup(x.start, x.count, i))
-    if (!mesh.normals) geometry.computeVertexNormals()
+    geometry = toGeometry(mesh)
     this.geometries.set(key, geometry)
     return geometry
   }

@@ -6,7 +6,7 @@ import type { DoorData } from './door'
 import type { Catalog, Picture, PrefabFacts, Sound } from './catalog'
 import type { EffectData } from './effect'
 import type { FontData } from './font'
-import type { FigureData, FigureRequest } from './figure'
+import type { FigureData, FigureRequest, Garment } from './figure'
 import type { LibraryInfo, ProceduralAssets, TerrainTextureSet } from './library'
 import type { ClipData } from './unity/clip'
 import type { MaterialData } from './unity/material'
@@ -38,6 +38,8 @@ export type AssetRequest =
   | { type: 'terrainTextures'; bundle: string; albedo: string[]; normal: string[]; maxSize: number }
   | { type: 'procedural' }
   | { type: 'figure'; request: FigureRequest }
+  | { type: 'moves' }
+  | { type: 'wardrobe' }
   | { type: 'merge'; request: MergeRequest }
   | { type: 'catalog' }
   | { type: 'picture'; path: string; maxSize: number }
@@ -68,6 +70,8 @@ export interface AssetResults {
   terrainTextures: TerrainTextureSet
   procedural: ProceduralAssets
   figure: FigureData
+  moves: Record<string, ClipData>
+  wardrobe: Garment[]
   merge: MergeResult
   catalog: Catalog
   picture: Picture | null

@@ -40,7 +40,22 @@ export interface FigurePart {
   /** The bones the mesh's own bone numbers stand for. A single one, for a mesh that doesn't bend. */
   bones: number[]
   castsShadow: boolean
+  /** Who wears it doesn't see it on themselves, like a hat. */
+  isUnseen: boolean
 }
+
+/** A piece of clothing the game has. */
+export interface Garment {
+  shortName: string
+  name: string
+  /** What it covers, a bit for each part of the body. Two pieces can't share one in the same layer. */
+  over: number
+  under: number
+  isBackpack: boolean
+  place: GarmentPlace
+}
+
+export type GarmentPlace = 'head' | 'body' | 'hands' | 'legs' | 'feet' | 'suit' | 'back'
 
 export interface FigureData {
   bones: FigureBone[]
@@ -49,9 +64,13 @@ export interface FigureData {
   idle: ClipData | null
   /** Clothing that has no model in these files. */
   missing: string[]
+  /** Degrees who wears this leans back further to see their own legs. */
+  leanBack: number
 }
 
 const PLAYER = 'assets/prefabs/player/player_model.prefab'
+/** What someone on foot can do. The rest is gestures, vehicles and weapons. */
+const MOVES = /^3p_(idle_unarmed|idle_turn_(left|right)_\d+|crouch_(idle|[NESW]{1,2}|turn_(left|right)_\d+)|jog_[NESW]{1,2}|sprint|jump(_[NESW]|_midair)?|swim_N|swim_treadWater(_[NESW]{1,2})?|climb_(up|down|left|right|idle))$/
 const CONTENT = 'shared/content.bundle'
 /** Standing around in the inventory screen: the file and the clips in it. The game goes through the first four. */
 const IDLE_CLIPS: [path: string, names: string[]][] = [
@@ -75,6 +94,9 @@ const enum Skin {
   Legs = 8,
   Head = 16,
 }
+
+/** Wearable.OccupationSlots, put together. */
+const COVERS = { head: 0x180007, body: 0x1f8, hands: 0x600, legs: 0x1f800, feet: 0x60000 }
 
 /** HairType. The game's fifth is never drawn here. */
 const enum Hair {
@@ -153,8 +175,9 @@ export class FigureReader {
   private readonly models = new Map<string, Promise<Model | null>>()
   private readonly materials = new Map<AssetKey, Promise<MaterialData | null>>()
   private guids: Promise<Map<string, string>> | null = null
-  private wearables: Promise<Map<string, { male: string; female: string }>> | null = null
+  private wearables: Promise<Map<string, WearableItem>> | null = null
   private clip: Promise<ClipData | null> | null = null
+  private closet: Promise<Garment[]> | null = null
 
   constructor(private readonly library: AssetLibrary) {}
 
@@ -201,7 +224,7 @@ export class FigureReader {
         const materials = await Promise.all(pointers.map(async (x, slot) => material(await this.keyOf(model.file, x), renderer, slot)))
         const bones = figure.bonesOf(model, renderer)
         if (bones.length && materials.some((x) => x)) {
-          figure.parts.push({ name: model.nodes[renderer.node].name, mesh: mesh ? await mesh(resolved) : resolved, materials, bones, castsShadow: renderer.data.m_CastShadows !== 0 })
+          figure.parts.push({ name: model.nodes[renderer.node].name, mesh: mesh ? await mesh(resolved) : resolved, materials, bones, castsShadow: renderer.data.m_CastShadows !== 0, isUnseen: isUnseen(model, renderer) })
         }
       }
     }
@@ -272,7 +295,53 @@ export class FigureReader {
       await add(model, dressed)
     }
 
-    return { bones: figure.bones, parts: figure.parts, idle: await this.idle(figure.bones), missing }
+    return { bones: figure.bones, parts: figure.parts, idle: await this.idle(figure.bones), missing, leanBack: worn.reduce((most, x) => Math.max(most, x.wearable?.ExtraLeanBack ?? 0), 0) }
+  }
+
+  /** The clips that move someone on foot, by name. Their tracks name bones by index, which are the same for every figure. */
+  async moves(): Promise<Record<string, ClipData>> {
+    const player = await this.model(PLAYER)
+    if (!player) {
+      return {}
+    }
+    const { bones } = new FigureBuilder(player)
+    const out: Record<string, ClipData> = {}
+    for (const { name, key } of await this.library.animations(PLAYER)) {
+      const clip = MOVES.test(name) && !out[name] ? await this.library.clip(key).catch(() => null) : null
+      if (clip) {
+        out[name] = onBones(clip, bones)
+      }
+    }
+    return out
+  }
+
+  // ---------- What there is to wear ----------
+
+  /** Everything players can put on. */
+  wardrobe(): Promise<Garment[]> {
+    this.closet ??= this.readWardrobe()
+    this.closet.catch(() => (this.closet = null))
+    return this.closet
+  }
+
+  private async readWardrobe() {
+    const out: Garment[] = []
+    for (const [shortName, { male, name, isHidden }] of await this.wearableItems()) {
+      const found = male && !isHidden ? await this.library.prefabRoot(male).catch(() => null) : null
+      const owner = found && (await this.follow(found.file, (await found.file.read(found.root)).m_GameObject))
+      const script = owner && (await this.scripts(owner.file, owner.data)).find((x) => x.script === 'Wearable')
+      if (!script) {
+        continue
+      }
+      const data = await owner.file.read(script.info)
+      if (data.HideInPlayerPreview) {
+        continue
+      }
+      const over: number = data.occupationOver ?? 0
+      const under: number = data.occupationUnder ?? 0
+      out.push({ shortName, name: name || shortName, over, under, isBackpack: !!data.IsBackpack, place: placeOf(over | under, data) })
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name))
   }
 
   // ---------- The body ----------
@@ -414,7 +483,7 @@ export class FigureReader {
   /** The prefabs each piece of clothing puts on the player, by the item's short name. */
   private wearableItems() {
     this.wearables ??= (async () => {
-      const out = new Map<string, { male: string; female: string }>()
+      const out = new Map<string, WearableItem>()
       const guids = await this.prefabGuids()
       for (const key of await this.library.itemAssets()) {
         const found = await this.db.resolveKey(key)
@@ -429,8 +498,8 @@ export class FigureReader {
           continue
         }
         const { entityPrefab, entityPrefabFemale } = await file.read(wearable.info)
-        const { shortname } = await file.read(definition.info)
-        out.set(shortname, { male: guids.get(entityPrefab?.guid) ?? '', female: guids.get(entityPrefabFemale?.guid) ?? '' })
+        const { shortname, displayName, hidden } = await file.read(definition.info)
+        out.set(shortname, { male: guids.get(entityPrefab?.guid) ?? '', female: guids.get(entityPrefabFemale?.guid) ?? '', name: displayName?.legacyEnglish ?? displayName?.english ?? '', isHidden: !!hidden })
       }
       return out
     })()
@@ -537,16 +606,7 @@ export class FigureReader {
     if (!clip) {
       return null
     }
-    const paths: string[] = []
-    const byHash = new Map<number, number>()
-    bones.forEach((bone, i) => {
-      paths[i] = bone.parent <= 0 ? bone.name : `${paths[bone.parent]}/${bone.name}`
-      const hash = crc32(paths[i])
-      if (i > 0 && !byHash.has(hash)) {
-        byHash.set(hash, i)
-      }
-    })
-    return { ...clip, tracks: clip.tracks.flatMap((x) => (byHash.has(x.path) ? [{ ...x, path: byHash.get(x.path)! }] : [])) }
+    return onBones(clip, bones)
   }
 
   private async findIdle(): Promise<ClipData | null> {
@@ -558,6 +618,46 @@ export class FigureReader {
     }
     return null
   }
+}
+
+interface WearableItem {
+  male: string
+  female: string
+  name: string
+  /** Not meant to be had, like what only the game's own characters wear. */
+  isHidden: boolean
+}
+
+function isUnseen({ wearable }: Model, renderer: ModelRenderer) {
+  return !!wearable && (!!wearable.HideInFirstPerson || (wearable.SkipInFirstPersonLegs ?? []).some((x: PPtr) => x.m_PathID === renderer.data.pathID))
+}
+
+/** Where on the body something goes. A few costumes say nothing about what they cover, only which skin they replace. */
+function placeOf(covered: number, { IsBackpack, removeSkin }: any): GarmentPlace {
+  if (IsBackpack) {
+    return 'back'
+  }
+  const has = (place: keyof typeof COVERS, skin: number) => (covered ? (covered & COVERS[place]) !== 0 : (removeSkin & skin) !== 0)
+  const body = has('body', Skin.Torso)
+  const legs = has('legs', Skin.Legs)
+  if (body && legs) {
+    return 'suit'
+  }
+  return body ? 'body' : legs ? 'legs' : has('feet', Skin.Feet) ? 'feet' : has('hands', Skin.Hands) ? 'hands' : 'head'
+}
+
+/** The same clip with its tracks by the index of the bone they move, without those of others. */
+function onBones(clip: ClipData, bones: FigureBone[]): ClipData {
+  const paths: string[] = []
+  const byHash = new Map<number, number>()
+  bones.forEach((bone, i) => {
+    paths[i] = bone.parent <= 0 ? bone.name : `${paths[bone.parent]}/${bone.name}`
+    const hash = crc32(paths[i])
+    if (i > 0 && !byHash.has(hash)) {
+      byHash.set(hash, i)
+    }
+  })
+  return { ...clip, tracks: clip.tracks.flatMap((x) => (byHash.has(x.path) ? [{ ...x, path: byHash.get(x.path)! }] : [])) }
 }
 
 /** What of a piece is on show, given everything else that is worn. */

@@ -4,6 +4,9 @@ import { type FrameBudget, WorkPriority } from './frame-budget'
 /** The side three.js's shadow pass draws a material with (WebGLShadowMap's shadowSide table). */
 const SHADOW_SIDE: Record<THREE.Side, THREE.Side> = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide }
 
+/** Each kind needs programs of its own. */
+const kindOf = (object: THREE.Object3D) => ((object as THREE.InstancedMesh).isInstancedMesh ? 1 : (object as THREE.SkinnedMesh).isSkinnedMesh ? 2 : 0)
+
 /**
  * Compiles the shader programs new objects need before they are first drawn. three.js otherwise
  * compiles (and links) on the first frame an object shows up, which stalls that frame; with
@@ -42,7 +45,7 @@ export class ShaderWarmup {
     const attributes = object.geometry.attributes
     const color = attributes.color as THREE.BufferAttribute | undefined
     // The variant also depends on fog / lights / shadows, which only change on settings changes.
-    return `${id}|${material.version}|${(object as THREE.InstancedMesh).isInstancedMesh ? 1 : 0}|${attributes.uv1 ? 1 : 0}|${attributes.tangent ? 1 : 0}|${color ? color.itemSize : 0}|${this.scene.fog ? 1 : 0}`
+    return `${id}|${material.version}|${kindOf(object)}|${attributes.uv1 ? 1 : 0}|${attributes.tangent ? 1 : 0}|${color ? color.itemSize : 0}|${this.scene.fog ? 1 : 0}`
   }
 
   /** The shadow pass's depth material for this caster, or null if it casts no shadow. */
@@ -52,7 +55,7 @@ export class ShaderWarmup {
     }
     const instanced = !!(mesh as THREE.InstancedMesh).isInstancedMesh
     const attributes = mesh.geometry.attributes
-    const variant = `${instanced ? 1 : 0}|${attributes.uv1 ? 1 : 0}|${attributes.tangent ? 1 : 0}|${(attributes.color as THREE.BufferAttribute | undefined)?.itemSize ?? 0}|${(mesh as THREE.InstancedMesh).instanceColor ? 1 : 0}`
+    const variant = `${kindOf(mesh)}|${attributes.uv1 ? 1 : 0}|${attributes.tangent ? 1 : 0}|${(attributes.color as THREE.BufferAttribute | undefined)?.itemSize ?? 0}|${(mesh as THREE.InstancedMesh).instanceColor ? 1 : 0}`
     let depth: THREE.Material
     let key: string
     if (mesh.customDepthMaterial) {
@@ -88,6 +91,10 @@ export class ShaderWarmup {
       const batch = new THREE.InstancedMesh(mesh.geometry, depth, 1)
       batch.instanceColor = (mesh as THREE.InstancedMesh).instanceColor
       proxy = batch
+    } else if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) {
+      const skinned = new THREE.SkinnedMesh(mesh.geometry, depth)
+      skinned.bind((mesh as THREE.SkinnedMesh).skeleton, new THREE.Matrix4())
+      proxy = skinned
     } else {
       proxy = new THREE.Mesh(mesh.geometry, depth)
     }
@@ -153,22 +160,28 @@ export class ShaderWarmup {
     const waits: Promise<void>[] = []
     for (const object of objects) {
       const mesh = object as THREE.Mesh
-      if (!mesh.isMesh || Array.isArray(mesh.material)) {
+      if (!mesh.isMesh) {
         continue
       }
-      waits.push(
-        this.warm(this.key(mesh, mesh.material), () => this.compile(mesh, false))
-      )
-      const shadow = this.depthStandIn(mesh, mesh.material)
-      if (shadow) {
-        const existing = this.done.get(shadow.key)
-        const proxy = shadow.proxy
-        if (existing || !proxy) {
-          if (existing) waits.push(existing)
-        } else {
-          waits.push(
-            this.warm(shadow.key, () => this.compile(proxy, true))
-          )
+      for (const material of new Set([mesh.material].flat())) {
+        if (!material.visible) {
+          continue
+        }
+        // Compiling takes care of all the materials of a mesh at once. Those that are done cost nothing more.
+        waits.push(
+          this.warm(this.key(mesh, material), () => this.compile(mesh, false))
+        )
+        const shadow = this.depthStandIn(mesh, material)
+        if (shadow) {
+          const existing = this.done.get(shadow.key)
+          const proxy = shadow.proxy
+          if (existing || !proxy) {
+            if (existing) waits.push(existing)
+          } else {
+            waits.push(
+              this.warm(shadow.key, () => this.compile(proxy, true))
+            )
+          }
         }
       }
     }

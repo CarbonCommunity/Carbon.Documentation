@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Download, Footprints, Keyboard, MapPin, Maximize, Minimize, RotateCw, SlidersHorizontal, X } from '@lucide/vue'
+import { Download, Footprints, Keyboard, MapPin, Maximize, Minimize, RotateCw, Shirt, SlidersHorizontal, X } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import type { ServerConnection } from '../../server/types'
 import { giveKeysBack, takeKeys } from './browser-keys'
 import { loadCamera, saveCamera, worldKey } from './camera-memory'
+import ClothingPanel from './ClothingPanel.vue'
 import Compass from './Compass.vue'
 import GameFiles from './GameFiles.vue'
 import HeadingStrip from './HeadingStrip.vue'
@@ -15,7 +16,9 @@ import WalkSight from './WalkSight.vue'
 import { useBundles } from './use-bundles'
 import type { FrameStats, MapScene } from './render/map-scene'
 import type { MapTools, Spot } from './render/map-tools'
+import type { PlayerState } from './render/player'
 import { closeMemory, openMemory } from './render/memory-budget'
+import { outfit } from './outfit'
 import { loadSettings, saveSettings, viewerSettings } from './settings'
 import type { Monument } from './world/map-data'
 import { formatHour, gridSquare } from './world/places'
@@ -45,6 +48,7 @@ const stats = shallowRef<FrameStats | null>(null)
 const history: FrameStats[] = []
 const isWalking = ref(false)
 const isNoclip = ref(false)
+const player = ref<PlayerState>('none')
 /** What E does while walking. */
 const prompt = ref('')
 const spot = shallowRef<Spot | null>(null)
@@ -73,6 +77,7 @@ async function draw() {
     drawn.setMarkersEnabled(settings.labels)
     drawn.onWalkChange = (walking) => (isWalking.value = walking)
     drawn.onNoclipChange = (isOn) => (isNoclip.value = isOn)
+    drawn.player.onState = (state) => (player.value = state)
     // Before there is a world, as it draws on its ground.
     tools = new MapTools(drawn, {
       onTurn: (heading, pitch) => {
@@ -130,6 +135,14 @@ watch(
   () => tools?.setSettings({ ...settings })
 )
 watch(settings, saveSettings)
+watch(
+  [scene, outfit],
+  () => {
+    scene.value?.player.wear(outfit.worn)
+    scene.value?.player.keep(outfit.isKept)
+  },
+  { flush: 'sync' }
+)
 
 /** The world the camera is on. */
 let shown = ''
@@ -158,7 +171,8 @@ watch(world, (info) => {
 
 // ---------- Panels ----------
 
-const panels = reactive({ places: false, side: null as 'view' | 'keys' | null })
+type Side = 'clothes' | 'view' | 'keys'
+const panels = reactive({ places: false, side: null as Side | null })
 const isNoticeClosed = ref(false)
 
 const isNarrow = () => (root.value?.clientWidth ?? 0) < 760
@@ -168,7 +182,7 @@ function togglePlaces() {
   if (panels.places && isNarrow()) panels.side = null
 }
 
-function toggleSide(side: 'view' | 'keys') {
+function toggleSide(side: Side) {
   panels.side = panels.side === side ? null : side
   if (panels.side && isNarrow()) panels.places = false
 }
@@ -211,6 +225,11 @@ function onKey(event: KeyboardEvent) {
   if (target !== document.body && !root.value?.contains(target)) return
   if (target.matches('input:not([type="checkbox"], [type="range"]), select, textarea')) return
   if (isDoor) tools?.useDoor()
+  // In the panel itself it goes from one thing to the next, as everywhere. Shift is held to run.
+  else if (event.code === 'Tab' && isWalking.value && (!event.shiftKey || isLooking.value) && (target === document.body || canvas.value?.contains(target))) {
+    toggleSide('clothes')
+    if (panels.side) document.exitPointerLock()
+  }
   else if ((event.code === 'KeyV' || event.code === 'KeyG') && scene.value) toggleWalk()
   else if (event.code === 'Home' && !isWalking.value && !target.matches('input')) seeAll()
   else if (event.code === 'KeyF') toggleFull()
@@ -310,6 +329,7 @@ function setHour(event: Event) {
       <h2>{{ title }} <small v-if="summary">{{ summary }}</small></h2>
       <div class="tools">
         <button type="button" class="button small quiet walk" :aria-pressed="isWalking" :disabled="!world || graphics !== 'ready'" title="Walk (G)" @click="toggleWalk"><Footprints :size="16" /><span>Walk</span></button>
+        <button type="button" class="button small quiet dress" :aria-pressed="panels.side === 'clothes'" title="Clothes of the player (Tab while walking)" @click="toggleSide('clothes')"><Shirt :size="16" /><span>Clothes</span></button>
         <button type="button" class="button small quiet" :aria-pressed="panels.side === 'view'" title="View" @click="toggleSide('view')"><SlidersHorizontal :size="16" /><span>View</span></button>
         <button type="button" class="button small quiet" :aria-pressed="panels.side === 'keys'" title="Controls" @click="toggleSide('keys')"><Keyboard :size="16" /><span>Controls</span></button>
         <button type="button" class="button small quiet" :title="isFull || isCovering ? 'Leave full screen (F)' : 'Full screen (F)'" :aria-label="isFull || isCovering ? 'Leave full screen' : 'Full screen'" @click="toggleFull">
@@ -365,6 +385,7 @@ function setHour(event: Event) {
 
       <aside v-if="panels.side" class="side">
         <ViewSettings v-if="panels.side === 'view'" :settings="settings" :stats="stats" :history="history" :has-models="!!bundles.files.library.value" />
+        <ClothingPanel v-else-if="panels.side === 'clothes'" :client="bundles.files.library.value ? bundles.files.client.value : null" :state="player" />
         <MapKeys v-else />
       </aside>
     </div>
@@ -645,6 +666,7 @@ footer label {
 
 @media (pointer: coarse) {
   .walk,
+  .dress,
   .files {
     display: none;
   }

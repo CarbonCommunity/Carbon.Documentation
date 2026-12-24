@@ -5,6 +5,8 @@ import { Doors, isDoorPath, type PlacedDoor } from '../../control-panel/map3d/re
 import { MapScene } from '../../control-panel/map3d/render/map-scene'
 import { closeMemory, openMemory } from '../../control-panel/map3d/render/memory-budget'
 import { Navigation, type Pose, type Side } from '../../control-panel/map3d/render/navigation'
+import { outfit } from '../../control-panel/map3d/outfit'
+import type { PlayerState } from '../../control-panel/map3d/render/player'
 import { Shapes } from '../../control-panel/map3d/render/shapes'
 import { viewerSettings } from '../../control-panel/map3d/settings'
 import type { MapWorldInfo, Monument } from '../../control-panel/map3d/world/map-data'
@@ -109,7 +111,7 @@ export class EditorView {
   constructor(
     container: HTMLElement,
     private readonly editor: Editor,
-    readonly events: { onLoad: (text: string, part: number) => void; onProblem: (text: string) => void; onLost: () => void; onTurn: (heading: number, pitch: number) => void; onWalk: (isOn: boolean) => void; onAim: (text: string) => void; onNoclip: (isOn: boolean) => void }
+    readonly events: { onLoad: (text: string, part: number) => void; onProblem: (text: string) => void; onLost: () => void; onTurn: (heading: number, pitch: number) => void; onWalk: (isOn: boolean) => void; onAim: (text: string) => void; onNoclip: (isOn: boolean) => void; onPlayer: (state: PlayerState) => void }
   ) {
     const graphics = () => viewerSettings({ ...editor.graphics, fog: editor.view.fog })
     this.scene = new MapScene(container, graphics(), openMemory())
@@ -119,6 +121,7 @@ export class EditorView {
     this.scene.onContextLost = () => events.onLost()
     this.scene.onWalkChange = this.onWalk
     this.scene.onNoclipChange = (isOn) => events.onNoclip(isOn)
+    this.scene.player.onState = (state) => events.onPlayer(state)
     document.addEventListener('pointerlockchange', this.onLock)
     this.probe = new DepthProbe(this.scene)
     const { controls, renderer, camera } = this.scene
@@ -163,6 +166,10 @@ export class EditorView {
 
   private watch() {
     const { editor } = this
+    watch(outfit, ({ worn, isKept }) => {
+      this.scene.player.wear(worn)
+      this.scene.player.keep(isKept)
+    }, { immediate: true })
     watch(editor.document, (value) => this.open(value), { immediate: true })
     // Before what goes by them.
     watch([() => editor.route.key, () => editor.logic.key, () => editor.logic.tab, editor.tool], () => (editor.nodes.value = NONE), { flush: 'sync' })
@@ -425,6 +432,12 @@ export class EditorView {
     this.wasLocked = isLocked
   }
 
+  /** For something to click on without ending the walk. */
+  freeMouse() {
+    this.wasLocked = false
+    if (document.pointerLockElement) document.exitPointerLock()
+  }
+
   lookTo(side: Side) {
     this.navigation.lookTo(side)
   }
@@ -462,19 +475,6 @@ export class EditorView {
     return null
   }
 
-  // ---------- The mouse ----------
-
-  /** The middle of what the camera goes around: the selection, or what was placed last. */
-  private middle() {
-    const { editor } = this
-    const nodes = this.picked()
-    if (nodes.length) return new THREE.Box3().setFromPoints(nodes.map(([x, y, z]) => new THREE.Vector3(x, y, -z))).getCenter(new THREE.Vector3())
-    const objects = editor.tool.value === 'place' ? this.placed.flatMap((key) => this.document?.objects.get(key) ?? []) : editor.selected.value
-    if (!objects.length) return null
-    const box = new THREE.Box3()
-    for (const object of objects.slice(0, 500)) {
-      const path = editor.prefabs.pathOf(object.prefab)
-      const own = path && this.shapes?.peek(path)?.box
   /** Where something would be placed: on whatever is under the pointer, also on top of other things. */
   private pickSpot(): Vec3 | null {
     const ground = this.pickGround()
@@ -496,6 +496,19 @@ export class EditorView {
     return Math.abs(y - this.scene.field!.heightAt(x, z)) < 1e-3
   }
 
+  // ---------- The mouse ----------
+
+  /** The middle of what the camera goes around: the selection, or what was placed last. */
+  private middle() {
+    const { editor } = this
+    const nodes = this.picked()
+    if (nodes.length) return new THREE.Box3().setFromPoints(nodes.map(([x, y, z]) => new THREE.Vector3(x, y, -z))).getCenter(new THREE.Vector3())
+    const objects = editor.tool.value === 'place' ? this.placed.flatMap((key) => this.document?.objects.get(key) ?? []) : editor.selected.value
+    if (!objects.length) return null
+    const box = new THREE.Box3()
+    for (const object of objects.slice(0, 500)) {
+      const path = editor.prefabs.pathOf(object.prefab)
+      const own = path && this.shapes?.peek(path)?.box
       if (own) box.union(own.clone().applyMatrix4(matrixOf(object)))
       else box.expandByPoint(new THREE.Vector3(...object.position))
     }

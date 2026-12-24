@@ -16,6 +16,7 @@ import { CollisionWorld } from './collision-world'
 import { Ambience, type Place } from './ambience'
 import { FLASHLIGHT, isSunless } from './environment-volumes'
 import { EYES, Walker, type WalkInput, type WalkGround } from './walker'
+import { Player } from './player'
 import { type LoadProgress, type MemoryUse, PropLoader } from './prop-loader'
 import { PropRenderer } from './prop-renderer'
 import { ShaderWarmup } from './shader-warmup'
@@ -83,6 +84,11 @@ const WALK_KEYS = new Set(['ControlLeft', 'KeyC'])
 const FLASHLIGHT_POWER = 5
 /** This far under the ground (m), in a place without daylight, nothing of the surface can be seen. */
 const DEEP = 15
+/** What is closer to the camera isn't drawn (m). On foot their own body is close. */
+const NEAR = 0.3
+const NEAR_ON_FOOT = 0.03
+/** The camera ends up this far behind the body when walking ends (m). */
+const BACK = 3.6
 /** Radians per pixel of mouse movement. */
 const LOOK_SENSITIVITY = 0.0022
 
@@ -207,7 +213,7 @@ export class MapScene {
       this.renderer.setOpaqueSort((a, b) => b.groupOrder - a.groupOrder || b.renderOrder - a.renderOrder || program(b) - program(a) || kind(b) - kind(a) || b.material.id - a.material.id || a.z - b.z || b.id - a.id)
       this.renderer.setTransparentSort((a, b) => b.groupOrder - a.groupOrder || b.renderOrder - a.renderOrder || b.z - a.z || b.id - a.id)
     }
-    this.camera = new THREE.PerspectiveCamera(60, 1, reversed ? 0.3 : 1, 60000)
+    this.camera = new THREE.PerspectiveCamera(60, 1, reversed ? NEAR : 1, 60000)
     this.camera.position.set(0, 400, 400)
 
     // A press while the mouse is still locked, or on its way out of that, can't be captured. Controls would fail over it.
@@ -249,7 +255,10 @@ export class MapScene {
     const { shadow } = this.environment.sun
     const updateMatrices = shadow.updateMatrices.bind(shadow)
     shadow.updateMatrices = (light) => {
-      if (!this.isInShadowPass) this.props.beginShadows()
+      if (!this.isInShadowPass) {
+        this.props.beginShadows()
+        this.player.beginShadows()
+      }
       this.isInShadowPass = true
       if (this.terrain?.canCast) {
         this.terrain.caster.mesh.visible = true
@@ -371,6 +380,10 @@ export class MapScene {
     waterAt: (x, z) => Math.max(this.field?.waterHeightAt(x, z) ?? 0, this.field?.oceanLevel ?? 0),
   }
   private readonly walker = new Walker(this.ground)
+  /** Their body. Only there once the game's files are open. */
+  readonly player = new Player({ root: this.root, ground: this.ground, collision: () => this.collision })
+  /** Where the camera went when walking ended. Going on from right there gets back into the body. */
+  private leftFrom: { camera: THREE.Vector3; yaw: number; pitch: number; isNew: boolean } | null = null
   private readonly eye = { x: 0, y: 0, z: 0 }
   /** Prefab colliders around the walker; built from the loaded props. */
   private collision: CollisionWorld | null = null
@@ -465,6 +478,10 @@ export class MapScene {
     this.zoomPending = 0
     this.keys.clear()
     this.controls.enabled = !on
+    if (this.renderer.capabilities.reversedDepthBuffer) {
+      this.camera.near = on ? NEAR_ON_FOOT : NEAR
+      this.camera.updateProjectionMatrix()
+    }
     const forward = this.camera.getWorldDirection(new THREE.Vector3())
     forward.y = 0
     if (forward.lengthSq() < 1e-6) forward.set(0, 0, -1)
@@ -475,19 +492,31 @@ export class MapScene {
       this.walkYaw = Math.atan2(-forward.x, -forward.z)
       const { x, y, z } = this.camera.position
       this.walkPitch = isHere ? Math.asin(THREE.MathUtils.clamp(this.camera.getWorldDirection(new THREE.Vector3()).y, -0.997, 0.997)) : 0
-      if (isHere) this.placeWalker(x, y - EYES, -z)
+      const { spot } = this.player
+      if (isHere && spot && this.leftFrom && this.leftFrom.camera.distanceTo(this.camera.position) < 0.05) {
+        this.walker.place(spot.x, spot.y, spot.z)
+        this.walkYaw = this.leftFrom.yaw
+        this.walkPitch = this.leftFrom.pitch
+      } else if (isHere) this.placeWalker(x, y - EYES, -z)
       else this.walker.place(t.x, this.walkGround(t.x, t.z), -t.z)
+      this.player.enter(-this.walkYaw)
       this.walk(0)
       this.renderer.domElement.focus()
       this.lockPointer()
     } else if (isHere) {
+      const wasFlying = this.isNoclip
       this.isNoclip = false
       this.onNoclipChange?.(false)
       FLASHLIGHT.x = 0
       if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock()
+      this.player.leave()
+      // Who flew somewhere wants to look at what is there, not at a body far below.
+      if (wasFlying) this.leftFrom = null
+      else this.stepBack()
       this.controls.target.copy(this.camera.position).addScaledVector(this.camera.getWorldDirection(new THREE.Vector3()), 20)
       this.controls.update()
     } else {
+      this.player.leave()
       this.setNoclip(false)
       FLASHLIGHT.x = 0
       if (document.pointerLockElement === this.renderer.domElement) {
@@ -505,6 +534,23 @@ export class MapScene {
     this.ambience?.dispose()
     this.ambience = on && this.client ? new Ambience(this.client, this.placeOf) : null
     this.onWalkChange?.(on)
+  }
+
+  /** Out of the body and behind it, as far as there is room, so all of it is in view. */
+  private stepBack() {
+    const { spot } = this.player
+    if (!spot) return
+    const { camera } = this
+    const [pitch, yaw] = [this.walkPitch, this.walkYaw]
+    const middle = new THREE.Vector3(spot.x, spot.y + 1.05, -spot.z)
+    const back = new THREE.Vector3(Math.sin(yaw), 0.32, Math.cos(yaw)).normalize()
+    const hit = this.collision?.raycast(middle.x, middle.y, -middle.z, back.x, back.y, -back.z, BACK + 0.4)
+    camera.position.copy(middle).addScaledVector(back, hit ? Math.max(0.6, hit.distance - 0.4) : BACK)
+    // Not into a hillside. In tunnels the land is overhead.
+    const ground = this.ground.heightAt(camera.position.x, -camera.position.z)
+    if (spot.y > this.ground.heightAt(spot.x, spot.z) - 1) camera.position.y = Math.max(camera.position.y, ground + 0.6)
+    camera.lookAt(middle)
+    this.leftFrom = { camera: camera.position.clone(), yaw, pitch, isNew: true }
   }
 
   /** Deep in a tunnel nothing of the surface shows, but all of it would still be drawn behind the walls. */
@@ -849,12 +895,14 @@ export class MapScene {
     }
     this.client = client
     this.placed = []
+    this.player.clear()
     this.loader?.dispose()
     this.collision?.dispose()
     const loader = new PropLoader(client, this.props, field, this.caps, this.shared, this.settings.textureSize, this.memoryBudget, this.renderer, this.budget, this.warmup, onProgress)
     this.loader = loader
     this.collision = new CollisionWorld(loader)
     this.collision.isShut = this.isShut
+    this.player.setFiles(client, loader)
 
     const config = info.config
     if (config && this.terrain) {
@@ -954,6 +1002,7 @@ export class MapScene {
       this.paths.dispose()
       this.paths = null
     }
+    this.player.clear()
     this.loader?.dispose()
     this.loader = null
     this.placed = []
@@ -1096,8 +1145,14 @@ export class MapScene {
       this.applyFlight(dt)
       this.controls.update(dt)
       this.clampToTerrain()
+      if (this.leftFrom?.isNew) {
+        // The ground may have moved the camera up, which is not people going elsewhere.
+        this.leftFrom.camera.copy(this.camera.position)
+        this.leftFrom.isNew = false
+      }
     }
     this.camera.updateMatrixWorld()
+    this.player.update(dt, this.walking ? this.walker.movement(this.walkInput, this.eye) : null, this.isNoclip, this.camera.position)
     this.ambience?.update(dt)
     this.onFrame?.(dt)
     profiler.lap('camera')
@@ -1150,7 +1205,7 @@ export class MapScene {
     const programs = programList.length
     this.gpuTimer.begin()
     this.renderer.info.reset()
-    const shadowView = this.environment.updateShadow(this.walking ? this.camera.position : this.controls.target, this.camera.position, this.isShadowMoving ? null : this.props.version)
+    const shadowView = this.environment.updateShadow(this.walking ? this.camera.position : this.controls.target, this.camera.position, this.isShadowMoving || this.player.isShadowMoving ? null : this.props.version + this.player.version)
     if (shadowView) {
       this.props.updateCasters(shadowView)
       this.terrain?.caster.place(shadowView.center.x, shadowView.center.z, shadowView.radius)
@@ -1167,6 +1222,7 @@ export class MapScene {
         this.terrain.caster.mesh.visible = false
       }
       this.props.endShadows()
+      this.player.endShadows()
     }
     const sceneCalls = this.renderer.info.render.calls
     const sceneTriangles = this.renderer.info.render.triangles
@@ -1212,6 +1268,7 @@ export class MapScene {
     cancelAnimationFrame(this.frameHandle)
     this.resizeObserver.disconnect()
     this.clearWorld()
+    this.player.dispose()
     this.ambience?.dispose()
     this.budget.dispose()
     this.gpuTimer.dispose()

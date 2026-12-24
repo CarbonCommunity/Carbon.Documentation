@@ -1,7 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 
 /** Where the editor's windows are. They all live in one layer and only their rectangles change, so nothing in them starts over when one is moved. */
-export type WindowId = 'tool' | 'properties' | 'prefabs' | 'objects' | 'map' | 'graphics' | 'keys'
+export type WindowId = 'tool' | 'properties' | 'prefabs' | 'objects' | 'map' | 'graphics' | 'clothes' | 'keys'
 export type Side = 'left' | 'right' | 'bottom'
 
 const SIDES = ['left', 'right', 'bottom'] as const
@@ -40,7 +40,7 @@ const window = (id: WindowId, place: WindowState['place'], order: number, isOpen
 const defaults = () => ({
   /** The bottom one is as high as this instead. */
   widths: { left: 250, right: 310, bottom: 254 },
-  windows: [window('tool', 'right', 0, true, 1.2), window('properties', 'right', 1, true, 1), window('map', 'bottom', 1, true, 0.42), window('prefabs', 'bottom', 0, true), window('objects', 'left', 0, true), window('graphics', 'float', 5, false, 1, 420), window('keys', 'float', 3, false, 1, 430)],
+  windows: [window('tool', 'right', 0, true, 1.2), window('properties', 'right', 1, true, 1), window('map', 'bottom', 1, true, 0.42), window('prefabs', 'bottom', 0, true), window('objects', 'left', 0, true), window('graphics', 'float', 5, false, 1, 420), window('keys', 'float', 3, false, 1, 430), window('clothes', 'left', 1, false, 1.6, 460)],
 })
 
 function load() {
