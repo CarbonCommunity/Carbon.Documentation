@@ -1,6 +1,5 @@
 import { computed, ref, shallowRef } from 'vue'
 import { RELAY } from '../../server/relay-address'
-import { writeFile } from '../format/files'
 import type { MapDocument, Op, SharedLists } from '../model/document'
 import type { LogicItem } from '../model/logic'
 import { fits } from '../model/tiles'
@@ -31,6 +30,7 @@ const NOT_REACHED = 'No direct connection to the other computer was possible. So
 interface Guest {
   person: Person
   peer: Peer
+  hasAsked: boolean
   /** It has the map, so it gets every change from now on. */
   hasMap: boolean
 }
@@ -201,7 +201,7 @@ export class SharedMap {
       LARGEST_CHANGE
     )
     const patience = setTimeout(() => peer.close(), PATIENCE)
-    const guest: Guest = { person, peer, hasMap: false }
+    const guest: Guest = { person, peer, hasAsked: false, hasMap: false }
     this.guests.set(number, guest)
   }
 
@@ -209,22 +209,24 @@ export class SharedMap {
     const document = this.document
     if (!document) return
     if (message.type === 'hello') {
-      const isFull = [...this.guests.values()].filter((x) => x.hasMap).length >= MAX_GUESTS
-      if (guest.hasMap) return
+      const isFull = [...this.guests.values()].filter((x) => x.hasAsked).length >= MAX_GUESTS
+      if (guest.hasAsked) return
       if (message.version !== VERSION || isFull) {
         guest.peer.send({ type: 'refused', reason: isFull ? 'full' : 'version' })
         return guest.peer.finish()
       }
       guest.person.name = cleanName(message.name, guest.person.id)
-      document.whenFree(() => {
+      guest.hasAsked = true
+      const file = document.beside!.keeper.snapshot(document, () => {
         if (this.document !== document) return
-        // Copied right away. What changes from here on goes out after it.
+        // What changes from here on goes out after it.
         const lists = document.sharedLists()
-        const file = writeFile(document.toFile()).then((x) => x.arrayBuffer())
-        guest.peer.send(file.then((x) => ({ type: 'map', name: document.name.value, you: guest.person.id, lists, file: new Uint8Array(x) })))
+        const { value: name } = document.name
+        guest.peer.send(file.then(async (x) => ({ type: 'map', name, you: guest.person.id, lists, file: new Uint8Array(await x.arrayBuffer()) })))
         guest.hasMap = true
         this.tellPeople()
       })
+      file.catch(() => guest.peer.close())
     } else if (message.type === 'name') {
       guest.person.name = cleanName(message.name, guest.person.id)
       this.tellPeople()

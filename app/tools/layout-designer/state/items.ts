@@ -29,4 +29,5 @@ const byId = computed(() => new Map(items.value.map((x) => [x.Id, x])))
 export const visibleItems = computed(() => items.value.filter((x) => !x.Hidden).sort((a, b) => a.DisplayName.localeCompare(b.DisplayName)))
 
 export const itemById = (id: number) => byId.value.get(id)
+export const itemByName = (name: string) => items.value.find((x) => x.ShortName === name)
 export const itemIcon = (item: Item | undefined) => (item?.ShortName ? `https://cdn.carbonmod.gg/items/${item.ShortName}.png` : null)

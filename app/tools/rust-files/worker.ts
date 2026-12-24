@@ -5,6 +5,7 @@ import { storeOf } from './content-store'
 import type { AssetLibrary } from './library'
 import { openLibrary } from './open-library'
 import type { AssetMessage, AssetReply } from './protocol'
+import { SkinReader } from './skin-reader'
 import { BlobSource } from './unity/source'
 import { type MeshData, packColors } from './unity/mesh'
 import { expandToRgba, type TextureData } from './unity/texture'
@@ -14,6 +15,7 @@ declare const self: DedicatedWorkerGlobalScope
 
 let library: AssetLibrary | null = null
 let figures: FigureReader | null = null
+let skins: SkinReader | null = null
 
 /** Typed arrays that view a bigger buffer (e.g. a preloaded file) are copied, so transferring never detaches shared data. */
 function owned<T extends ArrayBufferView>(array: T): T {
@@ -109,14 +111,20 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
     const sources = message.files.map((f) => new BlobSource(f.path, f.file))
     library = await openLibrary(sources, storeOf(message.store), (done, total) => reply({ id: message.id, kind: 'progress', done, total }))
     figures = null
+    skins = new SkinReader(library)
     return { result: library.info, transfer }
   }
-  if (!library) {
+  if (!library || !skins) {
     throw new Error('No game folder is open')
   }
   switch (message.type) {
     case 'prefab':
-      return { result: await library.prefab(message.path, message.withSkinned), transfer }
+      return { result: await skins.prefab(message.path, message.withSkinned), transfer }
+    case 'skin':
+      skins.add(message.skin)
+      return { result: null, transfer }
+    case 'skinTypes':
+      return { result: await skins.typesFor(message.path), transfer }
     case 'level':
       return { result: await library.level(message.name), transfer }
     case 'mesh': {
@@ -125,9 +133,9 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
       return { result: mesh, transfer }
     }
     case 'material':
-      return { result: await library.material(message.key), transfer }
+      return { result: await skins.material(message.key), transfer }
     case 'texture': {
-      const texture = await library.texture(message.key, message.maxSize)
+      const texture = await skins.texture(message.key, message.maxSize)
       prepareTexture(texture, transfer)
       return { result: texture, transfer }
     }
@@ -148,6 +156,9 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
     case 'wardrobe':
       figures ??= new FigureReader(library)
       return { result: await figures.wardrobe(), transfer }
+    case 'placedNames':
+      figures ??= new FigureReader(library)
+      return { result: await figures.placedNames(), transfer }
     case 'catalog':
       return { result: await library.catalog(), transfer }
     case 'picture': {
@@ -190,12 +201,22 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
       return { result: await library.fixedSize(message.paths), transfer }
     case 'ambience':
       return { result: await library.ambience(), transfer }
+    case 'footsteps':
+      return { result: await library.footsteps(message.shoes), transfer }
     case 'zones':
       return { result: await library.zones(message.path, message.isWhole), transfer }
     case 'parts':
       return { result: await library.parts(message.path), transfer }
     case 'worldRules':
       return { result: await library.worldRules(), transfer }
+    case 'placed':
+      return { result: await library.placed(message.path), transfer }
+    case 'spawnRules':
+      return { result: await library.spawnRules(), transfer }
+    case 'growth':
+      return { result: await library.growth(), transfer }
+    case 'spread':
+      return { result: await library.spread(), transfer }
     case 'stamp': {
       const stamp = await library.stamp(message.path)
       for (const x of stamp ? Object.values(stamp) : []) if (x?.pixels) transfer.push(x.pixels.buffer as ArrayBuffer)

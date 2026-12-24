@@ -37,6 +37,7 @@ const PLAYED: [Kind, number][] = [
 /** The GUID of the script TMP_FontAsset, which is the same in every project. */
 const TEXTMESH_FONT = '71c1514a6bd24e1e882cebbe1904ce04'
 const ITEM_SUFFIX = '.item.prefab'
+const SKINNABLE_SUFFIX = '.skinnable.asset'
 const LEVEL_FOLDER = 'assets/scenes/release/'
 const PROCEDURAL_SCENE = `${LEVEL_FOLDER}procedural map.unity`
 const FOLIAGE_PREFAB = 'assets/prefabs/world/foliage.procmap.v3.prefab'
@@ -337,6 +338,10 @@ export class FerriteLibrary extends AssetLibrary {
     return entry === undefined ? undefined : (await this.pack.pathOf(entry)).toLowerCase()
   }
 
+  protected prefabNamed(guid: string) {
+    return this.prefabOfGuid(guid)
+  }
+
   protected async pictureOfGuid(guid: string): Promise<TextureData | null> {
     const entry = this.pack.entriesOf(guid).find((x) => this.pack.kindOf(x) === Kind.GpuTexture)
     return entry === undefined ? null : decodeTexture((offset, length) => this.pack.read(entry, offset, length), 8192)
@@ -384,6 +389,11 @@ export class FerriteLibrary extends AssetLibrary {
   async itemAssets(): Promise<AssetKey[]> {
     const items = await this.pack.withSuffix(Kind.Prefab, ITEM_SUFFIX)
     return items.map((x) => assetKey({ name: this.pack.guidOf(x) }, 0n))
+  }
+
+  protected async skinnableAssets(): Promise<AssetKey[]> {
+    const lists = await this.pack.withSuffix(Kind.Data, SKINNABLE_SUFFIX)
+    return lists.map((x) => assetKey({ name: this.pack.guidOf(x) }, 0n))
   }
 
   async clips(path: string, names: string[]): Promise<Map<string, ClipData>> {

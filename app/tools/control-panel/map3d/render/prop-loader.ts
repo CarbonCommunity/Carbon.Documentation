@@ -69,6 +69,8 @@ const LOAD_PAD = 30
 /** ...and unloads well after it went out of view, so moving back and forth doesn't reload it. */
 const UNLOAD_MARGIN = 1.5
 const UNLOAD_PAD = 100
+/** With less than this part of the memory in use it stays anyway: coming back is free then. */
+const KEEP_BELOW = 0.7
 /** Off-screen content waits behind on-screen content as if it were this much farther away. */
 const OFFSCREEN_WEIGHT = 2.5
 const OFFSCREEN_PAD = 150
@@ -83,9 +85,22 @@ const PLAN_DIRTY = 250
 const PLAN_STEP = 12
 /** Turning a prefab into chunks gets this long at a time (ms). */
 const EXPAND_TIME = 2
-/** Chunks looked at between checks of the time, and the most a frame spends on it (ms). */
-const PLAN_BATCH = 512
+/** Chunks looked at between checks of the time, and the most a frame spends on it (ms), less while the camera moves. */
+const PLAN_BATCH = 256
 const PLAN_TIME = 1.2
+const PLAN_TIME_MOVING = 0.6
+/** Content is loaded for where the camera is going to be: this much later (s), but no farther ahead than this (m). */
+const AHEAD_TIME = 1.5
+const AHEAD_MOST = 220
+/** How fast the speed that goes by follows the camera's own (1/s). */
+const AHEAD_EASE = 5
+/** Chunks and materials that go at a time, as long as memory isn't short. */
+const UNLOAD_MOST = 40
+const DISPOSE_MOST = 12
+/** How often textures are looked through for ones of the wrong size (ms). */
+const RESIZE_TIME = 700
+/** News of the loading reaches the page at most this often (ms): every piece of it would lay the page out again. */
+const REPORT_TIME = 150
 /** With its parts' middles this far under the ground, a chunk not loaded yet is taken to be under it. */
 const BURIED_DEPTH = 9
 /** Meshes nothing holds stay cached up to this many bytes, newest kept, for the next cells that use them. */
@@ -98,6 +113,8 @@ const MATERIAL_GRACE = 5000
 
 /** What was replaced goes after this long (ms), even when the new content isn't there yet. */
 const REPLACE_TIME = 4000
+/** Nobody waits longer than this for a prefab to get its materials (ms). */
+const TEXTURED_TIME = 20_000
 
 export interface LoadProgress {
   label: string
@@ -181,6 +198,8 @@ interface Chunk {
   range: number
   rangeVersion: number
   rangeSettings: number
+  /** Until the camera has travelled this far it can't come into range (see `travelled`). */
+  sleepsUntil: number
   home: number
   /** Something else took its place: it goes as soon as it can. */
   isDropped: boolean
@@ -201,11 +220,16 @@ function itemScale(item: RenderItem) {
   return Math.max(Math.hypot(m[0], m[1], m[2]), Math.hypot(m[4], m[5], m[6]), Math.hypot(m[8], m[9], m[10]))
 }
 
+const extents = new WeakMap<TemplateData, number>()
+
 function templateExtent(template: TemplateData) {
+  const known = extents.get(template)
+  if (known !== undefined) return known
   let extent = 0
   for (const item of template.items) {
     extent = Math.max(extent, Math.hypot(...item.lodCenter), Math.hypot(item.matrix[12], item.matrix[13], item.matrix[14]))
   }
+  extents.set(template, extent)
   return extent
 }
 
@@ -298,6 +322,15 @@ export class PropLoader implements PathResources {
   private planTime = -Infinity
   private readonly planCamera = new THREE.Vector3(Infinity, 0, 0)
   private readonly camera = new THREE.Vector3()
+  /** Where the camera is about to be, which is where it is while it stands still. */
+  private readonly ahead = new THREE.Vector3()
+  private readonly speed = new THREE.Vector3()
+  private readonly step = new THREE.Vector3()
+  /** How far the camera has moved in all (m). */
+  private travelled = 0
+  private updated = 0
+  private resized = -Infinity
+  private reported = -Infinity
   private readonly sphere = new THREE.Sphere()
   private idleWaiters: (() => void)[] = []
   /** A level scene's colliders, already in world space. */
@@ -653,12 +686,15 @@ export class PropLoader implements PathResources {
   }
 
   /** Disposes materials (and textures only they used) that stayed unused through the grace period. */
-  private disposeUnusedMaterials(grace = MATERIAL_GRACE) {
+  private disposeUnusedMaterials(grace = MATERIAL_GRACE, most = Infinity) {
     const now = performance.now()
     let disposed = false
     for (const [key, since] of this.unusedMaterials) {
       if (now - since < grace) {
         continue
+      }
+      if (most-- <= 0) {
+        break
       }
       this.unusedMaterials.delete(key)
       for (const [texture, linear] of this.materials.release(key)) {
@@ -718,6 +754,9 @@ export class PropLoader implements PathResources {
   }
 
   private report(label: string) {
+    const now = performance.now()
+    if (label === this.progress.label && now - this.reported < REPORT_TIME) return
+    this.reported = now
     this.progress.label = label
     this.onProgress({ ...this.progress })
   }
@@ -778,6 +817,11 @@ export class PropLoader implements PathResources {
 
   private isWithin({ min, max }: Chunk, x: number, z: number, reach: number) {
     return x > min.x - reach && x < max.x + reach && z > min.z - reach && z < max.z + reach
+  }
+
+  /** Something is being read or put in. */
+  get isLoading() {
+    return this.inFlight > 0
   }
 
   /** Chunks currently loaded: changes when content streams in or out. */
@@ -864,6 +908,17 @@ export class PropLoader implements PathResources {
     return template ? templateExtent(template) : null
   }
 
+  /** Resolves once the textures of what is loaded of a prefab are there. */
+  async whenTextured(path: string) {
+    const keys = () => (this.byPath.get(path)?.template?.items ?? []).flatMap((x) => x.materials.filter((key) => key !== null))
+    const until = performance.now() + TEXTURED_TIME
+    // It may still be its turn, among everything around the camera.
+    while (!this.cancelled && this.isLoading && performance.now() < until && !keys().some((key) => this.materials.has(key))) {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    await Promise.all(keys().map((key) => this.materials.whenLoaded(key)))
+  }
+
   /** Whether a prefab turned out to have nothing to draw. */
   isEmpty(path: string) {
     return !!this.byPath.get(path)?.missing
@@ -922,10 +977,8 @@ export class PropLoader implements PathResources {
       seeds.push(seed)
     }
     const drop = () => {
-      for (const chunk of old) {
-        this.retire(chunk)
-      }
       const gone = new Set(old)
+      this.retire(gone)
       this.solids = this.solids.filter((x) => !gone.has(x.seed))
       this.lights.removeOf(gone)
       this.volumes.removeOf(gone)
@@ -959,14 +1012,11 @@ export class PropLoader implements PathResources {
     }
   }
 
-  private retire(chunk: Chunk) {
-    chunk.isDropped = true
-    if (chunk.state === 'loaded' && chunk.ready) {
-      this.unload(new Set([chunk]))
-    }
-    if (chunk.state === 'pending') {
-      chunk.state = 'gone'
-    }
+  private retire(gone: Set<Chunk>) {
+    for (const chunk of gone) chunk.isDropped = true
+    // All in one go: taking anything out looks through everything there is.
+    this.unload(new Set([...gone].filter((x) => x.state === 'loaded' && x.ready)))
+    for (const chunk of gone) if (chunk.state === 'pending') chunk.state = 'gone'
     this.planDirty = true
   }
 
@@ -997,6 +1047,7 @@ export class PropLoader implements PathResources {
       range: 0,
       rangeVersion: -1,
       rangeSettings: -1,
+      sleepsUntil: 0,
       home,
       isDropped: false,
     }
@@ -1242,7 +1293,22 @@ export class PropLoader implements PathResources {
     if (!chunk.template && this.isWithin(chunk, camera.x, camera.z, SOLID_REACH)) {
       return true
     }
-    return this.farness(chunk, camera) <= 1 && this.cost(chunk, camera) <= this.reach
+    if (this.farness(chunk, camera) > 1 && this.farness(chunk, this.ahead) > 1) return false
+    return this.reach >= 1 || this.cost(chunk, camera) <= this.reach
+  }
+
+  /** Goes by how the camera moved lately. A jump isn't a speed. */
+  private lookAhead(camera: THREE.Vector3, now: number) {
+    const seconds = Math.min(0.1, (now - this.updated) / 1000)
+    this.updated = now
+    const step = this.step.subVectors(camera, this.camera)
+    const moved = step.length()
+    this.travelled += moved
+    if (seconds > 0) {
+      if (moved > AHEAD_MOST) this.speed.setScalar(0)
+      else this.speed.lerp(step.divideScalar(seconds), 1 - Math.exp(-seconds * AHEAD_EASE))
+    }
+    this.ahead.copy(this.speed).multiplyScalar(AHEAD_TIME).clampLength(0, AHEAD_MOST).add(camera)
   }
 
   /** Call every frame with the camera (Unity space) and its view frustum (Unity space). */
@@ -1250,8 +1316,9 @@ export class PropLoader implements PathResources {
     if (this.cancelled) {
       return
     }
-    this.camera.copy(camera)
     const now = performance.now()
+    this.lookAhead(camera, now)
+    this.camera.copy(camera)
     if (this.planning) {
       this.stepPlan(now)
       return
@@ -1266,8 +1333,9 @@ export class PropLoader implements PathResources {
   }
 
   private stepPlan(start: number) {
+    const most = this.speed.lengthSq() > 1 ? PLAN_TIME_MOVING : PLAN_TIME
     while (!this.planning!.next().done) {
-      if (performance.now() - start > PLAN_TIME) {
+      if (performance.now() - start > most) {
         return
       }
     }
@@ -1295,7 +1363,9 @@ export class PropLoader implements PathResources {
     this.pending.length = write
     const nearest = new Map<StreamGroup, number[]>()
     let n = 0
-    for (const list of [this.pending.slice(), this.loaded.slice()]) {
+    // Only what is short of memory goes by it.
+    const isTight = this.reach < 1 || this.used > this.memoryBudget * TIGHT
+    for (const list of isTight ? [this.pending.slice(), this.loaded.slice()] : []) {
       for (const chunk of list) {
         let near = nearest.get(chunk.group)
         if (!near) {
@@ -1309,34 +1379,50 @@ export class PropLoader implements PathResources {
     for (const [group, near] of nearest) {
       group.nearest = near
     }
-    this.unloadFar(camera)
-    this.disposeUnusedMaterials()
-    const distances = new Map<string, number>()
-    for (const chunk of this.loaded.slice()) {
-      const distance = this.distanceTo(chunk, camera)
-      for (const key of chunk.materialKeys) {
-        if (distance < (distances.get(key) ?? Infinity)) {
-          distances.set(key, distance)
+    if (this.used > this.memoryBudget * KEEP_BELOW) yield* this.unloadFar(camera)
+    yield
+    this.disposeUnusedMaterials(MATERIAL_GRACE, DISPOSE_MOST)
+    if (now - this.resized > RESIZE_TIME) {
+      this.resized = now
+      const distances = new Map<string, number>()
+      for (const chunk of this.loaded.slice()) {
+        const distance = this.distanceTo(chunk, camera)
+        for (const key of chunk.materialKeys) {
+          if (distance < (distances.get(key) ?? Infinity)) {
+            distances.set(key, distance)
+          }
         }
+        if (++n % PLAN_BATCH === 0) yield
       }
-      if (++n % PLAN_BATCH === 0) yield
+      this.materialDistance = distances
+      yield
+      this.resizeTextures()
+      yield
     }
-    this.materialDistance = distances
-    this.resizeTextures()
     this.trim(camera, now)
 
     // In steps of PLAN_STEP metres rather than sorted: there can be tens of thousands.
     const candidates: Chunk[][] = []
-    for (const chunk of this.pending.slice()) {
+    // More may come in at the end while this goes on, but none leave.
+    const { pending } = this
+    for (let i = 0, count = pending.length; i < count; i++) {
+      const chunk = pending[i]
+      if (chunk.sleepsUntil > this.travelled && chunk.rangeVersion === chunk.group.version && chunk.rangeSettings === this.settingsVersion) {
+        if (++n % (PLAN_BATCH * 8) === 0) yield
+        continue
+      }
       if (++n % PLAN_BATCH === 0) yield
       // Reading what a prefab is made of takes no memory to speak of, and its volumes, lamps and walls count without its models.
       if (chunk.state !== 'pending' || (this.full && chunk.template)) {
         continue
       }
       if (chunk.tooBig || !this.inRange(chunk, camera)) {
+        const range = this.chunkRange(chunk)
+        const away = this.distanceTo(chunk, camera) - LOAD_PAD - range * LOAD_MARGIN - AHEAD_MOST
+        if (away > 0) chunk.sleepsUntil = range > 0 ? this.travelled + away : Infinity
         continue
       }
-      const d = this.distanceTo(chunk, camera)
+      const d = Math.min(this.distanceTo(chunk, camera), this.distanceTo(chunk, this.ahead))
       this.sphere.center.addVectors(chunk.min, chunk.max).multiplyScalar(0.5)
       this.sphere.radius = chunk.min.distanceTo(chunk.max) * 0.5 + chunk.extent + 20
       const onScreen = frustum.intersectsSphere(this.sphere)
@@ -1376,13 +1462,18 @@ export class PropLoader implements PathResources {
   }
 
   /** Takes out loaded chunks the camera is well past, and lets go of what they held. */
-  private unloadFar(camera: THREE.Vector3) {
+  private *unloadFar(camera: THREE.Vector3): Generator<void, void> {
     const gone = new Set<Chunk>()
-    for (const chunk of this.loaded) {
-      if (chunk.ready && this.distanceTo(chunk, camera) > this.chunkRange(chunk) * UNLOAD_MARGIN + UNLOAD_PAD) {
+    let n = 0
+    for (const chunk of this.loaded.slice()) {
+      if (chunk.ready && chunk.state === 'loaded' && this.distanceTo(chunk, camera) > this.chunkRange(chunk) * UNLOAD_MARGIN + UNLOAD_PAD) {
         gone.add(chunk)
+        if (gone.size >= UNLOAD_MOST) break
       }
+      if (++n % PLAN_BATCH === 0) yield
     }
+    // Some may have gone another way since.
+    for (const chunk of gone) if (chunk.state !== 'loaded') gone.delete(chunk)
     this.unload(gone)
   }
 
@@ -1647,7 +1738,7 @@ export class PropLoader implements PathResources {
     group.seen[chunk.tier] = true
     content.reveal()
     if (chunk.isDropped) {
-      this.retire(chunk)
+      this.retire(new Set([chunk]))
     }
     // Now that it can be taken out, the next plan may find room.
     this.planDirty ||= this.used > this.memoryBudget

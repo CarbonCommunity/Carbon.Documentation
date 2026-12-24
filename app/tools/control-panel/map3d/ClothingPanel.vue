@@ -134,7 +134,6 @@ function takeOff(shortName: string) {
   padding: 0;
   overflow: hidden;
   border: 0;
-  border-radius: 2px;
   background: rgb(236 232 226 / 0.075);
   color: var(--text);
   cursor: pointer;
@@ -218,7 +217,6 @@ p {
   min-height: 30px;
   padding: 4px 9px;
   border: 1px solid var(--line);
-  border-radius: 3px;
   background: var(--bg-sunken);
   color: var(--text);
   font: inherit;

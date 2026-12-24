@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 
 /** A number between two others on a line: drag anywhere on it to change it, click it to type. */
-const props = withDefaults(defineProps<{ label: string; min: number; max: number; step?: number; unit?: string; /** Shown and typed this many times as large, for parts of 1 as percent. */ scale?: number }>(), { step: 1, unit: '', scale: 1 })
+const props = withDefaults(defineProps<{ label: string; min: number; max: number; step?: number; unit?: string; /** Shown and typed this many times as large, for parts of 1 as percent. */ scale?: number; /** Hours, shown and typed as 17:30. */ isClock?: boolean }>(), { step: 1, unit: '', scale: 1 })
 const value = defineModel<number>({ required: true })
 const input = useTemplateRef('input')
 const bar = useTemplateRef('bar')
@@ -10,7 +10,11 @@ const isTyping = ref(false)
 const isDragging = ref(false)
 let drag: { x: number; value: number } | null = null
 
-const shown = computed(() => String(Math.round(value.value * props.scale * 1000) / 1000))
+const shown = computed(() => {
+  if (!props.isClock) return String(Math.round(value.value * props.scale * 1000) / 1000)
+  const minutes = Math.round(value.value * 60)
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+})
 const partOf = (x: number) => Math.min(1, Math.max(0, (x - props.min) / (props.max - props.min)))
 /** Numbers that can be below zero fill up from there, to either side. */
 const fill = computed(() => {
@@ -64,7 +68,9 @@ async function type() {
 function finish(isKept: boolean) {
   if (!isTyping.value) return
   isTyping.value = false
-  const number = Number(input.value?.value.replace(',', '.')) / props.scale
+  const typed = input.value?.value.replace(',', '.') ?? ''
+  const [whole, minutes = 0] = (props.isClock ? typed.split(':') : [typed]).map(Number)
+  const number = (whole + minutes / 60) / props.scale
   if (isKept && input.value?.value.trim() && Number.isFinite(number)) value.value = Math.min(props.max, Math.max(props.min, number))
 }
 
@@ -89,7 +95,7 @@ async function leave(isKept: boolean) {
 <template>
   <div class="range">
     <span>{{ label }}</span>
-    <div v-if="isTyping" class="scrub typing"><input ref="input" type="text" inputmode="decimal" :aria-label="label" :value="shown" @blur="finish(true)" @keydown.enter.prevent.stop="leave(true)" @keydown.esc.prevent.stop="leave(false)" /><i v-if="unit">{{ unit }}</i></div>
+    <div v-if="isTyping" class="scrub typing"><input ref="input" type="text" :inputmode="isClock ? 'text' : 'decimal'" :aria-label="label" :value="shown" @blur="finish(true)" @keydown.enter.prevent.stop="leave(true)" @keydown.esc.prevent.stop="leave(false)" /><i v-if="unit">{{ unit }}</i></div>
     <div
       v-else
       ref="bar"
@@ -101,7 +107,7 @@ async function leave(isKept: boolean) {
       :aria-label="label"
       :aria-valuemin="min * scale"
       :aria-valuemax="max * scale"
-      :aria-valuenow="Number(shown)"
+      :aria-valuenow="value * scale"
       :aria-valuetext="`${shown} ${unit}`"
       title="Drag to change, with Shift for small steps. Click to type."
       @pointerdown="down"
@@ -118,14 +124,14 @@ async function leave(isKept: boolean) {
 <style scoped>
 .range {
   display: grid;
-  grid-template-columns: var(--columns, 42% minmax(0, 1fr));
+  grid-template-columns: var(--columns, 86px minmax(0, 1fr));
   align-items: center;
   color: var(--muted);
 }
 
 .range > span {
   overflow: hidden;
-  padding-right: 8px;
+  padding-right: 4px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -134,27 +140,23 @@ async function leave(isKept: boolean) {
   position: relative;
   display: flex;
   align-items: center;
-  height: var(--control, 21px);
+  height: var(--control, 24px);
   padding: 0 7px;
   overflow: hidden;
-  border-radius: 2px;
   background: var(--well);
   cursor: ew-resize;
   touch-action: pan-y;
   user-select: none;
 }
 
-/* Where the number is between the two ends, along the bottom. */
-.scrub:not(.typing)::after {
+/* Where the number is between the two ends. */
+.scrub:not(.typing)::before {
   position: absolute;
-  bottom: 0;
-  left: calc(var(--from) * 100%);
-  width: max(2px, calc((var(--to) - var(--from)) * 100%));
-  height: 2px;
-  background: var(--ember);
-  opacity: 0.75;
+  inset: 0 auto 0 calc(var(--from) * 100%);
+  width: calc((var(--to) - var(--from)) * 100%);
+  background: #34401f;
+  box-shadow: inset 0 -2px var(--ember);
   content: '';
-  transition: height 0.1s, opacity 0.1s;
 }
 
 .scrub:hover,
@@ -162,10 +164,9 @@ async function leave(isKept: boolean) {
   background: var(--well-hover);
 }
 
-.scrub:hover::after,
-.scrub.dragging::after {
-  height: 4px;
-  opacity: 1;
+.scrub:hover::before,
+.scrub.dragging::before {
+  background: #3f4e25;
 }
 
 .scrub:focus-visible,
@@ -174,9 +175,14 @@ async function leave(isKept: boolean) {
   outline-offset: -1px;
 }
 
+b,
+i {
+  position: relative;
+}
+
 b {
   color: var(--text);
-  font-weight: 520;
+  font-weight: 640;
   font-variant-numeric: tabular-nums;
 }
 

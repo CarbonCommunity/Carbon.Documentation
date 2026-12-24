@@ -10,18 +10,25 @@ import { GrassRenderer } from './grass-renderer'
 import { Impostors } from './impostors'
 import { createTerrainSharedUniforms, type TerrainSharedUniforms } from '../../../rust-files/render/material-factory'
 import { MarkerLayer } from './marker-layer'
+import { Occlusion } from './occlusion'
 import { PathRenderer } from './path-renderer'
 import { PostProcessing } from './post-processing'
 import { CollisionWorld } from './collision-world'
 import { Ambience, type Place } from './ambience'
-import { FLASHLIGHT, isSunless } from './environment-volumes'
+import { FramePacer } from './frame-pacer'
+import { FLASHLIGHT, isSunless, VolumeType } from './environment-volumes'
+import { Footsteps, groundOf, shoesOf } from './footsteps'
+import { HeadMotion } from './head-motion'
 import { EYES, Walker, type WalkInput, type WalkGround } from './walker'
+import { lockMouse, MouseLook } from './mouse-look'
 import { Player } from './player'
+import type { Movement } from './player-motion'
 import { type LoadProgress, type MemoryUse, PropLoader } from './prop-loader'
 import { PropRenderer } from './prop-renderer'
+import { ProgramTuning } from './program-tuning'
 import { ShaderWarmup } from './shader-warmup'
 import { SkyEnvironment } from './sky-environment'
-import type { TerrainField } from './terrain-field'
+import { NO_WATER, type TerrainField } from './terrain-field'
 import { type TerrainOverlay, TerrainRenderer } from './terrain-renderer'
 import { WaterRenderer } from './water-renderer'
 
@@ -44,6 +51,18 @@ export interface ViewerSettings {
   clouds: boolean
   /** Strength of all fog (ground fog and distance / valley haze): 0 = none, 1 = default, 2 = double. */
   fog: number
+  /** Frames a second the picture gives up some of its sharpness for. 0 never does. */
+  frameGoal: number
+}
+
+/** How it feels to be on foot. */
+export interface WalkSettings {
+  /** How much the view moves with the steps, 0 to 1. */
+  headMotion: number
+  /** Degrees from the bottom of the view to its top, as Unity and the game count them. */
+  walkFov: number
+  /** Of the mouse, 1 is as usual. */
+  lookSpeed: number
 }
 
 export interface FrameStats {
@@ -62,6 +81,12 @@ export interface FrameStats {
   queued: number
   /** Where the frames' time went over the last half second. */
   profile: ProfileReport
+  /** The size of the 3D picture as a part of the canvas's own. */
+  scale: number
+  /** How far away small things show, as a part of what the settings say. */
+  reach: number
+  /** How high the square is that something in the background has to fill to be drawn, as a part of the picture. */
+  least: number
 }
 
 const MIRROR = new THREE.Matrix4().makeScale(1, 1, -1)
@@ -75,8 +100,8 @@ function shaderLabel(program: { name: string; cacheKey: string }) {
   const builtIn = id.length > 0 && id.length <= 24 && !/\s/.test(id)
   return program.name ? `${builtIn ? id + ':' : ''}${program.name}` : builtIn ? id : 'custom'
 }
-/** Main-thread time per frame for putting loaded content into the scene and uploading textures (ms). */
-const FRAME_WORK_BUDGET = 4
+/** The camera counts as moving this long after it did (ms). */
+const MOVING = 250
 const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'])
 /** Only on foot: elsewhere they are part of the browser's own shortcuts. */
 const WALK_KEYS = new Set(['ControlLeft', 'KeyC'])
@@ -87,6 +112,12 @@ const DEEP = 15
 /** What is closer to the camera isn't drawn (m). On foot their own body is close. */
 const NEAR = 0.3
 const NEAR_ON_FOOT = 0.03
+/** Degrees of the view from bottom to top when looking from above. */
+const FOV = 60
+/** With the wheel at rest for this long (ms), zooming starts anew. */
+const ZOOM_PAUSE = 400
+/** Nothing to zoom to or hold on to is closer than this (m). */
+const CLOSE = 6
 /** The camera ends up this far behind the body when walking ends (m). */
 const BACK = 3.6
 /** Radians per pixel of mouse movement. */
@@ -109,6 +140,8 @@ export class MapScene {
   readonly shared: TerrainSharedUniforms = createTerrainSharedUniforms()
   readonly props: PropRenderer
   private readonly impostors: Impostors
+  /** What is hidden behind other things isn't drawn. */
+  readonly occlusion: Occlusion
   field: TerrainField | null = null
   terrain: TerrainRenderer | null = null
   water: WaterRenderer | null = null
@@ -119,17 +152,27 @@ export class MapScene {
   /** Spreads scene insertions and texture uploads over frames. */
   readonly budget = new FrameBudget()
   readonly warmup: ShaderWarmup
+  private readonly tuning: ProgramTuning
   /** Monument markers, positioned from the render loop. */
   readonly markers: MarkerLayer
   /** Pending wheel zoom (log scale) and the point it zooms towards (three.js space). */
   private zoomPending = 0
   private readonly zoomPoint = new THREE.Vector3()
+  /** Where the pointer was and when the wheel turned last. */
+  private readonly zoomFrom = new THREE.Vector2()
+  private zoomTime = -Infinity
   /** Camera flight towards a focused point. */
   private flight: { t: number; duration: number; fromTarget: THREE.Vector3; toTarget: THREE.Vector3; fromOffset: THREE.Vector3; toOffset: THREE.Vector3 } | null = null
   private readonly raycaster = new THREE.Raycaster()
   /** Canvas size in CSS pixels, kept from resize() so the frame loop never reads layout. */
   private viewWidth = 1
   private viewHeight = 1
+  /** Says how large the picture is drawn and how long loading may take. */
+  private readonly pacer = new FramePacer(() => this.sizePicture())
+  private readonly canvasSize = new THREE.Vector2(1, 1)
+  private readonly lastView = new THREE.Matrix4()
+  private movedAt = -Infinity
+  private lastVersion = -1
 
   /** Fingers on the canvas, in page coordinates. */
   private readonly touches = new Map<number, THREE.Vector2>()
@@ -167,6 +210,9 @@ export class MapScene {
     work: 0,
     queued: 0,
     profile: emptyProfile(),
+    scale: 1,
+    reach: 1,
+    least: 0,
   }
   private worstFrame = 0
   private readonly gpuTimer: GpuTimer
@@ -213,7 +259,7 @@ export class MapScene {
       this.renderer.setOpaqueSort((a, b) => b.groupOrder - a.groupOrder || b.renderOrder - a.renderOrder || program(b) - program(a) || kind(b) - kind(a) || b.material.id - a.material.id || a.z - b.z || b.id - a.id)
       this.renderer.setTransparentSort((a, b) => b.groupOrder - a.groupOrder || b.renderOrder - a.renderOrder || b.z - a.z || b.id - a.id)
     }
-    this.camera = new THREE.PerspectiveCamera(60, 1, reversed ? NEAR : 1, 60000)
+    this.camera = new THREE.PerspectiveCamera(FOV, 1, reversed ? NEAR : 1, 60000)
     this.camera.position.set(0, 400, 400)
 
     // A press while the mouse is still locked, or on its way out of that, can't be captured. Controls would fail over it.
@@ -245,10 +291,14 @@ export class MapScene {
     this.environment.setShadows(settings.shadows)
     this.post = new PostProcessing(this.renderer, this.postSettings(settings))
     this.environment.setFogAmount(settings.fog ?? 1)
+    this.pacer.goal = settings.frameGoal
     this.warmup = new ShaderWarmup(this.renderer, this.scene, this.camera, this.budget)
+    this.tuning = new ProgramTuning(this.renderer)
 
     this.props = new PropRenderer({ detailFactor: 160 * settings.detail, maxDistance: settings.viewDistance, shadows: settings.shadows }, new GeometryPool(this.renderer))
     this.root.add(this.props.group)
+    this.occlusion = new Occlusion(this.renderer)
+    this.props.occlusion = this.occlusion
     this.impostors = new Impostors(this.renderer, this.shared, this.budget, this.renderOnly, (objects) => this.warmup.prepare(objects))
     this.props.setImpostors(this.impostors)
     // What casts shadows isn't what is in view, so props are swapped for the shadow pass.
@@ -257,7 +307,7 @@ export class MapScene {
     shadow.updateMatrices = (light) => {
       if (!this.isInShadowPass) {
         this.props.beginShadows()
-        this.player.beginShadows()
+        this.paths?.beginShadows()
       }
       this.isInShadowPass = true
       if (this.terrain?.canCast) {
@@ -270,6 +320,8 @@ export class MapScene {
     this.resizeObserver.observe(container)
     this.resize()
 
+    this.head.onStep = (isLeft, move) => this.footsteps?.step(isLeft, move)
+    this.head.onLand = (move) => this.footsteps?.land(move)
     this.renderer.domElement.addEventListener('keydown', this.onKeyDown)
     this.renderer.domElement.addEventListener('keyup', this.onKeyUp)
     this.renderer.domElement.addEventListener('blur', this.onBlur)
@@ -282,7 +334,7 @@ export class MapScene {
     document.addEventListener('mousemove', this.onMouseMove)
     window.addEventListener('beforeunload', this.onLeave)
     frameProfiler.start()
-    this.markers = new MarkerLayer(container, (monument) => this.focus(monument.position, 220))
+    this.markers = new MarkerLayer(container, this.renderer, (monument) => this.focus(monument.position, 220))
     this.frameHandle = requestAnimationFrame(this.frame)
   }
 
@@ -377,19 +429,22 @@ export class MapScene {
   private readonly walkInput: WalkInput = { forward: 0, right: 0, yaw: 0, pitch: 0, run: false, duck: false, jump: false }
   private readonly ground: WalkGround = {
     heightAt: (x, z) => this.field?.heightAt(x, z) ?? 0,
-    waterAt: (x, z) => Math.max(this.field?.waterHeightAt(x, z) ?? 0, this.field?.oceanLevel ?? 0),
+    waterAt: (x, z, y) => {
+      if (y !== undefined && ((this.loader?.volumes.typeAt(x, y + 0.5, z) ?? 0) & VolumeType.Dry)) return NO_WATER
+      return this.field?.waterLevelAt(x, z) ?? 0
+    },
   }
   private readonly walker = new Walker(this.ground)
   /** Their body. Only there once the game's files are open. */
-  readonly player = new Player({ root: this.root, ground: this.ground, collision: () => this.collision })
+  readonly player = new Player({ root: this.root, ground: this.ground, collision: () => this.collision, shadows: () => this.environment.movingShadows })
   /** Where the camera went when walking ended. Going on from right there gets back into the body. */
   private leftFrom: { camera: THREE.Vector3; yaw: number; pitch: number; isNew: boolean } | null = null
   private readonly eye = { x: 0, y: 0, z: 0 }
+  private walkSettings: WalkSettings = { headMotion: 1, walkFov: 70, lookSpeed: 1 }
+  private readonly head = new HeadMotion()
   /** Prefab colliders around the walker; built from the loaded props. */
   private collision: CollisionWorld | null = null
   private isShut: CollisionWorld['isShut'] = null
-  /** Something that casts a shadow moves: shadows follow every frame. */
-  isShadowMoving = false
 
   /** Says which placed prefabs have a door that is shut. With null people walk through all of them. */
   setDoors(isShut: CollisionWorld['isShut']) {
@@ -413,11 +468,22 @@ export class MapScene {
   /** What was placed on the map so far, in the order it came. Without what grows. */
   placed: PrefabSet[] = []
   private ambience: Ambience | null = null
+  private footsteps: Footsteps | null = null
+  /** What the feet stand on: the land, or something solid on it. */
+  private readonly underFeet = ({ x, y, z }: Movement) => {
+    const { field } = this
+    const land = this.ground.heightAt(x, z)
+    const hit = this.collision?.raycast(x, y + 0.5, z, 0, -1, 0, 1)
+    const isOnThing = !!hit && y + 0.5 - hit.distance > (Math.abs(land - y) < 1 ? land - 0.02 : -Infinity)
+    // In tunnels the sea is overhead.
+    const depth = land > y + 1.5 ? 0 : this.ground.waterAt(x, z, y) - y
+    return { ground: groundOf(isOnThing ? hit.material : null, (layer) => field?.splatAt(x, z, layer) ?? 0), depth }
+  }
   private readonly placeOf = (): Place => {
     const { x, y, z } = this.cameraUnity
     const biome = this.field?.dominantBiome(x, z) ?? -1
     const environment = this.loader?.volumes.typeAt(x, y, z) ?? 0
-    return { biome, topology: this.field?.topologyAt(x, z) ?? 0, environment, isUnderWater: environment === 0 && y > this.ground.heightAt(x, z) && y < this.ground.waterAt(x, z), hour: this.hour }
+    return { biome, topology: this.field?.topologyAt(x, z) ?? 0, environment: environment & ~VolumeType.Dry, isUnderWater: environment === 0 && y > this.ground.heightAt(x, z) && y < this.ground.waterAt(x, z), hour: this.hour }
   }
 
   /** Flying through everything while walking. */
@@ -427,7 +493,7 @@ export class MapScene {
   private placeWalker(x: number, y: number, z: number) {
     const ground = this.ground.heightAt(x, z)
     // Inside the ground there is nothing to stand on, but in a tunnel or cave there is.
-    const isBuried = y < ground - 1 && !this.loader?.volumes.typeAt(x, y + 1, z)
+    const isBuried = y < ground - 1 && !((this.loader?.volumes.typeAt(x, y + 1, z) ?? 0) & ~VolumeType.Dry)
     this.walker.place(x, isBuried ? ground : y, z)
   }
 
@@ -442,13 +508,10 @@ export class MapScene {
   /** Called when walking starts or stops (also when focus() ends it). */
   onWalkChange: ((walking: boolean) => void) | null = null
 
+  private readonly mouse = new MouseLook()
+
   private lockPointer() {
-    try {
-      const request = this.renderer.domElement.requestPointerLock() as unknown as Promise<void> | undefined
-      request?.catch?.(() => {})
-    } catch {
-      // Not allowed here (no user gesture, iframe policy): dragging still looks around.
-    }
+    lockMouse(this.renderer.domElement, true)
   }
 
   private onMouseMove = (e: MouseEvent) => {
@@ -456,15 +519,18 @@ export class MapScene {
     const locked = document.pointerLockElement === this.renderer.domElement
     // Without pointer lock (refused), dragging looks around.
     if (!locked && (e.buttons === 0 || e.target !== this.renderer.domElement)) return
-    this.walkYaw -= e.movementX * LOOK_SENSITIVITY
-    this.walkPitch = THREE.MathUtils.clamp(this.walkPitch - e.movementY * LOOK_SENSITIVITY, -1.5, 1.5)
+    this.mouse.read(e)
+    const speed = LOOK_SENSITIVITY * this.walkSettings.lookSpeed
+    this.walkYaw -= this.mouse.x * speed
+    this.walkPitch = THREE.MathUtils.clamp(this.walkPitch - this.mouse.y * speed, -1.5, 1.5)
   }
 
   /** The ground, or the water over it (three.js space). */
   private walkGround(x: number, z: number) {
     const field = this.field
     if (!field) return 0
-    return Math.max(field.heightAt(x, -z), field.oceanLevel - 1.1)
+    const ground = field.heightAt(x, -z)
+    return field.sea.has(x, -z) ? Math.max(ground, field.oceanLevel - 1.1) : ground
   }
 
   /**
@@ -480,13 +546,17 @@ export class MapScene {
     this.controls.enabled = !on
     if (this.renderer.capabilities.reversedDepthBuffer) {
       this.camera.near = on ? NEAR_ON_FOOT : NEAR
-      this.camera.updateProjectionMatrix()
     }
+    this.camera.fov = on ? this.walkSettings.walkFov : FOV
+    this.camera.updateProjectionMatrix()
+    this.head.reset()
     const forward = this.camera.getWorldDirection(new THREE.Vector3())
     forward.y = 0
     if (forward.lengthSq() < 1e-6) forward.set(0, 0, -1)
     forward.normalize()
     if (on) {
+      // The land, roads and things may have changed since the last walk.
+      this.refreshCollision()
       // Stand where the orbit pivot was, facing the way the camera faced.
       const t = this.controls.target
       this.walkYaw = Math.atan2(-forward.x, -forward.z)
@@ -533,6 +603,8 @@ export class MapScene {
     }
     this.ambience?.dispose()
     this.ambience = on && this.client ? new Ambience(this.client, this.placeOf) : null
+    this.footsteps?.dispose()
+    this.footsteps = on && this.client ? new Footsteps(this.client, () => shoesOf(this.player.wears), this.underFeet) : null
     this.onWalkChange?.(on)
   }
 
@@ -599,10 +671,31 @@ export class MapScene {
     this.controls.target.set(eye.x, this.walker.y, -eye.z)
   }
 
+  setWalkSettings(settings: WalkSettings) {
+    this.walkSettings = settings
+    if (!this.walking || this.camera.fov === settings.walkFov) return
+    this.camera.fov = settings.walkFov
+    this.camera.updateProjectionMatrix()
+  }
+
+  /** The view goes along with the steps of the body, which has taken them already. */
+  private moveHead(dt: number, move: Movement) {
+    const { head, camera } = this
+    head.update(dt, this.isNoclip ? null : move, this.player.step, this.player.headWay, this.walkSettings.headMotion)
+    camera.position.x += Math.cos(this.walkYaw) * head.side
+    camera.position.y += head.up
+    camera.position.z -= Math.sin(this.walkYaw) * head.side
+    camera.rotation.set(this.walkPitch - head.nod, this.walkYaw, 0, 'YXZ')
+    camera.updateMatrixWorld()
+    this.footsteps?.listen(camera)
+  }
+
   private onWheel = (e: WheelEvent) => {
     e.preventDefault()
     if (this.walking) return
-    const lines = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1
+    // Two fingers on a touchpad come as a wheel with Ctrl that hardly moves.
+    const isPinch = e.ctrlKey && Math.abs(e.deltaY) < 50
+    const lines = isPinch ? 6 : e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1
     this.zoomAt(e.clientX, e.clientY, Math.max(-400, Math.min(400, e.deltaY * lines)) * 0.0016)
   }
 
@@ -631,7 +724,13 @@ export class MapScene {
     this.flight = null
     const rect = this.renderer.domElement.getBoundingClientRect()
     const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1)
-    const hit = this.pickTerrain(ndc)
+    // What is under the pointer stays there while it zooms, so it's only looked for once.
+    const now = performance.now()
+    const isSame = now - this.zoomTime < ZOOM_PAUSE && this.zoomFrom.distanceToSquared(ndc) < 1e-5
+    this.zoomTime = now
+    if (isSame) return this.zoomBy(amount)
+    this.zoomFrom.copy(ndc)
+    const hit = this.pickSurface(ndc)
     if (hit) {
       this.zoomPoint.copy(hit)
     } else {
@@ -640,6 +739,52 @@ export class MapScene {
       this.zoomPoint.copy(this.raycaster.ray.origin).addScaledVector(this.raycaster.ray.direction, this.camera.position.distanceTo(this.controls.target))
     }
     this.zoomBy(amount)
+  }
+
+  /** Where people look: the middle of what nothing covers, as a screen position, and how much of the picture that is. */
+  readonly aim = new THREE.Vector2()
+  private readonly room = new THREE.Vector2(1, 1)
+
+  /** With panels on top of the picture, this is the part they leave free, in pixels. The picture stays as it is until it goes somewhere. */
+  aimAt(free: { x: number; y: number; width: number; height: number }, all: { width: number; height: number }) {
+    if (!all.width || !all.height) return
+    this.aim.set(((free.x + free.width / 2) / all.width) * 2 - 1, 1 - ((free.y + free.height / 2) / all.height) * 2)
+    this.room.set(free.width / all.width, free.height / all.height)
+  }
+
+  /** The way from the camera through there. */
+  sightOf(out: THREE.Vector3) {
+    return out.set(this.aim.x, this.aim.y, 0.5).unproject(this.camera).sub(this.camera.position).normalize()
+  }
+
+  /** How much of the height and the width of the picture is free. */
+  get freePart() {
+    return { wide: this.room.x, high: this.room.y }
+  }
+
+  /** What the middle of the picture has to look at from `side`, so that a place is where people look. */
+  targetFor(place: THREE.Vector3, side: THREE.Vector3) {
+    const ahead = side.clone().normalize().negate()
+    const right = ahead.clone().cross(this.camera.up).normalize()
+    const half = side.length() * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))
+    return place.clone().addScaledVector(right, -this.aim.x * half * this.camera.aspect).addScaledVector(right.cross(ahead), -this.aim.y * half)
+  }
+
+  /** Finds what is drawn under a screen position, objects too. Without it there is only the land. */
+  surfaceAt: ((ndc: THREE.Vector2) => THREE.Vector3 | null) | null = null
+
+  /** The object, the land or the sea under a screen position. What is right in front of the camera doesn't count, like leaves: it would hold everything up. */
+  pickSurface(ndc: THREE.Vector2): THREE.Vector3 | null {
+    const ground = this.pickTerrain(ndc)
+    const surface = this.surfaceAt?.(ndc)
+    if (!surface) return ground
+    const far = surface.distanceTo(this.camera.position)
+    return far < CLOSE || (ground && ground.distanceTo(this.camera.position) < far) ? ground : surface
+  }
+
+  /** A flight or a zoom hasn't got there yet. */
+  get isOnItsWay() {
+    return this.flight !== null || this.zoomPending !== 0
   }
 
   /** Zooms towards a place. The amount is a log scale: negative comes closer. */
@@ -675,8 +820,8 @@ export class MapScene {
     const { origin, direction } = this.raycaster.ray
     const top = field.position[1] + field.size[1]
     if (origin.y <= field.heightAt(origin.x, -origin.z)) return null
-    const sea = origin.y > field.oceanLevel ? field.oceanLevel : -Infinity
-    const ground = (x: number, z: number) => Math.max(field.heightAt(x, -z), sea)
+    const isAbove = origin.y > field.oceanLevel
+    const ground = (x: number, z: number) => (isAbove ? field.surfaceAt(x, -z) : field.heightAt(x, -z))
     const p = new THREE.Vector3()
     let t = 0
     let previous = 0
@@ -763,16 +908,25 @@ export class MapScene {
     this.viewWidth = width
     this.viewHeight = height
     this.renderer.setSize(width, height, false)
-    const buffer = this.renderer.getDrawingBufferSize(new THREE.Vector2())
-    this.post.setSize(buffer.x, buffer.y)
+    this.renderer.getDrawingBufferSize(this.canvasSize)
+    this.sizePicture()
+    this.pacer.wake()
     this.renderer.domElement.style.width = '100%'
     this.renderer.domElement.style.height = '100%'
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
   }
 
+  private sizePicture() {
+    const { x, y } = this.canvasSize
+    const { scale } = this.pacer
+    this.post.setSize(Math.max(1, Math.round(x * scale)), Math.max(1, Math.round(y * scale)), x, y)
+  }
+
   setSettings(settings: ViewerSettings) {
     this.settings = settings
+    this.pacer.goal = settings.frameGoal
+    this.pacer.wake()
     this.environment.setShadows(settings.shadows)
     this.post.setSettings(this.postSettings(settings))
     this.environment.setFogAmount(settings.fog ?? 1)
@@ -845,7 +999,6 @@ export class MapScene {
     this.terrain?.refreshMaps()
     this.water?.setWaterMap()
     const shared = this.shared
-    shared.tTerrainMacro.value = field.macroTexture
     shared.tTerrainBiome.value = field.biomeTexture
     shared.tSplat0Shared.value = field.splatTextures?.[0] ?? null
     shared.tSplat1Shared.value = field.splatTextures?.[1] ?? null
@@ -900,7 +1053,7 @@ export class MapScene {
     this.collision?.dispose()
     const loader = new PropLoader(client, this.props, field, this.caps, this.shared, this.settings.textureSize, this.memoryBudget, this.renderer, this.budget, this.warmup, onProgress)
     this.loader = loader
-    this.collision = new CollisionWorld(loader)
+    this.collision = new CollisionWorld(loader, (x, z, radius) => this.paths?.solidsNear(x, z, radius) ?? [])
     this.collision.isShut = this.isShut
     this.player.setFiles(client, loader)
 
@@ -913,7 +1066,7 @@ export class MapScene {
           return
         }
         const albedo = set.albedo ? createTexture(set.albedo, this.caps) : null
-        const normal = set.normal ? createTexture(set.normal, this.caps, { linear: true }) : null
+        const normal = set.normal ? createTexture(set.normal, this.caps) : null
         for (const t of [albedo, normal]) {
           if (t) {
             t.wrapS = t.wrapT = THREE.RepeatWrapping
@@ -923,9 +1076,10 @@ export class MapScene {
         }
         this.terrainTextures = [albedo, normal].filter((t) => t !== null)
         this.terrain.setTextureArrays(albedo, normal)
-        // Terrain-blended props (cliffs, rocks) sample the same albedo layers.
+        // Terrain-blended props (cliffs, rocks) sample the same layers.
         this.shared.tAlbedoArrayShared.value = albedo
-        this.shared.terrainInfoShared.value.y = albedo ? 1 : 0
+        this.shared.tNormalArrayShared.value = normal
+        this.shared.terrainInfoShared.value.y = albedo && normal ? 1 : 0
       } catch {
         if (this.loader === loader) {
           onProblem('The ground textures could not be read, so the ground stays in plain colors.')
@@ -956,10 +1110,11 @@ export class MapScene {
       }
       const list = await paths().catch(() => null)
       if (list && this.loader === loader) {
-        const renderer = new PathRenderer(field, loader, this.pathSettings())
+        const renderer = new PathRenderer(field, loader, this.pathSettings(), new GeometryPool(this.renderer, 1 / 8))
         this.paths = renderer
         this.root.add(renderer.group)
         await renderer.build(list, assets)
+        this.refreshCollision()
       }
     })
     const world = level ? null : prefabs().catch(() => null)
@@ -1015,6 +1170,7 @@ export class MapScene {
     }
     this.terrainTextures = []
     this.shared.tAlbedoArrayShared.value = null
+    this.shared.tNormalArrayShared.value = null
     this.shared.terrainInfoShared.value.y = 0
   }
 
@@ -1042,7 +1198,7 @@ export class MapScene {
     this.zoomPending = 0
     this.flight = {
       t: 0,
-      duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.001 : 0.5,
+      duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.001 : Math.min(1.2, 0.5 + (toTarget?.distanceTo(this.controls.target) ?? 0) / 4000),
       fromTarget: this.controls.target.clone(),
       toTarget: toTarget?.clone() ?? this.controls.target.clone(),
       fromOffset,
@@ -1054,7 +1210,7 @@ export class MapScene {
   focus(position: [number, number, number], distance = 180) {
     this.setWalking(false)
     const field = this.field
-    const ground = field ? Math.max(field.heightAt(position[0], position[2]), field.oceanLevel) : position[1]
+    const ground = field ? field.surfaceAt(position[0], position[2]) : position[1]
     const target = new THREE.Vector3(position[0], Math.max(position[1], ground), -position[2])
     const fromOffset = this.camera.position.clone().sub(this.controls.target)
     // Keep the heading, but look down at a comfortable angle.
@@ -1062,14 +1218,16 @@ export class MapScene {
     if (heading.lengthSq() < 1e-6) heading.set(0, 0, 1)
     heading.normalize()
     const pitch = THREE.MathUtils.degToRad(40)
-    const toOffset = heading.multiplyScalar(Math.cos(pitch) * distance).setY(Math.sin(pitch) * distance)
+    // From farther away in a small part of the picture.
+    const far = distance / Math.max(0.5, Math.min(1, this.room.x, this.room.y))
+    const toOffset = heading.multiplyScalar(Math.cos(pitch) * far).setY(Math.sin(pitch) * far)
     const travel = this.controls.target.distanceTo(target)
     this.zoomPending = 0
     this.flight = {
       t: 0,
       duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.001 : THREE.MathUtils.clamp(0.6 + travel / 4000, 0.6, 1.8),
       fromTarget: this.controls.target.clone(),
-      toTarget: target,
+      toTarget: this.targetFor(target, toOffset),
       fromOffset,
       toOffset,
     }
@@ -1109,30 +1267,42 @@ export class MapScene {
     const field = this.field
     if (!field || (this.pilot && !this.flight && !this.staysAbove)) return
     const target = this.controls.target
-    const targetGround = Math.max(field.heightAt(target.x, -target.z), field.oceanLevel)
+    const targetGround = field.surfaceAt(target.x, -target.z)
     if (!this.flight && !this.pilot) {
       const lift = (targetGround - target.y) * 0.15
       target.y += lift
       this.camera.position.y += lift
     }
-    const cameraGround = Math.max(field.heightAt(this.camera.position.x, -this.camera.position.z), field.oceanLevel) + 1.6
+    const cameraGround = field.surfaceAt(this.camera.position.x, -this.camera.position.z) + 1.6
     if (this.camera.position.y < cameraGround) {
       if (this.pilot && !this.flight) target.y += cameraGround - this.camera.position.y
       this.camera.position.y = cameraGround
     }
   }
 
-  private frame = () => {
+  /** Draws nothing while something else covers all of it. */
+  isResting = false
+
+  /** Something changes that people should see at once, so no frame may be left out. */
+  private isBusy(now: number) {
+    const { loader } = this
+    return this.walking || !!this.flight || this.zoomPending !== 0 || this.keys.size > 0 || now - this.movedAt < MOVING || this.budget.queued > 0 || !!loader?.isLoading || this.props.version !== this.lastVersion
+  }
+
+  /** Goes by when the screen shows it, not by when it's this one's turn: that is a bit later each time, and would make everything that moves tremble. */
+  private frame = (now: number) => {
     if (this.disposed) return
     this.frameHandle = requestAnimationFrame(this.frame)
+    if (this.isResting) return
     const frameStart = performance.now()
+    if (!this.pacer.isDue(frameStart, this.isBusy(frameStart))) return
+    this.lastVersion = this.props.version
     const profiler = frameProfiler
     profiler.begin()
-    if (this.lastFrame > 0) {
-      this.worstFrame = Math.max(this.worstFrame, frameStart - this.lastFrame)
-    }
+    const interval = this.lastFrame > 0 ? frameStart - this.lastFrame : 0
+    this.worstFrame = Math.max(this.worstFrame, interval)
     this.lastFrame = frameStart
-    this.timer.update()
+    this.timer.update(now)
     const dt = Math.min(0.1, this.timer.getDelta())
     const time = this.timer.getElapsed()
 
@@ -1152,11 +1322,18 @@ export class MapScene {
       }
     }
     this.camera.updateMatrixWorld()
-    this.player.update(dt, this.walking ? this.walker.movement(this.walkInput, this.eye) : null, this.isNoclip, this.camera.position)
+    const move = this.walking ? this.walker.movement(this.walkInput, this.eye) : null
+    this.player.update(dt, move, this.isNoclip, this.camera.position)
+    if (move) this.moveHead(dt, move)
     this.ambience?.update(dt)
     this.onFrame?.(dt)
     profiler.lap('camera')
 
+    if (!this.lastView.equals(this.camera.matrixWorld)) {
+      this.lastView.copy(this.camera.matrixWorld)
+      this.movedAt = frameStart
+    }
+    const isMoving = frameStart - this.movedAt < MOVING
     this.cameraUnity.set(this.camera.position.x, this.camera.position.y, -this.camera.position.z)
     this.viewProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).multiply(MIRROR)
     const reversed = this.camera.reversedDepth
@@ -1164,7 +1341,9 @@ export class MapScene {
     this.terrain?.update(this.cameraUnity, this.viewProjection, reversed)
     profiler.lap('terrain')
     this.hideSurface()
-    this.props.update(this.camera, this.cameraUnity)
+    this.props.setReach(this.pacer.reach)
+    this.props.setLeast(this.pacer.least)
+    this.props.update(this.camera, this.cameraUnity, isMoving)
     profiler.lap('props')
     this.loader?.update(this.cameraUnity, this.frustum)
     profiler.lap('loader')
@@ -1180,7 +1359,7 @@ export class MapScene {
     const isInWater = this.field && type === 0 && y > this.ground.heightAt(x, z)
     this.environment.setCamera(hasVolumes ? type : 0, dt, isInWater ? Math.max(0, this.ground.waterAt(x, z) - y) : 0)
     this.environment.update(this.camera, this.controls.target, time, dt)
-    this.water?.update(time, this.environment.waterLighting)
+    this.water?.update(time, this.environment.waterLighting, this.frustum, volumes?.dry ?? [], this.cameraUnity)
     this.shared.rustWind.value.z = 1
     this.shared.rustWind.value.w = time
     profiler.lap('sky')
@@ -1189,29 +1368,32 @@ export class MapScene {
     // programs for content about to show, then new geometry, roads and grass, then textures.
     const workStart = performance.now()
     const timeLeft = () => this.budget.timeLeft()
-    this.budget.beginFrame(FRAME_WORK_BUDGET)
+    this.budget.beginFrame(this.pacer.work(isMoving, !!this.loader && !this.loader.isListed))
     this.budget.run(WorkPriority.Compile)
     profiler.lap('compile')
     this.budget.run(WorkPriority.Geometry)
     profiler.lap('geometry')
-    this.paths?.update(this.cameraUnity, timeLeft)
+    this.paths?.update(this.cameraUnity, this.frustum, timeLeft)
     profiler.lap('roads')
     this.grass?.update(this.cameraUnity, timeLeft)
     profiler.lap('grass')
     this.budget.run(WorkPriority.Texture)
     profiler.lap('textures')
-    this.workTime += performance.now() - workStart
+    const work = performance.now() - workStart
+    this.workTime += work
     const programList = this.renderer.info.programs ?? []
     const programs = programList.length
+    this.tuning.update()
     this.gpuTimer.begin()
     this.renderer.info.reset()
-    const shadowView = this.environment.updateShadow(this.walking ? this.camera.position : this.controls.target, this.camera.position, this.isShadowMoving || this.player.isShadowMoving ? null : this.props.version + this.player.version)
-    if (shadowView) {
-      this.props.updateCasters(shadowView)
+    const shadowView = this.environment.updateShadow(this.walking ? this.camera.position : this.controls.target, this.camera.position, this.props.version)
+    this.environment.movingShadows.prepare()
+    if (shadowView && (this.props.updateCasters(shadowView) || !shadowView.isKept)) {
+      this.environment.drawShadows()
       this.terrain?.caster.place(shadowView.center.x, shadowView.center.z, shadowView.radius)
     }
     const { sceneTarget } = this.post
-    this.environment.updateClouds(this.settings.clouds, this.camera, time, sceneTarget.width, sceneTarget.height, sceneTarget.depthTexture)
+    this.environment.updateClouds(this.settings.clouds, this.camera, time, this.canvasSize.x, this.canvasSize.y, sceneTarget)
     this.water?.beforeDraw(sceneTarget)
     this.renderer.setRenderTarget(this.post.sceneTarget)
     this.post.begin(this.camera)
@@ -1222,12 +1404,13 @@ export class MapScene {
         this.terrain.caster.mesh.visible = false
       }
       this.props.endShadows()
-      this.player.endShadows()
+      this.paths?.endShadows()
     }
+    this.occlusion.capture(this.camera, this.water?.depthBehind ?? sceneTarget.depthTexture!, this.pacer.idle(frameStart) > 1000)
     const sceneCalls = this.renderer.info.render.calls
     const sceneTriangles = this.renderer.info.render.triangles
     const field = this.field
-    const groundUnderCamera = field ? Math.max(field.heightAt(this.camera.position.x, -this.camera.position.z), field.oceanLevel) : this.controls.target.y
+    const groundUnderCamera = field ? field.surfaceAt(this.camera.position.x, -this.camera.position.z) : this.controls.target.y
     this.post.render(this.camera, groundUnderCamera, this.environment.volumetricInput)
     this.gpuTimer.end()
     if (programList.length > programs) {
@@ -1239,6 +1422,7 @@ export class MapScene {
     this.markers.update(this.camera, this.viewWidth, this.viewHeight, this.field)
     profiler.lap('markers')
     profiler.end()
+    this.pacer.add(interval, performance.now() - frameStart, work, this.gpuTimer.takeLatest())
 
     this.frames++
     if (time - this.fpsTime >= 0.5) {
@@ -1254,6 +1438,9 @@ export class MapScene {
         work: Math.round((this.workTime / Math.max(1, this.frames)) * 10) / 10,
         queued: this.budget.queued,
         profile: { ...profiler.report(), gpu: this.gpuTimer.take() },
+        scale: this.pacer.scale,
+        reach: this.pacer.reach,
+        least: this.pacer.least,
       }
       this.worstFrame = 0
       this.workTime = 0
@@ -1270,10 +1457,13 @@ export class MapScene {
     this.clearWorld()
     this.player.dispose()
     this.ambience?.dispose()
+    this.footsteps?.dispose()
     this.budget.dispose()
     this.gpuTimer.dispose()
+    this.pacer.dispose()
     this.warmup.dispose()
     this.post.dispose()
+    this.occlusion.dispose()
     this.impostors.dispose()
     this.markers.dispose()
     document.removeEventListener('mousemove', this.onMouseMove)

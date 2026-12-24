@@ -1,52 +1,80 @@
 <script setup lang="ts">
-import { Brush, Cable, CircleCheck, FolderOpen, Footprints, Magnet, Maximize, MousePointer2, Move3d, Package, SlidersHorizontal, Redo2, Rotate3d, Route, Save, Scale3d, Shovel, Undo2, Users, X } from '@lucide/vue'
-import { type Component, computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { FolderOpen, GraduationCap, ListChecks, PanelsTopLeft, X } from '@lucide/vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { Thumbnails } from '../asset-explorer/thumbnails'
 import { giveKeysBack, takeKeys } from '../control-panel/map3d/browser-keys'
 import ClothingPanel from '../control-panel/map3d/ClothingPanel.vue'
 import Compass from '../control-panel/map3d/Compass.vue'
 import HeadingStrip from '../control-panel/map3d/HeadingStrip.vue'
+import MapNote from '../control-panel/map3d/MapNote.vue'
 import WalkSight from '../control-panel/map3d/WalkSight.vue'
 import type { PlayerState } from '../control-panel/map3d/render/player'
-import { gridSquare } from '../control-panel/map3d/world/places'
 import FolderPicker from '../rust-files/FolderPicker.vue'
 import { needsPlainPicker, setPlainPicker } from '../rust-files/plain-picker'
 import { useRustFiles } from '../rust-files/use-rust-files'
 import { saveSettings } from '../control-panel/map3d/settings'
+import { openPalette } from '../../lib/palette'
+import { MapCheck } from './check/checker'
+import CheckPanel from './check/CheckPanel.vue'
 import { Editor, editorKey, type ToolId } from './editor'
-import { createFile, readFile, type WorldSource, writeFile } from './format/files'
+import { createFile, readFile, reopenVersion, withKeeper, type OpenedMap, type WorldSource } from './format/files'
+import { type FileHandle, mayWrite, readHandle, timeOf } from './format/file-handle'
+import type { Version } from './format/kept-maps'
 import type { MakingProgress } from './format/worker'
-import type { WorldFile } from './format/world-file'
+import type { Vec3, WorldFile } from './format/world-file'
+import { stampsAhead } from './generate/stamps'
 import type { WorldParts } from './generate/world'
-import { canDownload, DOWNLOAD } from './model/desktop'
+import { Guide } from './guide/guide'
+import GuideLayer from './guide/GuideLayer.vue'
+import { lessonFor } from './guide/lessons'
+import { desktopApp } from './model/desktop'
 import { MapDocument, type MapPathItem, type SharedLists } from './model/document'
-import { GRID_NAMES } from './model/grids'
-import { type Draft, draftInfo, keepDraft, openDraft } from './model/draft'
-import { loadSession, restoreSession, saveSession, sessionOf } from './model/session'
+import { dropOldDraft, lastKept, openOldDraft } from './model/draft'
+import { onZoneKey } from './model/zone-actions'
+import { KINDS } from './model/kinds'
+import { useKeptViews } from './model/kept-views'
+import { itemNames } from './model/prefabs'
+import { keepLastPicture, type MapHandle, rememberMap } from './model/recent'
+import { nextMapName } from './model/next-name'
+import { loadSession, restoreSession } from './model/session'
 import type { EditorView } from './render/view'
 import { tokenIn } from './share/invite'
 import { SharedMap } from './share/shared-map'
+import { type LandPicture, pictureOf } from './terrain/land-picture'
 import type { LandOptions } from './terrain/landscape'
+import { addActions } from './ui/actions'
+import CommandPalette from './ui/CommandPalette.vue'
+import type { Command } from './ui/commands'
 import GraphicsPanel from './ui/GraphicsPanel.vue'
+import ContextMenu from './ui/ContextMenu.vue'
+import ContextPanel from './ui/ContextPanel.vue'
 import DockWindow from './ui/DockWindow.vue'
-import LogicPanel from './ui/LogicPanel.vue'
+import { useHints } from './ui/hints'
+import KeysPanel from './ui/KeysPanel.vue'
 import MapPanel from './ui/MapPanel.vue'
-import MenuBar, { type MenuItem } from './ui/MenuBar.vue'
+import MainMenu from './ui/MainMenu.vue'
+import { useMenus } from './ui/menus'
 import ObjectsPanel from './ui/ObjectsPanel.vue'
-import PaintPanel from './ui/PaintPanel.vue'
-import PathsPanel from './ui/PathsPanel.vue'
-import PlacePanel from './ui/PlacePanel.vue'
 import PrefabsPanel from './ui/PrefabsPanel.vue'
-import PropertiesPanel from './ui/PropertiesPanel.vue'
-import SculptPanel from './ui/SculptPanel.vue'
-import SelectPanel from './ui/SelectPanel.vue'
+import QuickPrefab from './ui/QuickPrefab.vue'
+import { showsSelected } from './ui/selected-row'
 import SharePanel from './ui/SharePanel.vue'
 import StartScreen from './ui/StartScreen.vue'
-import { type WindowId, Workspace } from './ui/workspace'
+import StatusLine from './ui/StatusLine.vue'
+import { PANELS, TOOLS, VIEWS } from './ui/tools'
+import ToolStrip from './ui/ToolStrip.vue'
+import ToolTips from './ui/ToolTips.vue'
+import TopBar from './ui/TopBar.vue'
+import ViewPanel from './ui/ViewPanel.vue'
+import { useKeeping } from './ui/use-keeping'
+import { useWindow } from './ui/use-window'
+import WorldMap from './ui/WorldMap.vue'
+import VersionsWindow from './ui/VersionsWindow.vue'
+import { Workspace } from './ui/workspace'
 
 const editor = new Editor()
 provide(editorKey, editor)
-const { document, tool, spot, place, gizmo, snap } = editor
+const { document, tool, place, snap } = editor
 const files = useRustFiles(30_000)
 const { client, library, step } = files
 
@@ -58,7 +86,7 @@ const thumbnails = shallowRef<Thumbnails | null>(null)
 const isStarting = ref(true)
 const busy = ref<{ text: string; part: number } | null>(null)
 const problem = ref('')
-const loading = ref({ text: '', part: 0 })
+const loading = ref({ text: '', done: 0, total: 0 })
 const graphics = ref<'fine' | 'missing' | 'lost'>('fine')
 const showsFiles = ref(false)
 const isWalking = ref(false)
@@ -71,45 +99,13 @@ const walk = (isOn: boolean) => view?.walk(isOn)
 let view: EditorView | null = null
 let isGone = false
 
-const TOOLS: { id: ToolId; name: string; key: string; about: string; icon: Component; panel: Component }[] = [
-  { id: 'select', name: 'Select', key: 'V', about: 'Select, move, turn and scale things', icon: MousePointer2, panel: SelectPanel },
-  { id: 'place', name: 'Place', key: 'P', about: 'Put prefabs on the map', icon: Package, panel: PlacePanel },
-  { id: 'sculpt', name: 'Shape', key: 'T', about: 'Raise, lower and smooth the land', icon: Shovel, panel: SculptPanel },
-  { id: 'paint', name: 'Paint', key: 'B', about: 'Paint ground, biomes, topology and water', icon: Brush, panel: PaintPanel },
-  { id: 'paths', name: 'Roads', key: 'L', about: 'Draw roads, rivers and train tracks', icon: Route, panel: PathsPanel },
-  { id: 'logic', name: 'Logic', key: 'I', about: 'Ship and Bradley routes, wires, loot, shops and rules', icon: Cable, panel: LogicPanel },
-]
 const current = computed(() => TOOLS.find((x) => x.id === tool.value)!)
 
-// ---------- Windows ----------
+// ---------- Panels ----------
 
 const workspace = new Workspace()
-const { center, splits, target } = workspace
+const { free: room, splits, target } = workspace
 const layer = useTemplateRef('layer')
-const WINDOWS: { id: WindowId; name: string; key?: string }[] = [
-  { id: 'objects', name: 'Hierarchy', key: 'H' },
-  { id: 'prefabs', name: 'Prefabs', key: 'O' },
-  { id: 'tool', name: 'Tool settings', key: 'K' },
-  { id: 'properties', name: 'Properties', key: 'U' },
-  { id: 'map', name: 'Map settings', key: 'M' },
-  { id: 'graphics', name: 'Settings', key: ',' },
-  { id: 'clothes', name: 'Clothes', key: 'C' },
-  { id: 'share', name: 'Share', key: 'J' },
-  { id: 'keys', name: 'Keys', key: '?' },
-]
-/** With Shift, what is shown. */
-const VIEWS: { id: 'grid' | 'contours' | 'labels' | 'zones'; name: string; key: string }[] = [
-  { id: 'grid', name: 'Map squares', key: 'S' },
-  { id: 'contours', name: 'Height lines', key: 'H' },
-  { id: 'labels', name: 'Monument names', key: 'N' },
-  { id: 'zones', name: 'Volumes and triggers', key: 'V' },
-]
-const GIZMOS = [
-  { id: 'move', name: 'Move', key: 'W', icon: Move3d },
-  { id: 'turn', name: 'Turn', key: 'E', icon: Rotate3d },
-  { id: 'scale', name: 'Scale', key: 'R', icon: Scale3d },
-] as const
-
 const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(([{ contentRect }]) => Object.assign(workspace.area, { width: contentRect.width, height: contentRect.height }))
 
 function split(event: PointerEvent, { side, above, below }: (typeof splits.value)[number]) {
@@ -120,8 +116,53 @@ function split(event: PointerEvent, { side, above, below }: (typeof splits.value
   line.onpointerup = line.onpointercancel = () => (line.onpointermove = null)
 }
 
+/** On foot there is only the map, and what was open comes back after. */
+let hadView = false
+watch(isWalking, (isOn) => {
+  workspace.isOnFoot.value = isOn
+  if (isOn) hadView = isViewOpen.value
+  isViewOpen.value = !isOn && (hadView || isViewOpen.value)
+})
+
+/** Lessons and tips, the search, and what looks for mistakes in the map. */
+const guide = new Guide(editor, workspace, () => view, () => (showsFiles.value = true))
+guide.tips.onSettings = () => workspace.open('graphics')
+const check = new MapCheck(editor)
+// It is opened to see what it finds.
+watch(() => workspace.isSeen('check'), (isSeen) => isSeen && document.value && !check.findings.value && !check.progress.value && void check.start())
+const isSearching = ref(false)
+const isMenuOpen = ref(false)
+const isViewOpen = ref(false)
+watch(() => workspace.isHidden.value, (isHidden) => isHidden && (isMenuOpen.value = isViewOpen.value = false))
+addActions(editor, guide)
+editor.commands.add(
+  ...TOOLS.map((x): Command => ({ id: `tool-${x.id}`, name: x.name, kind: 'Tool', key: x.key, about: `${x.about}.`, icon: x.icon, run: () => pickTool(x.id) })),
+  { id: 'check', name: 'Check the map', kind: 'Panels', icon: ListChecks, words: 'errors problems validate test', about: 'Finds what would go wrong on a server.', run: () => (workspace.open('check'), check.start()) },
+  ...('desktop' in window ? [] : [{ id: 'site', name: 'Search all of the Carbon site', kind: 'Help', words: 'docs documentation', run: () => openPalette() }])
+)
+
+/** Prefabs opened by itself for the Place tool, and goes with it. */
+let isAlong = false
+watch(() => workspace.isSeen('prefabs'), (isSeen) => !isSeen && (isAlong = false))
+
+function openAlong() {
+  if (workspace.isNarrow.value || workspace.isHidden.value || workspace.isSeen('prefabs')) return
+  workspace.open('prefabs')
+  isAlong = true
+}
+
+/** For tools people pick. Others change on their own too, such as after a prefab was dragged onto the map, and leave the panels alone. */
+function pickTool(id: ToolId) {
+  if (id === 'place') openAlong()
+  else if (isAlong) workspace.close('prefabs')
+  walk(false)
+  tool.value = id
+}
+
 // There is nothing to place without the list to pick from.
-watch(tool, (value) => value === 'place' && !place.path && !place.custom && !workspace.isNarrow.value && workspace.open('prefabs'))
+watch(tool, (value) => value === 'place' && !place.path && !place.custom && !place.isScatter && openAlong())
+// Phones show one panel at a time, and that one says what the tool can do.
+watch(tool, () => workspace.isNarrow.value && !workspace.isHidden.value && workspace.get('tool').isOpen && workspace.open('tool'))
 
 // ---------- The 3D view ----------
 
@@ -136,7 +177,7 @@ async function draw() {
   const { EditorView } = await import('./render/view')
   if (isGone) return false
   view = new EditorView(canvas.value!, editor, {
-    onLoad: (text, part) => (loading.value = { text, part }),
+    onLoad: (text, done, total) => (loading.value = { text, done, total }),
     onProblem: (text) => (problem.value = text),
     onLost: () => (graphics.value = 'lost'),
     onTurn: (heading, pitch) => {
@@ -147,15 +188,21 @@ async function draw() {
     onNoclip: (isOn) => (isNoclip.value = isOn),
     onPlayer: (state) => (player.value = state),
     onAim: (text) => (prompt.value = text),
+    onPace: (pace) => mapNote.value?.show(`Flying speed ${Math.round(pace * 100)}%`),
   })
+  view.scene.aimAt(room.value, workspace.area)
   return true
 }
+
+// What is looked at goes to the middle of what the panels leave free.
+watch(room, (box) => view?.scene.aimAt(box, workspace.area))
 
 // ---------- The game's files ----------
 
 watch(library, async (value) => {
   thumbnails.value?.dispose()
   thumbnails.value = null
+  itemNames.value = {}
   editor.prefabs.clear()
   editor.client.value = null
   const from = client.value
@@ -168,43 +215,79 @@ watch(library, async (value) => {
     editor.client.value = from
     showsFiles.value = false
     void view?.loadAssets()
+    void from.placedNames().then((names) => from === client.value && (itemNames.value = names)).catch(() => {})
+    // A new world needs the game's rules, and they take seconds to read. Whoever is still on the start screen may want one next.
+    setTimeout(() => {
+      if (from === client.value && isStarting.value && !document.value && !busy.value) from.worldRules().catch(() => {})
+    }, 1500)
   } catch (ex) {
     problem.value = `Rust’s prefabs couldn’t be listed. ${(ex as Error).message}`
   }
 }, { immediate: true })
 
+// The first picture of a prefab takes a moment. That one is made while the map loads, and not when the drawer opens.
+watch([thumbnails, document], ([pictures, map]) => {
+  const path = map && editor.placeable.value.find(KINDS.find((x) => x.name === 'Deployables')!.has)
+  if (pictures && path) pictures.ask('prefab', path)
+})
+
 watch(editor.graphics, saveSettings)
 
 // ---------- Opening and saving ----------
 
-type SaveHandle = { name: string; getFile(): Promise<File>; createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void> }>; requestPermission?(options: { mode: 'readwrite' }): Promise<PermissionState> }
 const TYPES = [{ description: 'Rust map', accept: { 'application/octet-stream': ['.map'] } }]
-let handle: SaveHandle | null = null
+/** Cells along each side of the picture that is kept of a map. */
+const SEEN = 128
+const lookAt = (map: MapDocument) => void keepLastPicture(pictureOf(map.grids, map.size, SEEN), map.size)
+const keeping = useKeeping(editor, () => view?.pose ?? null, lookAt)
+const { problem: keepProblem, note } = keeping
 const isSaving = ref(false)
+/** How much of the file is written, from 0 to 1. */
+const savedPart = ref(0)
+/** The earlier versions of the open map, and the other maps in this browser. */
+const showsVersions = ref(false)
 const savedNote = ref('')
 
-const mayLeave = () => (!shared.hasGuests.value || confirm('Others are editing this map with you. Opening another one ends that. Go on?')) && isSafeToLeave()
-const isSafeToLeave = () => !document.value?.isChanged.value || confirm('The open map has changes that aren’t in its file yet. Go on without them?')
+const shared = new SharedMap()
+const mayEndSharing = () => !shared.hasGuests.value || confirm('Others are editing this map with you. Opening another one ends that. Go on?')
+const mayLeave = () => mayEndSharing() && (!document.value?.isChanged.value || confirm('The open map has changes that aren’t in its file yet. Go on without them?'))
 
-async function show(file: WorldFile, name: string, draft?: Draft, lists?: SharedLists) {
-  if (!(await draw())) return null
+const start = useTemplateRef('start')
+/** The start screen is still fading out. The bar of the site goes with it. */
+const isLeaving = ref(false)
+
+/** Opens a map in the editor. With a version it goes on where that was left, and with lists it is the one of someone else. */
+async function show(file: WorldFile | OpenedMap, name: string, place: { handle: FileHandle | null; fileTime?: number } = { handle: null }, version?: Version, lists?: SharedLists) {
+  // The land and the picture of it are worked out at the same time.
+  const { keeper } = 'keeper' in file ? file : await withKeeper(file)
+  const ready = keeper.pictures(view?.splats ?? null)
+  ready.catch(() => {})
+  await start.value?.handOver()
+  await keeping.leave()
+  if (!(await draw())) return keeper.dispose(), null
   // Whoever joins is only connected to the map that comes in now.
   if (!lists) shared.leave()
   const next = new MapDocument(file, name, lists)
-  if (draft?.id) {
-    next.id = draft.id
-    next.revision.value = draft.revision ?? 0
-  } else {
-    next.unsaved.lists = true
-    for (const x of GRID_NAMES) next.unsaved.grids.add(x)
-  }
-  if (lists || (draft && draft.isChanged !== false)) next.markUnsaved()
+  if (version) {
+    next.id = version.map
+    // Going back gives other lists than the ones the numbers of the session count in.
+    next.revision.value = version.isLast ? version.revision : Date.now()
+    next.isTouched = version.isTouched
+    if (version.isChanged || !version.isLast) next.markUnsaved()
+  } else next.unsaved.lists = true
+  if (lists) next.markUnsaved()
+  next.beside = { keeper, pictures: await ready }
   next.listen({ onItems: note, onGrid: note })
   watch(next.name, () => {
     next.unsaved.lists = true
     note()
   })
   editor.setDocument(next)
+  keeping.begin(keeper, place, version ? 'work' : place.handle || place.fileTime ? 'opened' : 'work')
+  if (view) view.scene.isResting = false
+  await nextTick()
+  // The start screen goes once there is a first picture of the map below it. Behind other windows none is drawn, so not forever.
+  if (start.value) await Promise.race([new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))), new Promise((resolve) => setTimeout(resolve, 500))])
   isStarting.value = false
   busy.value = null
   return next
@@ -219,6 +302,7 @@ async function attempt(text: string, run: () => Promise<void>) {
     if (!(ex instanceof DOMException && ex.name === 'AbortError')) problem.value = ex instanceof Error ? ex.message : String(ex)
   }
   busy.value = null
+  if (isStarting.value) void start.value?.comeBack()
 }
 
 /** What there is of the world that is being made, for the model on the start screen. */
@@ -232,8 +316,9 @@ const create = (options: LandOptions, parts: WorldParts | null) => mayLeave() &&
     let world: WorldSource | undefined
     if (parts && from) {
       busy.value = { text: 'Reading the game’s rules for its worlds', part: 0 }
-      world = { parts, rules: await from.worldRules(), stampOf: (path) => from.stamp(path) }
+      const rules = await from.worldRules()
       stop.signal.throwIfAborted()
+      world = { parts, rules, stampOf: stampsAhead(parts, rules, options.size, (path) => from.stamp(path), stop.signal) }
       busy.value = { text: 'Making the land', part: 0 }
     }
     await showNew(await createFile(options, onMaking, world, stop.signal))
@@ -247,8 +332,7 @@ function onMaking(progress: MakingProgress) {
   making.value = progress
 }
 
-async function showNew(file: WorldFile) {
-  handle = null
+async function showNew(file: WorldFile | OpenedMap) {
   await show(file, 'New map')
 }
 
@@ -258,111 +342,117 @@ const isRefused = ref(false)
 const isPlain = ref(false)
 onMounted(() => (isPlain.value = !!needsPlainPicker('map')))
 
-const open = (picked: File | null, isFromInput = false) => mayLeave() && attempt('Reading the map', async () => {
+const open = (picked: File | null, isFromInput = false, known: FileHandle | MapHandle | null = null) => mayLeave() && attempt('Reading the map', async () => {
   isRefused.value = false
   let from = picked
-  let next: SaveHandle | null = null
-  if (!from) {
+  let next = known as FileHandle | null
+  let land: LandPicture | null = null
+  if (!from && !next) {
     try {
-      ;[next] = await (window as unknown as { showOpenFilePicker(options: object): Promise<SaveHandle[]> }).showOpenFilePicker({ types: TYPES })
+      ;[next] = await (window as unknown as { showOpenFilePicker(options: object): Promise<FileHandle[]> }).showOpenFilePicker({ types: TYPES })
     } catch (ex) {
       isRefused.value = ex instanceof DOMException && ex.name === 'AbortError'
       throw ex
     }
-    from = await next.getFile()
   }
+  from ??= await readHandle(next!)
   try {
-    const file = await readFile(from, onMaking)
-    handle = next
-    if (next || (isFromInput && 'showOpenFilePicker' in window)) setPlainPicker('map', (isPlain.value = !next))
-    await show(file, from.name.replace(/\.map$/i, ''))
+    const file = await readFile(from, (progress) => {
+      land = progress.picture ?? land
+      onMaking(progress)
+    })
+    if ((next && !known) || (isFromInput && 'showOpenFilePicker' in window)) setPlainPicker('map', (isPlain.value = !next))
+    const map = await show(file, from.name.replace(/\.map$/i, ''), { handle: next, fileTime: from.lastModified })
+    if (next && 'isInApp' in next) return
+    desktopApp()?.noteFile(from)
+    if (map && next) void rememberMap(next, { name: map.name.value, size: map.size, objects: file.objects.count }, land)
   } finally {
     making.value = null
   }
 })
 
-/** Opens the map that was open last, the way it was left. */
-const resume = (isAsked = true) => mayLeave() && attempt('Reading the map', async () => {
+/** Opens a version out of the browser: the map that was open last, the way it was left, unless another one is asked for. */
+async function reopenKept(version: Version) {
+  const map = await show(await reopenVersion(version.id, onMaking), version.name, { handle: (version.handle as FileHandle | undefined) ?? null, fileTime: version.fileTime }, version)
+  making.value = null
   const session = loadSession()
-  const draft = await openDraft()
-  if (!draft && !isAsked) return
-  if (!draft) throw new Error('The map kept in this browser can’t be read anymore.')
-  const map = await show(draft.file, draft.name, draft)
   if (!map) return
-  handle = (draft.handle as SaveHandle | undefined) ?? null
+  if (!version.isLast) return keeping.wentBack()
   if (session?.id !== map.id) return
   restoreSession(editor, map, session)
   // The view gets to know of the map first, and looks at all of it.
   await nextTick()
   if (view && session.camera) view.pose = session.camera
+}
+
+/** The map that was open last. Only when asked for: the start screen tells which one it is. */
+const resume = () => mayLeave() && attempt('Reading the map', async () => {
+  const version = await lastKept()
+  if (version) return reopenKept(version)
+  const old = await openOldDraft()
+  if (old) {
+    const map = await show(old.file, old.name, { handle: (old.handle as FileHandle | undefined) ?? null })
+    if (map && old.isChanged !== false) map.markUnsaved()
+    await keeping.keep()
+    if (!keepProblem.value) void dropOldDraft()
+  } else throw new Error('The map kept in this browser can’t be read anymore.')
 })
 
 // ---------- Together with others ----------
 
-const shared = new SharedMap()
 const share = () => document.value && void shared.start(document.value)
 
-/** Watches why sharing ended, as the window that says it can be closed. */
+/** Says why sharing ended, as its panel may be closed. */
 watch(shared.problem, (text) => text && workspace.open('share'))
 
-/** False when whoever is asked would rather keep the map they have. */
-async function join(token: string) {
-  if (document.value ? !mayLeave() : !(await mayReplaceDraft())) return false
-  // How far it is shows there.
+/** How far it is shows on the start screen. */
+function join(token: string) {
+  if (busy.value || !mayLeave()) return
   isStarting.value = true
-  void attempt('Looking for the host', () => enter(token))
-  return true
+  void attempt('Looking for the host', async () => {
+    try {
+      await shared.join(token, async ({ name, file, lists }) => {
+        const map = await show(await readFile(file, onMaking), name, undefined, undefined, lists)
+        if (map) workspace.open('share')
+        return map
+      }, (text, part) => (busy.value = { text, part }))
+    } finally {
+      making.value = null
+    }
+  })
 }
 
-async function enter(token: string) {
-  try {
-    await shared.join(token, async ({ name, file, lists }) => {
-      const next = await show(await readFile(file, onMaking), name, undefined, lists)
-      if (!next) return null
-      handle = null
-      workspace.open('share')
-      return next
-    }, (text, part) => (busy.value = { text, part }))
-  } finally {
-    making.value = null
-  }
-}
-
-/** The token of the invite link this page was opened with. It's taken out of the address, so a reload goes on with the copy. */
+/** An invite link this page was opened with. It's taken out of the address, so a reload goes on with the copy. */
 function takeInvite() {
   const token = location.hash.startsWith('#join=') ? tokenIn(location.hash) : null
-  if (token) history.replaceState(history.state, '', location.pathname + location.search)
-  return token
+  if (!token) return
+  history.replaceState(history.state, '', location.pathname + location.search)
+  join(token)
 }
 
-/** Whether the map kept in this browser may make room for the one of someone else. */
-async function mayReplaceDraft() {
-  const draft = await draftInfo()
-  return !draft || draft.isChanged === false || confirm(`This browser still has your map “${draft.name}”, with changes that aren’t in a file. Joining puts the shared map in its place. Join anyway?`)
+/** Else the others only notice after half a minute. */
+const onHide = () => shared.leave()
+
+/** The app asks about unsaved changes only. */
+const onLeave = (event: BeforeUnloadEvent) => shared.hasGuests.value && !desktopApp() && event.preventDefault()
+
+useWindow(editor, () => (isSaving.value ? savedPart.value : busy.value ? making.value?.part ?? busy.value.part : null),  openForApp)
+
+/** A map opened outside of the page may come while another one is still being opened. */
+async function openForApp(file: FileHandle) {
+  while (busy.value) await new Promise((resolve) => setTimeout(resolve, 100))
+  void open(null, false, file)
 }
 
-function onHash() {
-  const token = takeInvite()
-  if (token) void join(token)
-}
-
-/** Until it's known whether there is a map to go on with. */
-const isReopening = ref(true)
-const TRIES = 'map-editor-tries'
-async function reopen() {
-  const token = takeInvite()
-  if (token && (await join(token).catch(() => false))) return void (isReopening.value = false)
-  try {
-    // A map that takes the page down with it is only opened again when asked for.
-    const tries = Number(sessionStorage.getItem(TRIES) ?? 0)
-    sessionStorage.setItem(TRIES, String(tries + 1))
-    if (tries < 2) await resume(false)
-    if (document.value) setTimeout(() => sessionStorage.removeItem(TRIES), 5000)
-    else sessionStorage.removeItem(TRIES)
-  } catch {
-    // Without storage there is nothing to go on with.
-  }
-  isReopening.value = false
+/** Nothing is lost by this: the map as it is now becomes an earlier version itself. */
+function openVersion(version: Version) {
+  if (!mayEndSharing()) return
+  showsVersions.value = false
+  return attempt('Reading the map', async () => {
+    await reopenKept(version)
+    // So it is this one that the start screen offers after a reload.
+    if (version.isLast && document.value) document.value.unsaved.lists = true
+  })
 }
 
 async function save(isNew = false) {
@@ -374,83 +464,46 @@ async function save(isNew = false) {
   try {
     const canPick = 'showSaveFilePicker' in window
     const name = `${map.name.value.trim().replace(/[\\/:*?"<>|]+/g, '-') || 'map'}.map`
+    let { handle, fileTime } = keeping.place
+    const isOther = canPick && (isNew || !handle)
     // Asked first: the browser only allows it right after a click.
-    if (canPick && (isNew || !handle)) handle = await (window as unknown as { showSaveFilePicker(options: object): Promise<SaveHandle> }).showSaveFilePicker({ suggestedName: name, types: TYPES })
+    if (isOther) handle = await (window as unknown as { showSaveFilePicker(options: object): Promise<FileHandle> }).showSaveFilePicker({ suggestedName: isNew && handle?.name ? nextMapName(handle.name) : name, types: TYPES })
     // After a reload the browser asks once more.
-    if (handle?.requestPermission && (await handle.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('The browser needs your permission to write the file.')
+    if (handle && !(await mayWrite(handle))) throw new Error('The browser needs your permission to write the file.')
+    if (handle && !isOther && fileTime && (await timeOf(handle).catch(() => fileTime)) !== fileTime && !confirm(`Something else changed ${handle.name} since you opened it. Write over that?`)) return
     map.commit()
-    const file = await writeFile(map.toFile())
-    if (canPick && handle) {
-      const stream = await handle.createWritable()
-      await stream.write(file)
-      await stream.close()
-    } else {
+    const { newest } = map
+    const keeper = keeping.keeper!
+    await keeper.sync(map)
+    const { size, file, time } = await keeper.save(handle, (part) => (savedPart.value = part))
+    if (file) {
       const url = URL.createObjectURL(file)
       Object.assign(window.document.createElement('a'), { href: url, download: name }).click()
       setTimeout(() => URL.revokeObjectURL(url), 60_000)
     }
-    map.markSaved()
-    // The copy in the browser is to know of the file.
-    map.unsaved.lists = true
-    note()
-    savedNote.value = `Saved, ${(file.size / 1048576).toFixed(1)} MB`
+    // The file that was picked is the open map from here on, so it goes by that name too.
+    if (isOther && handle) map.name.value = handle.name.replace(/\.map$/i, '')
+    // What was done while it was written isn't in the file.
+    map.markSaved(newest)
+    keeping.placed({ handle, fileTime: time })
+    if (isOther && handle) void readHandle(handle).then((x) => desktopApp()?.noteFile(x), () => {})
+    if (handle && !('isInApp' in handle)) void rememberMap(handle, { name: map.name.value, size: map.size, objects: map.objects.size }, pictureOf(map.grids, map.size, SEEN))
+    guide.saved()
+    check.glance()
+    savedNote.value = `Saved, ${(size / 1048576).toFixed(1)} MB`
     setTimeout(() => (savedNote.value = ''), 5000)
   } catch (ex) {
     if (!(ex instanceof DOMException && ex.name === 'AbortError')) problem.value = `The map couldn’t be saved. ${(ex as Error).message}`
+  } finally {
+    isSaving.value = false
+    savedPart.value = 0
   }
-  isSaving.value = false
 }
 
-/** When the map changed first and last since it was kept in the browser (ms). */
-let changedFrom = 0
-let changedAt = 0
-function note() {
-  changedAt = performance.now()
-  changedFrom ||= changedAt
-}
-
-/** Keeps the map in the browser, so a reload or a closed tab loses nothing. */
-let isKeeping = false
-async function keep() {
-  const map = document.value
-  if (!map || isKeeping || map.isOpen || !map.hasUnsaved) return
-  isKeeping = true
-  changedFrom = 0
-  const session = sessionOf(editor, map, view?.pose ?? null)
-  try {
-    await keepDraft(map, handle)
-    saveSession(session)
-  } catch {
-    // Most likely there is no room. Not again right away: it takes a while.
-    changedFrom = changedAt = performance.now() + 20_000
-  }
-  isKeeping = false
-}
-
-/** Another tab may have kept its own map since. That one is opened next then, and this has nothing to add. */
-const isKept = () => !!document.value && loadSession()?.id === document.value.id
-const keepSession = () => isKept() && saveSession(sessionOf(editor, document.value!, view?.pose ?? null))
-
-function onHide() {
-  keepSession()
-  // Else the others only notice after half a minute.
-  shared.leave()
-}
-
-let ticks = 0
-const timer = setInterval(() => {
-  const now = performance.now()
-  // In a pause, as the large grids take a moment to copy.
-  if (now - changedAt > 1500 || (changedFrom && now - changedFrom > 20_000)) void keep()
-  if (++ticks % 5 === 0) keepSession()
-}, 1000)
-
-function onLeave(event: BeforeUnloadEvent) {
-  const map = document.value
-  // The app asks about unsaved changes only.
-  if (shared.hasGuests.value && !('desktop' in window)) event.preventDefault()
-  if (map?.isChanged.value && (map.hasUnsaved || isKeeping || !isKept())) event.preventDefault()
-}
+watch(isStarting, (isOn) => {
+  if (view) view.scene.isResting = isOn
+  if (isOn && document.value) lookAt(document.value)
+})
 
 // ---------- Keys ----------
 
@@ -475,29 +528,110 @@ function onFullscreen() {
 
 const seeAll = () => view?.seeAll()
 
+/** The whole map from above, over everything else. */
+const isMapOpen = ref(false)
+const worldMap = useTemplateRef('worldMap')
+const whereabouts = () => view?.whereabouts ?? null
+const isSea = (x: number, z: number) => view?.isSea(x, z) ?? true
+
+function toggleMap(isOpen = !isMapOpen.value) {
+  if (isOpen) {
+    view?.freeMouse()
+    isMenuOpen.value = isViewOpen.value = false
+    editor.menu.value = null
+  }
+  isMapOpen.value = isOpen
+}
+
+function goFromMap(at: Vec3) {
+  toggleMap(false)
+  walk(false)
+  editor.focus(at, 220)
+}
+
 function breakApart() {
   tool.value = 'select'
-  workspace.open('properties')
+  workspace.open('tool')
   void editor.startBreak()
+}
+
+/** Unfolds what is selected in the panel of the tool, or brings the whole panel. */
+function toggleSelected() {
+  const isOwn = tool.value !== 'select' && editor.selected.value.length > 0
+  if (isOwn && workspace.isSeen('tool')) showsSelected.value = !showsSelected.value
+  else {
+    if (isOwn) showsSelected.value = true
+    workspace.toggle('tool')
+  }
 }
 
 /** Tunnels and rooms as dark as in the game, or bright to work in. */
 const toggleDark = () => (editor.graphics.environmentVolumes = !editor.graphics.environmentVolumes)
+
+const mapNote = useTemplateRef('mapNote')
+const { kept, free, keep: keepAs } = useKeptViews(document)
+
+function keepView(number: number) {
+  if (!view) return
+  keepAs(number, view.pose)
+  mapNote.value?.show(`View ${number} is kept. Shift ${number} goes back to it`, 2600)
+}
+
+function goToView(number: number) {
+  if (kept.value[number]) view?.goTo(kept.value[number])
+  else mapNote.value?.show(`No view ${number} yet. Ctrl Shift ${number} keeps this one`, 2600)
+}
 
 /** Shift and a letter, for what is shown. Gives whether it was one of them. */
 function onShifted(code: string) {
   const found = VIEWS.find((x) => code === `Key${x.key}`)
   if (found) editor.view[found.id] = !editor.view[found.id]
   else if (code === 'KeyD') toggleDark()
+  else if (code === 'KeyM') workspace.toggle('map')
+  else if (/^Digit[1-9]$/.test(code)) goToView(Number(code.at(-1)))
+  else if (code === 'KeyP') findPrefab()
   else if (code === 'KeyA' && editor.selected.value.length) editor.selectSame()
   else return false
   return true
+}
+
+/** Alt and a letter, for what is hidden or locked. */
+function onAlt(event: KeyboardEvent) {
+  if (event.code === 'KeyH') event.shiftKey ? editor.show(editor.hidden.value) : editor.hide()
+  else if (event.code === 'KeyL') event.shiftKey ? editor.unlock(editor.locked.value) : editor.lock()
+  else if (event.code === 'KeyI') editor.showOnly()
+  else return false
+  return true
+}
+
+const findPrefab = (use: 'place' | 'replace' = 'place') => editor.prefabs.isKnown.value && (editor.quick.value = { use, at: null })
+
+/** Lets go of one thing after the other, up to the tool itself. */
+function letGoOfPrefab() {
+  if (!place.isScatter && (place.path || place.custom)) Object.assign(place, { path: '', custom: null })
+  else pickTool('select')
+}
+
+function letGoOfTape() {
+  if (editor.measured.value.length) editor.measured.value = []
+  else tool.value = 'select'
 }
 
 /** For the objects that are selected, or the points of a road. */
 function setHandle(id: 'move' | 'turn' | 'scale') {
   editor.gizmo.value = id
   if (!editor.nodes.value.size) tool.value = 'select'
+}
+
+const isOnMap = ({ target }: Event) => target === window.document.body || !!canvas.value?.contains(target as Node)
+
+/** With the keyboard from what is along the top through all panels to the map. */
+function nextWindow(by: number) {
+  const parts = [...root.value!.querySelectorAll<HTMLElement>('.top, .strip, .dock-window, .canvas canvas')]
+  const at = parts.findIndex((x) => x.contains(window.document.activeElement))
+  const next = parts[(Math.max(at, by < 0 ? 0 : -1) + by + parts.length) % parts.length]
+  const first = next.matches('canvas') ? next : next.querySelector<HTMLElement>(':scope > .content :is(button, input, select, a, [tabindex="0"]):not(:disabled)') ?? next.querySelector<HTMLElement>('button')
+  first?.focus()
 }
 
 function onKey(event: KeyboardEvent) {
@@ -508,25 +642,66 @@ function onKey(event: KeyboardEvent) {
     event.preventDefault()
     return event.repeat ? undefined : void toggleFull()
   }
-  if (!map || isStarting.value || isField(event.target)) return
+  if (!map || isStarting.value || isSearching.value || showsVersions.value || editor.skins.isBrowsing.value) return
+  if (!isWalking.value && !view?.isFlying && (event.key === 'F1' || (event.code === 'KeyK' && (event.ctrlKey || event.metaKey) && !event.shiftKey) || event.key === 'F6')) {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    isMenuOpen.value = false
+    editor.menu.value = null
+    return event.key === 'F6' ? nextWindow(event.shiftKey ? -1 : 1) : void (isSearching.value = true)
+  }
+  // The menu and small lists go through their lines with the keyboard, and close by themselves. The keys the menu shows work in it too.
+  if (isMenuOpen.value) {
+    if (/^(Arrow.*|Home|End|Enter|Escape|Tab| |Shift|Control|Alt|Meta)$/.test(event.key)) return
+    isMenuOpen.value = false
+  }
+  if (isMapOpen.value) {
+    if (event.key === 'Escape' || (event.code === 'KeyM' && !event.ctrlKey && !event.metaKey && !event.altKey)) {
+      if (!event.repeat) toggleMap(false)
+      event.preventDefault()
+      return event.stopImmediatePropagation()
+    }
+    // From one of its buttons to the next. Who walks goes on walking, and sees it on the map.
+    if (/^(Tab|Enter| |Shift)$/.test(event.key) || isWalking.value) return
+    worldMap.value?.press(event)
+    return event.stopImmediatePropagation()
+  }
+  if (event.key === 'Escape' && (event.target as Element).closest?.('[role="menu"], .view')) return
+  if (isField(event.target)) return
+  // On a slider these go to its ends.
+  if (/^(Home|End)$/.test(event.key) && (event.target as Element).closest?.('[role="slider"]')) return
   // Else the browser goes to its menu when Alt comes up again.
   if (event.key === 'Alt') return event.preventDefault()
-  if (view?.isFlying) return
+  if (view?.isFlying || (event.repeat && view?.isHeld(event.code))) return
   if (isWalking.value) {
     // Everything else moves who walks. With Ctrl held to crouch, letters would be shortcuts of the browser.
     if (event.ctrlKey || event.metaKey) event.preventDefault()
     if (event.repeat) return
     if (event.code === 'KeyE') view?.useDoor()
-    // In a window it goes from one thing to the next, as everywhere. Shift is held to run.
-    else if (event.code === 'Tab' && (!event.shiftKey || window.document.pointerLockElement) && (event.target === window.document.body || canvas.value?.contains(event.target as Node))) {
+    // In a panel it goes from one thing to the next, as everywhere. Shift is held to run.
+    else if (event.code === 'Tab' && (!event.shiftKey || window.document.pointerLockElement) && isOnMap(event)) {
       workspace.toggle('clothes')
       if (workspace.get('clothes').isOpen) view?.freeMouse()
     }
+    else if (event.code === 'KeyM') toggleMap()
     else if (event.key === 'Escape' || event.code === 'KeyG') walk(false)
     else return
     event.preventDefault()
     return event.stopImmediatePropagation()
   }
+  if (view?.typeWhileDragging(event)) {
+    event.preventDefault()
+    return event.stopImmediatePropagation()
+  }
+  // From a button it goes on to the next one, as everywhere.
+  if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.altKey && isOnMap(event)) workspace.isHidden.value = !workspace.isHidden.value
+  // While zones are worked on, copying and deleting mean them.
+  else if (!onZoneKey(editor, event) && !editor.commands.press(event)) return onOwnKey(event, map)
+  event.preventDefault()
+  event.stopImmediatePropagation()
+}
+
+function onOwnKey(event: KeyboardEvent, map: MapDocument) {
   const { route, logic, brush } = editor
   const isDrawing = route.isDrawing || logic.isDrawing
   let isDone = true
@@ -540,22 +715,30 @@ function onKey(event: KeyboardEvent) {
     else if (event.code === 'KeyD') editor.duplicate()
     else if (event.code === 'KeyB') editor.selected.value.length ? breakApart() : (isDone = false)
     else if (event.code === 'KeyO') isStarting.value = true
+    else if (event.shiftKey && /^Digit[1-9]$/.test(event.code)) keepView(Number(event.code.at(-1)))
     else if (event.code === 'KeyG') event.shiftKey ? editor.ungroup() : editor.group()
-    else if (event.code === 'KeyA' && tool.value === 'select') editor.select(map.objects.keys())
+    else if (event.code === 'KeyA' && tool.value === 'select') editor.selectAll()
+    else if (event.code === 'KeyI') editor.invertSelection()
+    else if (/^(Arrow|Page)/.test(event.code)) isDone = !!view?.nudge(event.code)
     else if (event.code === 'KeyA' && (route.key !== null || logic.key !== null)) editor.pickAllNodes()
     else isDone = false
-  } else if (event.altKey) isDone = false
+  } else if (event.altKey) isDone = onAlt(event)
   else if (event.shiftKey && onShifted(event.code)) isDone = true
   else if (event.key === 'Escape') {
-    if (isDrawing) editor.cancelDrawing()
+    if (view?.cancelBrush()) isDone = true
+    else if (isDrawing) editor.cancelDrawing()
     else if (logic.from) logic.from = null
-    else if (tool.value === 'place') (place.path = ''), (place.custom = null)
+    else if (tool.value === 'place') letGoOfPrefab()
+    else if (tool.value === 'measure') letGoOfTape()
     else if (editor.nodes.value.size) editor.nodes.value = new Set()
     else if (tool.value === 'paths') route.key = null
     else if (tool.value === 'logic') logic.key = null
-    else editor.select([])
+    else if (editor.selected.value.length) editor.select([])
+    // Nothing left to stop, so back to where most things start.
+    else tool.value = 'select'
   } else if (event.key === 'Enter' && isDrawing) editor.finishDrawing()
   else if (event.key === 'Backspace' && isDrawing) view?.undoPoint()
+  else if (event.key === 'Backspace' && tool.value === 'measure') editor.measured.value = editor.measured.value.slice(0, -1)
   else if ((event.key === 'Delete' || event.key === 'Backspace') && tool.value === 'select') editor.remove()
   else if ((event.key === 'Delete' || event.key === 'Backspace') && editor.nodes.value.size) editor.removeNodes()
   else if (event.key === 'End') editor.drop()
@@ -564,27 +747,23 @@ function onKey(event: KeyboardEvent) {
   else if (event.key === ']') brush.radius = Math.min(400, Math.ceil(brush.radius * 1.15))
   else if (event.code === 'KeyF') editor.focusSelection()
   else if (event.code === 'KeyG') walk(true)
+  else if (event.code === 'KeyM' && !event.shiftKey) toggleMap()
+  else if (event.code === 'KeyU') toggleSelected()
   else if (event.code === 'KeyN') editor.snap.isOn = !editor.snap.isOn
+  else if (event.code === 'KeyJ') snap.toObjects = !snap.toObjects
   else if (event.code === 'KeyR' && tool.value === 'place') place.turn = (place.turn + (event.shiftKey ? 345 : 15)) % 360
+  else if (event.code === 'KeyR' && tool.value === 'sculpt' && editor.sculpt.mode === 'stamp') editor.stamp.turn = (editor.stamp.turn + (event.shiftKey ? 345 : 15)) % 360
   else if (HANDLE_KEYS[event.code]) setHandle(HANDLE_KEYS[event.code]!)
   else if (event.key === '?') workspace.toggle('keys')
   else {
-    const picked = TOOLS.find((x) => event.code === `Key${x.key}`)
-    const shown = WINDOWS.find((x) => (x.key === ',' ? event.key === ',' : event.code === `Key${x.key}`))
-    if (picked) tool.value = picked.id
-    else if (shown) workspace.toggle(shown.id)
+    const shown = PANELS.find((x) => x.key && (x.key === ',' ? event.key === ',' : event.code === `Key${x.key}`))
+    if (shown) workspace.toggle(shown.id)
     else isDone = false
   }
   if (!isDone) return
   event.preventDefault()
   // The camera and the site's search listen for some of the same keys.
   event.stopImmediatePropagation()
-}
-
-/** Pressed buttons would take the arrow keys and space from the map. */
-function onPick() {
-  const { activeElement } = window.document
-  if (activeElement instanceof HTMLButtonElement && root.value?.contains(activeElement)) activeElement.blur()
 }
 
 // At once, as starting to walk picks a tool itself.
@@ -594,184 +773,113 @@ function fit(path: MapPathItem) {
   document.value!.edit('Fit the land', () => view!.fitLand(path))
 }
 
-function onDrop(event: DragEvent) {
+async function onDrop(event: DragEvent) {
   const file = event.dataTransfer?.files[0]
-  if (file?.name.toLowerCase().endsWith('.map')) void open(file)
+  if (!file?.name.toLowerCase().endsWith('.map')) return
+  // Has to be asked for before anything else happens. With it the map saves into the same file.
+  const item = event.dataTransfer!.items[0] as DataTransferItem & { getAsFileSystemHandle?(): Promise<(FileHandle & { kind?: string }) | null> }
+  const handle = await item.getAsFileSystemHandle?.().catch(() => null)
+  void open(file, false, handle?.kind === 'file' ? handle : null)
 }
 
 onMounted(() => {
   addEventListener('keydown', onKey, true)
   window.document.addEventListener('fullscreenchange', onFullscreen)
+  observer?.observe(layer.value!)
   addEventListener('beforeunload', onLeave)
   addEventListener('pagehide', onHide)
-  addEventListener('hashchange', onHash)
-  void reopen()
-  observer?.observe(layer.value!)
+  addEventListener('hashchange', takeInvite)
+  takeInvite()
 })
 onBeforeUnmount(() => {
   isGone = true
-  clearInterval(timer)
-  observer?.disconnect()
-  keepSession()
-  void keep()
+  guide.dispose()
+  check.dispose()
   shared.leave()
+  removeEventListener('beforeunload', onLeave)
   removeEventListener('pagehide', onHide)
-  removeEventListener('hashchange', onHash)
+  removeEventListener('hashchange', takeInvite)
+  observer?.disconnect()
   removeEventListener('keydown', onKey, true)
   window.document.removeEventListener('fullscreenchange', onFullscreen)
   if (isFull.value) void window.document.exitFullscreen()
   giveKeysBack()
-  removeEventListener('beforeunload', onLeave)
   thumbnails.value?.dispose()
   view?.dispose()
 })
 
-const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
-  const map = document.value!
-  const has = editor.selected.value.length > 0
-  return [
-    { name: 'File', items: [
-      { name: 'New or open', key: 'Ctrl O', run: () => (isStarting.value = true) },
-      { name: 'Save', key: 'Ctrl S', isOff: isSaving.value, starts: true, run: () => void save() },
-      { name: 'Save as', key: 'Ctrl Shift S', isOff: isSaving.value, run: () => void save(true) },
-      { name: 'Share or join', key: 'J', starts: true, run: () => workspace.open('share') },
-      { name: library.value ? 'Change Rust’s folder' : 'Open Rust’s folder', starts: true, run: () => (showsFiles.value = true) },
-    ] },
-    { name: 'Edit', items: [
-      { name: map.undoName.value ? `Undo ${map.undoName.value.toLowerCase()}` : 'Undo', key: 'Ctrl Z', isOff: !map.undoName.value, run: () => map.undo() },
-      { name: map.redoName.value ? `Redo ${map.redoName.value.toLowerCase()}` : 'Redo', key: 'Ctrl Y', isOff: !map.redoName.value, run: () => map.redo() },
-      { name: 'Cut', key: 'Ctrl X', isOff: !has, starts: true, run: () => (editor.copy(), editor.remove()) },
-      { name: 'Copy', key: 'Ctrl C', isOff: !has, run: () => editor.copy() },
-      { name: 'Paste', key: 'Ctrl V', isOff: !editor.canPaste.value, run: () => ((tool.value = 'select'), editor.paste()) },
-      { name: 'Duplicate', key: 'Ctrl D', isOff: !has, run: () => editor.duplicate() },
-      { name: 'Delete', key: 'Del', isOff: !has, run: () => editor.remove() },
-      { name: 'Select all', key: 'Ctrl A', starts: true, run: () => ((tool.value = 'select'), editor.select(map.objects.keys())) },
-      { name: 'Group', key: 'Ctrl G', isOff: editor.selected.value.length < 2, run: () => editor.group() },
-      { name: 'Ungroup', key: 'Ctrl Shift G', isOff: !editor.selected.value.some((x) => x.group !== undefined), run: () => editor.ungroup() },
-      { name: 'Break apart', key: 'Ctrl B', isOff: !has || !editor.client.value, run: breakApart },
-      { name: 'Select all like it', key: 'Shift A', isOff: !has, run: () => editor.selectSame() },
-      { name: 'Drop to the ground', key: 'End', isOff: !has, run: () => editor.drop() },
-    ] },
-    { name: 'View', items: [
-      { name: 'Look at the selection', key: 'F', isOff: !has, run: () => editor.focusSelection() },
-      { name: 'Walk around', key: 'G', isOff: isWalking.value, run: () => walk(true) },
-      { name: 'Whole map from above', key: 'Home', run: seeAll },
-      { name: 'Fullscreen', key: 'F11', isOn: isFull.value, run: () => void toggleFull() },
-      ...VIEWS.map((x, i) => ({ name: x.name, key: `Shift ${x.key}`, isOn: editor.view[x.id], starts: !i, run: () => (editor.view[x.id] = !editor.view[x.id]) })),
-      { name: 'Dark tunnels and rooms', key: 'Shift D', isOn: editor.graphics.environmentVolumes, run: toggleDark },
-      { name: 'Graphics and sound', key: ',', starts: true, run: () => workspace.open('graphics') },
-    ] },
-    { name: 'Windows', items: [
-      ...WINDOWS.map((x) => ({ name: x.name, key: x.key, isOn: workspace.get(x.id).isOpen, run: () => workspace.toggle(x.id) })),
-      { name: 'Put all windows back', starts: true, run: () => workspace.reset() },
-    ] },
-    { name: 'Help', items: [
-      { name: 'Keys', key: '?', run: () => workspace.open('keys') },
-      { name: 'Use a map on your server', href: '/owners/custom-maps' },
-      ...(canDownload() ? [{ name: 'Get the app for Windows', href: DOWNLOAD, starts: true }] : []),
-    ] },
-  ]
+const { menus, searchable } = useMenus(editor, workspace, guide, {
+  isSaving, isWalking, isFull, kept, free, seeAll, breakApart, findPrefab, keepView, goToView, toggleDark, openMap: () => toggleMap(true),
+  hasFiles: computed(() => !!library.value),
+  start: () => (isStarting.value = true),
+  save: (isNew) => void save(isNew),
+  openFiles: () => (showsFiles.value = true),
+  openVersions: () => (showsVersions.value = true),
+  search: () => (isSearching.value = true),
+  walk: () => walk(true),
+  toggleFull: () => void toggleFull(),
 })
+const hints = useHints(editor, isWalking, isNoclip)
 
-/** What the mouse does right now, along the bottom of the map. */
-const hints = computed<[string, string][]>(() => {
-  const { route, logic, sculpt, paint } = editor
-  if (isNoclip.value) return [['W A S D', 'fly through anything'], ['Shift', 'faster'], ['Space', 'up'], ['C', 'slower'], ['L', 'light'], ['O', 'walk again'], ['Esc', 'stop walking']]
-  if (isWalking.value) return [['W A S D', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['C', 'crouch'], ['L', 'light'], ['E', 'open doors'], ['Tab', 'clothes'], ['O', 'noclip'], ['G', 'step out of the body']]
-  if (route.isDrawing || logic.isDrawing) return [['Click', 'next point'], ['Backspace', 'one back'], ['Enter', 'finish'], ['Esc', 'cancel']]
-  const look: [string, string] = ['Right button', 'look and fly with W A S D']
-  if (tool.value === 'place') {
-    if (!place.path && !place.custom) return [['Drag', 'a prefab from below onto the map'], look]
-    return place.isScatter ? [['Drag', 'to scatter'], ['[ ]', 'size'], ['Esc', 'stop']] : [['Click', 'to place'], ['R', 'turn'], ['Esc', 'stop'], look]
-  }
-  if (tool.value === 'sculpt') return sculpt.mode === 'ramp' ? [['Drag', 'from one end of the slope to the other'], look] : [['Drag', 'to shape'], ['Ctrl', 'the other way'], ['Shift', 'smooth'], ['[ ]', 'size'], look]
-  if (tool.value === 'paint') return [['Drag', 'to paint'], ...(paint.layer === 'splat' || paint.layer === 'biome' ? [] : [['Ctrl', 'take away'] as [string, string]]), ['Alt click', 'pick up'], ['[ ]', 'size'], look]
-  const points: [string, string][] = editor.nodes.value.size
-    ? [['Drag', 'the arrows or a point'], ['Ctrl click', 'one more'], ...(editor.nodes.value.size > 1 ? [['W E R', 'move, turn, scale'] as [string, string]] : []), ['Del', 'delete'], ['Esc', 'let go'], look]
-    : [['Click', 'a point'], ['Drag', 'a box around several'], ['Double click', 'the line for a new point'], ['Esc', 'done'], look]
-  if (tool.value === 'paths') return route.key === null ? [['Click', 'a road to change it'], look] : points
-  if (tool.value === 'logic' && logic.tab === 'wires') return logic.from ? [['Click', 'what the wire goes to'], ['Esc', 'cancel']] : [['Click', 'a thing with sockets'], look]
-  if (tool.value === 'logic' && logic.key !== null) return points
-  if (tool.value === 'logic') return [look, ['Middle button', 'move the view'], ['Wheel', 'zoom']]
-  if (editor.selected.value.length) return [['W E R', 'move, turn, scale'], ...(gizmo.value === 'move' ? [['Ctrl drag', 'onto a surface'] as [string, string]] : []), ['Alt drag', 'go around it'], ['F', 'look at it'], ['Ctrl D', 'duplicate'], look]
-  return [['Click', 'to select'], ['Drag', 'a box around several'], look, ['Middle button', 'move the view'], ['Wheel', 'zoom']]
-})
-
-const KEYS: [string, string][] = [
-  ['Alt + left button', 'Go around the selection'], ['Right button', 'Look around'], ['… and W A S D, Q E', 'Fly, down and up. Shift is faster, the wheel sets the speed'], ['Middle button, or Ctrl + Alt + left button', 'Move the view'], ['Wheel, Alt + right button', 'Zoom'], ['Arrow keys', 'Move over the map'],
-  ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S, Ctrl Shift S', 'Save, save as'], ['Ctrl O', 'New or open'], ['W E R', 'Move, turn, scale'], ['Ctrl + drag the middle', 'Put it on the surface under the pointer'], ['N', 'Snap'], ['F11', 'Fullscreen. Ctrl W can’t close the page then, and holding Esc leaves'], ['F, Home', 'Look at the selection, at the whole map'], ['G', 'Walk around. E opens doors, L is a light, Tab changes clothes. Afterwards the body stays there, to compare heights with'],
-  ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl A, Shift A', 'Select all, select all like it'], ['Ctrl G, Ctrl Shift G', 'Group, ungroup'], ['Ctrl B', 'Break a monument into its prefabs'], ['Del', 'Delete'], ['End', 'Drop to the ground'], ['[ ]', 'Brush size'], ['Shift, Ctrl', 'Smooth, reverse the brush'], ['Esc', 'Stop or deselect'], ['V P T B L I', 'Tools'], ['H O K U M , C J', 'Hierarchy, prefabs, tool settings, properties, map settings, settings, clothes, share'],
-  ...VIEWS.map((x): [string, string] => [`Shift ${x.key}`, x.name]), ['Shift D', 'Dark tunnels and rooms, or bright ones to work in'],
-]
+function toggleMenu() {
+  isMenuOpen.value = !isMenuOpen.value
+  if (isMenuOpen.value) guide.tips.menuOpened()
+}
 </script>
 
 <template>
-  <div ref="root" class="map-editor" @dragover.prevent @drop.prevent="onDrop">
+  <div ref="root" class="map-editor" :class="{ whole: document && !isStarting && !isLeaving }" @dragover.prevent @drop.prevent="onDrop">
     <h1 class="sr-only">Map Editor</h1>
-    <header v-if="document" class="top" @click="onPick">
-      <MenuBar :menus="menus" />
-      <button type="button" class="save" :class="{ waiting: document.isChanged.value }" :disabled="isSaving" title="Save the map file (Ctrl S)" @click="save($event.shiftKey)"><Save :size="13" /> {{ isSaving ? 'Saving' : 'Save' }}</button>
-      <span class="line" />
-      <button type="button" class="icon" :disabled="!document.undoName.value" :title="document.undoName.value ? `Undo: ${document.undoName.value} (Ctrl Z)` : 'Nothing to undo'" aria-label="Undo" @click="document.undo()"><Undo2 :size="15" /></button>
-      <button type="button" class="icon" :disabled="!document.redoName.value" :title="document.redoName.value ? `Redo: ${document.redoName.value} (Ctrl Y)` : 'Nothing to redo'" aria-label="Redo" @click="document.redo()"><Redo2 :size="15" /></button>
-      <nav class="tools" aria-label="Tools">
-        <button v-for="x in TOOLS" :key="x.id" type="button" :aria-pressed="tool === x.id" :title="`${x.about} (${x.key})`" @click="tool = x.id"><component :is="x.icon" :size="14" /> {{ x.name }}</button>
-      </nav>
-      <div class="handles" role="group" aria-label="What the handles do">
-        <button v-for="x in GIZMOS" :key="x.id" type="button" :title="`${x.name} what is selected (${x.key})`" :aria-pressed="(tool === 'select' || editor.nodes.value.size > 0) && gizmo === x.id" @click="setHandle(x.id)"><component :is="x.icon" :size="14" /> <span>{{ x.name }}</span></button>
-        <button type="button" title="Move and turn in even steps (N)" :aria-pressed="snap.isOn" @click="snap.isOn = !snap.isOn"><Magnet :size="14" /> <span>Snap</span> <small v-if="snap.isOn">{{ snap.move }} m, {{ snap.turn }}°</small></button>
-        <button type="button" class="walk" title="Walk around the map on foot (G)" :aria-pressed="isWalking" @click="walk(!isWalking)"><Footprints :size="14" /> <span>Walk</span></button>
-        <button type="button" title="Fill the screen (F11). Ctrl W can’t close the page then" :aria-pressed="isFull" @click="toggleFull"><Maximize :size="14" /> <span>Fullscreen</span></button>
-        <button type="button" title="Edit this map together with others (J)" :aria-pressed="workspace.get('share').isOpen" @click="workspace.toggle('share')"><Users :size="14" /> <span>Share</span> <small v-if="shared.role.value !== 'none'">{{ shared.people.value.length }}</small></button>
-        <button type="button" title="Graphics and sound (,)" :aria-pressed="workspace.get('graphics').isOpen" @click="workspace.toggle('graphics')"><SlidersHorizontal :size="14" /> <span>Settings</span></button>
-      </div>
-    </header>
-
     <div ref="layer" class="workspace">
-      <div ref="canvas" class="canvas" :style="{ left: `${center.x}px`, width: `${center.width}px`, height: `${center.height}px` }" />
+      <div ref="canvas" class="canvas" />
       <p v-if="graphics !== 'fine'" class="lost" role="alert">{{ graphics === 'missing' ? 'This browser can’t draw in 3D. Turn on hardware acceleration in its settings, or try another one.' : 'The graphics card stopped drawing. Your map is still here: save it, then reload the page.' }}</p>
       <template v-if="document">
-        <Compass v-if="!isWalking" ref="compass" :style="{ left: `${center.x + center.width - 90}px` }" @look="(side) => view?.lookTo(side)" />
-        <button v-if="!editor.prefabs.isKnown.value" type="button" class="rust" :style="{ left: `${center.x + 10}px` }" :disabled="!!step" @click="showsFiles = !showsFiles"><FolderOpen :size="14" /> {{ step || library ? 'Opening Rust’s folder' : 'Show Rust’s models' }}</button>
-        <p v-if="center.width > 420" class="hints" :style="{ left: `${center.x}px`, width: `${center.width}px`, top: `${center.height - 34}px` }"><span><template v-for="[key, what] in hints" :key="key"><kbd>{{ key }}</kbd>{{ what }}</template></span></p>
-        <WalkSight v-if="isWalking" :prompt="prompt" :style="{ left: `${center.x + center.width / 2}px`, top: `${center.height / 2}px` }" />
-        <HeadingStrip v-if="isWalking" ref="strip" :style="{ left: `${center.x + center.width / 2}px` }" />
-        <DockWindow id="objects" title="Hierarchy" :workspace="workspace"><ObjectsPanel /></DockWindow>
-        <DockWindow id="prefabs" title="Prefabs" :workspace="workspace"><PrefabsPanel :thumbnails="thumbnails" :files="files" @open="showsFiles = true" /></DockWindow>
-        <DockWindow id="map" title="Map settings" :workspace="workspace"><MapPanel /></DockWindow>
-        <DockWindow id="tool" :title="current.name" :workspace="workspace"><KeepAlive><component :is="current.panel" @fit="fit" /></KeepAlive></DockWindow>
-        <DockWindow id="properties" title="Properties" :workspace="workspace"><PropertiesPanel :thumbnails="thumbnails" /></DockWindow>
-        <DockWindow id="graphics" title="Settings" :workspace="workspace"><GraphicsPanel /></DockWindow>
-        <DockWindow id="clothes" title="Clothes" :workspace="workspace"><ClothingPanel :client="editor.client.value" :state="player" /></DockWindow>
+        <template v-if="!workspace.isHidden.value">
+          <TopBar :workspace="workspace" :is-menu-open="isMenuOpen" :is-view-open="isViewOpen" :is-walking="isWalking" :is-full="isFull" :is-saving="isSaving" :saved-part="savedPart" :keep-problem="keepProblem" :saved-note="savedNote" :people="shared.role.value === 'none' ? 0 : shared.people.value.length" @menu="toggleMenu" @view="isViewOpen = !isViewOpen" @save="save" @search="isSearching = true" @map="toggleMap(true)" @walk="walk(!isWalking)" @full="toggleFull" />
+          <ToolStrip :workspace="workspace" :bad="check.bad.value" :warnings="check.warnings.value" @pick="pickTool" />
+          <StatusLine :hints="hints" :loading="loading" :is-across="workspace.hasDrawer.value" />
+          <MainMenu v-if="isMenuOpen" :menus="menus" @close="isMenuOpen = false" />
+          <ViewPanel v-if="isViewOpen" :style="{ top: `${room.y}px`, right: `${workspace.area.width - workspace.edge.value}px`, maxHeight: `${room.height}px` }" :kept="kept" :free="free" @close="isViewOpen = false" @keep="keepView" @go="goToView" @all="seeAll" />
+        </template>
+        <button v-else type="button" class="bring-back" title="Bring the panels back (Tab)" @click="workspace.isHidden.value = false"><PanelsTopLeft :size="16" /> Show panels</button>
+        <Compass v-if="!isWalking" ref="compass" :style="{ left: `${workspace.edge.value - 88 - (isViewOpen ? 263 : 0)}px`, top: `${workspace.isHidden.value ? 46 : room.y + 9}px` }" @look="(side) => view?.lookTo(side)" />
+        <button v-if="!editor.prefabs.isKnown.value" type="button" class="rust" :style="{ left: `${room.x + 10}px`, top: `${room.y + 10}px` }" :disabled="!!step" @click="showsFiles = !showsFiles"><FolderOpen :size="14" /> {{ step || library ? 'Opening Rust’s folder' : 'Show Rust’s models' }}</button>
+        <WalkSight v-if="isWalking" :prompt="prompt" :style="{ left: `${room.x + room.width / 2}px`, top: `${room.y + room.height / 2}px` }" />
+        <MapNote ref="mapNote" :style="{ left: `${room.x + room.width / 2}px`, top: `${room.y + 14}px` }" />
+        <HeadingStrip v-if="isWalking" ref="strip" :style="{ left: `${room.x + room.width / 2}px`, top: `${room.y + 6}px`, maxWidth: `${room.width - 20}px` }" />
+        <QuickPrefab :thumbnails="thumbnails" :style="{ left: `${room.x + room.width / 2}px` }" />
+        <DockWindow id="objects" title="Hierarchy" hotkey="H" :workspace="workspace"><ObjectsPanel /></DockWindow>
+        <DockWindow id="prefabs" title="Prefabs" hotkey="O" :workspace="workspace"><PrefabsPanel :thumbnails="thumbnails" :files="files" @open="showsFiles = true" /></DockWindow>
+        <DockWindow id="map" title="Map settings" hotkey="Shift M" :workspace="workspace"><MapPanel @check="(workspace.open('check'), check.start())" /></DockWindow>
+        <DockWindow id="tool" :title="current.name" :hotkey="current.key" :workspace="workspace"><template #actions><button type="button" class="show-me" :title="lessonFor(tool) ? 'Show me how, step by step' : 'First steps'" @pointerdown.stop @dblclick.stop @click="guide.start(lessonFor(tool)?.id ?? 'first')"><GraduationCap :size="15" /> Show me</button></template><ContextPanel :tool="current" :thumbnails="thumbnails" @fit="fit" /></DockWindow>
+        <DockWindow id="graphics" title="Settings" hotkey="," :workspace="workspace"><GraphicsPanel /></DockWindow>
+        <DockWindow id="clothes" title="Clothes" hotkey="C" :workspace="workspace"><ClothingPanel :client="editor.client.value" :state="player" /></DockWindow>
+        <DockWindow id="keys" title="Keys" hotkey="?" :workspace="workspace"><KeysPanel /></DockWindow>
+        <DockWindow id="check" title="Map check" :workspace="workspace"><CheckPanel :check="check" /></DockWindow>
         <DockWindow id="share" title="Share" :workspace="workspace"><SharePanel :shared="shared" @start="share" @join="join" /></DockWindow>
-        <DockWindow id="keys" title="Keys" :workspace="workspace">
-          <div class="panel-body"><dl class="keys"><div v-for="[key, what] in KEYS" :key="key"><dt>{{ key }}</dt><dd>{{ what }}</dd></div></dl></div>
-        </DockWindow>
+        <WorldMap v-if="isMapOpen && !isStarting" ref="worldMap" :whereabouts="whereabouts" :is-sea="isSea" @close="toggleMap(false)" @go="goFromMap" />
+        <GuideLayer v-if="!isStarting" :guide="guide" :room="room" :height="workspace.area.height" />
         <span v-for="x in splits" :key="x.key" class="split" :class="{ flat: x.isFlat }" :style="{ left: `${x.box.x}px`, top: `${x.box.y}px`, width: `${x.box.width}px`, height: `${x.box.height}px` }" @pointerdown="split($event, x)" />
         <span v-if="target" class="target" :style="{ left: `${target.x}px`, top: `${target.y}px`, width: `${target.width}px`, height: `${target.height}px` }" />
       </template>
-      <div v-if="showsFiles && !isStarting" class="pop" :style="{ left: `${center.x + 10}px` }">
+      <div v-if="showsFiles && !isStarting" class="pop" :style="{ left: `${room.x + 10}px`, top: `${room.y + 10}px` }">
         <button type="button" class="icon" aria-label="Close" @click="showsFiles = false"><X :size="14" /></button>
         <h2>Rust’s own models</h2>
         <p>Pick the folder Rust is installed in. With Steam that’s steamapps › common › Rust. The files are read on this computer and never uploaded.</p>
         <FolderPicker :files="files" />
         <p v-if="files.error.value" class="problem" role="alert">{{ files.error.value }}</p>
       </div>
-      <p v-if="problem && !isStarting" class="toast" role="alert">{{ problem }} <button type="button" class="icon" aria-label="Close" @click="problem = ''"><X :size="14" /></button></p>
+      <p v-if="problem && !isStarting" class="toast" role="alert" :style="{ left: `${room.x + room.width / 2}px`, bottom: `${workspace.area.height - room.y - room.height + 44}px` }">{{ problem }} <button type="button" class="icon" aria-label="Close" @click="problem = ''"><X :size="14" /></button></p>
     </div>
 
-    <footer v-if="document" class="status">
-      <span class="name"><b>{{ document.name.value }}</b></span>
-      <span v-if="savedNote" class="saved" role="status"><CircleCheck :size="12" /> {{ savedNote }}</span>
-      <span v-else-if="document.isChanged.value" class="unsaved">Has changes that aren’t saved</span>
-      <span class="gap" />
-      <span v-if="loading.text" class="loading"><i :style="{ transform: `scaleX(${loading.part || 0.05})` }" />{{ loading.text }}</span>
-      <template v-if="spot"><span>{{ gridSquare(spot.position, document.size) }}</span><span class="wide">{{ spot.position[0].toFixed(1) }}, {{ spot.position[2].toFixed(1) }}</span><span>{{ spot.position[1].toFixed(1) }} m high</span><span>{{ Math.round(spot.slope) }}° slope</span></template>
-      <span>{{ document.size.toLocaleString('en-US') }} m</span>
-    </footer>
+    <ContextMenu v-if="document" @break="breakApart" />
 
-    <p v-if="isStarting && isReopening" class="reopening" role="status">{{ busy ? 'Opening your map' : '' }}</p>
-    <StartScreen v-else-if="isStarting" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :is-refused="isRefused" :is-plain="isPlain" :can-go-back="!!document" @create="create" @stop="stop?.abort()" @open="open" @draft="resume()" @join="join" @back="isStarting = false" />
+    <Transition name="start" @before-leave="isLeaving = true" @after-leave="isLeaving = false" @leave-cancelled="isLeaving = false">
+      <StartScreen v-if="isStarting" ref="start" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :is-refused="isRefused" :is-plain="isPlain" :current="document && { name: document.name.value, size: document.size, objects: document.objects.size }" @create="create" @stop="stop?.abort()" @open="open" @draft="resume()" @join="join" @back="isStarting = false" />
+    </Transition>
+    <CommandPalette v-if="isSearching && document" :commands="searchable" :thumbnails="thumbnails" @close="isSearching = false" />
+    <ToolTips v-if="root" :area="root" />
+    <VersionsWindow v-if="showsVersions" :map="document?.id" :keep="keeping.keep" @open="openVersion" @close="showsVersions = false" />
   </div>
 </template>
 

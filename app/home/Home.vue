@@ -4,9 +4,8 @@ import { rustlas, tools } from '../nav'
 import { sceneStyle } from '../lib/scenes'
 import { prefs } from '../lib/prefs'
 import { data as facts } from './home.data'
-import DeveloperDemo from './DeveloperDemo.vue'
 import Editions from './Editions.vue'
-import OwnerDemo from './OwnerDemo.vue'
+import ServerGlobe from './ServerGlobe.vue'
 import ReleaseLine from '../content/ReleaseLine.vue'
 
 const shownTools = tools.filter((tool) => tool.text !== 'Changelog Generator')
@@ -28,12 +27,7 @@ const shownTools = tools.filter((tool) => tool.text !== 'Changelog Generator')
         </div>
         <ReleaseLine class="release" />
       </div>
-      <div class="demo">
-        <OwnerDemo class="for-owner" />
-        <DeveloperDemo class="for-developer" />
-        <p class="hint for-owner">Try it: drop a plugin into the folder.</p>
-        <p class="hint for-developer">Try it: change the message and save. Then click the semicolon and save again.</p>
-      </div>
+      <ServerGlobe />
     </section>
 
     <Editions />
@@ -183,16 +177,6 @@ html[data-audience='developer'] .path.developer svg {
 
 .release {
   margin-top: 20px;
-}
-
-.demo {
-  min-height: 520px;
-}
-
-.hint {
-  margin-top: 12px;
-  color: var(--faint);
-  font-size: 14px;
 }
 
 /* ---------- Modules ---------- */
@@ -397,10 +381,6 @@ html[data-audience='developer'] .path.developer svg {
 
   .modules .heading {
     position: static;
-  }
-
-  .demo {
-    min-height: 0;
   }
 }
 

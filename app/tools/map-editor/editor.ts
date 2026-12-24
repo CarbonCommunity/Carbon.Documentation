@@ -1,29 +1,58 @@
-import { computed, type InjectionKey, reactive, ref, shallowRef } from 'vue'
+import { computed, type InjectionKey, reactive, ref, shallowReactive, shallowRef } from 'vue'
 import type { FrameStats } from '../control-panel/map3d/render/map-scene'
 import { loadSettings } from '../control-panel/map3d/settings'
-import { Matrix4, Vector3 } from 'three'
+import { type Box3, Matrix4, Vector3 } from 'three'
 import type { PrefabFacts } from '../rust-files/catalog'
 import type { AssetClient } from '../rust-files/client'
 import type { PrefabPart } from '../rust-files/parts'
+import type { SpawnRule } from '../rust-files/spawn-rules'
 import { prefabId } from '../server/protocol'
 import type { Vec3 } from './format/world-file'
+import { align, type Axis, boundsIn, distribute, lineUp, mirror, type Repeat, shuffle, type Shuffle, stack, stepped, stepsOf } from './model/arrange'
 import { type CarriedLogic, giveLogic, takeLogic } from './model/carried-logic'
 import { addCustomPrefab, type CustomPrefab } from './model/custom-prefabs'
 import type { MapDocument } from './model/document'
 import type { LogicItem, ObjectOptions, WireColor } from './model/logic'
 import type { MapObject } from './model/objects'
+import { categoryOf, isUseful } from './model/kinds'
 import { Prefabs, readableName } from './model/prefabs'
 import type { RouteKind } from './model/routes'
+import { Skins } from './model/skins'
+import { areaOf, outlineOf, type ZoneShape } from './model/zones'
+import { noteUsed } from './model/favourites'
 import { leaning, matrixOf, placeOfMatrix } from './model/transform'
 import { sample } from './terrain/brush'
-import type { Brush, Limits, PaintLayer, SculptMode } from './terrain/brush'
+import type { Brush, Limits } from './terrain/brush'
+import type { PaintLayer } from './terrain/paint'
+import type { Fill, SculptMode } from './terrain/sculpt'
+import { Stamps } from './model/stamps'
+import { Commands } from './ui/commands'
+import { MONUMENT, type MonumentSeat } from './terrain/monument-seat'
 
-export type ToolId = 'select' | 'place' | 'sculpt' | 'paint' | 'paths' | 'logic'
-export type LogicTab = 'cargo' | 'bradley' | 'wires' | 'loot' | 'shops' | 'rules'
+export type ToolId = 'select' | 'place' | 'sculpt' | 'paint' | 'paths' | 'logic' | 'measure'
+export type LogicTab = 'cargo' | 'bradley' | 'wires' | 'loot' | 'shops' | 'zones' | 'rules'
 
 export interface Spot {
   position: Vec3
   slope: number
+}
+
+/** Something the scatter brush puts down, more often the more it weighs. */
+export interface MixItem {
+  path: string
+  custom: CustomPrefab | null
+  category: string
+  weight: number
+}
+/** What is placed: a prefab of the game, or one of someone's own. */
+type Placeable = Pick<MixItem, 'path' | 'custom' | 'category'>
+
+/** The menu of the right mouse button, in pixels of the page, and what it was opened on. */
+export interface MapMenu {
+  x: number
+  y: number
+  key: number | null
+  spot: Vec3 | null
 }
 
 type Clip = Omit<MapObject, 'key'>
@@ -39,8 +68,11 @@ export const FAR_ZONES = 5000
 export class Editor {
   readonly document = shallowRef<MapDocument | null>(null)
   readonly prefabs = new Prefabs()
+  readonly skins = new Skins()
   readonly client = shallowRef<AssetClient | null>(null)
   readonly tool = ref<ToolId>('select')
+  /** For menus, keys and the search. Any part of the editor can add its own. */
+  readonly commands = new Commands()
   readonly selection = shallowRef<ReadonlySet<number>>(new Set())
   /** What breaking the selection apart would do, until that is decided. */
   readonly breaking = shallowRef<BreakPlan | null>(null)
@@ -59,17 +91,46 @@ export class Editor {
   dragOver: (event: PointerEvent | null) => boolean = () => false
   /** Places it there. Gives the keys of what is new. */
   dropPrefab: (event: PointerEvent) => number[] = () => []
+  /** The box around a prefab, once its shape was read. */
+  boxOf: (path: string) => Box3 | null = () => null
+  /** Puts what is in the hand down here. Gives the keys of what is new. */
+  placeHere: (spot: Vec3) => number[] = () => []
+  /** What is around the camera, the closest first. */
+  nearCamera: () => MapObject[] = () => []
+  /** Reads the shapes of prefabs, for `boxOf` to know them. */
+  readShapes: (paths: Iterable<string>) => Promise<unknown> = async () => {}
+
+  /** Not drawn and not in the way of the mouse. Nothing in the map file tells of it. */
+  readonly hidden = shallowRef<ReadonlySet<number>>(new Set())
+  /** Drawn, but the mouse goes past it. */
+  readonly locked = shallowRef<ReadonlySet<number>>(new Set())
+  readonly untouchable = computed<ReadonlySet<number>>(() => (!this.locked.value.size ? this.hidden.value : !this.hidden.value.size ? this.locked.value : new Set([...this.hidden.value, ...this.locked.value])))
+  readonly menu = shallowRef<MapMenu | null>(null)
+  /** The search for a prefab in the middle of the map, and what happens with the one that is picked. */
+  readonly quick = shallowRef<{ use: 'place' | 'replace' | 'mix'; at: Vec3 | null } | null>(null)
+  /** Copies that would be made, to be seen before they are. */
+  readonly preview = shallowRef<MapObject[]>([])
+  readonly measured = shallowRef<Vec3[]>([])
+  readonly repeat = reactive<Repeat>({ pattern: 'row', count: 5, gap: 6, direction: 90, rows: 1, radius: 10, turns: true, followsGround: true, path: null, aside: 8, isBothSides: false })
+  readonly shuffle = reactive<Shuffle>({ turn: 180, move: 0, minSize: 1, maxSize: 1 })
 
   readonly gizmo = ref<'move' | 'turn' | 'scale'>('move')
-  readonly snap = reactive({ isOn: false, move: 1, turn: 15, scale: 0.1, isLocal: false, followsGround: true })
-  readonly brush = reactive<Brush>({ radius: 50, strength: 0.4, hardness: 0.2, isSquare: false })
-  readonly limits = reactive<Limits>({ isOn: false, minHeight: 0, maxHeight: 200, minSlope: 0, maxSlope: 90 })
-  readonly sculpt = reactive({ mode: 'raise' as SculptMode | 'ramp', height: 10, movesObjects: true })
-  readonly paint = reactive({ layer: 'splat' as PaintLayer, splat: 4, biome: 1, topology: 1 << 5, isErasing: false, waterLevel: 5, opacity: 0.55 })
-  readonly place = reactive({ path: '', custom: null as CustomPrefab | null, category: 'Decor', isScatter: false, randomTurn: true, leans: false, minScale: 1, maxScale: 1, offset: 0, turn: 0, spacing: 8, density: 0.5 })
+  readonly snap = reactive({ isOn: false, move: 1, turn: 15, scale: 0.1, isLocal: false, followsGround: true, leans: false, toObjects: false, isEach: false })
+  readonly brush = reactive<Brush & { steadiness: number; pressure: 'strength' | 'size' | 'off'; hasPen: boolean }>({ radius: 50, strength: 0.4, hardness: 0.1, isSquare: false, falloff: 'smooth', roughness: 0, steadiness: 0, pressure: 'strength', hasPen: false })
+  readonly limits = reactive<Limits & { isShown: boolean }>({ isOn: false, minHeight: 0, maxHeight: 200, minSlope: 0, maxSlope: 90, fade: 0.2, isShown: true })
+  readonly sculpt = reactive({ mode: 'raise' as SculptMode | 'ramp' | 'stamp', height: 10, movesObjects: true, followsSlope: false, fill: 'both' as Fill, step: 8, beach: 40 })
+  readonly stamp = reactive(new Stamps())
+  readonly paint = reactive({ layer: 'splat' as PaintLayer | 'look', look: 'meadow', looksGround: true, looksBiome: true, looksTopology: true, looksFit: false, splat: 4, biome: 1, topology: 1 << 5, isErasing: false, waterLevel: 5, opacity: 0.55, spawns: '' })
+  /** What comes up by itself on a server, and where. Empty without the game's files. */
+  readonly spawnRules = shallowRef<SpawnRule[]>([])
+  readonly place = reactive({ path: '', custom: null as CustomPrefab | null, category: 'Decor', isScatter: false, randomTurn: true, leans: false, minScale: 1, maxScale: 1, offset: 0, turn: 0, spacing: 8, density: 0.5, spacesBySize: true, grounds: 0, biomes: 0, erasesAll: false, shapes: true, mix: shallowReactive<MixItem[]>([]) })
+  /** How the monument that is about to be placed stands on the land. */
+  readonly seat = shallowRef<MonumentSeat | null>(null)
   readonly route = reactive({ kind: 'road' as Exclude<RouteKind, 'other' | 'powerline'>, key: null as number | null, isDrawing: false, points: 0, reach: 0, shape: true, ground: true, topology: true })
   readonly logic = reactive({ tab: 'cargo' as LogicTab, key: null as number | null, isDrawing: false, points: 0, object: null as number | null, from: null as { object: number; output: number } | null, color: 'Yellow' as WireColor })
-  readonly view = reactive({ grid: false, contours: false, wireless: false, labels: true, zones: true, zoneRange: 600, hour: 11, fog: 0 })
+  /** The shape zones are drawn in, and what they start with. */
+  readonly zones = reactive({ shape: 'sphere' as ZoneShape, preset: 'safe' })
+  readonly view = reactive({ grid: false, contours: false, wireless: false, labels: true, growth: true, spawns: false, zones: false, zoneRange: 600, hour: 11, fog: 0 })
   /** Shared with the 3D map, but for the fog: that is in the way of work. */
   readonly graphics = loadSettings()
   readonly stats = shallowRef<FrameStats | null>(null)
@@ -93,6 +154,9 @@ export class Editor {
 
   setDocument(document: MapDocument | null) {
     this.selection.value = new Set()
+    this.hidden.value = this.locked.value = new Set()
+    this.menu.value = this.quick.value = null
+    this.measured.value = []
     this.route.key = this.logic.key = this.logic.object = this.logic.from = null
     this.route.isDrawing = this.logic.isDrawing = false
     this.document.value = document
@@ -119,6 +183,226 @@ export class Editor {
       else next.add(key)
     }
     this.selection.value = next
+  }
+
+  selectAll() {
+    this.tool.value = 'select'
+    const { value: untouchable } = this.untouchable
+    this.selection.value = new Set(untouchable.size ? [...this.document.value!.objects.keys()].filter((x) => !untouchable.has(x)) : this.document.value!.objects.keys())
+  }
+
+  invertSelection() {
+    const { value: selection } = this.selection
+    const { value: untouchable } = this.untouchable
+    this.tool.value = 'select'
+    this.selection.value = new Set([...this.document.value!.objects.keys()].filter((x) => !selection.has(x) && !untouchable.has(x)))
+  }
+
+  /** The prefabs that make sense on a map. */
+  readonly placeable = computed(() => this.prefabs.paths.value.filter(isUseful))
+
+  /** Puts something in the hand, for the next clicks on the map. */
+  take(what: string | CustomPrefab) {
+    const { place } = this
+    // A size turned with the wheel was for the last one. One at random stays.
+    if (place.minScale === place.maxScale) place.minScale = place.maxScale = 1
+    place.custom = typeof what === 'string' ? null : what
+    place.path = typeof what === 'string' ? what : ''
+    place.category = typeof what === 'string' ? categoryOf(what) : 'Decor'
+  }
+
+  /** The same from a list: a second click puts it back, and while scattering it is one more to scatter. */
+  choose(what: string | CustomPrefab) {
+    const { place } = this
+    const isSame = (x: Pick<MixItem, 'path' | 'custom'>) => (typeof what === 'string' ? x.path === what && !x.custom : x.custom?.id === what.id)
+    if (place.isScatter) {
+      const at = place.mix.findIndex(isSame)
+      if (at < 0) this.addToMix(what)
+      else if (this.tool.value === 'place') place.mix.splice(at, 1)
+    } else if (isSame(place)) Object.assign(place, { path: '', custom: null })
+    else this.take(what)
+    this.tool.value = 'place'
+  }
+
+  addToMix(what: string | CustomPrefab) {
+    const isPath = typeof what === 'string'
+    this.place.mix.push({ path: isPath ? what : '', custom: isPath ? null : what, category: isPath ? categoryOf(what) : 'Decor', weight: 5 })
+  }
+
+  private get pickedKeys() {
+    return this.selected.value.map((x) => x.key)
+  }
+
+  // ---------- Hiding and locking ----------
+
+  /** What is hidden can't be selected anymore. */
+  hide(keys: Iterable<number> = this.pickedKeys) {
+    this.hidden.value = new Set([...this.hidden.value, ...keys])
+    this.letGo()
+  }
+
+  lock(keys: Iterable<number> = this.pickedKeys) {
+    this.locked.value = new Set([...this.locked.value, ...keys])
+    this.letGo()
+  }
+
+  show(keys: Iterable<number>) {
+    const next = new Set(this.hidden.value)
+    for (const key of keys) next.delete(key)
+    this.hidden.value = next
+  }
+
+  unlock(keys: Iterable<number>) {
+    const next = new Set(this.locked.value)
+    for (const key of keys) next.delete(key)
+    this.locked.value = next
+  }
+
+  /** Everything else is hidden. */
+  showOnly() {
+    const { value: selection } = this.selection
+    if (selection.size) this.hidden.value = new Set([...this.document.value!.objects.keys()].filter((x) => !selection.has(x)))
+  }
+
+  private letGo() {
+    const { value: untouchable } = this.untouchable
+    if ([...this.selection.value].some((x) => untouchable.has(x))) this.selection.value = new Set([...this.selection.value].filter((x) => !untouchable.has(x)))
+  }
+
+  // ---------- Arranging ----------
+
+  /** The room something takes up, as far as its shape is known. */
+  boundsOf(object: MapObject) {
+    const path = this.prefabs.pathOf(object.prefab)
+    return boundsIn(this.prefabs.shown(object), path ? this.boxOf(path) : null)
+  }
+
+  /** The same, but null where it would be a guess. */
+  knownBoundsOf(object: MapObject) {
+    const path = this.prefabs.pathOf(object.prefab)
+    const box = path && this.boxOf(path)
+    return box ? boundsIn(this.prefabs.shown(object), box) : null
+  }
+
+  private put(name: string, objects: MapObject[], series = '') {
+    if (objects.length) this.document.value!.edit(name, () => this.document.value!.change('objects', objects), series)
+  }
+
+  private readonly ownBounds = (object: MapObject) => this.boundsOf(object)
+
+  align(axis: Axis, side: -1 | 0 | 1) {
+    this.put('Align', align(this.selected.value, this.ownBounds, axis, side))
+  }
+
+  distribute(axis: Axis) {
+    this.put('Space evenly', distribute(this.selected.value, this.ownBounds, axis))
+  }
+
+  stack() {
+    this.put('Stack', stack(this.selected.value, this.ownBounds))
+  }
+
+  lineUp() {
+    this.put('Put in a row', lineUp(this.selected.value, this.ownBounds))
+  }
+
+  mirror(axis: 0 | 2) {
+    this.put('Mirror', mirror(this.selected.value, axis))
+  }
+
+  shuffled() {
+    const document = this.document.value!
+    this.put('Vary', shuffle(this.selected.value, this.shuffle, (x, z) => document.heightAt(x, z), (x) => this.prefabs.shown(x)))
+  }
+
+  /** Moves everything selected by this much. */
+  nudge(by: Vec3) {
+    this.update('Nudge', (x) => ({ position: x.position.map((v, i) => Math.round((v + by[i]) * 10000) / 10000) as Vec3 }), 'nudge')
+  }
+
+  /** The copies `repeat` would make, as objects without keys of their own. */
+  copiesOf(): MapObject[][] {
+    const { value: document } = this.document
+    const { value: selected } = this.selected
+    const { repeat } = this
+    if (!document || !selected.length || selected.length > MOST_REPEATED) return []
+    const middle = middleOf(selected)
+    const line = repeat.pattern === 'path' && repeat.path !== null ? document.paths.get(repeat.path)?.nodes ?? null : null
+    const above = middle[1] - document.heightAt(middle[0], middle[2])
+    const half = document.size / 2
+    return stepsOf(repeat, line, middle).slice(0, Math.floor(MOST_REPEATED / selected.length)).flatMap((step) => {
+      const { elements } = step
+      const [x, z] = [middle[0] + elements[12], middle[2] + elements[14]]
+      if (Math.abs(x) > half || Math.abs(z) > half) return []
+      // Along a road they stand on the ground next to it, and not as high over it as the first one happens to be.
+      const isAlong = repeat.pattern === 'path'
+      const lift = repeat.followsGround ? document.heightAt(x, z) + (isAlong ? 0 : above) - middle[1] - elements[13] : 0
+      return [stepped(selected, step, middle, lift)]
+    })
+  }
+
+  /** Makes them. */
+  makeCopies() {
+    const document = this.document.value!
+    const { value: selected } = this.selected
+    const copies = this.copiesOf()
+    if (!copies.length) return
+    const logic = takeLogic(document.logic.values(), selected.map((x) => x.key))
+    const clips = selected.map(({ key: _, ...x }) => x)
+    const made: MapObject[] = []
+    document.edit('Repeat', () => {
+      for (const copy of copies) {
+        const objects = this.regrouped(copy)
+        document.change('objects', objects)
+        if (logic.length) document.change('logic', giveLogic(logic, clips, objects, document.nextKey))
+        made.push(...objects)
+      }
+    })
+    this.selection.value = new Set([...selected, ...made].map((x) => x.key))
+    this.preview.value = []
+  }
+
+  /** New keys, and groups of their own. */
+  private regrouped(objects: Clip[]): MapObject[] {
+    const document = this.document.value!
+    const groups = new Map<number, number>()
+    // Copies keep RustEdit's wires among themselves.
+    const set = document.nextKey()
+    return objects.map((x) => {
+      let { group } = x
+      if (group !== undefined) {
+        if (!groups.has(group)) groups.set(group, document.nextKey())
+        group = groups.get(group)
+      }
+      return { ...x, group, old: x.old && { ...x.old, set }, key: document.nextKey() }
+    })
+  }
+
+  /** Copies of what is selected, each at another place, as one step. They are selected afterwards. */
+  addCopies(objects: MapObject[]) {
+    const document = this.document.value!
+    const logic = takeLogic(document.logic.values(), objects.map((x) => x.key))
+    const made = this.regrouped(objects)
+    document.edit('Duplicate', () => {
+      document.change('objects', made)
+      document.change('logic', giveLogic(logic, objects.map(({ key: _, ...x }) => x), made, document.nextKey))
+    })
+    this.selection.value = new Set(made.map((x) => x.key))
+  }
+
+  /** Puts another prefab in the place of everything selected. */
+  replaceWith(path: string) {
+    const document = this.document.value!
+    const { value: selected } = this.selected
+    if (!selected.length) return
+    const prefab = prefabId(path)
+    const category = categoryOf(path)
+    // What was wired or filled was another thing.
+    document.edit('Replace', () => {
+      document.change('objects', [], selected.map((x) => x.key))
+      document.change('objects', selected.map((x) => ({ ...x, prefab, category })))
+    })
+    noteUsed(path)
   }
 
   selectSame() {
@@ -196,11 +480,26 @@ export class Editor {
     }
     if (path) return this.focus(path.nodes[path.nodes.length >> 1], 200)
     if (route?.kind === 'cargo' || route?.kind === 'bradley') return this.focus(route.nodes[0], route.kind === 'cargo' ? 600 : 120)
+    if (route?.kind === 'zone') return this.focus(route.position, Math.max(45, Math.sqrt(areaOf(outlineOf(route))) * 1.8, route.shape === 'sphere' ? 0 : (route.top - route.position[1]) * 1.6))
+    if (this.selected.value.length) void this.focusObjects()
+  }
+
+  /** From where all of them can be seen, by their size. */
+  private async focusObjects() {
     const { value: selected } = this.selected
-    if (!selected.length) return
+    const unknown = new Set(selected.length > MOST_TO_READ ? [] : selected.filter((x) => !this.knownBoundsOf(x)).flatMap((x) => this.prefabs.pathOf(x.prefab) ?? []))
+    // Most were read when they were drawn. The camera doesn't wait long for the others.
+    if (unknown.size) await Promise.race([this.readShapes(unknown), new Promise((resolve) => setTimeout(resolve, 400))])
+    if (this.selected.value !== selected) return
     const middle = middleOf(selected)
-    const far = Math.max(...selected.map((x) => Math.hypot(x.position[0] - middle[0], x.position[2] - middle[2])))
-    this.focus(middle, Math.max(selected.some((x) => x.category === 'Monument') ? 160 : 14, far * 2.5))
+    let far = 0
+    for (const x of selected) {
+      const away = Math.hypot(x.position[0] - middle[0], x.position[2] - middle[2])
+      const box = this.knownBoundsOf(x)
+      const reach = box ? Math.hypot(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z) / 2 : MONUMENT.test(this.prefabs.pathOf(x.prefab) ?? '') || x.category === 'Monument' ? 100 : 0
+      far = Math.max(far, away * 2.5 + reach * 1.6)
+    }
+    this.focus(middle, Math.max(14, far))
   }
 
   // ---------- Objects ----------
@@ -241,15 +540,7 @@ export class Editor {
     const document = this.document.value!
     const middle = middleOf(clips)
     const move = at ? [at[0] - middle[0], at[1] - middle[1], at[2] - middle[2]] : [0, 0, 0]
-    const groups = new Map<number, number>()
-    const objects = clips.map((x) => {
-      let group = x.group
-      if (group !== undefined) {
-        if (!groups.has(group)) groups.set(group, document.nextKey())
-        group = groups.get(group)
-      }
-      return { ...x, group, key: document.nextKey(), position: x.position.map((v, i) => v + move[i]) as Vec3 }
-    })
+    const objects = this.regrouped(clips.map((x) => ({ ...x, position: x.position.map((v, i) => v + move[i]) as Vec3 })))
     document.edit(name, () => {
       document.change('objects', objects)
       document.change('logic', giveLogic(logic, clips, objects, document.nextKey))
@@ -278,9 +569,10 @@ export class Editor {
   }
 
   /** Objects for a click with the place tool. Only the slope of the ground is known, so on other things they stand upright. */
-  objectsAt(position: Vec3, turn: number, scale: number, isOnGround = true): MapObject[] {
+  objectsAt(position: Vec3, turn: number, scale: number, isOnGround = true, what: Placeable = this.place): MapObject[] {
     const document = this.document.value!
-    const { path, custom, category, leans, offset } = this.place
+    const { path, custom, category } = what
+    const { leans, offset } = this.place
     let rotation: Vec3 = [0, turn, 0]
     if (leans && isOnGround) rotation = leaning(rotation, document.normalAt(position[0], position[2]))
     const base = { position: [position[0], position[1] + offset, position[2]] as Vec3, rotation, scale: [scale, scale, scale] as Vec3, isScaled: scale !== 1 || undefined }
@@ -292,9 +584,17 @@ export class Editor {
   }
 
   /** The wires and settings that come with the objects of one click. */
-  logicAt(objects: MapObject[]): LogicItem[] {
-    const { custom } = this.place
+  logicAt(objects: MapObject[], { custom }: Placeable = this.place): LogicItem[] {
     return custom?.logic ? giveLogic(custom.logic, custom.objects, objects, this.document.value!.nextKey) : []
+  }
+
+  readonly idOf = (path: string) => prefabId(path)
+
+  /** How wide something is, for the room it needs next to others. */
+  reachOf({ path, custom }: Placeable) {
+    if (custom) return Math.max(1, ...custom.objects.map((x) => Math.hypot(x.position[0], x.position[2]) * 2))
+    const box = this.boxOf(path)
+    return box ? Math.max(box.max.x - box.min.x, box.max.z - box.min.z) : 0
   }
 
   saveAsPrefab(name: string) {
@@ -334,6 +634,19 @@ export class Editor {
     const items: LogicItem[] = keys.map((object) => ({ ...(this.optionsOf(object) ?? { key: document.nextKey(), kind: 'options' as const, object }), ...change }))
     document.edit('Change behavior', () => document.change('logic', items), series)
   }
+
+  /** Puts a picture on each of these signs, or takes it away. `at` is which one, of those that have several. */
+  setPictures(keys: number[], at: number, pictureOf: (key: number) => { picture: string | null; count: number }) {
+    const document = this.document.value!
+    const known = new Map([...document.logic.values()].flatMap((x): [number, ObjectOptions][] => (x.kind === 'options' ? [[x.object, x]] : [])))
+    const items = keys.filter((x) => document.objects.has(x)).map((object): ObjectOptions => {
+      const options = known.get(object) ?? { key: document.nextKey(), kind: 'options', object }
+      const { picture, count } = pictureOf(object)
+      const pictures = Array.from({ length: count }, (_, i) => (i === at ? picture : (options.pictures?.[i] ?? null)))
+      return { ...options, pictures: pictures.some(Boolean) ? pictures : undefined }
+    })
+    if (items.length) document.edit('Change picture', () => document.change('logic', items))
+  }
 }
 
 export interface BreakPlan {
@@ -349,7 +662,10 @@ export interface BreakPlan {
   problem: string
 }
 
-const MONUMENT = /\/autospawn\/monument\//
+/** Copies made at once. */
+const MOST_REPEATED = 5000
+/** Of the shapes of more objects than this only the known ones count. */
+const MOST_TO_READ = 50
 const MARKER = 'assets/bundled/prefabs/modding/volumes_and_triggers/monument_marker.prefab'
 
 export function middleOf(objects: { position: Vec3 }[]): Vec3 {

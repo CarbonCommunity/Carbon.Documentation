@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { Download, FolderOpen, Search, Star, Trash2, Upload } from '@lucide/vue'
-import { computed, inject, ref, useTemplateRef } from 'vue'
+import { Clock, Download, FolderOpen, Search, Star, Trash2, Upload, UserRound } from '@lucide/vue'
+import { computed, inject, ref, useTemplateRef, watch } from 'vue'
 import type { Thumbnails } from '../../asset-explorer/thumbnails'
-import { search } from '../../asset-explorer/search'
 import type { RustFiles } from '../../rust-files/use-rust-files'
 import { dragPrefab } from './drag-prefab'
 import PrefabGrid from './PrefabGrid.vue'
 import { downloadText } from '../../lib/download'
 import { editorKey } from '../editor'
-import { KINDS } from '../model/kinds'
+import { favourites, recent, toggleFavourite } from '../model/favourites'
+import { KINDS, keptKind, keepKind } from '../model/kinds'
+import { itemNames, searchNamed } from '../model/prefabs'
 import { type CustomPrefab, customPrefabs, exportCustomPrefab, importCustomPrefab, readCustomPrefabs, removeCustomPrefab } from '../model/custom-prefabs'
 
 defineProps<{ thumbnails: Thumbnails | null; files: RustFiles }>()
@@ -17,44 +18,38 @@ const editor = inject(editorKey)!
 const { place, prefabs } = editor
 void readCustomPrefabs()
 
-/** What never belongs on a map. */
-const USELESS = /^assets\/(content\/ui|bundled\/prefabs\/ui|bundled\/prefabs\/fx|content\/effects|prefabs\/(clothing|weapons?|player|misc\/.*viewmodel))|\.(viewmodel|worldmodel|item|guide|skinnable|gib)s?\.prefab$|_gibs?\.prefab$|\/fx\/|\/effects\//
-
-const tab = ref<'game' | 'own'>('game')
-const kind = ref(0)
+const tab = ref<'game' | 'favourites' | 'recent' | 'own'>('game')
+const kind = ref(keptKind())
+/** Until somebody picks a kind, a search goes through all of them. */
+let isOwnKind = false
 const query = ref('')
-const usable = computed(() => prefabs.paths.value.filter((x) => !USELESS.test(x)))
-const found = computed(() => search(usable.value.filter(KINDS[kind.value].has), query.value))
+const known = computed(() => new Set(editor.placeable.value))
+const listed = computed(() => {
+  if (tab.value === 'favourites') return favourites.value.filter((x) => known.value.has(x))
+  if (tab.value === 'recent') return recent.value.filter((x) => known.value.has(x))
+  return recognisable(editor.placeable.value.filter(KINDS[kind.value].has))
+})
+const found = computed(() => searchNamed(listed.value, query.value))
+watch(query, (value, before) => value && !before && !isOwnKind && (kind.value = 0))
 
+/** What the game has a name for comes first. Whole places and volumes have no picture, so they come last. */
+function recognisable(paths: string[]) {
+  const [named, others, bare]: string[][] = [[], [], []]
+  for (const x of paths) (itemNames.value[x] ? named : /\/autospawn\/|volumes_and_triggers/.test(x) ? bare : others).push(x)
+  return [...named, ...others, ...bare]
+}
+/** What is in the hand, or all that is scattered together. */
+const chosen = computed(() => new Set(place.isScatter ? place.mix.map((x) => x.path) : [place.path]))
+const isOwnChosen = (x: CustomPrefab) => (place.isScatter ? place.mix.some((y) => y.custom?.id === x.id) : place.custom?.id === x.id)
+
+const marked = computed(() => new Set(favourites.value))
 const ownFound = computed(() => customPrefabs.value.filter((x) => x.name.toLowerCase().includes(query.value.trim().toLowerCase())))
 
 function pickKind(index: number) {
-  tab.value = index < 0 ? 'own' : 'game'
-  if (index >= 0) kind.value = index
-}
-
-function choose(path: string) {
-  const isChosen = place.path === path
-  take(path)
-  if (isChosen) place.path = ''
-  editor.tool.value = 'place'
-}
-
-function take(path: string) {
-  place.custom = null
-  place.path = path
-  place.category = KINDS[1].has(path) ? 'Monument' : /monument_marker/.test(path) ? 'New place' : 'Decor'
-}
-
-function chooseOwn(prefab: CustomPrefab) {
-  place.path = ''
-  place.custom = place.custom?.id === prefab.id ? null : prefab
-  editor.tool.value = 'place'
-}
-
-function takeOwn(prefab: CustomPrefab) {
-  place.path = ''
-  place.custom = prefab
+  tab.value = 'game'
+  kind.value = index
+  isOwnKind = true
+  keepKind(index)
 }
 
 const input = useTemplateRef('input')
@@ -81,156 +76,219 @@ function remove(x: CustomPrefab) {
 
 <template>
   <div class="library">
-    <nav aria-label="Kinds of prefabs">
-      <button v-for="(x, i) in KINDS" :key="x.name" type="button" :aria-pressed="tab === 'game' && kind === i" @click="(tab = 'game'), (kind = i)"><component :is="x.icon" :size="13" /><span>{{ x.name }}</span></button>
-      <button type="button" class="mine" :aria-pressed="tab === 'own'" @click="tab = 'own'"><Star :size="13" /><span>Your own</span><small v-if="customPrefabs.length">{{ customPrefabs.length }}</small></button>
-    </nav>
-    <div class="shelf">
-      <div class="bar">
-        <div class="search"><Search :size="13" /><input v-model="query" class="field" type="search" placeholder="Search prefabs" aria-label="Search prefabs" /></div>
-        <select class="field narrow" aria-label="Kind" :value="tab === 'own' ? -1 : kind" @change="pickKind(Number(($event.target as HTMLSelectElement).value))"><option v-for="(x, i) in KINDS" :key="x.name" :value="i">{{ x.name }}</option><option :value="-1">Your own</option></select>
+    <div class="bar head">
+      <div class="search"><Search :size="13" /><input v-model="query" class="field" type="search" placeholder="Search prefabs" aria-label="Search prefabs" /></div>
+      <nav aria-label="Kinds of prefabs">
+        <button v-for="(x, i) in KINDS" :key="x.name" type="button" class="kind" :aria-pressed="tab === 'game' && kind === i" @click="pickKind(i)">{{ x.name }}</button>
+        <select class="field kinds" :class="{ on: tab === 'game' }" aria-label="Kind" :value="tab === 'game' ? kind : -1" @change="pickKind(Number(($event.target as HTMLSelectElement).value))"><option v-if="tab !== 'game'" :value="-1" disabled>Pick a kind</option><option v-for="(x, i) in KINDS" :key="x.name" :value="i">{{ x.name }}</option></select>
+        <span class="line" />
+        <button type="button" :aria-pressed="tab === 'favourites'" title="Point at a prefab and click its star to keep it here" @click="tab = 'favourites'"><Star :size="13" /><span>Favourites</span></button>
+        <button type="button" :aria-pressed="tab === 'recent'" title="What you placed last" @click="tab = 'recent'"><Clock class="small" :size="13" /><span>Used last</span></button>
+        <button type="button" :aria-pressed="tab === 'own'" title="What you saved from your maps" @click="tab = 'own'"><UserRound class="small" :size="13" /><span>Your own</span></button>
+      </nav>
+      <div class="end">
         <template v-if="tab === 'own'">
-          <button type="button" class="button small" title="Add prefabs somebody shared" @click="input?.click()"><Upload :size="13" /> Import</button>
+          <button type="button" class="import" title="Add prefabs somebody shared" @click="input?.click()"><Upload :size="13" /> Import</button>
           <input ref="input" type="file" accept=".json" multiple hidden @change="importFiles" />
         </template>
         <small v-else-if="prefabs.isKnown.value" class="count">{{ found.length.toLocaleString('en-US') }}</small>
       </div>
-      <template v-if="tab === 'game'">
-        <div v-if="!prefabs.isKnown.value" class="empty"><p>{{ files.library.value || files.step.value ? 'Reading Rust’s prefabs' : 'Everything Rust has can be placed here: monuments, buildings, rocks, trees. The editor reads them from the folder Rust is installed in.' }}</p><button v-if="!files.library.value && !files.step.value" type="button" class="button small primary" @click="emit('open')"><FolderOpen :size="13" /> Open Rust’s folder</button></div>
-        <PrefabGrid v-else-if="found.length" :paths="found" :chosen="place.path" :thumbnails="thumbnails" @choose="choose" @grab="(path, event) => dragPrefab(event, editor, () => take(path))" />
-        <div v-else class="empty"><p>No prefab has that in its path.</p><button type="button" class="button small" @click="(query = ''), (kind = 0)">Show all</button></div>
-      </template>
-      <template v-else>
-        <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
-        <div v-if="!customPrefabs.length" class="empty"><p>Select some objects on the map and choose “Save as prefab”. They show up here, ready to be placed on any map.</p></div>
-        <ul v-else class="own">
-          <li v-for="x in ownFound" :key="x.id">
-            <button type="button" :aria-pressed="place.custom?.id === x.id" @click="chooseOwn(x)" @pointerdown="dragPrefab($event, editor, () => takeOwn(x))"><strong>{{ x.name }}</strong><span>{{ x.objects.length }} {{ x.objects.length === 1 ? 'object' : 'objects' }}</span></button>
-            <button type="button" class="icon" :aria-label="`Download ${x.name}`" title="Download, to share it" @click="save(x)"><Download :size="14" /></button>
-            <button type="button" class="icon" :aria-label="`Delete ${x.name}`" title="Delete" @click="remove(x)"><Trash2 :size="14" /></button>
-          </li>
-        </ul>
-      </template>
     </div>
+    <template v-if="tab !== 'own'">
+      <div v-if="!prefabs.isKnown.value" class="empty"><p>{{ files.library.value || files.step.value ? 'Reading Rust’s prefabs' : 'Everything Rust has can be placed here: monuments, buildings, rocks, trees. The editor reads them from the folder Rust is installed in.' }}</p><button v-if="!files.library.value && !files.step.value" type="button" class="button small primary" @click="emit('open')"><FolderOpen :size="13" /> Open Rust’s folder</button></div>
+      <PrefabGrid v-else-if="found.length" :paths="found" :chosen="chosen" :marked="marked" :thumbnails="thumbnails" @choose="(path) => editor.choose(path)" @mark="toggleFavourite" @grab="(path, event) => dragPrefab(event, editor, () => editor.take(path))" />
+      <div v-else-if="tab !== 'game' && !query" class="empty"><p>{{ tab === 'recent' ? 'What you place shows up here.' : 'Point at a prefab and click its star. Those you mark are kept here, for every map.' }}</p></div>
+      <div v-else class="empty"><p>No prefab here has that in its path.</p><button type="button" class="button small" @click="(query = tab === 'game' ? '' : query), pickKind(0)">{{ tab === 'game' ? 'Show all' : 'Search all prefabs' }}</button></div>
+    </template>
+    <template v-else>
+      <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
+      <div v-if="!customPrefabs.length" class="empty"><p>Select some objects on the map and choose “Save as prefab”. They show up here, ready to be placed on any map.</p></div>
+      <ul v-else class="own">
+        <li v-for="x in ownFound" :key="x.id">
+          <button type="button" :aria-pressed="isOwnChosen(x)" @click="editor.choose(x)" @pointerdown="dragPrefab($event, editor, () => editor.take(x))"><strong>{{ x.name }}</strong><span>{{ x.objects.length }} {{ x.objects.length === 1 ? 'object' : 'objects' }}</span></button>
+          <button type="button" class="icon" :aria-label="`Download ${x.name}`" title="Download, to share it" @click="save(x)"><Download :size="14" /></button>
+          <button type="button" class="icon" :aria-label="`Delete ${x.name}`" title="Delete" @click="remove(x)"><Trash2 :size="14" /></button>
+        </li>
+      </ul>
+    </template>
   </div>
 </template>
 
 <style scoped>
 .library {
   display: flex;
-  height: 100%;
-}
-
-nav {
-  display: grid;
-  flex: none;
-  align-content: start;
-  width: 158px;
-  padding: 2px 4px 4px;
-  overflow-y: auto;
-  border-right: 1px solid var(--edge);
-  scrollbar-width: none;
-}
-
-nav button {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  height: 21px;
-  padding: 0 7px;
-  border-radius: 2px;
-  color: var(--muted);
-  text-align: left;
-  white-space: nowrap;
-}
-
-nav button:hover {
-  color: var(--text);
-  background: var(--raised);
-}
-
-nav button[aria-pressed='true'] {
-  background: var(--picked);
-  color: var(--text);
-}
-
-nav svg {
-  flex: none;
-  color: var(--folder);
-}
-
-nav span {
-  flex: 1;
-}
-
-nav small,
-.count {
-  color: var(--faint);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.mine {
-  margin-top: 5px;
-}
-
-.shelf {
-  display: flex;
-  flex: 1;
   flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-  padding: 2px 6px 0;
+  height: 100%;
+  min-height: 0;
+  container-type: inline-size;
 }
 
 .bar {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  height: 36px;
+  /* Room for the buttons of the drawer. */
+  padding: 0 var(--dots, 5px) 0 6px;
 }
 
 .search {
   position: relative;
-  flex: 1;
-  min-width: 0;
-  max-width: 340px;
-}
-
-.count {
-  margin-left: auto;
+  flex: none;
+  width: 210px;
+  margin-right: 8px;
 }
 
 .search svg {
   position: absolute;
-  top: 5px;
-  left: 7px;
+  top: 6px;
+  left: 8px;
   color: var(--faint);
 }
 
-.search input.field.field.field {
-  padding-left: 25px;
+.search input.field.field.field,
+.kinds.field.field.field {
+  height: 26px;
+  min-height: 26px;
 }
 
-.narrow {
+.search input.field.field.field {
+  padding-left: 28px;
+}
+
+nav {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+}
+
+nav button,
+.import {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  color: var(--muted);
+  font-weight: 540;
+  white-space: nowrap;
+}
+
+nav button:hover,
+.import:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+nav button[aria-pressed='true'] {
+  background: var(--picked);
+  color: #fff;
+}
+
+.line {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  background: var(--line-strong);
+}
+
+nav .small,
+.kinds.field.field.field {
   display: none;
 }
 
-/* In a narrow window the kinds become a list to pick from. */
-@container (max-width: 460px) {
-  nav {
+.end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-left: auto;
+}
+
+.count {
+  padding: 0 8px;
+  color: var(--faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The kinds that don't fit next to each other become a list to pick from. */
+@container (max-width: 1440px) {
+  .search {
+    width: 150px;
+  }
+
+  nav button {
+    padding: 0 6px;
+  }
+}
+
+@container (max-width: 1270px) {
+  .kind {
     display: none;
   }
 
-  .narrow {
+  .kinds.field.field.field {
     display: block;
-    flex: 1;
-    min-width: 0;
+    width: 150px;
+    font-weight: 540;
   }
 
-  .count {
+  .kinds.on.field.field.field {
+    background-color: var(--picked);
+    color: #fff;
+  }
+}
+
+/* As a panel at the side it needs a second row. */
+@container (max-width: 620px) {
+  .bar {
+    flex-wrap: wrap;
+    height: auto;
+    padding-bottom: 5px;
+  }
+
+  .search {
+    flex: 1;
+    width: auto;
+    min-width: 90px;
+    margin: 5px 0 4px;
+  }
+
+  nav {
+    order: 1;
+    width: 100%;
+  }
+
+  .kinds.field.field.field {
+    flex: 1;
+    width: 0;
+  }
+
+  .line {
+    margin: 0 2px;
+  }
+}
+
+/* Only their pictures. The tooltips have the names. */
+@container (max-width: 330px) {
+  nav button span {
     display: none;
   }
+
+  nav .small {
+    display: block;
+  }
+
+  nav button {
+    padding: 0 8px;
+  }
+}
+
+.problem {
+  padding: 0 12px 6px;
 }
 
 .empty {
@@ -250,22 +308,24 @@ nav small,
   gap: 4px;
   align-content: start;
   margin: 0;
-  padding: 0;
+  padding: 0 6px 6px;
   overflow-y: auto;
   list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
 }
 
 .own li {
   display: flex;
   align-items: center;
+  background: var(--well);
 }
 
 .own li > button:first-child {
   display: grid;
   flex: 1;
-  padding: 4px 8px;
-  border-radius: 2px;
-  background: var(--well);
+  min-width: 0;
+  padding: 7px 9px;
   line-height: 1.35;
   text-align: left;
   user-select: none;
@@ -276,11 +336,18 @@ nav small,
 }
 
 .own li > button[aria-pressed='true'] {
-  background: var(--picked);
+  background: #2c3a1c;
+  box-shadow: inset 0 0 0 2px var(--ember);
+}
+
+.own strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .own span {
   color: var(--faint);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 </style>

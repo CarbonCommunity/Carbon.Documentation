@@ -7,6 +7,7 @@ const MAP = [
   [['W', 'A', 'S', 'D'], 'Fly'],
   [['E', 'Q'], 'Up and down'],
   [['Shift'], 'Faster'],
+  [['Right drag', 'Wheel'], 'Set how fast that is'],
   [['G'], 'Walk on foot'],
   [['Home'], 'Whole map from above'],
   [['F'], 'Fill the screen'],

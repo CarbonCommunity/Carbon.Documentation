@@ -1,4 +1,5 @@
 import { computed, shallowRef } from 'vue'
+import { search } from '../../asset-explorer/search'
 import type { AssetClient } from '../../rust-files/client'
 import { prefabId } from '../../server/protocol'
 import type { Vec3 } from '../format/world-file'
@@ -81,8 +82,24 @@ export class Prefabs {
 
 export const shortName = (path: string) => path.slice(path.lastIndexOf('/') + 1).replace(/\.prefab$/, '')
 
-/** A prefab's name as words, for people. */
+/** What the game calls the things players put down, by path. */
+export const itemNames = shallowRef<Readonly<Record<string, string>>>({})
+
+/** A prefab's name as words, for people: the one of its item in the game, or that of its file. */
 export function readableName(path: string) {
+  const known = itemNames.value[path]
+  if (known) return known
   const words = shortName(path).replace(/\.(deployed|entity|static)$/, '').replace(/[._-]+/g, ' ').trim()
   return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/** Finds prefabs by their path, and by what the game calls them. */
+export function searchNamed(paths: string[], query: string) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return paths
+  const named = paths.filter((x) => {
+    const name = itemNames.value[x]?.toLowerCase()
+    return name && words.every((word) => name.includes(word))
+  })
+  return [...new Set([...named, ...search(paths, query)])]
 }

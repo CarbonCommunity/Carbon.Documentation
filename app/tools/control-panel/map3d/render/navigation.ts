@@ -1,5 +1,7 @@
 import * as THREE from 'three'
+import { FlyMotion, Glide } from './fly-motion'
 import type { MapScene } from './map-scene'
+import { lockMouse, MouseLook } from './mouse-look'
 
 type Mode = 'orbit' | 'look' | 'pan' | 'zoom'
 
@@ -10,6 +12,7 @@ const CLICK = 4
 const STEEPEST = 1.55
 const CURSORS: Record<Mode, string> = { orbit: 'grabbing', look: 'none', pan: 'move', zoom: 'ns-resize' }
 const UP = new THREE.Vector3(0, 1, 0)
+const SETTLE_TIME = 0.6
 
 export type Side = 'N' | 'E' | 'S' | 'W' | 'top'
 
@@ -24,6 +27,8 @@ interface NavigationOptions {
   middle?: () => THREE.Vector3 | null
   /** Alt and a click that didn't move. */
   altClick?: (event: PointerEvent) => void
+  /** The right button without having looked around. */
+  rightClick?: (event: PointerEvent) => void
   /** Nothing else needs the left button and the letters, so they move the map at any time. */
   isViewer?: boolean
 }
@@ -38,6 +43,7 @@ export class Navigation {
   /** The mouse button that holds it. */
   private button = 0
   private isDrag = false
+  private downAt = 0
   /** The browser was asked to lock the mouse and didn't answer yet. */
   private isLocking = false
   /** The mouse was let go of, but the browser isn't done with that. */
@@ -46,9 +52,15 @@ export class Navigation {
   private readonly last = new THREE.Vector2()
   private readonly start = new THREE.Vector2()
   private readonly pivot = new THREE.Vector3()
-  private readonly speed = new THREE.Vector3()
-  /** The wheel makes flying faster or slower while looking around. */
-  private pace = 1
+  private readonly fly = new FlyMotion()
+  private readonly way = new THREE.Vector3()
+  private readonly mouse = new MouseLook()
+  private readonly glide = new Glide()
+  private glides: 'orbit' | 'pan' = 'pan'
+  /** For this long (s) after flying, what the camera looks at still goes to the ground in the middle of the view. */
+  private settling = 0
+  /** Flying got faster or slower: 1 is as usual. */
+  onPace: ((pace: number) => void) | null = null
   private readonly ahead = new THREE.Vector3()
   private readonly right = new THREE.Vector3()
   private readonly canvas: HTMLCanvasElement
@@ -79,6 +91,7 @@ export class Navigation {
 
   private readonly onDown = (event: PointerEvent) => {
     if (this.scene.walking) return
+    this.rest()
     if (event.pointerType === 'touch') return this.beginDrag()
     if (this.mode) return event.stopImmediatePropagation()
     const mode: Mode | null = event.button === 1 ? 'pan' : event.button === 2 ? (event.altKey ? 'zoom' : 'look') : event.button === 0 && event.altKey ? (event.ctrlKey || event.metaKey ? 'pan' : 'orbit') : null
@@ -94,6 +107,7 @@ export class Navigation {
     this.button = event.button
     this.pointer = event.pointerId
     this.isDrag = false
+    this.downAt = performance.now()
     this.last.set(event.clientX, event.clientY)
     this.start.copy(this.last)
     this.canvas.style.cursor = CURSORS[mode]
@@ -101,8 +115,8 @@ export class Navigation {
     if (mode === 'look') this.scene.staysAbove = false
     this.settle()
     const { target } = this.scene.controls
-    if (mode === 'pan') this.pivot.copy(this.scene.pickTerrain(this.pointOf(event)) ?? target)
-    else this.pivot.copy(this.seenMiddle() ?? target)
+    if (mode === 'pan') this.pivot.copy(this.scene.pickSurface(this.pointOf(event)) ?? target)
+    else this.pivot.copy(this.seenMiddle() ?? (mode === 'orbit' ? this.scene.pickTerrain(this.scene.aim) : null) ?? target)
   }
 
   /** The scene's own controls move the map as far as what they look at is away. */
@@ -124,7 +138,10 @@ export class Navigation {
   private readonly onMove = (event: PointerEvent) => {
     if (!this.mode) return
     event.stopImmediatePropagation()
-    if (this.isLocked) return this.look(event.movementX, event.movementY)
+    if (this.isLocked) {
+      this.mouse.read(event)
+      return this.look(this.mouse.x, this.mouse.y)
+    }
     this.last.set(event.clientX, event.clientY)
     if (!this.isDrag && this.start.distanceTo(this.last) < CLICK) return
     if (!this.isDrag) {
@@ -136,10 +153,16 @@ export class Navigation {
     const x = this.last.x - this.start.x
     const y = this.last.y - this.start.y
     this.start.copy(this.last)
-    if (this.mode === 'orbit') this.turn(this.pivot, -x * SPEED, -y * SPEED)
-    else if (this.mode === 'look') this.look(x, y)
-    else if (this.mode === 'pan') this.pan(x, y)
+    if (this.mode === 'orbit' || this.mode === 'pan') {
+      this.glide.drag(x, y)
+      this.drag(this.mode, x, y)
+    } else if (this.mode === 'look') this.look(x, y)
     else this.scene.zoomAbout(this.pivot, -(x - y) * 0.006)
+  }
+
+  private drag(mode: 'orbit' | 'pan', x: number, y: number) {
+    if (mode === 'orbit') this.turn(this.pivot, -x * SPEED, -y * SPEED)
+    else this.pan(x, y)
   }
 
   private get isLocked() {
@@ -149,14 +172,8 @@ export class Navigation {
   /** The mouse stays where it is and only says how far it moved, so the edges of the screen don't end a turn. */
   private lock() {
     this.isLocking = true
-    const failed = () => (this.isLocking = false)
-    try {
-      const request = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined
-      request?.catch?.(failed)
-    } catch {
-      // Not allowed here: then it goes as far as the screen does.
-      failed()
-    }
+    // As fast as the pointer was: the view goes along with it.
+    lockMouse(this.canvas, false, () => (this.isLocking = false))
   }
 
   private readonly onLock = () => {
@@ -194,9 +211,15 @@ export class Navigation {
     this.stop()
     if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId)
     if (mode === 'orbit' && !this.isDrag) this.options.altClick?.(event)
+    // Held for longer, it flew somewhere.
+    if (mode === 'look' && !this.isDrag && performance.now() - this.downAt < 400) this.options.rightClick?.(event)
   }
 
   private readonly stop = () => {
+    if (this.mode === 'orbit' || this.mode === 'pan') {
+      this.glides = this.mode
+      this.glide.release()
+    }
     this.mode = null
     this.canvas.style.cursor = ''
     if (this.isLocked && !this.scene.walking) this.leave()
@@ -208,10 +231,12 @@ export class Navigation {
   }
 
   private readonly onWheel = (event: WheelEvent) => {
+    this.rest()
     if (this.mode !== 'look') return
     event.preventDefault()
     event.stopImmediatePropagation()
-    this.pace = Math.min(12, Math.max(0.08, this.pace * Math.exp(-Math.sign(event.deltaY) * 0.18)))
+    this.fly.setPace(event)
+    this.onPace?.(this.fly.pace)
   }
 
   private pointOf(event: PointerEvent) {
@@ -228,13 +253,26 @@ export class Navigation {
     return isAhead && Math.abs(x) < 1.2 && Math.abs(y) < 1.2 ? middle : null
   }
 
-  /** What the camera looks at is the ground in the middle of the view. It moves along the line of sight, so nothing jumps. */
-  settle() {
+  /** Ends what is still on its way after flying or dragging. */
+  private rest() {
+    this.glide.stop()
+    this.settling = 0
+  }
+
+  /** A key that began to fly and is still down. It says so again and again, also once the mouse was let go. */
+  isHeld(code: string) {
+    return this.scene.keys.has(code)
+  }
+
+  /** What the camera looks at is the ground in the middle of the view. It moves along the line of sight, so nothing jumps. `part` is how much of the way it goes there. */
+  settle(part = 1) {
     const { camera } = this.scene
     const { target } = this.scene.controls
     const ground = this.scene.pickTerrain(new THREE.Vector2())
     const height = Math.max(5, Math.abs(this.heightAt(camera.position)))
-    const far = Math.min(8000, Math.max(3.5, ground ? ground.distanceTo(camera.position) : Math.min(target.distanceTo(camera.position), height * 4)))
+    const now = target.distanceTo(camera.position) || 1
+    const wanted = Math.min(8000, Math.max(3.5, ground ? ground.distanceTo(camera.position) : Math.min(now, height * 4)))
+    const far = wanted * (now / wanted) ** (1 - part)
     target.copy(camera.position).addScaledVector(camera.getWorldDirection(this.ahead), far)
   }
 
@@ -247,6 +285,8 @@ export class Navigation {
   set pose({ position, target }: Pose) {
     if (![...position, ...target].every(Number.isFinite)) return
     const { camera, controls } = this.scene
+    this.rest()
+    this.fly.stop()
     this.scene.halt()
     camera.position.set(...position)
     controls.target.set(...target)
@@ -254,22 +294,36 @@ export class Navigation {
     this.stayAbove()
   }
 
+  /** The same, but in a flight there. */
+  goTo({ position, target }: Pose) {
+    if (![...position, ...target].every(Number.isFinite)) return
+    this.rest()
+    this.fly.stop()
+    const middle = new THREE.Vector3(...target)
+    this.scene.swing(new THREE.Vector3(...position).sub(middle), middle)
+  }
+
   /** Turns the view to a side of the map, as steep as it was, or lets it look straight down. */
   lookTo(side: Side) {
     const { camera, controls } = this.scene
     this.settle()
     const from = camera.position.clone().sub(controls.target).normalize()
-    if (side === 'top') return this.scene.swing(this.above(from))
+    const far = camera.position.distanceTo(controls.target)
+    const place = this.scene.pickTerrain(this.scene.aim) ?? controls.target
+    const swing = (way: THREE.Vector3) => this.scene.swing(way.setLength(far), this.scene.targetFor(place, way))
+    if (side === 'top') return swing(this.above(from))
     const height = Math.min(0.85, Math.max(0.35, from.y))
     const angle = { N: 0, E: 90, S: 180, W: 270 }[side] * THREE.MathUtils.DEG2RAD
-    this.scene.swing(new THREE.Vector3(-Math.sin(angle), height / Math.sqrt(1 - height * height), Math.cos(angle)))
+    swing(new THREE.Vector3(-Math.sin(angle), height / Math.sqrt(1 - height * height), Math.cos(angle)))
   }
 
   /** The whole map from above, with north up. */
   seeAll(size: number) {
     const { aspect, fov } = this.scene.camera
-    const far = (size * 0.55) / Math.tan((fov * THREE.MathUtils.DEG2RAD) / 2) / Math.min(1, aspect)
-    this.scene.swing(this.above(new THREE.Vector3(0, 0, 1)).setLength(far), new THREE.Vector3())
+    const { wide, high } = this.scene.freePart
+    const far = (size * 0.55) / Math.tan((fov * THREE.MathUtils.DEG2RAD) / 2) / Math.min(high, aspect * wide)
+    const side = this.above(new THREE.Vector3(0, 0, 1)).setLength(far)
+    this.scene.swing(side, this.scene.targetFor(new THREE.Vector3(), side))
   }
 
   /** Not all the way up: straight above, there would be no telling which way is up. */
@@ -281,6 +335,8 @@ export class Navigation {
   /** On foot from the middle of the view, or from where the camera is. Ends where it got to. */
   walk(isOn: boolean, isHere = true) {
     if (isOn === this.scene.walking) return
+    this.rest()
+    this.fly.stop()
     if (isOn) this.settle()
     this.scene.setWalking(isOn, isHere)
     if (isOn) return
@@ -295,7 +351,7 @@ export class Navigation {
 
   private heightAt({ x, y, z }: THREE.Vector3) {
     const { field } = this.scene
-    return field ? y - Math.max(field.heightAt(x, -z), field.oceanLevel) : 50
+    return field ? y - field.surfaceAt(x, -z) : 50
   }
 
   /** Turns the camera and what it looks at around a place, which stays where it is on the screen. */
@@ -328,7 +384,10 @@ export class Navigation {
   }
 
   /** Every frame: flying with W A S D while looking around, and the arrow keys at any time. In viewers the letters do the same as the arrows. */
-  private readonly update = (dt: number) => {
+  private readonly update = (seconds: number) => {
+    if (seconds <= 0) return
+    // After a hitch it goes on from where it was seen last, and not from somewhere else.
+    const dt = Math.min(0.05, seconds)
     const { camera, controls, keys } = this.scene
     const held = (...codes: string[]) => (codes.some((code) => keys.has(code)) ? 1 : 0)
     const letter = this.isFlying || this.options.isViewer ? 1 : 0
@@ -337,26 +396,28 @@ export class Navigation {
     const flat = held('ArrowUp') - held('ArrowDown') + ahead - along
     const side = letter * (held('KeyD') - held('KeyA')) + held('ArrowRight') - held('ArrowLeft')
     const up = letter * (held('KeyE') - held('KeyQ'))
-    const wanted = new THREE.Vector3()
+    if (this.scene.isOnItsWay) this.glide.stop()
+    if (this.glide.isOn) {
+      this.glide.update(dt)
+      this.drag(this.glides, this.glide.x, this.glide.y)
+    } else if (this.isDrag && (this.mode === 'orbit' || this.mode === 'pan')) this.glide.measure(dt)
+    const way = this.way.set(0, 0, 0)
     if (along || flat || side || up) {
+      this.glide.stop()
+      this.settling = SETTLE_TIME
       camera.getWorldDirection(this.ahead)
       this.right.crossVectors(this.ahead, UP).normalize()
-      wanted.addScaledVector(this.ahead, along).addScaledVector(this.right, side).addScaledVector(UP, up)
-      if (flat) wanted.addScaledVector(this.ahead.setY(0).normalize(), flat)
-      const speed = Math.min(450, Math.max(12, Math.abs(this.heightAt(camera.position)) * 0.9)) * (held('ShiftLeft', 'ShiftRight') ? 4 : 1) * this.pace
-      if (wanted.lengthSq()) wanted.normalize().multiplyScalar(speed)
+      way.addScaledVector(this.ahead, along).addScaledVector(this.right, side).addScaledVector(UP, up)
+      if (flat) way.addScaledVector(this.ahead.setY(0).normalize(), flat)
       this.scene.halt()
     }
-    // A short run-up and a soft stop.
-    this.speed.lerp(wanted, 1 - Math.exp(-dt * 12))
-    if (this.speed.lengthSq() < 0.01) {
-      this.speed.set(0, 0, 0)
-      return
-    }
-    const step = this.speed.clone().multiplyScalar(dt)
-    camera.position.add(step)
-    controls.target.add(step)
-    this.settle()
+    this.fly.update(dt, way, this.heightAt(camera.position), !!held('ShiftLeft', 'ShiftRight'))
+    if (this.fly.isMoving) {
+      camera.position.add(way)
+      controls.target.add(way)
+    } else if (this.settling > 0) this.settling -= dt
+    // Bit by bit, as the shadows are around it: over a ridge the middle of the view can go from near to far at once.
+    if (this.settling > 0 && !this.scene.isOnItsWay) this.settle(1 - Math.exp(-dt * 7))
   }
 
   dispose() {

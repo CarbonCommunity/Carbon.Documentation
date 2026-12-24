@@ -1,13 +1,16 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { DesktopApp } from '../../app/tools/map-editor/model/desktop'
 
-/** All the page can ask of the app. */
-const desktop = {
-  /** Called when a newer version is downloaded, or when there is one that the app can't put in place itself. */
-  onUpdate: (listener: (version: string, isReady: boolean) => void) => void ipcRenderer.on('update-ready', (_event, version: string, isReady: boolean) => listener(version, isReady)),
+const desktop: DesktopApp = {
+  onUpdate: (listener) => void ipcRenderer.on('update-ready', (_event, version: string, isReady: boolean) => listener(version, isReady)),
   checkForUpdate: () => ipcRenderer.send('check-for-update'),
   restart: () => ipcRenderer.send('restart'),
+  onOpen: (listener) => {
+    ipcRenderer.on('open-map', (_event, id: string, name: string) => listener(id, name))
+    ipcRenderer.send('can-open-maps')
+  },
+  noteFile: (file) => ipcRenderer.send('note-map', webUtils.getPathForFile(file)),
+  setProgress: (part) => ipcRenderer.send('progress', part),
 }
-
-export type Desktop = typeof desktop
 
 contextBridge.exposeInMainWorld('desktop', desktop)

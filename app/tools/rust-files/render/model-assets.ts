@@ -16,6 +16,12 @@ export interface LoadedMesh {
   data: MeshData
 }
 
+/** What a model draws with, by key. */
+export interface UsedAssets {
+  materials: Set<string>
+  meshes: Set<string>
+}
+
 /** Meshes, materials and textures for a viewer that shows one model at a time. */
 export class ModelAssets {
   private readonly caps: GpuCaps
@@ -54,6 +60,12 @@ export class ModelAssets {
     return [...this.textures.values()].map((x) => x.loaded)
   }
 
+  /** The textures of these materials. */
+  texturesOf(materials: Iterable<string>) {
+    const ids = new Set([...materials].flatMap((x) => this.materials.texturesOf(x).map(([key, linear]) => `${key}|${linear}`)))
+    return [...ids].flatMap((x) => this.textures.get(x)?.loaded ?? [])
+  }
+
   private texture(key: string, linear: boolean) {
     const id = `${key}|${linear}`
     let entry = this.textures.get(id)
@@ -77,10 +89,10 @@ export class ModelAssets {
     )
   }
 
-  /** Lets go of what only the models before this one used. */
-  keepOnly(used: { materials: Set<string>; meshes: Set<string> }) {
+  /** Lets go of what none of these models use. */
+  keepOnly(used: UsedAssets[]) {
     for (const key of this.materials.keys()) {
-      if (used.materials.has(key)) {
+      if (used.some((x) => x.materials.has(key))) {
         continue
       }
       for (const [texture, linear] of this.materials.release(key)) {
@@ -93,7 +105,7 @@ export class ModelAssets {
       }
     }
     for (const [key, pending] of this.meshes) {
-      if (!used.meshes.has(key)) {
+      if (!used.some((x) => x.meshes.has(key))) {
         this.meshes.delete(key)
         void pending.then((x) => x?.geometry.dispose())
       }

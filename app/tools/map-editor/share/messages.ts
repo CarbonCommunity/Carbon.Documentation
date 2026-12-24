@@ -25,7 +25,7 @@ const HEAD = 5
 const PACKED = 1
 /** Below this it isn't worth it. */
 const WORTH_PACKING = 1024
-const KINDS: Kind[] = ['objects', 'paths', 'logic']
+const KINDS: Kind[] = ['objects', 'paths', 'logic', 'old']
 const ARRAYS = { height: Int16Array, water: Int16Array, splat: Uint8Array, biome: Uint8Array, topology: Int32Array, alpha: Uint8Array } satisfies Record<GridName, unknown>
 
 const through = async (data: Uint8Array<ArrayBuffer>, by: CompressionStream | DecompressionStream) => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(by)).arrayBuffer())

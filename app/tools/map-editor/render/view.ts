@@ -7,43 +7,72 @@ import { closeMemory, openMemory } from '../../control-panel/map3d/render/memory
 import { Navigation, type Pose, type Side } from '../../control-panel/map3d/render/navigation'
 import { outfit } from '../../control-panel/map3d/outfit'
 import type { PlayerState } from '../../control-panel/map3d/render/player'
-import { Shapes } from '../../control-panel/map3d/render/shapes'
-import { viewerSettings } from '../../control-panel/map3d/settings'
-import type { MapWorldInfo, Monument } from '../../control-panel/map3d/world/map-data'
+import { type HeldShape, Shapes } from '../../control-panel/map3d/render/shapes'
+import { viewerSettings, walkSettings } from '../../control-panel/map3d/settings'
+import type { MapWorldInfo, Monument, SplatType } from '../../control-panel/map3d/world/map-data'
 import { gridOf, skyAt } from '../../control-panel/map3d/world/places'
 import type { AssetClient } from '../../rust-files/client'
 import type { ProceduralAssets } from '../../rust-files/library'
+import { splitSkin } from '../../rust-files/skin'
 import { type Editor, FAR_ZONES, middleOf } from '../editor'
 import { prefabId } from '../../server/protocol'
 import type { Vec3 } from '../format/world-file'
 import type { Change, MapDocument, MapPathItem } from '../model/document'
 import { TOPOLOGIES } from '../model/layers'
 import type { BradleyPath, CargoPath, LogicItem } from '../model/logic'
+import type { Rect } from '../model/grids'
 import type { MapObject } from '../model/objects'
-import { readableName } from '../model/prefabs'
 import { countOf, distance, drawnPath, evenly, flatDistance, isLoop, nextName, routeColor, routeKind, ROUTES, settle, smoothLine, weightsOf, without } from '../model/routes'
-import { matrixOf, mirrored, placeOfMatrix } from '../model/transform'
-import { type Paint, paintDab, sample, SculptStroke, buildRamp, weightAt } from '../terrain/brush'
+import type { Axis } from '../model/arrange'
+import { noteUsed } from '../model/favourites'
+import { Near } from '../model/near'
+import { matrixOf, mirrored, placeOfMatrix, quaternionOf } from '../model/transform'
+import { isLabelled, namedOn } from '../model/named'
+import { reshaped } from '../model/zones'
+import { sample } from '../terrain/brush'
 import { applyRoadbed } from '../terrain/roadbed'
 import { LandMemory, moveRoadbed } from '../terrain/roadbed-move'
-import { DepthProbe } from './depth-probe'
+import { shaping } from '../check/footing'
+import { MONUMENT, seatHeight, seatOf } from '../terrain/monument-seat'
+import { type Boxed, snapBox, snapTo } from './box-snap'
+import { Boxes } from './boxes'
+import { BrushTool } from './brush-tool'
+import { Crowd } from './crowd'
+import { DepthProbe, type Seen } from './depth-probe'
 import { fieldOf, GroundLayer, placeOf } from './ground-layer'
 import { Dots, type Line, Lines } from './lines'
+import { GrowthLayer } from './growth-layer'
+import { SpawnLayer } from './spawn-layer'
 import { ObjectLayer } from './object-layer'
 import { GroundOverlay } from './overlay'
+import { Readout } from './readout'
+import { Scatter } from './scatter'
+import { Tape } from './tape'
+import { ZoneTool } from './zone-tool'
 
+/** Metres around the camera that the list can show on its own. */
+const NEAR_CAMERA = 60
 /** Pixels the pointer may move and still count as a click. */
 const CLICK = 4
 /** Pixels around a point or line that count as on it. */
 const GRAB = 11
-/** Objects that are drawn while they are being moved. More only show their boxes. */
-const MOST_HELD = 40
-const MOST_BOXES = 400
+/** Objects that are drawn while they are being moved. More only show their boxes, which move as one. */
+const MOST_HELD = 4000
+/** What is larger than this (m) casts no shadow while it is held: it would be drawn over most of those there are, every frame. */
+const MOST_SHADOW = 20
+/** What was put down stays this long (ms) after the map has it, which draws it a moment later. */
+const LEFT_FOR = 400
+/** Prefabs whose shape is read at once, for the boxes around them. */
+const MOST_READ = 80
+/** How often what is under the pointer is looked up (ms). */
+const HOVER_EVERY = 45
+/** A click this soon after another one is a double click (ms). */
+const DOUBLE = 420
 /** Green goes unseen on grass, so what is picked is this on the map. */
 const PICKED = '#ffd54a'
+/** How often the numbers of the place under the mouse change (ms). */
+const SPOT_TIME = 60
 const WIRES: Record<string, string> = { Gray: '#9a9a9a', Red: '#e04a3f', Green: '#58b95a', Blue: '#4a7fe0', Yellow: '#e8c93f', Pink: '#ee7fb5', Purple: '#9a5fd0', Orange: '#ee8a3a', White: '#f2f2f2', LightBlue: '#7fd0ee', Invisible: '#5b5b5b' }
-
-type Held = { object: THREE.Group; release: () => void }
 
 /** The points of a road, a ship's way or a patrol, whatever they belong to. */
 interface Route {
@@ -61,11 +90,22 @@ export class EditorView {
   private readonly gizmo: TransformControls
   private readonly handle = new THREE.Object3D()
   private isCtrl = false
-  private readonly boxes = new Lines()
+  private readonly boxes = new Boxes(PICKED)
+  /** Around what a click would select. */
+  private readonly hoverBox = new Boxes('#ffffff', 1.5)
+  /** Around copies that aren't made yet. */
+  private readonly copyBoxes = new Boxes('#7fd0ee', 1.5)
+  private readonly readout: Readout
+  private readonly tape: Tape
+  private readonly tapeLines = new Lines()
+  private readonly tapeDots = new Dots()
+  private readonly scattering: Scatter
+  private near: Near | null = null
   private readonly routes = new Lines()
   private readonly sketch = new Lines()
   private readonly wires = new Lines()
   private readonly dots = new Dots()
+  private readonly zones: ZoneTool
   private readonly scope = effectScope()
   private readonly raycaster = new THREE.Raycaster()
   private readonly looking = new THREE.Vector3()
@@ -85,12 +125,10 @@ export class EditorView {
   private isOver = false
   /** What the left button is doing. */
   private press: { x: number; y: number; isDrag: boolean; keys: { shift: boolean; ctrl: boolean } } | null = null
-  private stroke: SculptStroke | null = null
-  private isPainting = false
-  private rampStart: [number, number] | null = null
+  private readonly brushes: BrushTool
+  private isScattering = false
   private lastSpot: Vec3 | null = null
-  private before: Float32Array | null = null
-  private touchedArea: { x0: number; z0: number; x1: number; z1: number } | null = null
+  private spotShown = -Infinity
   /** The points of a line that is being drawn. */
   private points: Vec3[] = []
   /** The point of a route under the pointer when it went down, and where on the ground that was. */
@@ -99,8 +137,10 @@ export class EditorView {
   private bending: { nodes: Vec3[]; weights: number[]; start: THREE.Matrix4; now: Vec3[] } | null = null
   private bends = 0
   private land = new LandMemory()
-  private moving: { objects: MapObject[]; matrices: THREE.Matrix4[]; start: THREE.Matrix4; heights: number[]; held: Map<number, Held>; now: THREE.Matrix4[]; from: THREE.Vector2; sticksAt: THREE.Vector2 | null; wait: number; isEnding: boolean } | null = null
+  private moving: { objects: MapObject[]; matrices: THREE.Matrix4[]; start: THREE.Matrix4; heights: number[]; crowd: Crowd | null; now: THREE.Matrix4[]; from: THREE.Vector2; sticksAt: THREE.Vector2 | null; wait: number; isEnding: boolean; isCopy: boolean; isStale: boolean; isRough: boolean; isFinal: boolean; isCancelled: boolean; room: Boxed | null; isFlush: boolean } | null = null
   private ghost: { id: string; prefab: number; group: THREE.Group; release: () => void } | null = null
+  /** Where the button went down while placing. Dragging from there turns it. */
+  private anchor: { spot: Vec3; facing: number | null } | null = null
   private ghostId = ''
   private turn = 0
   private size = 1
@@ -111,11 +151,14 @@ export class EditorView {
   constructor(
     container: HTMLElement,
     private readonly editor: Editor,
-    readonly events: { onLoad: (text: string, part: number) => void; onProblem: (text: string) => void; onLost: () => void; onTurn: (heading: number, pitch: number) => void; onWalk: (isOn: boolean) => void; onAim: (text: string) => void; onNoclip: (isOn: boolean) => void; onPlayer: (state: PlayerState) => void }
+    readonly events: { onLoad: (text: string, done: number, total: number) => void; onProblem: (text: string) => void; onLost: () => void; onTurn: (heading: number, pitch: number) => void; onWalk: (isOn: boolean) => void; onAim: (text: string) => void; onPace: (pace: number) => void; onNoclip: (isOn: boolean) => void; onPlayer: (state: PlayerState) => void }
   ) {
     const graphics = () => viewerSettings({ ...editor.graphics, fog: editor.view.fog })
     this.scene = new MapScene(container, graphics(), openMemory())
-    this.scope.run(() => watch(graphics, (value) => this.scene.setSettings(value)))
+    this.scope.run(() => {
+      watch(graphics, (value) => this.scene.setSettings(value))
+      watch(() => walkSettings(editor.graphics), (value) => this.scene.setWalkSettings(value), { immediate: true })
+    })
     this.scene.terrainOverlay = this.overlay
     this.scene.onFrame = this.update
     this.scene.onContextLost = () => events.onLost()
@@ -124,8 +167,10 @@ export class EditorView {
     this.scene.player.onState = (state) => events.onPlayer(state)
     document.addEventListener('pointerlockchange', this.onLock)
     this.probe = new DepthProbe(this.scene)
+    this.scene.surfaceAt = (at) => this.probe.surfaceAt(at)
     const { controls, renderer, camera } = this.scene
-    this.navigation = new Navigation(this.scene, { middle: () => this.middle(), altClick: (event) => this.pickUp(event) })
+    this.navigation = new Navigation(this.scene, { middle: () => this.middle(), altClick: (event) => this.pickUp(event), rightClick: (event) => void this.openMenu(event) })
+    this.navigation.onPace = events.onPace
     const canvas = renderer.domElement
     canvas.setAttribute('aria-label', 'The map. Alt and the left button go around the selection, the right button looks around, the middle one moves the view and the wheel zooms.')
     this.gizmo = new TransformControls(camera, canvas)
@@ -137,8 +182,19 @@ export class EditorView {
       else this.endMove()
     })
     this.gizmo.addEventListener('objectChange', () => this.move())
-    this.scene.root.add(this.boxes.group, this.routes.group, this.sketch.group, this.wires.group, this.dots.points)
+    this.readout = new Readout(container)
+    this.tape = new Tape(container, this.tapeLines, this.tapeDots)
+    this.tapeDots.points.visible = false
+    this.scattering = new Scatter(editor)
+    this.scene.root.add(this.boxes.mesh, this.hoverBox.mesh, this.copyBoxes.mesh, this.tapeLines.group, this.tapeDots.points, this.routes.group, this.sketch.group, this.wires.group, this.dots.points)
     this.dots.points.visible = false
+    this.zones = new ZoneTool({
+      root: this.scene.root, camera, container, editor,
+      document: () => this.document,
+      onScreen: (at) => this.onScreen(at),
+      pointer: () => this.pointerOnScreen,
+      aim: () => (this.raycaster.setFromCamera(this.pointer, camera), this.raycaster),
+    })
     this.frame = document.createElement('div')
     this.frame.className = 'map-editor-frame'
     this.frame.hidden = true
@@ -148,11 +204,14 @@ export class EditorView {
     window.addEventListener('keydown', this.onCtrl)
     window.addEventListener('keyup', this.onCtrl)
     canvas.addEventListener('pointermove', this.onMove)
-    canvas.addEventListener('pointerup', this.onUp)
+    // Not only on the canvas: the name of a monument can lie under the pointer by then, and the stroke would never end.
+    window.addEventListener('pointerup', this.onUp)
     canvas.addEventListener('pointercancel', this.onUp)
     canvas.addEventListener('pointerleave', this.onLeave)
     canvas.addEventListener('dblclick', this.onDouble)
     canvas.addEventListener('contextmenu', stop)
+    this.brushes = this.scope.run(() => new BrushTool(this.scene, container, editor, this.overlay, { document: () => this.document, ground: () => this.ground, pick: (x, y) => this.pickAt(x, y), isFree: () => this.isOver && !this.press && !this.isFlying && !this.isWalking }))!
+    canvas.addEventListener('wheel', this.onWheel, { capture: true, passive: false })
     this.editor.focus = (position, far) => this.scene.focus(position, far)
     this.editor.finishDrawing = () => this.finishDrawing()
     this.editor.cancelDrawing = () => this.cancelDrawing()
@@ -161,6 +220,16 @@ export class EditorView {
     this.editor.setNode = (axis, value) => this.setNode(axis, value)
     this.editor.dragOver = (event) => this.dragOver(event)
     this.editor.dropPrefab = (event) => this.drop(event)
+    this.editor.nearCamera = () => {
+      const { position: { x, y, z } } = this.scene.camera
+      const far = ({ position }: MapObject) => Math.hypot(position[0] - x, position[1] - y, position[2] + z)
+      // Seen from high up, what is close is what is below.
+      const reach = Math.max(NEAR_CAMERA, (y - this.document!.heightAt(x, -z)) * 0.7)
+      return this.near?.around(x, -z, reach).sort((a, b) => far(a) - far(b)) ?? []
+    }
+    this.editor.boxOf = (path) => this.shapes?.peek(path)?.box ?? null
+    this.editor.placeHere = (spot) => this.placeAt(spot)
+    this.editor.readShapes = (paths) => Promise.all([...paths].map((x) => this.shapes?.of(x)))
     this.scope.run(() => this.watch())
   }
 
@@ -170,12 +239,26 @@ export class EditorView {
       this.scene.player.wear(worn)
       this.scene.player.keep(isKept)
     }, { immediate: true })
+    editor.skins.onChange = this.showSkins
     watch(editor.document, (value) => this.open(value), { immediate: true })
     // Before what goes by them.
     watch([() => editor.route.key, () => editor.logic.key, () => editor.logic.tab, editor.tool], () => (editor.nodes.value = NONE), { flush: 'sync' })
     watch([editor.selection, editor.nodes, editor.tool, editor.gizmo, () => editor.snap.isLocal], () => this.showSelection())
     watch(editor.nodes, () => (this.isRoutesDirty = true))
+    watch(editor.hidden, (keys) => {
+      void this.objects?.hide(keys)
+      this.forget()
+    })
+    watch([editor.selection, editor.tool, editor.locked], () => this.forget())
+    watch(editor.selection, (keys) => this.objects?.showZonesOf(keys))
+    watch(editor.preview, (objects) => this.outline(this.copyBoxes, objects))
+    // How much room each needs, before the brush asks.
+    watch([() => editor.place.mix.map((x) => x.path), () => editor.place.isScatter, editor.client], ([paths, isScatter]) => isScatter && void editor.readShapes(paths.filter(Boolean)))
     watch(() => [editor.view.zones, editor.view.zoneRange], () => this.showZones())
+    watch(() => editor.view.growth, (isShown) => this.growth?.show(isShown))
+    watch(() => editor.view.spawns, () => this.showSpawns())
+    watch([editor.tool, () => editor.logic.tab, () => editor.logic.key, () => editor.view.zones], () => (this.zones.isDirty = true))
+    watch(() => editor.logic.isDrawing, () => this.zones.cancel())
     watchEffect(() => {
       const { isOn, move, turn, scale } = editor.snap
       this.gizmo.setTranslationSnap(isOn ? move : null)
@@ -192,8 +275,11 @@ export class EditorView {
       this.scene.setMarkersEnabled(editor.view.labels && !this.isWalking)
     })
     watchEffect(() => {
-      const { layer, topology, opacity } = editor.paint
+      const { layer, topology, opacity, spawns } = editor.paint
+      const rules = editor.spawnRules.value.filter((x) => x.group === spawns || x.name === spawns)
+      if (editor.tool.value === 'paint' && rules.length) return this.overlay.showSpawns(rules, opacity, SPAWN_COLORS[rules[0].group])
       if (editor.tool.value !== 'paint' || layer === 'alpha' || layer === 'water') return this.overlay.show('none', 0)
+      if (layer === 'look') return this.overlay.show('none', 0)
       if (layer !== 'topology') return this.overlay.show(layer === 'splat' ? 'ground' : 'biome', opacity)
       const only = TOPOLOGIES.find((x) => 1 << x.index === topology)
       this.overlay.show('topology', opacity, topology, only?.color ?? PICKED)
@@ -203,6 +289,11 @@ export class EditorView {
     })
     watch([() => editor.route.isDrawing, () => editor.logic.isDrawing, editor.tool], () => this.setPoints([]))
     watch([editor.tool, () => editor.place.path, () => editor.place.custom, () => editor.place.isScatter, editor.client], () => void this.loadGhost())
+    watch([() => editor.place.path, editor.client], async ([path, client]) => {
+      editor.seat.value = null
+      const seat = client && MONUMENT.test(path) ? await seatOf(client, path) : null
+      if (path === editor.place.path) editor.seat.value = seat
+    })
   }
 
   // ---------- The map ----------
@@ -211,21 +302,32 @@ export class EditorView {
     this.walk(false)
     this.stopListening()
     this.objects?.dispose()
-    this.objects = null
+    this.objects = this.growth = this.spawns = null
+    this.ground?.dispose()
     this.ground = null
     this.document = document
     this.showSelection()
+    this.forget()
     if (!document) return
-    const field = fieldOf(document)
-    this.info = { protocol: 1, worldName: document.name.value, level: '', procedural: false, custom: true, size: document.size, seed: 0, ...placeOf(document.size), resolutions: { height: 0, splat: 0, biome: 0, topology: 0, water: 0, alpha: 0 }, config: null, monuments: [], time: null }
+    this.near = new Near(document)
+    this.editor.skins.follow(document.logic.values())
+    const { beside } = document
+    const field = fieldOf(document, beside?.pictures ?? undefined)
+    if (beside) beside.pictures = null
+    this.info = { protocol: 1, worldName: document.name.value, level: '', procedural: false, custom: true, size: document.size, seed: 0, ...placeOf(document.size), resolutions: { height: 0, splat: 0, biome: 0, topology: 0, water: 0, alpha: 0 }, config: this.procedural?.terrain ?? null, monuments: [], time: null }
     this.scene.setWorld(this.info, field)
     this.overlay.setField(field)
     this.ground = new GroundLayer(document, this.scene)
     this.land = new LandMemory()
-    this.objects = new ObjectLayer(document, this.scene, this.editor.prefabs, () => this.shapes)
+    this.objects = new ObjectLayer(document, this.scene, this.editor.prefabs, this.editor.skins, () => this.shapes)
+    this.objects.showZonesOf(this.editor.selection.value)
     this.showZones()
-    this.stopListening = document.listen({ onItems: (change) => this.onItems(change), onGrid: (name, rect) => this.ground?.change(name, rect) })
-    this.isRoutesDirty = this.isWiresDirty = this.isMonumentsDirty = true
+    this.stopListening = document.listen({ onItems: (change) => this.onItems(change), onGrid: (name, rect) => {
+      this.ground?.change(name, rect)
+      this.growth?.change(name, rect)
+      this.spawns?.change(name, rect)
+    } })
+    this.isRoutesDirty = this.isWiresDirty = this.isMonumentsDirty = this.zones.isDirty = true
     void this.loadAssets()
   }
 
@@ -237,16 +339,19 @@ export class EditorView {
     if (!client || !this.editor.prefabs.isKnown.value) return
     const isCurrent = () => !this.isDisposed && this.document === document && this.editor.client.value === client
     this.isMonumentsDirty = true
+    this.editor.skins.use(client)
     // Doors belong to the files that were open.
     this.walk(false)
     try {
-      this.events.onLoad('Reading what the ground looks like', 0)
+      this.events.onLoad('Reading what the ground looks like', 0, 0)
       this.procedural = await client.procedural()
       if (!isCurrent()) return
       info.config = this.procedural.terrain
       if (info.config) {
         this.scene.terrain?.setSplats(info.config.splats)
-        this.scene.field!.buildMacroColor(info.config.splats)
+        const colors = this.paintedWith === info.config.splats ? null : await this.colorsOf(document, info.config.splats)
+        if (!isCurrent()) return
+        colors?.()
         this.scene.refreshTerrainMaps(info)
       }
       this.shapes?.dispose()
@@ -256,10 +361,14 @@ export class EditorView {
       void this.learnSizes(document.objects.values())
       this.scene.onPlaced = () => {
         objects.begin()
+        void this.startGrowth(client, objects, isCurrent)
+        this.spawns = objects.spawns = null
+        this.showSpawns()
         void this.loadGhost()
         const { paths } = this.scene
         void paths?.loadKits(procedural).then(() => {
           if (isCurrent()) for (const path of document.paths.values()) paths.setPath(path.key, drawnPath(path))
+          this.scene.refreshCollision()
         })
       }
       await this.scene.loadAssets(
@@ -268,13 +377,65 @@ export class EditorView {
         async () => objects.start(),
         async () => null,
         async () => [],
-        ({ label, done, total }) => this.events.onLoad(total && done >= total * 0.97 ? '' : label, total ? done / total : 0),
+        ({ label, done, total }) => this.events.onLoad(total && done >= total * 0.97 ? '' : label, done, total),
         (text) => this.events.onProblem(text)
       )
     } catch (ex) {
       if (isCurrent()) this.events.onProblem(ex instanceof Error ? ex.message : String(ex))
     }
-    if (isCurrent()) this.events.onLoad('', 0)
+    if (isCurrent()) this.events.onLoad('', 0, 0)
+  }
+
+  private growth: GrowthLayer | null = null
+
+  /** Trees and bushes come once everything else has its place. */
+  private async startGrowth(client: AssetClient, objects: ObjectLayer, isCurrent: () => boolean) {
+    const growth = new GrowthLayer(this.document!, this.scene.field!, (x, z) => this.scene.loader!.cellOf(x, z), (path, cell) => objects.spoil(path, cell))
+    this.growth = objects.growth = growth
+    growth.show(this.editor.view.growth)
+    const rules = await client.growth().catch(() => [])
+    if (isCurrent() && this.growth === growth) growth.setRules(rules)
+  }
+
+  private spawns: SpawnLayer | null = null
+
+  /** What the server puts on the map by itself. Nothing of it is read before someone wants to see it. */
+  private showSpawns() {
+    const { objects, document } = this
+    const client = this.editor.client.value
+    const isShown = this.editor.view.spawns
+    if (!this.spawns && isShown && objects && document && client && objects.isReady) {
+      const spawns = new SpawnLayer(document, this.scene.field!, (x, z) => this.scene.loader!.cellOf(x, z), () => objects.all(), (path, cell) => objects.spoil(path, cell))
+      this.spawns = objects.spawns = spawns
+      void spawns.load(() => client.spread().catch(() => []), () => this.spawns === spawns)
+    }
+    this.spawns?.show(isShown)
+  }
+
+  /** What the colours of the land from far away were made with. */
+  private paintedWith: SplatType[] | null = null
+
+  /** What the game's ground looks like, for whoever works out the next map's colours. */
+  get splats() {
+    return this.procedural?.terrain?.splats ?? null
+  }
+
+  /** Has the colours of the land from far away worked out beside the page. Gives what puts them in. */
+  private async colorsOf(document: MapDocument, splats: SplatType[]) {
+    const { beside } = document
+    const field = this.scene.field!
+    let changed: Rect[] = []
+    const stop = document.listen({ onGrid: (name, rect) => (name === 'splat' || name === 'biome') && changed.push(rect) })
+    if (beside) await beside.keeper.sync(document)
+    const known = document.unsaved.blocks
+    if (!known.splat.size && !known.biome.size) changed = []
+    const colors = await beside?.keeper.macro(splats).catch(() => undefined)
+    stop()
+    return () => {
+      field.buildMacroColor(splats, colors)
+      this.paintedWith = splats
+      for (const rect of changed) this.ground?.change('splat', rect)
+    }
   }
 
   /** Draws those anew that the game shows at another size than the map gives them. */
@@ -289,16 +450,23 @@ export class EditorView {
   }
 
   private onItems({ objects, paths, logic }: Change) {
+    const skinned = this.editor.skins.change(logic)
     if (objects.length) {
+      this.near?.change(objects)
+      this.forget()
       void this.learnSizes(objects.flatMap((x) => (x.after ? [x.after as MapObject] : [])))
       this.objects?.change(objects)
       this.showSelection()
       this.isWiresDirty = true
       if (objects.some((x) => isLabelled(x.before as MapObject) || isLabelled(x.after as MapObject))) this.isMonumentsDirty = true
     }
+    if (skinned.length) void this.showSkins(skinned)
     for (const { key, after } of paths) this.scene.paths?.setPath(key, after ? drawnPath(after as MapPathItem) : null)
-    if (paths.length) this.isRoutesDirty = true
-    if (logic.length) this.isRoutesDirty = this.isWiresDirty = true
+    if (paths.length) {
+      this.isRoutesDirty = true
+      this.scene.refreshCollision()
+    }
+    if (logic.length) this.isRoutesDirty = this.isWiresDirty = this.zones.isDirty = true
     const { route, logic: routes, tool, nodes } = this.editor
     const change = (tool.value === 'paths' ? paths : logic).find((x) => x.key === (tool.value === 'paths' ? route.key : routes.key))
     if (!change || !nodes.value.size) return
@@ -308,18 +476,16 @@ export class EditorView {
     this.showSelection()
   }
 
+  private readonly showSkins = async (keys: number[]) => {
+    const { objects, editor: { skins } } = this
+    if (!objects) return
+    objects.change(keys.map((key) => ({ key })))
+    await skins.during(keys, objects.whenDrawn(keys))
+  }
+
   private showMonuments() {
     this.isMonumentsDirty = false
-    const monuments: Monument[] = []
-    for (const object of this.document!.objects.values()) {
-      if (!isLabelled(object)) continue
-      const path = this.editor.prefabs.pathOf(object.prefab)
-      const isMarker = !!path?.includes('monument_marker')
-      if (!path && object.category !== 'Monument') continue
-      if (path && !isMarker && object.category !== 'Monument') continue
-      monuments.push({ label: isMarker ? object.category : path ? readableName(path) : 'Monument', prefab: '', position: object.position, rotation: [0, 0, 0, 1] })
-    }
-    this.scene.setMonuments(monuments)
+    this.scene.setMonuments(namedOn(this.document!, this.editor.prefabs).map((x): Monument => ({ ...x, prefab: '', rotation: [0, 0, 0, 1] })))
   }
 
   // ---------- Every frame ----------
@@ -327,21 +493,32 @@ export class EditorView {
   private readonly update = (seconds: number) => {
     const { document, editor } = this
     if (!document) return
+    this.probe.poll()
     if (this.isMonumentsDirty) this.showMonuments()
     editor.stats.value = this.scene.stats
     this.stick()
+    this.follow()
     const spot = this.isOver || this.press ? this.pickSpot() : null
-    const tool = editor.tool.value
-    const isBrush = tool === 'sculpt' || tool === 'paint' || (tool === 'place' && editor.place.isScatter)
-    this.overlay.brush(isBrush && spot ? [spot[0], spot[2]] : null, editor.brush, this.stroke || this.isPainting ? PICKED : '#ffffff')
     if (spot) {
-      const moved = !this.lastSpot || distance(spot, this.lastSpot) > 0.01
-      if (moved) editor.spot.value = { position: spot, slope: (Math.acos(document.normalAt(spot[0], spot[2])[1]) * 180) / Math.PI }
-      this.work(spot, seconds)
+      // The numbers in the page don't have to be new in every frame.
+      const now = performance.now()
+      const isNews = !editor.spot.value || (now - this.spotShown > SPOT_TIME && distance(spot, editor.spot.value.position) > 0.01)
+      if (isNews) this.spotShown = now
+      if (isNews) editor.spot.value = { position: spot, slope: (Math.acos(document.normalAt(spot[0], spot[2])[1]) * 180) / Math.PI }
+      if (this.isScattering) this.scattering.work(document, this.near!, spot, seconds)
       this.lastSpot = spot
     }
+    // What is held must not hide what it is being put on.
+    if (this.isOver || this.press) this.scene.occlusion.peephole.copy(this.pointer)
+    else this.scene.occlusion.peephole.set(Infinity, Infinity)
     this.showGhost(spot)
-    this.ground?.update()
+    this.showTape(spot)
+    this.hover()
+    for (const boxes of [this.boxes, this.copyBoxes]) boxes.update()
+    this.brushes.update(spot, seconds, (at) => this.onScreen(at))
+    this.ground?.update(this.brushes.isWorking)
+    this.growth?.update(this.scene.camera.position.x, -this.scene.camera.position.z)
+    this.spawns?.update(this.scene.camera.position.x, -this.scene.camera.position.z)
     this.objects?.update()
     if (this.isWalking && !this.doors) this.findDoors()
     this.doors?.update(seconds)
@@ -352,6 +529,7 @@ export class EditorView {
       this.seenFrom.copy(camera.position)
       this.dots.set(this.apart(this.route()?.nodes ?? []))
     }
+    this.zones.update(spot, this.isOver, !!this.press?.isDrag)
     if (this.isRoutesDirty) this.showRoutes()
     if (this.isWiresDirty) void this.showWires()
     this.showSketch(spot)
@@ -366,6 +544,16 @@ export class EditorView {
   set pose(pose: Pose) {
     this.navigation.pose = pose
   }
+
+  /** Where the camera or who walks is (Unity space), and which way they look: clockwise from north. */
+  get whereabouts() {
+    const { camera } = this.scene
+    camera.getWorldDirection(this.looking)
+    return { x: camera.position.x, z: -camera.position.z, heading: Math.atan2(this.looking.x, -this.looking.z) }
+  }
+
+  /** Whether the sea is there where the land is low enough (Unity space). */
+  readonly isSea = (x: number, z: number) => this.scene.field?.sea.has(x, z) ?? true
 
   // ---------- Walking ----------
 
@@ -401,14 +589,14 @@ export class EditorView {
     const doors: PlacedDoor[] = []
     for (const object of this.document!.objects.values()) {
       const path = prefabs.pathOf(object.prefab)
-      if (path && isDoorPath(path)) doors.push({ key: object.key, path, position: object.position, matrix: () => matrixOf(prefabs.shown(object)) })
+      if (path && isDoorPath(path)) doors.push({ key: object.key, path, look: () => this.editor.skins.lookOf(object.key, path), position: object.position, matrix: () => matrixOf(prefabs.shown(object)) })
     }
     this.doors = new Doors(doors, scene, client, (keys) => objects.lift(keys), shapes, this.events.onAim)
   }
 
   private showZones() {
     const { zones, zoneRange } = this.editor.view
-    this.objects?.setZonesShown(zones && !this.isWalking, zoneRange >= FAR_ZONES ? Infinity : zoneRange)
+    this.objects?.setZonesShown(zones, zoneRange >= FAR_ZONES ? Infinity : zoneRange, !this.isWalking)
   }
 
   private readonly onWalk = (isOn: boolean) => {
@@ -419,8 +607,10 @@ export class EditorView {
     // On foot the map looks the way it does in the game, without names and what only helps editing.
     this.scene.setMarkersEnabled(this.editor.view.labels && !isOn)
     this.showZones()
-    const { boxes, routes, sketch, wires, objects } = this
-    for (const group of [boxes.group, routes.group, sketch.group, wires.group, objects?.markers]) if (group) group.visible = !isOn
+    const { boxes, hoverBox, copyBoxes, routes, sketch, wires, objects } = this
+    if (isOn) for (const x of [boxes, hoverBox, copyBoxes]) x.clear()
+    for (const group of [routes.group, sketch.group, wires.group, objects?.markers]) if (group) group.visible = !isOn
+    this.zones.isVisible = !isOn
     this.scene.props.version++
     this.events.onWalk(isOn)
   }
@@ -438,6 +628,10 @@ export class EditorView {
     if (document.pointerLockElement) document.exitPointerLock()
   }
 
+  goTo(pose: Pose) {
+    this.navigation.goTo(pose)
+  }
+
   lookTo(side: Side) {
     this.navigation.lookTo(side)
   }
@@ -448,8 +642,14 @@ export class EditorView {
 
   /** The place on the ground or the sea bed under the pointer. */
   private pickGround(): Vec3 | null {
-    const field = this.scene.field!
-    this.raycaster.setFromCamera(this.pointer, this.scene.camera)
+    return this.groundOn(this.pointer)
+  }
+
+  private groundOn(ndc: THREE.Vector2): Vec3 | null {
+    // Land that is only shown isn't there yet.
+    const field = this.brushes.isStamping ? this.document! : this.scene.field!
+    const half = this.document!.size / 2
+    this.raycaster.setFromCamera(ndc, this.scene.camera)
     const { origin, direction } = this.raycaster.ray
     const isSea = this.route()?.isSea || (this.editor.tool.value === 'logic' && this.editor.logic.tab === 'cargo')
     const above = (t: number) => origin.y + direction.y * t - (isSea ? 0 : field.heightAt(origin.x + direction.x * t, -(origin.z + direction.z * t)))
@@ -465,7 +665,6 @@ export class EditorView {
           else to = middle
         }
         const [x, z] = [origin.x + direction.x * to, -(origin.z + direction.z * to)]
-        const half = field.size[0] / 2
         return Math.abs(x) > half || Math.abs(z) > half ? null : [x, isSea ? 0 : field.heightAt(x, z), z]
       }
       if (direction.y >= 0 && height > 600) return null
@@ -475,12 +674,23 @@ export class EditorView {
     return null
   }
 
+  /** The same for a point of the page. */
+  private pickAt(x: number, y: number) {
+    const { x: ownX, y: ownY } = this.pointer
+    this.aim({ clientX: x, clientY: y })
+    const spot = this.pickGround()
+    this.pointer.set(ownX, ownY)
+    return spot
+  }
+
   /** Where something would be placed: on whatever is under the pointer, also on top of other things. */
-  private pickSpot(): Vec3 | null {
+  private pickSpot(isExact = false): Vec3 | null {
     const ground = this.pickGround()
     const { editor, scene } = this
-    if (editor.tool.value !== 'place' || editor.place.isScatter || !this.ghost) return ground
-    const point = this.probe.surfaceAt(this.pointer)
+    const isPlacing = editor.tool.value === 'place' && !editor.place.isScatter && !!this.ghost
+    if (!isPlacing && editor.tool.value !== 'measure') return ground
+    // Every frame it goes by what the graphics card said last: waiting for it would hold everything up.
+    const point = isExact ? this.probe.surfaceAt(this.pointer) : this.probe.surfaceSoon(this.pointer)
     if (!point) return ground
     const field = scene.field!
     const spot: Vec3 = [point.x, point.y, -point.z]
@@ -516,12 +726,15 @@ export class EditorView {
     return middle.setZ(-middle.z)
   }
 
-  /** Alt and a click takes the paint from the ground. */
+  /** Alt and a click takes the paint or the height from the ground. */
   private pickUp(event: PointerEvent) {
-    if (this.editor.tool.value !== 'paint' || !this.document) return
+    const { tool, sculpt } = this.editor
+    if ((tool.value !== 'paint' && tool.value !== 'sculpt') || !this.document) return
     this.aim(event)
     const spot = this.pickGround()
-    if (spot) this.pickLayer(spot)
+    if (!spot) return
+    if (tool.value === 'paint') this.pickLayer(spot)
+    else if (sculpt.mode === 'height') sculpt.height = Math.round(spot[1] * 2) / 2
   }
 
   /** Letters fly now, and don't pick tools. */
@@ -529,12 +742,17 @@ export class EditorView {
     return this.navigation.isFlying
   }
 
+  /** The key flew, and is only let go of later than the mouse. */
+  isHeld(code: string) {
+    return this.navigation.isHeld(code)
+  }
+
   private readonly onCtrl = (event: KeyboardEvent) => {
     this.isCtrl = event.ctrlKey || event.metaKey
   }
 
-  private aim(event: PointerEvent | MouseEvent) {
-    this.isCtrl = event.ctrlKey || event.metaKey
+  private aim(event: { clientX: number; clientY: number; ctrlKey?: boolean; metaKey?: boolean }) {
+    if (event.ctrlKey !== undefined) this.isCtrl = event.ctrlKey || !!event.metaKey
     const rect = this.scene.renderer.domElement.getBoundingClientRect()
     this.pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
   }
@@ -544,10 +762,11 @@ export class EditorView {
     this.aim(event)
     // It only knows what is under the pointer once that has moved.
     if (this.gizmo.object) this.gizmo.pointerHover(this.pointer as unknown as PointerEvent)
+    this.wasShift = event.shiftKey
     if (this.gizmo.object && this.gizmo.axis) {
       // It lies over the points it moves. Ctrl and Shift still pick those, and one pulled by its middle stays on the ground.
       const isPicking = (event.ctrlKey || event.metaKey || event.shiftKey || this.gizmo.axis === 'XYZ') && this.nodeHere() >= 0
-      if (!isPicking) return
+      if (!isPicking) return void (this.gizmoPress = { x: event.clientX, y: event.clientY })
       event.stopImmediatePropagation()
     }
     this.scene.renderer.domElement.setPointerCapture(event.pointerId)
@@ -555,32 +774,26 @@ export class EditorView {
     const spot = this.pickGround()
     const { editor, document } = this
     const tool = editor.tool.value
-    if (tool === 'sculpt' && spot) {
-      if (editor.sculpt.mode === 'ramp') this.rampStart = [spot[0], spot[2]]
-      else {
-        document.begin('Sculpt')
-        const opposite: Record<string, 'raise' | 'lower' | 'smooth'> = { raise: 'lower', lower: 'raise' }
-        const mode = event.shiftKey ? 'smooth' : event.ctrlKey || event.metaKey ? opposite[editor.sculpt.mode] ?? editor.sculpt.mode : editor.sculpt.mode
-        this.stroke = new SculptStroke(document, mode, editor.brush, editor.limits, editor.sculpt.height, spot[0], spot[2])
-        this.noteHeights()
-      }
-    } else if (tool === 'paint' && spot) {
-      document.begin('Paint')
-      this.isPainting = true
-    } else if (tool === 'place' && editor.place.isScatter && spot) {
-      document.begin('Scatter')
-      this.isPainting = true
-    } else if (tool === 'paths' || tool === 'logic') this.grab()
+    if (this.brushes.down(event, spot)) return
+    if (tool === 'place' && editor.place.isScatter && spot) {
+      this.scattering.begin(document!, this.near!, event.ctrlKey || event.metaKey)
+      this.isScattering = true
+    } else if (tool === 'place' && this.ghost) {
+      const exact = this.pickSpot(true)
+      this.anchor = exact && { spot: exact, facing: null }
+    } else if ((tool === 'paths' || tool === 'logic') && !this.zones.down(spot)) this.grab()
   }
 
   private readonly onMove = (event: PointerEvent) => {
     if (this.scene.walking) return
     this.aim(event)
     this.isOver = true
+    this.brushes.move(event)
     const { press } = this
     if (!press) return
     if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > CLICK) press.isDrag = true
-    if (press.isDrag && (this.editor.tool.value === 'select' || (!this.grabbed && this.route()))) {
+    if (this.anchor && press.isDrag) this.face()
+    if (press.isDrag && (this.editor.tool.value === 'select' || (!this.grabbed && !this.zones.isBusy && this.route()))) {
       const rect = this.scene.renderer.domElement.getBoundingClientRect()
       this.frame.hidden = false
       Object.assign(this.frame.style, { left: `${Math.min(press.x, event.clientX) - rect.left}px`, top: `${Math.min(press.y, event.clientY) - rect.top}px`, width: `${Math.abs(press.x - event.clientX)}px`, height: `${Math.abs(press.y - event.clientY)}px` })
@@ -592,35 +805,28 @@ export class EditorView {
     if (!this.press) this.editor.spot.value = null
   }
 
+  /** Where the arrows, rings or cubes were pressed. */
+  private gizmoPress: { x: number; y: number } | null = null
+
   private readonly onUp = (event: PointerEvent) => {
-    const { press, document } = this
-    if (event.button !== 0 || !press || !document) return
+    const { press, document, gizmoPress } = this
+    if (event.button !== 0) return
+    this.gizmoPress = null
+    if (gizmoPress && !event.shiftKey && !event.ctrlKey && !event.metaKey && Math.hypot(event.clientX - gizmoPress.x, event.clientY - gizmoPress.y) <= CLICK) {
+      this.aim(event)
+      // Once the arrows let go. They lie over what was just picked, and a click there again still gets at what is behind.
+      return void setTimeout(() => !this.moving && this.editor.tool.value === 'select' && this.clickObject('set', true))
+    }
+    if (!press || !document) return
     this.aim(event)
     this.press = null
     this.frame.hidden = true
-    if (this.stroke) {
-      this.stroke = null
-      if (this.editor.sculpt.movesObjects) this.moveWithGround()
-      document.commit()
-      return
+    if (this.brushes.up(event)) return
+    if (this.isScattering) {
+      this.isScattering = false
+      return this.scattering.end(document)
     }
-    if (this.isPainting) {
-      this.isPainting = false
-      return document.commit()
-    }
-    if (this.rampStart) {
-      const from = this.rampStart
-      this.rampStart = null
-      const spot = this.pickGround()
-      if (spot) document.edit('Ramp', () => {
-        this.noteHeights()
-        buildRamp(document, this.editor.brush, from, [spot[0], spot[2]])
-        const reach = this.editor.brush.radius
-        this.touchedArea = { x0: Math.min(from[0], spot[0]) - reach, x1: Math.max(from[0], spot[0]) + reach, z0: Math.min(from[1], spot[2]) - reach, z1: Math.max(from[1], spot[2]) + reach }
-        if (this.editor.sculpt.movesObjects) this.moveWithGround()
-      })
-      return
-    }
+    if (this.zones.up(press.isDrag)) return
     const mode = press.keys.shift ? 'add' : press.keys.ctrl ? 'toggle' : 'set'
     if (this.grabbed) {
       const { index } = this.grabbed
@@ -634,15 +840,23 @@ export class EditorView {
       const isInside = this.boxOf(press, event)
       return this.pickNodes([...route.nodes.keys()].filter((i) => isInside(route.nodes[i])), mode)
     }
+    if (this.anchor) {
+      const { spot } = this.anchor
+      this.placeAt(spot)
+      this.anchor = null
+      return
+    }
     if (!press.isDrag) this.click(mode)
   }
 
   private click(mode: 'set' | 'add' | 'toggle') {
     const { editor } = this
     const tool = editor.tool.value
-    const spot = this.pickSpot()
-    if (tool === 'select') void this.pickObject().then((key) => (key === null ? mode === 'set' && editor.select([]) : editor.select([key], mode)))
-    else if (tool === 'place' && !editor.place.isScatter && spot) this.placeAt(spot)
+    if (tool === 'select') return void this.clickObject(mode)
+    const spot = this.pickSpot(true)
+    if (tool === 'measure') {
+      if (spot) editor.measured.value = [...editor.measured.value, spot]
+    } else if (tool === 'place' && !editor.place.isScatter && spot) this.placeAt(spot)
     else if (editor.route.isDrawing || editor.logic.isDrawing) {
       if (spot) this.addPoint(spot)
     } else if (editor.nodes.value.size && mode !== 'set') return
@@ -652,7 +866,11 @@ export class EditorView {
       if (key !== null || !editor.nodes.value.size) editor.route.key = key
       editor.nodes.value = NONE
     } else if (tool === 'logic') {
-      if (editor.logic.tab === 'wires') void this.pickObject().then((key) => (editor.logic.object = key))
+      if (editor.logic.tab === 'zones') {
+        // Next to the zone, the first click only lets go of its points.
+        if (!editor.nodes.value.size) this.zones.pick(spot)
+        editor.nodes.value = NONE
+      } else if (editor.logic.tab === 'wires') void this.pickObject().then((key) => (editor.logic.object = key))
       else {
         const key = this.nearestLogic()
         if (key !== null || !editor.nodes.value.size) editor.logic.key = key
@@ -668,20 +886,129 @@ export class EditorView {
     this.addNode()
   }
 
-  private async pickObject() {
-    if (!this.objects) return null
-    this.raycaster.setFromCamera(this.pointer, this.scene.camera)
-    const flip = (v: THREE.Vector3) => new THREE.Vector3(v.x, v.y, -v.z)
-    const ray = new THREE.Ray(flip(this.raycaster.ray.origin), flip(this.raycaster.ray.direction))
-    // Lines and handles don't write any depth, so they aren't in the way.
-    const point = this.probe.at(this.pointer)
-    return this.objects.pick(ray, point && flip(point), NONE)
+  /** What was under the last click, to get at what is behind it with the next one. */
+  private clicked: { x: number; y: number; time: number; key: number | null; behind: number[] | null; from: THREE.Matrix4 } | null = null
+
+  private async clickObject(mode: 'set' | 'add' | 'toggle', isAgainOnly = false) {
+    const { editor, clicked } = this
+    const { x, y } = this.pointerOnScreen
+    const time = performance.now()
+    const from = this.scene.camera.matrixWorld
+    const isAgain = mode === 'set' && !!clicked && clicked.key !== null && Math.hypot(clicked.x - x, clicked.y - y) < CLICK && editor.selection.value.has(clicked.key) && clicked.from.equals(from)
+    if (isAgainOnly && !isAgain) return
+    if (isAgain && time - clicked.time < DOUBLE) return void (clicked.time = time)
+    let key: number | null
+    let behind: number[] | null = null
+    if (isAgain) {
+      behind = clicked.behind ?? (await this.objects?.through(this.mapRay(this.pointer), editor.untouchable.value)) ?? []
+      if (!behind.includes(clicked.key!)) behind.unshift(clicked.key!)
+      key = behind[(behind.indexOf(clicked.key!) + 1) % behind.length]
+    } else key = this.isHoverFresh ? this.hovered : await this.pickObject()
+    this.clicked = { x, y, time, key, behind, from: from.clone() }
+    if (key !== null) editor.select([key], mode)
+    else if (mode === 'set') editor.select([])
+  }
+
+  private mapRay(at: THREE.Vector2) {
+    this.raycaster.setFromCamera(at, this.scene.camera)
+    const { origin, direction } = this.raycaster.ray
+    return new THREE.Ray(new THREE.Vector3(origin.x, origin.y, -origin.z), new THREE.Vector3(direction.x, direction.y, -direction.z))
+  }
+
+  private async pickObject(past = this.editor.untouchable.value) {
+    return this.pickSeen(this.probe.around(this.pointer), past)
+  }
+
+  /** Lines and handles don't write any depth, so they aren't in the way. */
+  private async pickSeen(seen: Seen[], past: ReadonlySet<number>) {
+    const rays = seen.map((x) => this.mapRay(x.ndc))
+    for (const [i, { point }] of seen.entries()) {
+      const key = (await this.objects?.pick(rays[i], point && new THREE.Vector3(point.x, point.y, -point.z), past)) ?? null
+      if (key !== null) return key
+    }
+    // Through what is locked it goes on to the next thing, but not into the ground.
+    const { value: locked } = this.editor.locked
+    const [{ point }] = seen
+    if (!locked.size || !point || !this.objects) return null
+    const front = await this.objects.pick(rays[0], new THREE.Vector3(point.x, point.y, -point.z), this.editor.hidden.value)
+    if (front === null || !locked.has(front)) return null
+    const ground = this.groundOn(seen[0].ndc)
+    return (await this.objects.through(rays[0], past, ground ? new THREE.Vector3(...ground).distanceTo(rays[0].origin) + 0.5 : undefined))[0] ?? null
+  }
+
+  // ---------- What is under the pointer ----------
+
+  private hovered: number | null = null
+  private hoverAt = new THREE.Vector2(9, 9)
+  private readonly hoverFrom = new THREE.Matrix4()
+  private hoverTime = 0
+  private isHoverKnown = false
+
+  private forget() {
+    this.isHoverKnown = false
+    this.hoverAt.set(9, 9)
+  }
+
+  /** Whether a click here and now would find the same. */
+  private get isHoverFresh() {
+    return this.isHoverKnown && this.hoverAt.equals(this.pointer) && this.hoverFrom.equals(this.scene.camera.matrixWorld)
+  }
+
+  private get canHover() {
+    const { tool, logic } = this.editor
+    return this.isOver && !this.press && !this.moving && !this.isWalking && !this.isFlying && !this.gizmo.axis && (tool.value === 'select' || (tool.value === 'logic' && logic.tab === 'wires'))
+  }
+
+  /** Shows what a click would select. It never waits: the answer comes a few frames later. */
+  private hover() {
+    if (!this.canHover) {
+      if (this.hovered !== null || this.isHoverKnown) this.setHovered(null)
+      return this.forget()
+    }
+    const now = performance.now()
+    const { matrixWorld } = this.scene.camera
+    if ((this.hoverAt.equals(this.pointer) && this.hoverFrom.equals(matrixWorld)) || now - this.hoverTime < HOVER_EVERY) return
+    this.hoverTime = now
+    const at = this.pointer.clone()
+    const from = matrixWorld.clone()
+    void this.probe.aroundLater(at).then(async (seen) => {
+      if (!seen || this.isDisposed) return
+      const key = await this.pickSeen(seen, this.editor.untouchable.value)
+      if (this.isDisposed || !this.canHover) return
+      this.hoverAt.copy(at)
+      this.hoverFrom.copy(from)
+      this.isHoverKnown = true
+      this.setHovered(key)
+    })
+  }
+
+  private setHovered(key: number | null) {
+    this.hovered = key
+    const object = key === null || this.editor.selection.value.has(key) ? undefined : this.document?.objects.get(key)
+    // The rest of its group would be selected with it.
+    this.outline(this.hoverBox, object ? [object] : [])
+    this.scene.renderer.domElement.classList.toggle('over', key !== null)
+  }
+
+  private async openMenu(event: PointerEvent) {
+    const { editor } = this
+    if (!this.document || this.isWalking || this.press) return
+    this.aim(event)
+    const [x, y] = [event.clientX, event.clientY]
+    const spot = this.pickSpot(true)
+    const key = await this.pickObject(editor.hidden.value)
+    if (key !== null && !editor.selection.value.has(key) && !editor.locked.value.has(key)) {
+      if (!editor.nodes.value.size && editor.tool.value !== 'place') editor.tool.value = 'select'
+      editor.select([key])
+    }
+    editor.menu.value = { x, y, key, spot }
   }
 
   private selectBox(from: { x: number; y: number }, to: { clientX: number; clientY: number }, mode: 'set' | 'add' | 'toggle') {
     const isInside = this.boxOf(from, to)
+    const { value: untouchable } = this.editor.untouchable
     const keys: number[] = []
-    for (const object of this.document!.objects.values()) if (isInside(object.position)) keys.push(object.key)
+    for (const object of this.document!.objects.values()) if (isInside(object.position) && !untouchable.has(object.key)) keys.push(object.key)
     this.editor.select(keys, mode)
   }
 
@@ -693,9 +1020,18 @@ export class EditorView {
     const y0 = Math.min(from.y, to.clientY) - rect.top
     const y1 = Math.max(from.y, to.clientY) - rect.top
     const far = Math.max(600, this.scene.camera.position.distanceTo(this.scene.controls.target) * 2.5)
-    return (position: Vec3) => {
-      const at = this.onScreen(position)
-      return !!at && at.x >= x0 && at.x <= x1 && at.y >= y0 && at.y <= y1 && at.far < far
+    const { camera, renderer } = this.scene
+    const { clientWidth, clientHeight } = renderer.domElement
+    const { x: cx, y: cy, z: cz } = camera.position
+    const m = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements
+    // Written out: it runs for every object of the map.
+    return ([x, y, z]: Vec3) => {
+      const w = m[3] * x + m[7] * y - m[11] * z + m[15]
+      if (w < 0.1) return false
+      const px = (((m[0] * x + m[4] * y - m[8] * z + m[12]) / w) * 0.5 + 0.5) * clientWidth
+      if (px < x0 || px > x1) return false
+      const py = (0.5 - ((m[1] * x + m[5] * y - m[9] * z + m[13]) / w) * 0.5) * clientHeight
+      return py >= y0 && py <= y1 && (x - cx) ** 2 + (y - cy) ** 2 + (z + cz) ** 2 < far * far
     }
   }
 
@@ -717,48 +1053,9 @@ export class EditorView {
 
   // ---------- Brushes ----------
 
-  private work(spot: Vec3, seconds: number) {
-    const { editor, document } = this
-    if (this.stroke) {
-      this.stroke.dab(spot[0], spot[2], seconds)
-      const { radius } = editor.brush
-      const area = { x0: spot[0] - radius, z0: spot[2] - radius, x1: spot[0] + radius, z1: spot[2] + radius }
-      const all = this.touchedArea
-      this.touchedArea = all ? { x0: Math.min(all.x0, area.x0), z0: Math.min(all.z0, area.z0), x1: Math.max(all.x1, area.x1), z1: Math.max(all.z1, area.z1) } : area
-    } else if (this.isPainting && editor.tool.value === 'paint') {
-      const { layer, splat, biome, topology, isErasing, waterLevel } = editor.paint
-      const paint: Paint = { layer, value: layer === 'splat' ? splat : layer === 'biome' ? biome : topology, isErasing: isErasing !== !!this.press?.keys.ctrl, level: waterLevel }
-      // Fast strokes leave no gaps.
-      const from = this.lastSpot ?? spot
-      const steps = this.press?.isDrag ? Math.min(12, Math.max(1, Math.ceil(flatDistance(from, spot) / (editor.brush.radius * 0.35)))) : 1
-      for (let i = 1; i <= steps; i++) paintDab(document!, paint, editor.brush, editor.limits, from[0] + ((spot[0] - from[0]) * i) / steps, from[2] + ((spot[2] - from[2]) * i) / steps, seconds / steps)
-    } else if (this.isPainting) this.scatter(spot, seconds)
-  }
-
-  /** How high the ground is under every object, to move them along with it. */
-  private noteHeights() {
-    const { objects } = this.document!
-    this.touchedArea = null
-    this.before = new Float32Array(objects.size)
-    let i = 0
-    for (const { position } of objects.values()) this.before[i++] = this.document!.heightAt(position[0], position[2])
-  }
-
-  private moveWithGround() {
-    const { before, touchedArea: area, document } = this
-    this.before = null
-    if (!before || !area) return
-    const moved: MapObject[] = []
-    let i = 0
-    for (const object of document!.objects.values()) {
-      const [x, y, z] = object.position
-      const height = before[i++]
-      // What hangs in the air or is deep under the ground wasn't standing on it.
-      if (x < area.x0 || x > area.x1 || z < area.z0 || z > area.z1 || Math.abs(y - height) > 6) continue
-      const by = document!.heightAt(x, z) - height
-      if (Math.abs(by) > 0.02) moved.push({ ...object, position: [x, y + by, z] })
-    }
-    if (moved.length) document!.change('objects', moved)
+  /** Takes back the stroke or stamp that isn't done yet. Gives whether there was one. */
+  cancelBrush() {
+    return this.brushes.cancel()
   }
 
   private pickLayer(spot: Vec3) {
@@ -768,39 +1065,7 @@ export class EditorView {
     else if (paint.layer === 'water') paint.waterLevel = Math.round(sample(this.document!, 'water', spot[0], spot[2]) * 10) / 10
   }
 
-  private owed = 0
-
-  private scatter(spot: Vec3, seconds: number) {
-    const { editor, document } = this
-    const { brush, place, limits } = editor
-    if (!place.path && !place.custom) return
-    this.owed += seconds * (4 + place.density * 60)
-    const added: MapObject[] = []
-    const logic: LogicItem[] = []
-    const gap = Math.max(0.3, place.spacing)
-    while (this.owed > 1) {
-      this.owed--
-      const angle = Math.random() * Math.PI * 2
-      const far = Math.sqrt(Math.random()) * brush.radius
-      const x = spot[0] + Math.cos(angle) * far
-      const z = spot[2] + Math.sin(angle) * far
-      if (Math.random() > weightAt(brush, (x - spot[0]) / brush.radius, (z - spot[2]) / brush.radius)) continue
-      const height = document!.heightAt(x, z)
-      const slope = (Math.acos(document!.normalAt(x, z)[1]) * 180) / Math.PI
-      if (limits.isOn && (height < limits.minHeight || height > limits.maxHeight || slope < limits.minSlope || slope > limits.maxSlope)) continue
-      if (this.scattered.some((p) => Math.hypot(p[0] - x, p[1] - z) < gap)) continue
-      this.scattered.push([x, z])
-      const objects = editor.objectsAt([x, height, z], place.randomTurn ? Math.random() * 360 : place.turn, this.randomSize())
-      added.push(...objects)
-      logic.push(...editor.logicAt(objects))
-    }
-    if (!added.length) return
-    document!.change('objects', added)
-    document!.change('logic', logic)
-  }
-
-  /** Where the scatter brush put something since the tool was picked. */
-  private scattered: [number, number][] = []
+  private wasShift = false
 
   private randomSize() {
     const { minScale, maxScale } = this.editor.place
@@ -814,14 +1079,109 @@ export class EditorView {
     this.size = this.randomSize()
   }
 
+  /** How the monument that is about to be placed gets its land. Null for everything else. */
+  private get shapingSeat() {
+    const { place, seat } = this.editor
+    return place.shapes && !place.isScatter && !place.custom && seat.value?.path === place.path ? seat.value : null
+  }
+
+  /** Where something would stand and which way it would look, with everything that pulls it into place. */
+  private aimed(spot: Vec3): { at: Vec3; turn: number; isOnGround: boolean; size?: number } {
+    const { editor, shapingSeat: seat } = this
+    const isOnGround = this.isOnGround(spot)
+    const at = this.snapped(spot)
+    const turn = this.anchor?.facing ?? this.turn + editor.place.turn
+    // A monument with land of its own stands upright, as high as in the game.
+    if (seat) return { at: [at[0], seatHeight(this.document!, seat, at[0], at[2], turn), at[2]], turn, isOnGround: false, size: seat.stamp ? 1 : this.size }
+    const { path } = editor.place
+    const box = path && editor.snap.toObjects ? this.shapes?.peek(path)?.box : null
+    if (!box) return { at, turn, isOnGround }
+    // As it stands next to others, it looks the way they do.
+    const reach = this.snapReach(at)
+    const others = this.boxesNear(at, NEAREST + box.getSize(new THREE.Vector3()).length() / 2, NONE)
+    let closest: Boxed | null = null
+    let least = Infinity
+    const here = new THREE.Vector3(at[0], at[1], at[2])
+    const inside = new THREE.Vector3()
+    for (const other of others) {
+      const far = other.box.distanceToPoint(inside.copy(here).applyMatrix4(new THREE.Matrix4().copy(other.matrix).invert()))
+      if (far >= least) continue
+      least = far
+      closest = other
+    }
+    if (!closest) return { at, turn, isOnGround }
+    const yaw = Math.atan2(closest.matrix.elements[8], closest.matrix.elements[10]) * THREE.MathUtils.RAD2DEG
+    const straight = (this.anchor?.facing ?? editor.place.turn) - yaw
+    const own = yaw + Math.round(straight / 90) * 90
+    const position: Vec3 = [at[0], at[1] + editor.place.offset, at[2]]
+    const matrix = matrixOf({ position, rotation: [0, own, 0], scale: [this.size, this.size, this.size] })
+    const by = snapTo({ matrix, box: snapBox(path, box) }, others, reach)
+    return by ? { at: [at[0] + by.x, at[1] + by.y, at[2] + by.z], turn: own, isOnGround: false } : { at, turn, isOnGround }
+  }
+
+  /** How close is close enough to snap to: about the same on screen from near and far. */
+  private snapReach([x, y, z]: Vec3) {
+    return Math.min(2.5, Math.max(0.3, this.scene.camera.position.distanceTo(new THREE.Vector3(x, y, -z)) * 0.025))
+  }
+
+  /** The boxes of what is around a place, as far as their shapes are known. The others are read for next time. */
+  private boxesNear([x, , z]: Vec3, radius: number, without: ReadonlySet<number>): Boxed[] {
+    const { shapes, near, editor } = this
+    const out: Boxed[] = []
+    if (!shapes || !near) return out
+    for (const object of near.around(x, z, radius)) {
+      const path = editor.prefabs.pathOf(object.prefab)
+      if (!path || without.has(object.key) || editor.hidden.value.has(object.key)) continue
+      const shape = shapes.peek(path)
+      if (!shape) void shapes.of(path)
+      else if (shape.parts.length) out.push({ matrix: matrixOf(editor.prefabs.shown(object)), box: snapBox(path, shape.box) })
+    }
+    return out
+  }
+
+  /** Dragging away from where the button went down turns it that way. */
+  private face() {
+    const to = this.pickGround()
+    const { anchor } = this
+    if (!anchor || !to || flatDistance(anchor.spot, to) < 0.05) return
+    const { isOn, turn } = this.editor.snap
+    const facing = Math.atan2(to[0] - anchor.spot[0], to[2] - anchor.spot[2]) * THREE.MathUtils.RAD2DEG
+    anchor.facing = isOn ? Math.round(facing / turn) * turn : facing
+    const here = this.pointerOnScreen
+    this.readout.show(`${Math.round((anchor.facing + 360) % 360)}°`, here.x, here.y, 1)
+  }
+
+  /** With Shift the wheel turns what is about to be placed, with Ctrl it makes it larger or smaller. */
+  private readonly onWheel = (event: WheelEvent) => {
+    const { place, snap, tool } = this.editor
+    const isSize = event.ctrlKey || event.metaKey
+    if (tool.value !== 'place' || place.isScatter || !this.ghost || this.isFlying || (!event.shiftKey && !isSize)) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    const by = Math.sign(event.deltaY || event.deltaX)
+    if (!isSize) return void (place.turn = (((place.turn + by * (snap.isOn ? snap.turn : 5)) % 360) + 360) % 360)
+    this.size = Math.round(Math.min(20, Math.max(0.05, this.size * (by > 0 ? 1 / 1.05 : 1.05))) * 1000) / 1000
+    place.minScale = place.maxScale = this.size
+  }
+
   private placeAt(spot: Vec3) {
     const { editor, document } = this
-    const objects = editor.objectsAt(this.snapped(spot), this.turn + editor.place.turn, this.size, this.isOnGround(spot))
+    const { at, turn, isOnGround, size = this.size } = this.aimed(spot)
+    const objects = editor.objectsAt(at, turn, size, isOnGround)
+    this.readout.hide()
     if (!objects.length) return []
-    document!.edit('Place', () => {
+    const put = () => {
       document!.change('objects', objects)
       document!.change('logic', editor.logicAt(objects))
-    })
+    }
+    const stamp = this.shapingSeat?.stamp
+    if (stamp) {
+      void document!.editSlowly('Place', function* () {
+        put()
+        yield* shaping(document!, [{ object: objects[0], stamp }])
+      })
+    } else document!.edit('Place', put)
+    noteUsed(editor.place.path)
     this.roll()
     this.placed = objects.map((x) => x.key)
     return this.placed
@@ -836,7 +1196,7 @@ export class EditorView {
 
   private drop(event: PointerEvent) {
     this.dragOver(event)
-    const spot = this.isOver && this.document ? this.pickSpot() : null
+    const spot = this.isOver && this.document ? this.pickSpot(true) : null
     return spot ? this.placeAt(spot) : []
   }
 
@@ -848,23 +1208,30 @@ export class EditorView {
     return [x, this.isOnGround(spot) ? this.document!.heightAt(x, z) : spot[1], z]
   }
 
-  private async hold(path: string) {
-    const shape = await this.shapes?.hold(path).catch(() => undefined)
+  private biomeAt([x, , z]: Vec3) {
+    return this.scene.field?.dominantBiome(x, z)
+  }
+
+  /** Without a place, it looks the way it would where the camera looks. */
+  private async hold(look: string, showsZones = this.editor.view.zones, biome = this.biomeAt([this.scene.controls.target.x, 0, -this.scene.controls.target.z])): Promise<HeldShape | null> {
+    const shape = await this.shapes?.hold(look, 1, biome).catch(() => undefined)
+    const path = splitSkin(look).name
     // The rest is for what can't be seen anyway, not for what couldn't be read.
     const zones = this.objects?.zones
-    if (shape === null) return (await zones?.hold(path)) ?? null
+    if (shape === null) {
+      const only = await zones?.hold(path)
+      return only ? { ...only, casters: [], place: () => {} } : null
+    }
     // Its volumes go along.
-    const own = shape && this.editor.view.zones && zones?.has(path) ? await zones.hold(path) : null
+    const own = shape && showsZones && zones?.has(path) ? await zones.hold(path) : null
     if (!shape || !own) return shape ?? null
     shape.object.add(own.object)
-    return { object: shape.object, release: () => (own.release(), shape.release()) }
+    return { ...shape, release: () => (own.release(), shape.release()) }
   }
 
   /** Reads what is about to be placed, so it can be seen before it is. */
   private async loadGhost() {
     const { place, tool } = this.editor
-    this.scattered = []
-    this.owed = 0
     const isWanted = tool.value === 'place' && !place.isScatter && !!this.shapes
     const parts = !isWanted ? [] : place.custom ? place.custom.objects : place.path ? [{ prefab: 0, position: [0, 0, 0] as Vec3, rotation: [0, 0, 0] as Vec3, scale: [1, 1, 1] as Vec3 }] : []
     const id = parts.length ? place.custom?.id ?? place.path : ''
@@ -874,6 +1241,8 @@ export class EditorView {
     this.ghost = null
     this.roll()
     if (!id) return
+    // Its sides, for snapping them to others.
+    if (!place.custom) void this.shapes!.of(place.path)
     const group = new THREE.Group()
     group.matrixAutoUpdate = false
     const held = await Promise.all(parts.slice(0, 60).map(async (part) => {
@@ -897,10 +1266,12 @@ export class EditorView {
   private showGhost(spot: Vec3 | null) {
     const { ghost, editor } = this
     if (!ghost) return
-    ghost.group.visible = !!spot
-    if (!spot) return
+    const from = this.anchor?.spot ?? spot
+    ghost.group.visible = !!from
+    if (!from) return
     // One object with the place and turn a click would give it.
-    const [object] = spot ? new GhostPlace(editor, this.document!).at(this.snapped(spot), this.turn + editor.place.turn, this.size, this.isOnGround(spot)) : []
+    const { at, turn, isOnGround, size = this.size } = this.aimed(from)
+    const [object] = new GhostPlace(editor, this.document!).at(at, turn, size, isOnGround)
     if (object) matrixOf(object, ghost.group.matrix)
     ghost.group.matrixWorldNeedsUpdate = true
   }
@@ -919,7 +1290,7 @@ export class EditorView {
     const { value: selected } = editor.selected
     if (editor.tool.value !== 'select' || !selected.length) {
       this.gizmo.detach()
-      this.boxes.set(editor.tool.value === 'select' || editor.tool.value === 'place' ? this.boxLines(selected, null) : [])
+      this.outline(this.boxes, editor.tool.value === 'select' || editor.tool.value === 'place' ? selected : [])
       return
     }
     const middle = middleOf(selected)
@@ -933,7 +1304,7 @@ export class EditorView {
     this.gizmo.attach(this.handle)
     this.gizmo.setMode(editor.gizmo.value === 'move' ? 'translate' : editor.gizmo.value === 'turn' ? 'rotate' : 'scale')
     this.gizmo.setSpace(editor.snap.isLocal || editor.gizmo.value === 'scale' ? 'local' : 'world')
-    this.boxes.set(this.boxLines(selected, null))
+    this.outline(this.boxes, selected)
     void this.readBoxes(selected)
     // Before any of them is made larger or smaller.
     void this.learnSizes(selected, true)
@@ -943,25 +1314,30 @@ export class EditorView {
   private async readBoxes(selected: MapObject[]) {
     const { shapes } = this
     if (!shapes) return
-    const paths = new Set(selected.slice(0, MOST_BOXES).map((x) => this.editor.prefabs.pathOf(x.prefab)).filter((x): x is string => !!x && !shapes.peek(x)))
+    const paths = new Set<string>()
+    for (const { prefab } of selected) {
+      const path = this.editor.prefabs.pathOf(prefab)
+      if (path && !shapes.peek(path) && !this.isShapeless.has(path)) paths.add(path)
+      if (paths.size >= MOST_READ) break
+    }
     if (!paths.size) return
-    await Promise.all([...paths].map((x) => shapes.of(x)))
-    if (!this.isDisposed && !this.moving && this.editor.tool.value === 'select') this.boxes.set(this.boxLines(this.editor.selected.value, null))
+    await Promise.all([...paths].map((x) => shapes.of(x).then((shape) => !shape && this.isShapeless.add(x))))
+    if (!this.isDisposed && !this.moving && this.editor.tool.value === 'select') this.outline(this.boxes, this.editor.selected.value)
   }
 
-  private boxLines(objects: MapObject[], matrices: THREE.Matrix4[] | null): Line[] {
-    const at = new THREE.Vector3()
-    return objects.slice(0, MOST_BOXES).flatMap((object, i) => {
-      const matrix = matrices?.[i] ?? matrixOf(this.editor.prefabs.shown(object))
-      const path = this.editor.prefabs.pathOf(object.prefab)
-      const half = object.category === 'Monument' ? 4 : 1.1
-      const box = (path && (this.shapes?.peek(path)?.box ?? this.objects?.zones?.boxOf(path))) || new THREE.Box3(new THREE.Vector3(-half, 0, -half), new THREE.Vector3(half, half * 2.4, half))
-      const corner = (x: number, y: number, z: number) => at.set(x ? box.max.x : box.min.x, y ? box.max.y : box.min.y, z ? box.max.z : box.min.z).applyMatrix4(matrix).toArray() as Vec3
-      const color = PICKED
-      return [
-        ...[0, 1].map((y) => ({ points: [corner(0, y, 0), corner(1, y, 0), corner(1, y, 1), corner(0, y, 1)], isClosed: true, color })),
-        ...[[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, z]) => ({ points: [corner(x, 0, z), corner(x, 1, z)], color })),
-      ]
+  /** Read before, and there was nothing to draw. */
+  private readonly isShapeless = new Set<string>()
+
+  private outline(boxes: Boxes, objects: MapObject[], matrices: THREE.Matrix4[] | null = null) {
+    if (!objects.length) return boxes.clear()
+    const { prefabs } = this.editor
+    const zones = this.objects?.zones
+    boxes.set(objects.length, (i, matrix) => {
+      const object = objects[i]
+      if (matrices) matrix.copy(matrices[i])
+      else matrixOf(prefabs.shown(object), matrix)
+      const path = prefabs.pathOf(object.prefab)
+      return (path && (this.shapes?.peek(path)?.box ?? zones?.boxOf(path))) || (object.category === 'Monument' ? LARGE_BLOCK : BLOCK)
     })
   }
 
@@ -980,27 +1356,81 @@ export class EditorView {
 
   private startMove() {
     if (this.editor.nodes.value.size) return this.startBend()
+    this.letGo()
     const { value: objects } = this.editor.selected
     const matrices = objects.map((x) => matrixOf(this.editor.prefabs.shown(x)))
     this.handle.updateMatrix()
     const heights = objects.map(({ position: [x, y, z] }) => y - this.document!.heightAt(x, z))
-    const moving: NonNullable<EditorView['moving']> = { objects, matrices, start: this.handle.matrix.clone(), heights, held: new Map<number, Held>(), now: matrices, from: this.pointer.clone(), sticksAt: null, wait: Infinity, isEnding: false }
+    const isRough = objects.length > MOST_HELD
+    const isCopy = this.wasShift
+    const moving: NonNullable<EditorView['moving']> = { objects, matrices, start: this.handle.matrix.clone(), heights, crowd: null, now: matrices, from: this.pointer.clone(), sticksAt: null, wait: Infinity, isEnding: false, isCopy, isStale: false, isRough, isFinal: false, isCancelled: false, room: this.roomOf(objects, matrices), isFlush: false }
     this.moving = moving
-    if (objects.length > MOST_HELD || !this.shapes) return
+    this.setHovered(null)
+    if (isRough || !this.shapes) return
     const { shapes } = this
-    void Promise.all(objects.map(async (object, i) => {
-      const path = this.editor.prefabs.pathOf(object.prefab)
-      const held = path ? await this.hold(path) : null
-      if (held) moving.held.set(i, held)
-    })).then(() => {
-      if (this.moving !== moving) return moving.held.forEach((x) => x.release())
-      moving.held.forEach(({ object }) => this.scene.root.add(object))
-      this.showHeld()
-      return this.objects!.lift([...moving.held.keys()].map((i) => objects[i].key))
+    void Crowd.of(objects.map((x) => this.editor.skins.lookOf(x.key, this.editor.prefabs.pathOf(x.prefab))), (path, count, first) => {
+      const biome = this.biomeAt(objects[first].position)
+      return count > 1 ? shapes.hold(path, count, biome) : this.hold(path, true, biome)
+    }).then(async (crowd) => {
+      if (this.moving !== moving) return crowd.release()
+      moving.crowd = crowd
+      crowd.place(moving.now)
+      this.castHeld()
+      await crowd.add(this.scene.root)
+      // Put down before it was all there.
+      if (this.moving !== moving) return
+      // With Shift the originals stay where they are.
+      return isCopy ? undefined : this.objects!.lift(crowd.indices.map((i) => objects[i].key)).then(() => this.redrawShadows())
     }).catch(() => {}).then(() => {
       // They are gone from the picture a frame later.
       moving.wait = 2
     })
+  }
+
+  /** The shadow of what is held, which shows how high above the ground it is. */
+  private castHeld() {
+    const { moving } = this
+    const held = moving?.crowd?.only
+    const path = held && this.editor.prefabs.pathOf(moving!.objects[0].prefab)
+    const box = path && this.shapes!.peek(path)?.box
+    if (!held?.casters.length || !box) return
+    const { center, radius } = box.getBoundingSphere(new THREE.Sphere()).applyMatrix4(moving!.now[0])
+    if (radius > MOST_SHADOW) return
+    for (const part of held.casters) part.castShadow = true
+    this.scene.environment.movingShadows.move(held.object, center.setZ(-center.z), radius)
+  }
+
+  private redrawShadows() {
+    if (this.isDisposed) return
+    this.scene.props.version++
+    this.scene.environment.redrawShadows()
+  }
+
+  /** What was put down, until the map draws it itself. */
+  private left: Crowd | null = null
+
+  private letGo() {
+    const { left } = this
+    this.left = null
+    const held = left?.only
+    if (held) this.scene.environment.movingShadows.remove(held.object)
+    left?.release()
+  }
+
+  /** The box around everything that is moved, for sides to snap to. */
+  private roomOf(objects: MapObject[], matrices: THREE.Matrix4[]): Boxed | null {
+    if (!this.shapes || objects.length > 200) return null
+    const boxes = objects.map((x) => {
+      const path = this.editor.prefabs.pathOf(x.prefab)
+      const box = path && this.shapes!.peek(path)?.box
+      return box ? snapBox(path, box) : null
+    })
+    if (objects.length === 1) return boxes[0] && { matrix: matrices[0], box: boxes[0] }
+    const all = new THREE.Box3()
+    boxes.forEach((box, i) => box && all.union(box.clone().applyMatrix4(matrices[i])))
+    if (all.isEmpty()) return null
+    const middle = all.getCenter(new THREE.Vector3()).setY(all.min.y)
+    return { matrix: new THREE.Matrix4().setPosition(middle), box: all.translate(middle.clone().negate()) }
   }
 
   /** With Ctrl, what is held by its middle goes to the surface under the pointer. */
@@ -1009,15 +1439,15 @@ export class EditorView {
     if (!moving) return
     if (!moving.isEnding) moving.sticksAt = this.isSticking ? this.pointer : null
     const { sticksAt } = moving
-    const isLooking = moving.objects.length <= MOST_HELD && !!this.shapes
+    const isLooking = !moving.isRough && !!this.shapes
     if (isLooking && moving.wait > 0) moving.wait--
     if (!sticksAt || (isLooking && moving.wait > 0)) return
     if (Math.abs(sticksAt.x) <= 1 && Math.abs(sticksAt.y) <= 1) {
       const ground = isLooking ? null : this.pickGround()
-      const spot = isLooking ? this.probe.surfaceAt(sticksAt) : ground && new THREE.Vector3(ground[0], ground[1], -ground[2])
+      const spot = isLooking ? (moving.isEnding ? this.probe.surfaceAt(sticksAt) : this.probe.surfaceSoon(sticksAt)) : ground && new THREE.Vector3(ground[0], ground[1], -ground[2])
       if (spot) {
         this.handle.position.copy(spot)
-        this.follow()
+        moving.isStale = true
       }
     }
     if (moving.isEnding) this.endMove()
@@ -1035,8 +1465,8 @@ export class EditorView {
       return this.bend(mirrored(new THREE.Matrix4().multiplyMatrices(this.handle.matrix, this.bending.start.clone().invert())), isFlat && this.editor.snap.followsGround)
     }
     if (this.gizmo.mode === 'scale') this.grow()
-    // Goes to the surface with the next frame.
-    if (!this.isSticking) this.follow()
+    // With the next frame, as the mouse can be faster than that.
+    if (this.moving) this.moving.isStale = true
   }
 
   /** The controls go by how far from the middle the pointer took hold, so close to it sizes explode. This goes by how far it moved. */
@@ -1064,32 +1494,159 @@ export class EditorView {
     }
   }
 
-  /** What is held goes where the handle is. */
+  /** What is held goes where the handle is. Once a frame at most. */
   private follow() {
     const { moving } = this
-    if (!moving) return
+    if (!moving?.isStale) return
+    moving.isStale = false
+    const { snap, gizmo } = this.editor
+    const { value: mode } = gizmo
+    this.applyTyped()
+    const isAlongGround = mode === 'move' && snap.followsGround && !moving.sticksAt && !this.gizmo.axis?.includes('Y')
+    moving.isFlush = false
+    if (mode === 'move' && snap.toObjects && !moving.sticksAt && this.readout.number === null) this.pullToOthers(isAlongGround)
     this.handle.updateMatrix()
+    this.showReadout()
     // What the handle did, in the map's own space.
     const step = mirrored(new THREE.Matrix4().multiplyMatrices(this.handle.matrix, moving.start.clone().invert()))
-    const { snap, gizmo } = this.editor
+    // Too many to go through: their boxes move as one, and each finds its place at the end.
+    if (moving.isRough && !moving.isFinal) {
+      moving.now = []
+      return this.boxes.shift(step)
+    }
+    const isOne = moving.objects.length === 1
+    const isEach = snap.isEach && !isOne
+    const turned = new THREE.Matrix4().extractRotation(step)
+    const at = new THREE.Vector3()
     moving.now = moving.matrices.map((matrix, i) => {
-      const next = gizmo.value === 'scale' ? this.scaled(moving.objects[i], moving.start) : new THREE.Matrix4().multiplyMatrices(step, matrix)
+      if (mode === 'scale') return matrixOf({ ...moving.objects[i], ...this.grown(moving.objects[i], moving.start, isOne || isEach) })
+      if (mode === 'turn' && isEach) {
+        at.setFromMatrixPosition(matrix)
+        return new THREE.Matrix4().multiplyMatrices(turned, matrix).setPosition(at)
+      }
+      const next = new THREE.Matrix4().multiplyMatrices(step, matrix)
       // Dragged along the ground, things keep standing on it.
-      if (gizmo.value === 'move' && snap.followsGround && !moving.sticksAt && !this.gizmo.axis?.includes('Y')) {
+      if (isAlongGround && !moving.isFlush) {
         const { elements } = next
         elements[13] = this.document!.heightAt(elements[12], elements[14]) + moving.heights[i]
       }
+      if (mode === 'move' && snap.leans && !moving.isFlush && (isAlongGround || moving.sticksAt)) this.lean(next, moving.objects[i], !!moving.sticksAt)
       return next
     })
-    this.boxes.set(this.boxLines(moving.objects, moving.now))
-    this.showHeld()
+    this.outline(this.boxes, moving.objects, moving.now)
+    moving.crowd?.place(moving.now)
+    this.castHeld()
+  }
+
+  /** Turns something the way the ground goes where it is now. What stood straight up or already leaned keeps the way it looks. */
+  private lean(matrix: THREE.Matrix4, object: MapObject, isAnywhere: boolean) {
+    const { elements } = matrix
+    const [x, y, z] = [elements[12], elements[13], elements[14]]
+    const up = new THREE.Vector3(0, 1, 0)
+    const own = quaternionOf(object.rotation)
+    const was = new THREE.Vector3(...this.document!.normalAt(object.position[0], object.position[2]))
+    const stood = up.clone().applyQuaternion(own)
+    const from = stood.distanceTo(was) < stood.distanceTo(up) ? was : up
+    const to = isAnywhere && !this.isOnGround([x, y, z]) ? up : new THREE.Vector3(...this.document!.normalAt(x, z))
+    const turn = new THREE.Quaternion().setFromUnitVectors(from, to).multiply(own)
+    const place = new THREE.Vector3(x, y, z)
+    matrix.compose(place, turn, new THREE.Vector3(...this.editor.prefabs.shown(object).scale))
+  }
+
+  /** Sides of what is dragged snap to those of what is around it. */
+  private pullToOthers(isAlongGround: boolean) {
+    const { moving, handle } = this
+    if (!moving?.room) return
+    const axis = this.gizmo.axis ?? ''
+    handle.updateMatrix()
+    const step = mirrored(new THREE.Matrix4().multiplyMatrices(handle.matrix, moving.start.clone().invert()))
+    const matrix = new THREE.Matrix4().multiplyMatrices(step, moving.room.matrix)
+    const at = new THREE.Vector3().setFromMatrixPosition(matrix).toArray() as Vec3
+    const start = new THREE.Vector3().setFromMatrixPosition(moving.room.matrix)
+    let rise = 0
+    if (isAlongGround) {
+      rise = this.document!.heightAt(at[0], at[2]) - this.document!.heightAt(start.x, start.z)
+      matrix.elements[13] += rise
+    }
+    const without = new Set(moving.isCopy ? [] : moving.objects.map((x) => x.key))
+    const size = moving.room.box.getSize(new THREE.Vector3()).length() * matrix.getMaxScaleOnAxis()
+    const by = snapTo({ matrix, box: moving.room.box }, this.boxesNear(at, NEAREST + size / 2, without), this.snapReach(at))
+    if (!by) return
+    by.y += rise
+    by.z *= -1
+    if (axis.length === 1) {
+      // Held by one arrow, it only goes that way.
+      const way = this.wayOf(axis)
+      if (!isAlongGround) by.copy(way.multiplyScalar(by.dot(way)))
+      else by.set(way.x * by.dot(way), by.y, way.z * by.dot(way))
+    } else if (!axis.includes('Y') && !isAlongGround) by.y = 0
+    handle.position.add(by)
+    moving.isFlush = true
+  }
+
+  /** The direction of an arrow of the handle, in three.js space. */
+  private wayOf(axis: string) {
+    const way = new THREE.Vector3(axis === 'X' ? 1 : 0, axis === 'Y' ? 1 : 0, axis === 'Z' ? 1 : 0)
+    return this.gizmo.space === 'local' ? way.applyQuaternion(new THREE.Quaternion().setFromRotationMatrix(this.moving!.start)) : way
+  }
+
+  /** The number typed while dragging, instead of what the mouse says. */
+  private applyTyped() {
+    const { handle, moving } = this
+    const value = this.readout.number
+    const axis = this.gizmo.axis ?? ''
+    if (value === null || !moving) return
+    const start = new THREE.Vector3().setFromMatrixPosition(moving.start)
+    if (this.gizmo.mode === 'translate' && axis.length === 1) {
+      // The map has z the other way around.
+      handle.position.copy(start).addScaledVector(this.wayOf(axis), axis === 'Z' ? -value : value)
+    } else if (this.gizmo.mode === 'rotate' && axis.length === 1) {
+      const turn = new THREE.Quaternion().setFromAxisAngle(this.wayOf(axis), (axis === 'Z' ? value : -value) * THREE.MathUtils.DEG2RAD)
+      handle.quaternion.setFromRotationMatrix(moving.start).premultiply(turn)
+    } else if (this.gizmo.mode === 'scale' && value > 0) {
+      for (const [i, name] of (['x', 'y', 'z'] as const).entries()) handle.scale[name] = axis.includes('XYZ'[i]) ? value : 1
+    }
+  }
+
+  private showReadout() {
+    const { handle, moving, gizmo } = this
+    if (!moving) return
+    const name = gizmo.axis ?? ''
+    const axis = name.length === 1 && 'XYZ'.includes(name) ? ('XYZ'.indexOf(name) as Axis) : null
+    let text: string
+    if (gizmo.mode === 'translate') {
+      const by = handle.position.clone().sub(new THREE.Vector3().setFromMatrixPosition(moving.start))
+      const far = axis === null ? by.length() : by.dot(this.wayOf(name)) * (name === 'Z' ? -1 : 1)
+      text = `${far.toFixed(2)} m`
+    } else if (gizmo.mode === 'rotate') {
+      const from = new THREE.Quaternion().setFromRotationMatrix(moving.start)
+      const turn = handle.quaternion.clone().multiply(from.invert())
+      if (turn.w < 0) turn.set(-turn.x, -turn.y, -turn.z, -turn.w)
+      const angle = 2 * Math.acos(Math.min(1, turn.w)) * THREE.MathUtils.RAD2DEG
+      const sign = axis === null ? 1 : Math.sign(this.wayOf(name).dot(new THREE.Vector3(turn.x, turn.y, turn.z))) * (name === 'Z' ? 1 : -1)
+      text = `${(angle * sign).toFixed(1)}°`
+    } else text = `× ${Math.max(handle.scale.x, handle.scale.y, handle.scale.z) === 1 ? Math.min(handle.scale.x, handle.scale.y, handle.scale.z).toFixed(2) : Math.max(handle.scale.x, handle.scale.y, handle.scale.z).toFixed(2)}`
+    const here = this.pointerOnScreen
+    this.readout.show(text, here.x, here.y, axis)
+  }
+
+  /** Numbers while something is dragged, and Esc to put it back. Gives whether the key was for that. */
+  typeWhileDragging(event: KeyboardEvent) {
+    if (!this.moving || event.ctrlKey || event.metaKey) return false
+    if (event.key === 'Escape') this.cancelMove()
+    else if (event.key === 'Enter') this.gizmo.pointerUp(null)
+    else if ((this.gizmo.axis?.length === 1 || this.gizmo.mode === 'scale') && this.readout.type(event.key)) this.moving.isStale = true
+    else return !event.altKey && !/^Shift|^F\d/.test(event.key)
+    return true
+  }
+
+  private cancelMove() {
+    if (!this.moving) return
+    this.moving.isCancelled = true
+    this.gizmo.pointerUp(null)
   }
 
   /** Each object grows along its own sides, so none gets skewed. Several also move apart. */
-  private scaled(object: MapObject, start: THREE.Matrix4) {
-    return matrixOf({ ...object, ...this.grown(object, start, this.moving!.objects.length === 1) })
-  }
-
   private grown(object: MapObject, start: THREE.Matrix4, isOne: boolean) {
     const { scale } = this.handle
     const origin = new THREE.Vector3().setFromMatrixPosition(start)
@@ -1101,37 +1658,89 @@ export class EditorView {
     return { position: isOne ? object.position : position, scale: size.map((v, i) => Number((v * by[i]).toFixed(5))) as Vec3, isScaled: true }
   }
 
-  private showHeld() {
-    this.moving?.held.forEach(({ object }, i) => {
-      object.matrix.copy(this.moving!.now[i])
-      object.matrixWorldNeedsUpdate = true
-    })
-  }
-
   private endMove() {
     if (this.bending) return this.endBend({ translate: 'Move', rotate: 'Turn', scale: 'Scale' }[this.gizmo.mode])
     const { moving, document } = this
     if (!moving) return
-    if (this.isSticking && !moving.isEnding) {
+    const { isCancelled } = moving
+    if (this.isSticking && !moving.isEnding && !isCancelled) {
       // The last bit of the way, or a click too short to have shown anything yet.
       moving.isEnding = true
       moving.sticksAt = this.pointer.clone()
       return
     }
+    // The last move may not have been drawn yet, and many are only worked out now.
+    const isMoved = moving.isStale || moving.now !== moving.matrices
+    moving.isFinal = true
+    if (isMoved && !isCancelled && (moving.isStale || moving.isRough)) {
+      moving.isStale = true
+      this.follow()
+    }
+    this.readout.hide()
     this.moving = null
     const names = { move: 'Move', turn: 'Turn', scale: 'Scale' }
-    const { value: mode } = this.editor.gizmo
-    // Someone else may have deleted some of them meanwhile.
-    const changed = moving.now === moving.matrices ? [] : moving.objects.flatMap((object, i) => {
-      if (!document!.objects.has(object.key)) return []
-      if (mode === 'scale') return { ...object, ...this.grown(object, moving.start, moving.objects.length === 1) }
+    const { snap, gizmo } = this.editor
+    const { value: mode } = gizmo
+    const isOne = moving.objects.length === 1
+    const isEach = snap.isEach && !isOne
+    const moved = isCancelled || !isMoved ? [] : moving.objects.map((object, i) => {
+      if (mode === 'scale') return { ...object, ...this.grown(object, moving.start, isOne || isEach) }
       const { position, rotation } = placeOfMatrix(moving.now[i])
       // Only what was meant to change, so nothing drifts from being worked out again and again.
-      return { ...object, position, rotation: mode === 'turn' ? rotation : object.rotation }
+      if (mode === 'turn') return { ...object, position: isEach ? object.position : position, rotation }
+      return { ...object, position, rotation: snap.leans ? rotation : object.rotation }
     })
-    if (changed.length) document!.edit(names[mode], () => document!.change('objects', changed))
-    void this.objects!.lift([]).then(() => moving.held.forEach((x) => x.release()))
+    // Someone else who edits the map may have deleted some of them meanwhile.
+    const changed = moving.isCopy ? moved : moved.filter((x) => document!.objects.has(x.key))
+    if (changed.length && moving.isCopy) this.editor.addCopies(changed)
+    else if (changed.length) document!.edit(names[mode], () => document!.change('objects', changed))
+    const { crowd } = moving
+    this.left = crowd
+    void this.objects!.lift([]).then(() => new Promise((resolve) => setTimeout(resolve, LEFT_FOR))).then(() => {
+      if (crowd && this.left === crowd) this.letGo()
+      this.redrawShadows()
+    })
     this.showSelection()
+  }
+
+  /** With Ctrl and the arrow keys, by a step of the snapping, sideways the way the camera looks. */
+  nudge(code: string) {
+    const { editor } = this
+    const { snap, selected, tool } = editor
+    if (tool.value !== 'select' || !selected.value.length || this.moving) return false
+    const step = snap.isOn ? snap.move : 0.1
+    if (code === 'PageUp' || code === 'PageDown') editor.nudge([0, code === 'PageUp' ? step : -step, 0])
+    else {
+      const [side, ahead] = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[code] ?? [0, 0]
+      if (!side && !ahead) return false
+      this.scene.camera.getWorldDirection(this.looking)
+      // The side of the map that is nearest to where the camera looks.
+      const isNorth = Math.abs(this.looking.z) >= Math.abs(this.looking.x)
+      const [x, z] = isNorth ? [0, -Math.sign(this.looking.z) || 1] : [Math.sign(this.looking.x), 0]
+      editor.nudge([(x * ahead + z * side) * step, 0, (z * ahead - x * side) * step])
+    }
+    return true
+  }
+
+  // ---------- Measuring ----------
+
+  private tapeState = ''
+
+  private showTape(spot: Vec3 | null) {
+    const { tool, measured } = this.editor
+    const { value: points } = measured
+    if (tool.value !== 'measure' && !points.length) {
+      if (this.tapeState) this.tape.clear()
+      if (this.tapeState) this.tapeDots.set([])
+      this.tapeState = ''
+      return
+    }
+    // Right after a click there is nothing to measure yet.
+    const next = tool.value === 'measure' && points.length && spot && distance(spot, points.at(-1)!) > 0.05 ? spot : null
+    const state = `${points.length}|${points[0]}|${next}`
+    if (state !== this.tapeState) this.tape.set(points, next)
+    this.tapeState = state
+    this.tape.update((at) => this.onScreen(at))
   }
 
   // ---------- Roads, ship routes and patrols ----------
@@ -1145,6 +1754,7 @@ export class EditorView {
     }
     if (editor.tool.value !== 'logic' || editor.logic.key === null) return null
     const item = document.logic.get(editor.logic.key)
+    if (item?.kind === 'zone' && item.shape === 'outline') return { nodes: item.nodes, isClosed: true, isSea: false, set: (nodes, name) => document.edit(name, () => document.change('logic', [reshaped(item, { nodes }, (x, z) => document.heightAt(x, z))])) }
     if (item?.kind !== 'cargo' && item?.kind !== 'bradley') return null
     return { nodes: item.nodes, isClosed: item.kind === 'cargo' || item.isLoop, isSea: item.kind === 'cargo', set: (nodes, name) => document.edit(name, () => document.change('logic', [{ ...item, nodes }])) }
   }
@@ -1304,6 +1914,7 @@ export class EditorView {
   private lineOf(points: Vec3[]): Vec3[] {
     const { route, logic } = this.editor
     if (points.length < 2) return points
+    if (logic.isDrawing && logic.tab === 'zones') return [...points, points[0]]
     if (logic.isDrawing) {
       const line = points.length > 2 ? smoothLine(points, this.drawnKind === 'cargo', this.drawnKind === 'cargo' ? 60 : 12) : evenly(points, 12)
       return line.map(([x, , z]) => [x, this.drawnKind === 'cargo' ? 0 : this.document!.heightAt(x, z), z])
@@ -1328,7 +1939,8 @@ export class EditorView {
         document.change('paths', [path])
       })
       route.key = path.key
-    } else if (logic.isDrawing && points.length > (this.drawnKind === 'cargo' ? 2 : 1)) {
+    } else if (logic.isDrawing && logic.tab === 'zones') this.zones.finish(points)
+    else if (logic.isDrawing && points.length > (this.drawnKind === 'cargo' ? 2 : 1)) {
       const nodes = this.lineOf(points)
       const key = document.nextKey()
       if (this.drawnKind === 'cargo') {
@@ -1448,8 +2060,7 @@ export class EditorView {
     if (this.grabbed && spot) this.dragNode(spot)
     const { route, logic } = this.editor
     const isDrawing = route.isDrawing || logic.isDrawing
-    const ramp = this.rampStart
-    const state = this.bending ? `g${this.bends}` : isDrawing ? `d${this.points.length}|${spot}` : ramp ? `r${spot}` : ''
+    const state = this.bending ? `g${this.bends}` : isDrawing ? `d${this.points.length}|${spot}` : ''
     if (state === this.sketched) return
     const wasDrawing = this.sketched !== ''
     this.sketched = state
@@ -1458,7 +2069,6 @@ export class EditorView {
       if (wasDrawing) this.isRoutesDirty = true
       return
     }
-    if (ramp) return this.sketch.set(spot ? [{ points: [[ramp[0], this.document!.heightAt(...ramp) + 0.5, ramp[1]], lifted(spot)], color: PICKED, width: 3 }] : [])
     if (this.bending) {
       const { now } = this.bending
       this.sketch.set([{ points: now.map(lifted), color: '#ffffff', width: 3, isClosed: this.editor.tool.value === 'logic' && this.route()?.isClosed }])
@@ -1496,7 +2106,7 @@ export class EditorView {
     const object = editor.logic.object === null ? null : document!.objects.get(editor.logic.object)
     const path = object && editor.prefabs.pathOf(object.prefab)
     if (path) await this.shapes?.of(path)
-    this.boxes.set(object ? this.boxLines([object], null) : [])
+    this.outline(this.boxes, object ? [object] : [])
   }
 
   private isShowingWires = false
@@ -1504,26 +2114,35 @@ export class EditorView {
   private async socket(object: MapObject, side: 'inputs' | 'outputs', index: number): Promise<Vec3> {
     const path = this.editor.prefabs.pathOf(object.prefab)
     const facts = path ? await this.editor.factsOf(path) : null
-    return this.editor.socketPosition(object, facts?.[side]?.[index]?.position ?? [0, 0.5, 0])
+    return this.editor.socketPosition(object, (facts?.[side]?.[index] ?? facts?.[side]?.at(-1))?.position ?? [0, 0.5, 0])
   }
 
   dispose() {
+    window.removeEventListener('pointerup', this.onUp)
     document.removeEventListener('pointerlockchange', this.onLock)
     window.removeEventListener('keydown', this.onCtrl)
     window.removeEventListener('keyup', this.onCtrl)
     this.doors?.dispose()
+    this.brushes.dispose()
+    this.ground?.dispose()
     this.navigation.dispose()
     this.isDisposed = true
     this.scope.stop()
     this.stopListening()
     this.ghost?.release()
-    this.moving?.held.forEach((x) => x.release())
+    this.moving?.crowd?.release()
+    this.letGo()
+    for (const boxes of [this.boxes, this.hoverBox, this.copyBoxes]) boxes.dispose()
+    this.readout.dispose()
+    this.tape.clear()
+    this.tapeDots.dispose()
     this.objects?.dispose()
     this.shapes?.dispose()
     this.gizmo.detach()
     this.gizmo.dispose()
-    for (const lines of [this.boxes, this.routes, this.sketch, this.wires]) lines.clear()
+    for (const lines of [this.routes, this.sketch, this.wires]) lines.clear()
     this.dots.dispose()
+    this.zones.dispose()
     this.probe.dispose()
     this.frame.remove()
     this.scene.dispose()
@@ -1547,7 +2166,14 @@ class GhostPlace {
   }
 }
 
+const SPAWN_COLORS = { trees: '#4fd06a', ore: '#ffb43c', animals: '#ff6d8a' }
 const NONE: ReadonlySet<number> = new Set()
+/** What is around something counts for snapping when its middle is this close, besides half its own size (m). */
+const NEAREST = 12
+const blockOf = (half: number) => new THREE.Box3(new THREE.Vector3(-half, 0, -half), new THREE.Vector3(half, half * 2.4, half))
+/** Around what has no shape of its own. */
+const BLOCK = blockOf(1.1)
+const LARGE_BLOCK = blockOf(4)
 /** How far lines and points hang over the ground (m). */
 const LIFT = 0.6
 const lifted = ([x, y, z]: Vec3): Vec3 => [x, y + LIFT, z]
@@ -1558,5 +2184,3 @@ function alongLine(here: { x: number; y: number }, from: { x: number; y: number 
   return { t, far: Math.hypot(here.x - from.x - dx * t, here.y - from.y - dy * t) }
 }
 const stop = (event: Event) => event.preventDefault()
-/** Whether an object can have its name on the map: monuments and the markers map makers place. */
-const isLabelled = (object: MapObject | null) => !!object && !/^(Decor|River \d+|Road \d+|Powerline \d+|Rail \d+|Dungeon|DungeonBase)$/.test(object.category)

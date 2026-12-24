@@ -1,11 +1,15 @@
 name: Desktop app
 
-# A tag like map-editor-v1.2.0 makes a release. Installed apps update themselves to the newest one.
+# A version makes a release: typed into "Run workflow", or pushed as a tag like map-editor-v1.2.0.
+# Installed apps update themselves to the newest one.
 on:
   push:
     tags: ['map-editor-v*']
-  # Only builds, to try the app.
   workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, like 1.2.0. Empty only builds, to try the app.
+        type: string
 
 permissions:
   contents: write
@@ -23,6 +27,25 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v6
+
+      - name: Which version
+        id: version
+        run: |
+          version=$(echo "$TYPED" | xargs)
+          if [[ $GITHUB_REF == refs/tags/map-editor-v* ]]; then
+            version=${GITHUB_REF_NAME#map-editor-v}
+          elif [[ -n $version ]]; then
+            if [[ $GITHUB_REF != refs/heads/main ]]; then echo "::error::Releases are made from main."; exit 1; fi
+            if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::The version has to look like 1.2.3."; exit 1; fi
+            tags=$(git ls-remote --tags --refs origin 'map-editor-v*')
+            newest=$(sed 's/.*map-editor-v//' <<< "$tags" | sort -V | tail -n 1)
+            if [[ $version == "$newest" || $(printf '%s\n' "$version" "$newest" | sort -V | tail -n 1) != "$version" ]]; then
+              echo "::error::The version has to be newer than $newest."; exit 1
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+        env:
+          TYPED: ${{ inputs.version }}
 
       - uses: actions/setup-node@v6
         with:
@@ -47,13 +70,13 @@ jobs:
       - name: Make the zip and the installer
         working-directory: desktop
         run: |
-          version=0.0.0
-          if [[ $GITHUB_REF == refs/tags/map-editor-v* ]]; then version=${GITHUB_REF_NAME#map-editor-v}; fi
           npx electron-builder --win --publish never -c.extraMetadata.version="$version"
           node portable.mjs "$version"
+        env:
+          version: ${{ steps.version.outputs.version || '0.0.0' }}
 
       - uses: actions/upload-artifact@v4
-        if: github.ref_type != 'tag'
+        if: steps.version.outputs.version == ''
         with:
           name: app
           path: |
@@ -61,8 +84,10 @@ jobs:
             desktop/release/*.exe
 
       - name: Release
-        if: github.ref_type == 'tag'
+        if: steps.version.outputs.version != ''
         working-directory: desktop/release
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "Map Editor ${GITHUB_REF_NAME#map-editor-v}" --generate-notes Carbon-Map-Editor.zip latest-portable.json Carbon-Map-Editor-Setup.exe Carbon-Map-Editor-Setup.exe.blockmap latest.yml
+        # Makes the tag if there is none yet.
+        run: gh release create "map-editor-v$version" --target "$GITHUB_SHA" --latest --title "Map Editor $version" --generate-notes Carbon-Map-Editor.zip latest-portable.json Carbon-Map-Editor-Setup.exe Carbon-Map-Editor-Setup.exe.blockmap latest.yml
         env:
           GH_TOKEN: ${{ github.token }}
+          version: ${{ steps.version.outputs.version }}

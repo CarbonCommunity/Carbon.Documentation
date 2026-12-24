@@ -1,4 +1,5 @@
 import { readAmbience } from './ambience'
+import { readFootsteps } from './footsteps'
 import type { AssetFile, AssetObject, AssetSource } from './asset-source'
 import { type AnimationInfo, fitClip, movesAny, pathsOfRig, pointsAlike, readAnimators } from './animations'
 import type { Catalog, Picture, PrefabFacts, Socket, Sound } from './catalog'
@@ -6,6 +7,7 @@ import { type AssetKey, assetKey } from './unity/asset-database'
 import { backwards, endsOpen, type DoorData, type DoorMove, pickDoorClips, readDoorEffects } from './door'
 import { type EffectData, type EffectSound, readEffect } from './effect'
 import type { FontData } from './font'
+import type { Skinnable } from './skin'
 import type { ClipData } from './unity/clip'
 import type { MaterialData } from './unity/material'
 import type { MeshData } from './unity/mesh'
@@ -13,7 +15,8 @@ import { poseMesh, poseOf } from './unity/posed-mesh'
 import { extractHierarchy, sceneRoots, type TemplateData } from './unity/scene-extract'
 import { findParts, type PrefabParts } from './parts'
 import { readZones, type Zone } from './zones'
-import { type PrefabStamp, readStamp, readWorldRules, type RuleSource, type WorldRules } from './world-rules'
+import { type GrowthRule, readGrowth, readSpawnRules, readSpread, type SpawnRule } from './spawn-rules'
+import { type PlacedPrefab, type PrefabStamp, readPlaced, readStamp, readWorldRules, type RuleSource, type WorldRules } from './world-rules'
 import { mipByteSize, type TextureData } from './unity/texture'
 
 /** Level scene roots that the viewer draws itself (terrain, water, sky) or that hold no visuals. */
@@ -159,6 +162,8 @@ export abstract class AssetLibrary {
   abstract containerAsset(bundleName: string, assetPath: string): Promise<AssetKey | null>
   /** The GameObjects of the game's items, and maybe other assets among them. */
   abstract itemAssets(): Promise<AssetKey[]>
+  /** The game's lists of what skins replace, one for each item that can have some. */
+  protected abstract skinnableAssets(): Promise<AssetKey[]>
   /** The clips of these names in an animation file, by name. */
   abstract clips(path: string, names: string[]): Promise<Map<string, ClipData>>
   /** The clips in a file, by their names. */
@@ -175,6 +180,8 @@ export abstract class AssetLibrary {
   protected abstract levelFile(name: string): Promise<AssetFile | null>
   /** The prefab a GameObjectRef leads to. `from` is the prefab that has it. */
   protected abstract prefabOfGuid(guid: string, from: string): Promise<string | undefined>
+  /** The same for any prefab of the game, also those without looks. */
+  protected abstract prefabNamed(guid: string): Promise<string | undefined>
   /** A picture by its GUID, whole. */
   protected abstract pictureOfGuid(guid: string): Promise<TextureData | null>
   /** The files with the procedural map's mesh generators and with its FoliageSpawn components. */
@@ -247,6 +254,21 @@ export abstract class AssetLibrary {
       }
     }
     return { name: template.name, items, shadows, refs: [], colliders, volumes, lights, nodes: template.nodes }
+  }
+
+  /** Every item that can have skins. */
+  async skinnables(): Promise<Skinnable[]> {
+    const out: Skinnable[] = []
+    for (const key of await this.skinnableAssets()) {
+      const found = await this.db.resolveKey(key)
+      const data = found?.info.classID === CLASS_MONOBEHAVIOUR && (await found.file.read(found.info).catch(() => null))
+      if (!data || !data.Name || !Array.isArray(data.Groups)) {
+        continue
+      }
+      const materials = await Promise.all(data.Groups.map((x: any) => this.db.resolve(found.file, x.Material)))
+      out.push({ itemType: data.Name, materials: materials.map((x) => x && assetKey(x.file, x.info.pathID)) })
+    }
+    return out
   }
 
   /** A picture by its path, no larger than `maxSize` where it has smaller levels. */
@@ -388,6 +410,14 @@ export abstract class AssetLibrary {
         facts.inputs = data.inputs.map(readSocket)
         facts.outputs = data.outputs.map(readSocket)
       }
+      // Signs have a list, frames for photos just one.
+      const sources = Array.isArray(data.paintableSources) ? data.paintableSources : data.PaintableSource ? [data.PaintableSource] : []
+      const source = sources.length ? await this.db.resolve(script.file, sources[0]) : null
+      const { texWidth: width, texHeight: height, replacementTextureName: slot } = source ? await source.file.read(source.info) : {}
+      // A pumpkin takes a picture for where to carve.
+      if (width > 0 && height > 0 && /Decal/.test(slot)) {
+        facts.pictures = { width, height, count: sources.length }
+      }
     }
     return facts
   }
@@ -406,6 +436,10 @@ export abstract class AssetLibrary {
 
   ambience() {
     return readAmbience(this.db, (path) => this.prefabRoot(path))
+  }
+
+  footsteps(shoes: string) {
+    return readFootsteps(this.db, (path) => this.prefabRoot(path), shoes)
   }
 
   /** The server tells players where its entities are, but only of a few how large they are. */
@@ -465,12 +499,31 @@ export abstract class AssetLibrary {
     return readStamp(await this.forRules(), path.toLowerCase())
   }
 
+  /** What the scripts of a prefab say about where it stands. */
+  async placed(path: string): Promise<PlacedPrefab | null> {
+    return readPlaced(await this.forRules(), path.toLowerCase())
+  }
+
+  async spawnRules(): Promise<SpawnRule[]> {
+    return readSpawnRules(await this.forRules())
+  }
+
+  /** Ore, barrels, junk piles and whatever else a server spreads over the land. */
+  async spread(): Promise<GrowthRule[]> {
+    return readSpread(await this.forRules())
+  }
+
+  async growth(): Promise<GrowthRule[]> {
+    return readGrowth(await this.forRules())
+  }
+
   private forRules() {
     this.ruleSource ??= (async () => ({
       db: this.db,
       paths: (await this.catalog()).paths.prefab.map((x) => x.toLowerCase()),
       prefabRoot: (path: string) => this.prefabRoot(path),
       pictureOf: (guid: string) => this.pictureOfGuid(guid),
+      prefabOf: (guid: string) => this.prefabNamed(guid),
     }))()
     return this.ruleSource
   }

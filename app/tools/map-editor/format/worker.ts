@@ -1,16 +1,42 @@
 /// <reference lib="webworker" />
+import type { TerrainPictures } from '../../control-panel/map3d/render/terrain-field'
+import type { SplatType } from '../../control-panel/map3d/world/map-data'
 import type { PrefabStamp, WorldRules } from '../../rust-files/world-rules'
 import { buildWorld, type WorldParts } from '../generate/world'
+import type { Grid, GridName } from '../model/grids'
 import { gridsOf, mapsOf } from '../model/grids'
+import { LOGIC_MAP } from '../model/logic'
+import type { Pin } from '../render/diorama/life'
 import { createLandOnCores } from '../terrain/crew'
-import type { LandOptions } from '../terrain/landscape'
 import { type LandPicture, pictureLand, pictureOf } from '../terrain/land-picture'
-import type { Pin } from '../render/land-model'
-import { FILE_VERSION, readWorld, type WorldFile, writeWorld } from './world-file'
+import type { LandOptions } from '../terrain/landscape'
+import type { FileHandle } from './file-handle'
+import { isFull, readVersion } from './kept-maps'
+import { listsOf, MapCopy, type MapLists, type VersionNote } from './map-copy'
+import { closeNames, openNames } from './old-names'
+import { PackCrew } from './pack-crew'
+import { writeTo } from './save-file'
+import { FILE_VERSION, readWorld, type WorldFile } from './world-file'
 
 declare const self: DedicatedWorkerGlobalScope
 
-export type FileRequest = { type: 'read'; file: Blob } | { type: 'write'; world: WorldFile } | { type: 'create'; options: LandOptions; world?: { parts: WorldParts; rules: WorldRules } } | { type: 'stamp'; stamp: PrefabStamp | null } | { type: 'picture'; options: LandOptions; cells: number }
+export type FileRequest =
+  // These give a map, and the worker keeps a copy of it.
+  | { type: 'read'; file: Blob }
+  | { type: 'create'; options: LandOptions; world?: { parts: WorldParts; rules: WorldRules } }
+  | { type: 'reopen'; version: number }
+  | { type: 'take'; world: WorldFile }
+  | { type: 'stamp'; stamp: PrefabStamp | null }
+  // What happened to the map since.
+  | { type: 'block'; grid: GridName; index: number; data: Grid['data'] }
+  | { type: 'lists'; lists: MapLists }
+  // What is done with the copy.
+  | { type: 'pictures'; splats: SplatType[] | null }
+  | { type: 'macro'; splats: SplatType[] }
+  | { type: 'keep'; note: VersionNote }
+  | { type: 'save'; to: FileHandle | null }
+  | { type: 'picture'; options: LandOptions; cells: number }
+
 /** How far a new map is, and what there is of it to look at. */
 export interface MakingProgress {
   part: number
@@ -22,15 +48,24 @@ export interface MakingProgress {
   lines?: Float32Array[]
 }
 
-export type FileReply = ({ type: 'progress' } & MakingProgress) | { type: 'stamp'; path: string } | { type: 'world'; world: WorldFile } | { type: 'file'; file: Blob } | { type: 'picture'; picture: LandPicture } | { type: 'error'; message: string }
+export type FileReply =
+  | ({ type: 'progress' } & MakingProgress)
+  | { type: 'stamp'; path: string }
+  | { type: 'world'; world: WorldFile }
+  | { type: 'taken' }
+  | { type: 'pictures'; pictures: TerrainPictures }
+  | { type: 'macro'; macro: Uint8Array }
+  | { type: 'kept'; version: number }
+  | { type: 'saved'; size: number; file?: Blob; time?: number }
+  | { type: 'picture'; picture: LandPicture }
+  | { type: 'error'; message: string; isFull?: boolean }
+
+/** Cells along each side of the pictures of land that is being made or opened. */
+const SEEN = 512
 
 const reply = (message: FileReply, transfer: Transferable[] = []) => self.postMessage(message, transfer)
-
-function send(world: WorldFile) {
-  const buffers = new Set<ArrayBuffer>([world.objects.ids.buffer as ArrayBuffer, world.objects.places.buffer as ArrayBuffer, world.objects.category.buffer as ArrayBuffer])
-  for (const { data } of world.maps) buffers.add(data.buffer as ArrayBuffer)
-  reply({ type: 'world', world }, [...buffers])
-}
+const buffersOf = (views: ArrayBufferView[]) => [...new Set(views.map((x) => x.buffer as ArrayBuffer))]
+const sendWorld = (world: WorldFile) => reply({ type: 'world', world }, buffersOf(world.maps.map((x) => x.data)))
 
 /** The page has the game's files, so it is asked for what a monument does to the land. */
 let giveStamp: (stamp: PrefabStamp | null) => void = () => {}
@@ -39,34 +74,109 @@ const askStamp = (path: string) => new Promise<PrefabStamp | null>((resolve) => 
   reply({ type: 'stamp', path })
 })
 
-self.onmessage = async ({ data }: MessageEvent<FileRequest>) => {
+/** The map this worker is there for. */
+let copy: MapCopy | null = null
+let crew: PackCrew | null = null
+let resting: ReturnType<typeof setTimeout> | undefined
+
+/** The other cores, for one job after another. They go when there is nothing to do for a while. */
+async function withCrew<T>(run: (crew: PackCrew) => Promise<T>) {
+  clearTimeout(resting)
+  crew ??= new PackCrew()
   try {
-    if (data.type === 'stamp') giveStamp(data.stamp)
-    else if (data.type === 'read') {
-      const world = readWorld(new Uint8Array(await data.file.arrayBuffer()))
-      const picture = pictureOf(gridsOf(world.maps, world.size).grids, world.size, 256)
-      reply({ type: 'progress', part: 0.6, size: world.size, picture })
-      send(world)
-    }
-    else if (data.type === 'write') reply({ type: 'file', file: new Blob(writeWorld(data.world) as BlobPart[], { type: 'application/octet-stream' }) })
-    else if (data.type === 'picture') {
-      const picture = pictureLand(data.options, data.cells)
-      reply({ type: 'picture', picture }, [picture.heights.buffer as ArrayBuffer, picture.colors.buffer as ArrayBuffer])
-    } else {
-      const { options, world } = data
-      const { size, seed } = options
-      const share = world ? 0.12 : 1
-      const grids = await createLandOnCores(options, (part) => reply({ type: 'progress', part: part * share }))
-      if (world) {
-        const { objects, paths } = await buildWorld(grids, size, seed, world.parts, world.rules, askStamp, ({ part, isNewLand, ...rest }) => {
-          reply({ type: 'progress', part: share + part * (1 - share), picture: isNewLand ? pictureOf(grids, size, 256) : undefined, ...rest })
-        })
-        return send({ version: FILE_VERSION, time: Date.now(), size, maps: mapsOf(grids, []), objects, paths })
-      }
-      const none = { count: 0, ids: new Uint32Array(), places: new Float32Array(), category: new Uint16Array(), categories: [] }
-      send({ version: FILE_VERSION, time: Date.now(), size, maps: mapsOf(grids, []), objects: none, paths: [] })
-    }
+    return await run(crew)
   } catch (ex) {
-    reply({ type: 'error', message: ex instanceof Error ? ex.message : String(ex) })
+    // Some may still be busy with what nobody waits for anymore.
+    crew.stop()
+    crew = null
+    throw ex
+  } finally {
+    resting = setTimeout(() => {
+      crew?.stop()
+      crew = null
+    }, 10_000)
   }
+}
+
+async function fieldOfCopy(splats: SplatType[] | null) {
+  // Only maps need it, not the pictures on the start screen this worker makes too.
+  const { fieldOf } = await import('../render/ground-layer')
+  const field = fieldOf(copy!.land)
+  field.buildMacroColor(splats)
+  return field
+}
+
+async function answer(data: FileRequest) {
+  switch (data.type) {
+    case 'block': return copy!.putBlock(data.grid, data.index, data.data)
+    case 'lists': return copy!.setLists(data.lists)
+    case 'read': {
+      const bytes = new Uint8Array(await data.file.arrayBuffer())
+      reply({ type: 'progress', part: 0.1 })
+      const world = await withCrew((crew) => readWorld(bytes, crew, (part) => reply({ type: 'progress', part: 0.1 + part * 0.4 })))
+      await openNames(world.maps, world.objects.count)
+      const { size } = world
+      reply({ type: 'progress', part: 0.6, size, picture: pictureOf(gridsOf(world.maps, size).grids, size, SEEN) })
+      copy = new MapCopy(world, listsOf(world), true)
+      return sendWorld(copy.forPage(world.maps.find((x) => x.name === LOGIC_MAP) ?? null))
+    }
+    case 'reopen': {
+      const found = await withCrew((crew) => readVersion(data.version, crew, (part) => reply({ type: 'progress', part: part * 0.6 })))
+      if (!found) throw new Error('This version can’t be read anymore.')
+      copy = new MapCopy(found.world, found.kept.lists, found.kept.isFromFile, found)
+      reply({ type: 'progress', part: 0.65, size: found.version.size })
+      return sendWorld(copy.forPage())
+    }
+    case 'take': {
+      copy = new MapCopy(data.world, listsOf(data.world), false)
+      return reply({ type: 'taken' })
+    }
+    case 'pictures': {
+      const { pictures } = await fieldOfCopy(data.splats)
+      return reply({ type: 'pictures', pictures }, buffersOf([pictures.heights, pictures.normals, pictures.water, ...pictures.splats, pictures.biome, pictures.macro]))
+    }
+    case 'macro': {
+      const { macro } = (await fieldOfCopy(data.splats)).pictures
+      return reply({ type: 'macro', macro }, buffersOf([macro]))
+    }
+    case 'keep': return reply({ type: 'kept', version: await withCrew((crew) => copy!.keep(data.note, crew)) })
+    case 'save': {
+      const world = copy!.toFile()
+      world.maps = await closeNames(world.maps, world.objects.count)
+      const total = world.maps.reduce((sum, x) => sum + x.data.length, 0) + world.objects.count * 70
+      let done = 0
+      return reply({ type: 'saved', ...(await withCrew((crew) => writeTo(data.to, world, crew, (size) => reply({ type: 'progress', part: Math.min(1, (done += size) / total) })))) })
+    }
+    case 'picture': {
+      const picture = pictureLand(data.options, data.cells)
+      return reply({ type: 'picture', picture }, buffersOf([picture.heights, picture.colors, picture.biomes]))
+    }
+    case 'create': {
+      const world = await create(data.options, data.world)
+      copy = new MapCopy(world, listsOf(world), false)
+      return sendWorld(copy.forPage(null))
+    }
+  }
+}
+
+async function create(options: LandOptions, world?: { parts: WorldParts; rules: WorldRules }): Promise<WorldFile> {
+  const { size, seed } = options
+  const share = world ? 0.12 : 1
+  const grids = await createLandOnCores(options, (part) => reply({ type: 'progress', part: part * share }))
+  const head = { version: FILE_VERSION, time: Date.now(), size }
+  if (world) {
+    const { objects, paths } = await buildWorld(grids, size, seed, world.parts, world.rules, askStamp, ({ part, isNewLand, ...rest }) => {
+      reply({ type: 'progress', part: share + part * (1 - share), picture: isNewLand ? pictureOf(grids, size, SEEN) : undefined, ...rest })
+    })
+    return { ...head, maps: mapsOf(grids, []), objects, paths }
+  }
+  return { ...head, maps: mapsOf(grids, []), objects: { count: 0, ids: new Uint32Array(), places: new Float32Array(), category: new Uint16Array(), categories: [] }, paths: [] }
+}
+
+/** One after the other: what is saved has everything that was sent before, and nothing that comes after. */
+let last: Promise<void> = Promise.resolve()
+
+self.onmessage = ({ data }: MessageEvent<FileRequest>) => {
+  if (data.type === 'stamp') return giveStamp(data.stamp)
+  last = last.then(() => answer(data)).catch((ex) => reply({ type: 'error', message: ex instanceof Error ? ex.message : String(ex), isFull: isFull(ex) }))
 }

@@ -1,10 +1,16 @@
 import * as THREE from 'three'
 import { SHADOW_TILES_GLSL } from './shadow-tiles'
 import { TemporalSmoothing } from './temporal-smoothing'
-import type { Grading } from './grading'
+import { EXPOSURE, type Grading, GRADING_GLSL } from './grading'
 import { TERRAIN_GLSL } from './terrain-renderer'
 
 /** What the volumetric pass needs from the sky each frame (all three.js world space, linear colours). */
+/** Mist between trees thins out over this many metres. */
+const MIST_HEIGHT = 9
+/** What colour it gives the light from the sky, and the density from which on it is all of that. */
+const MIST_COLOR = [1.1, 1.0, 0.84] as const
+const MIST_FULL = 0.004
+
 export interface VolumetricInput {
   /** Towards the light (sun by day, moon by night). */
   sunDirection: THREE.Vector3
@@ -15,6 +21,8 @@ export interface VolumetricInput {
   /** Biome multipliers on the overall haze and on the ground fog. */
   distanceFactor: number
   heightFactor: number
+  /** Mist between the trees, per metre at the ground. */
+  mist: number
   /** The sun's shadow map (null without shadows): the haze is shadowed where the scene is. */
   shadow: THREE.LightShadow | null
   /** The biome's look. */
@@ -35,10 +43,10 @@ const FOG_STEPS = 28
 /** How far from the camera the haze is ray marched; past this the materials' own fog carries on. */
 const FOG_RANGE = 320
 const BLOOM_LEVELS = 5
+/** The glow around what is bright, from the volume the game always has on (main_base). Its light levels are the ones after EXPOSURE. The dirt on the game's lens isn't drawn, only the quarter more light it gives. */
+const BLOOM = { strength: (2 ** (0.15 / 10) - 1) * 1.25, threshold: 1.5 / EXPOSURE, knee: 0.75 / EXPOSURE, most: 15 / EXPOSURE }
 const OCCLUSION_SAMPLES = 10
 const CONTACT_STEPS = 9
-/** Turns the scene's light levels into the ones Rust's grading expects. */
-const EXPOSURE = 1.42
 
 const FULLSCREEN_VERTEX = /* glsl */ `
 varying vec2 vUv;
@@ -67,6 +75,8 @@ uniform vec3 sunColor;
 uniform vec3 ambient;
 /** x: ground height without terrain, y: falloff per metre, z: extra density at the ground, w: density everywhere. */
 uniform vec4 medium;
+/** Mist between trees: density at the ground, and falloff per metre. */
+uniform vec2 mist;
 uniform float range;
 uniform float anisotropy;
 uniform float useShadow;
@@ -113,7 +123,7 @@ void main() {
     // hills alike. Capped at ground level, so samples under the terrain never get denser.
     float ground = hasTerrain > 0.5 ? max(terrainHeight(vec2(p.x, -p.z)), oceanLevel) : medium.x;
     float h = max(p.y - ground, 0.0);
-    float density = medium.w + medium.z * exp(-h * medium.y);
+    float density = medium.w + medium.z * exp(-h * medium.y) + mist.x * exp(-h * mist.y);
     float visible = 1.0;
     if (useShadow > 0.5) {
       vec4 sc = shadowMatrix * vec4(p, 1.0);
@@ -132,17 +142,33 @@ void main() {
   gl_FragColor = vec4(light, transmittance);
 }`
 
-/** Four bilinear taps covering a 4x4 block: smooths the ray-march jitter. */
-const BLUR_FRAGMENT = /* glsl */ `
+/** How far away something is, and how much what is at another distance has to do with it. */
+const APART_GLSL = /* glsl */ `
+uniform sampler2D tDepth;
+uniform vec4 unproject;
+float farAt(vec2 uv) { return min(unproject.w / max(texture2D(tDepth, uv).r + unproject.z, 1e-6), 1e5); }
+float together(float a, float b) { return 1.0 / (1e-3 + max(abs(a - b) / min(a, b) - 0.02, 0.0) * 12.0); }
+`
+
+/** Evens out the pattern of the haze over 4x4 pixels, but not across edges: leaves would get a glow around them. */
+const FOG_BLUR = /* glsl */ `
 uniform sampler2D tInput;
 uniform vec2 texel;
 varying vec2 vUv;
+${APART_GLSL}
 void main() {
-  gl_FragColor = 0.25 * (
-    texture2D(tInput, vUv + texel * vec2(-1.0, -1.0)) +
-    texture2D(tInput, vUv + texel * vec2(1.0, -1.0)) +
-    texture2D(tInput, vUv + texel * vec2(-1.0, 1.0)) +
-    texture2D(tInput, vUv + texel * vec2(1.0, 1.0)));
+  float here = farAt(vUv);
+  vec4 sum = vec4(0.0);
+  float total = 0.0;
+  for (int y = -2; y < 2; y++) {
+    for (int x = -2; x < 2; x++) {
+      vec2 uv = vUv + texel * vec2(float(x), float(y));
+      float w = together(here, farAt(uv));
+      sum += texture2D(tInput, uv) * w;
+      total += w;
+    }
+  }
+  gl_FragColor = sum / total;
 }`
 
 /** Scene with the haze applied, soft-thresholded and downsampled once: the first bloom level. */
@@ -152,13 +178,14 @@ uniform sampler2D tFog;
 uniform vec2 texel;
 uniform float threshold;
 uniform float knee;
+uniform float most;
 varying vec2 vUv;
 vec3 fetch(vec2 uv) {
   vec4 fog = texture2D(tFog, uv);
   // Clamped so the sun's disc and specular sparkles don't turn into flickering blobs.
   vec3 c = texture2D(tScene, uv).rgb * fog.a + fog.rgb;
   // One broken pixel would spread over everything around it.
-  return any(isnan(c)) ? vec3(0.0) : min(c, vec3(24.0));
+  return any(isnan(c)) ? vec3(0.0) : min(c, vec3(most));
 }
 void main() {
   vec3 c = fetch(vUv) * 4.0;
@@ -357,31 +384,20 @@ uniform sampler2D tScene;
 uniform sampler2D tFog;
 uniform sampler2D tBloom;
 uniform sampler2D tOcclusion;
-uniform sampler2D tCurve;
-uniform float curveEnd;
 uniform float bloomStrength;
-uniform float exposure;
-uniform vec3 whiteBalance;
-uniform float contrast;
-uniform float saturation;
-uniform vec3 lift;
-uniform vec3 inverseGamma;
 uniform float vignette;
 uniform vec2 sharpness;
 uniform vec2 texel;
+/** The size of the haze in pixels, or 0 without any. */
+uniform vec2 fogSize;
 varying vec2 vUv;
-
-vec3 toSRGB(vec3 c) {
-  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
-}
+${APART_GLSL}
+${GRADING_GLSL}
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
 }
 
 #ifdef GRADED
-const mat3 TO_LMS = mat3(vec3(0.390405, 0.0708416, 0.0231082), vec3(0.549941, 0.963172, 0.128021), vec3(0.00892632, 0.00135775, 0.936245));
-const mat3 FROM_LMS = mat3(vec3(2.85847, -0.210182, -0.0418120), vec3(-1.62879, 1.15820, -0.118169), vec3(-0.0248910, 0.000324281, 1.06867));
-
 vec3 sharp(vec3 c) {
   vec3 n = texture2D(tScene, vUv + vec2(0.0, texel.y)).rgb;
   vec3 s = texture2D(tScene, vUv - vec2(0.0, texel.y)).rgb;
@@ -392,10 +408,6 @@ vec3 sharp(vec3 c) {
   // Never far past what is next to it, so edges don't get a line around them.
   vec3 room = (high - low) * sharpness.y;
   return clamp(c + (c - (n + s + e + w) * 0.25) * sharpness.x, max(low - room, 0.0), high + room);
-}
-vec3 curved(vec3 c) {
-  vec3 at = sqrt(clamp(c / curveEnd, 0.0, 1.0)) * (255.0 / 256.0) + 0.5 / 256.0;
-  return vec3(texture2D(tCurve, vec2(at.r, 0.5)).r, texture2D(tCurve, vec2(at.g, 0.5)).r, texture2D(tCurve, vec2(at.b, 0.5)).r);
 }
 #else
 // ACES fitted (Stephen Hill), the same curve three.js uses.
@@ -425,21 +437,32 @@ void main() {
   // Where the shadow map already keeps the sun out there is little left to take.
   hdr *= 1.0 - around.b * mix(0.2, 0.72, smoothstep(0.02, 0.1, dot(hdr, vec3(0.2126, 0.7152, 0.0722))));
 #endif
-  vec4 fog = texture2D(tFog, vUv);
-  hdr = hdr * fog.a + fog.rgb;
+  if (fogSize.x > 0.0) {
+    // It is half as large as the picture: each pixel goes by those at its own distance.
+    vec2 at = vUv * fogSize - 0.5;
+    vec2 part = fract(at);
+    float here = farAt(vUv);
+    vec4 fog = vec4(0.0);
+    float total = 0.0;
+    for (int i = 0; i < 4; i++) {
+      vec2 corner = vec2(float(i & 1), float(i >> 1));
+      vec2 uv = (floor(at) + corner + 0.5) / fogSize;
+      vec2 share = mix(1.0 - part, part, corner) + 0.01;
+      float w = share.x * share.y * together(here, farAt(uv));
+      fog += texture2D(tFog, uv) * w;
+      total += w;
+    }
+    fog /= total;
+    hdr = hdr * fog.a + fog.rgb;
+  }
 #ifdef GRADED
   hdr += texture2D(tBloom, vUv).rgb * bloomStrength;
   vec2 v = abs(vUv - 0.5) * vignette;
   hdr *= pow(clamp(1.0 - dot(v, v), 0.0, 1.0), 5.0);
-  hdr = 0.18 * exp2(log2(max(hdr * exposure, vec3(1e-6)) / 0.18) * contrast);
-  hdr = FROM_LMS * (TO_LMS * hdr * whiteBalance);
-  hdr = pow(max(hdr + lift, 0.0), inverseGamma);
-  hdr = max(mix(vec3(dot(hdr, vec3(0.2126, 0.7152, 0.0722))), hdr, saturation), 0.0);
-  vec3 color = clamp(curved(hdr), 0.0, 1.0);
+  vec3 color = graded(hdr);
 #else
-  vec3 color = acesFitted(hdr * exposure);
+  vec3 color = toSRGB(acesFitted(hdr * exposure));
 #endif
-  color = toSRGB(color);
   // Dither against banding in the sky and fog gradients.
   color += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
   gl_FragColor = vec4(color, 1.0);
@@ -488,6 +511,7 @@ export class PostProcessing {
   private readonly composite: THREE.ShaderMaterial
   /** A 1x1 "no haze" texture (L = 0, T = 1) for when the volumetric pass is off. */
   private readonly clearFog: THREE.DataTexture
+  private readonly mistColor = new THREE.Color()
   /** Haze tuning: density everywhere and extra density at the ground (per metre), ground layer height. */
   hazeDensity = 0.000008
   groundFogDensity = 0.00035
@@ -500,6 +524,8 @@ export class PostProcessing {
   fadeEnd = 150
   private width = 1
   private height = 1
+  private fullWidth = 1
+  private fullHeight = 1
   private frame = 0
 
   constructor(
@@ -529,6 +555,7 @@ export class PostProcessing {
         sunColor: { value: new THREE.Color() },
         ambient: { value: new THREE.Color() },
         medium: { value: new THREE.Vector4() },
+        mist: { value: new THREE.Vector2() },
         range: { value: FOG_RANGE },
         anisotropy: { value: 0.5 },
         tTerrainHeight: { value: null },
@@ -541,8 +568,8 @@ export class PostProcessing {
       },
       { STEPS: FOG_STEPS }
     )
-    this.blur = pass(BLUR_FRAGMENT, { tInput: { value: this.fogTarget.texture }, texel: { value: new THREE.Vector2() } })
     this.occlusion = pass(OCCLUSION_FRAGMENT, { tDepth: { value: depthTexture }, unproject: { value: new THREE.Vector4() }, texel: { value: new THREE.Vector2() }, frame: { value: 0 }, sunView: { value: new THREE.Vector3() } }, { SAMPLES: OCCLUSION_SAMPLES, CONTACT_STEPS })
+    this.blur = pass(FOG_BLUR, { tInput: { value: this.fogTarget.texture }, texel: { value: new THREE.Vector2() }, tDepth: { value: depthTexture }, unproject: { value: this.occlusion.uniforms.unproject.value } })
     this.occlusionBlur = pass(OCCLUSION_BLUR, { tInput: { value: this.occlusionTarget.texture }, texel: { value: new THREE.Vector2() } })
     this.steady = pass(OCCLUSION_STEADY, {
       tInput: { value: this.occlusionTarget.texture },
@@ -559,8 +586,9 @@ export class PostProcessing {
       tScene: { value: this.sceneTarget.texture },
       tFog: { value: this.fogBlurTarget.texture },
       texel: { value: new THREE.Vector2() },
-      threshold: { value: 1.1 },
-      knee: { value: 0.6 },
+      threshold: { value: BLOOM.threshold },
+      knee: { value: BLOOM.knee },
+      most: { value: BLOOM.most },
     })
     this.down = pass(BLOOM_DOWN, { tInput: { value: null }, texel: { value: new THREE.Vector2() } })
     this.up = pass(BLOOM_UP, { tLow: { value: null }, tCurrent: { value: null }, texel: { value: new THREE.Vector2() } })
@@ -581,6 +609,9 @@ export class PostProcessing {
       vignette: { value: 0 },
       sharpness: { value: new THREE.Vector2() },
       texel: { value: new THREE.Vector2() },
+      fogSize: { value: new THREE.Vector2() },
+      tDepth: { value: depthTexture },
+      unproject: { value: this.occlusion.uniforms.unproject.value },
     })
 
     const geometry = new THREE.BufferGeometry()
@@ -616,37 +647,37 @@ export class PostProcessing {
       this.composite.needsUpdate = true
     }
     u.exposure.value = isGraded ? EXPOSURE : 1
-    u.bloomStrength.value = 0.05
+    u.bloomStrength.value = BLOOM.strength
     u.vignette.value = 0.24
     // Smoothed over time the picture is a little softer, and has fewer jagged edges to make worse.
     if (this.settings.temporal) u.sharpness.value.set(0.6, 0.2)
     else u.sharpness.value.set(0.32, 0.12)
   }
 
-  /** Drawing-buffer size, in pixels. */
-  setSize(width: number, height: number) {
+  /** The size the scene is drawn at and that of the canvas, in pixels. */
+  setSize(width: number, height: number, fullWidth: number, fullHeight: number) {
     this.width = width
     this.height = height
+    if (this.fullWidth !== fullWidth || this.fullHeight !== fullHeight) this.hasHistory = false
+    this.fullWidth = fullWidth
+    this.fullHeight = fullHeight
     // A target only gives its depth the new size once it is drawn into. The clouds look at it before that, which would
     // make it at the old size again, and then nothing draws at all.
     Object.assign(this.sceneTarget.depthTexture!.image, { width, height })
     this.sceneTarget.setSize(width, height)
-    this.smoothing.setSize(width, height)
+    this.smoothing.setSize(width, height, fullWidth, fullHeight)
     const hw = Math.max(1, Math.ceil(width / 2))
     const hh = Math.max(1, Math.ceil(height / 2))
     this.fogTarget.setSize(hw, hh)
     this.fogBlurTarget.setSize(hw, hh)
     this.occlusionTarget.setSize(hw, hh)
     this.occlusionBlurTarget.setSize(hw, hh)
-    this.steadyTargets.forEach((history) => history.setSize(hw, hh))
-    this.hasHistory = false
     for (let i = 0; i < BLOOM_LEVELS; i++) {
       const w = Math.max(1, Math.ceil(width / 2 ** (i + 1)))
       const h = Math.max(1, Math.ceil(height / 2 ** (i + 1)))
       this.bloomDown[i].setSize(w, h)
       this.bloomUp[i].setSize(w, h)
     }
-    this.composite.uniforms.texel.value.set(1 / width, 1 / height)
   }
 
   private draw(material: THREE.ShaderMaterial, output: THREE.WebGLRenderTarget | null) {
@@ -662,6 +693,15 @@ export class PostProcessing {
     if (this.settings.temporal && isReady) this.smoothing.shift(camera)
   }
 
+  /** Distance from depth: w / (depth + z), for normal and reversed depth alike. */
+  private setUnproject(camera: THREE.PerspectiveCamera) {
+    const p = camera.projectionMatrix.elements
+    const [a, b] = [p[10], p[14]]
+    const unproject: THREE.Vector4 = this.occlusion.uniforms.unproject.value
+    if (camera.reversedDepth) unproject.set(1 / p[0], 1 / p[5], a, b)
+    else unproject.set(1 / p[0], 1 / p[5], -(1 - a) / 2, b / 2)
+  }
+
   /**
    * Call after the scene was rendered into sceneTarget: draws the finished frame to the canvas.
    * groundHeight is the ground (or sea) right under the camera.
@@ -672,6 +712,9 @@ export class PostProcessing {
     this.quadCamera.position.copy(camera.position)
     const scene = this.smoothing.resolve(camera, (material, output) => this.draw(material, output)) ?? this.sceneTarget.texture
     this.composite.uniforms.tScene.value = this.prefilter.uniforms.tScene.value = scene
+    // Smoothed over time it is as large as the canvas already.
+    if (scene === this.sceneTarget.texture) this.composite.uniforms.texel.value.set(1 / this.width, 1 / this.height)
+    else this.composite.uniforms.texel.value.set(1 / this.fullWidth, 1 / this.fullHeight)
 
     // Ground fog is for walking around and low flights: it fades out as the camera climbs, and the
     // pass is skipped altogether over the map.
@@ -680,6 +723,8 @@ export class PostProcessing {
     const fogOn = this.settings.volumetric && fade > 0
     const fogTexture = fogOn ? this.fogBlurTarget.texture : this.clearFog
     this.composite.uniforms.tFog.value = fogTexture
+    this.composite.uniforms.fogSize.value.set(fogOn ? this.fogTarget.width : 0, fogOn ? this.fogTarget.height : 0)
+    this.setUnproject(camera)
     this.prefilter.uniforms.tFog.value = fogTexture
     if (fogOn) {
       const u = this.fog.uniforms
@@ -688,9 +733,12 @@ export class PostProcessing {
       u.reversed.value = camera.reversedDepth ? 1 : 0
       u.sunDir.value.copy(input.sunDirection)
       u.sunColor.value.copy(input.sunColor).multiplyScalar(this.sunScatter)
-      u.ambient.value.copy(input.ambient).multiplyScalar(this.skyScatter)
+      const ambient: THREE.Color = u.ambient.value.copy(input.ambient).multiplyScalar(this.skyScatter)
+      const light = ambient.r * 0.2126 + ambient.g * 0.7152 + ambient.b * 0.0722
+      ambient.lerp(this.mistColor.setRGB(MIST_COLOR[0] * light, MIST_COLOR[1] * light, MIST_COLOR[2] * light), Math.min(1, input.mist / MIST_FULL))
       // A faint haze everywhere, thicker in a layer that hugs the ground around the camera.
       u.medium.value.set(groundHeight, 1 / this.groundFogHeight, this.groundFogDensity * input.heightFactor * fade, this.hazeDensity * input.distanceFactor * fade)
+      u.mist.value.set(input.mist * fade, 1 / MIST_HEIGHT)
       const shadowTexture = input.shadow?.map?.depthTexture ?? null
       u.tShadow.value = shadowTexture
       u.useShadow.value = shadowTexture ? 1 : 0
@@ -713,16 +761,7 @@ export class PostProcessing {
       c.tCurve.value = grading.curve
       c.curveEnd.value = grading.curveEnd
 
-      // Distance from depth: w / (depth + z), for normal and reversed depth alike.
-      const p = camera.projectionMatrix.elements
-      const a = p[10]
-      const b = p[14]
       const o = this.occlusion.uniforms
-      if (camera.reversedDepth) {
-        o.unproject.value.set(1 / p[0], 1 / p[5], a, b)
-      } else {
-        o.unproject.value.set(1 / p[0], 1 / p[5], -(1 - a) / 2, b / 2)
-      }
       o.texel.value.set(1 / this.occlusionTarget.width, 1 / this.occlusionTarget.height)
       o.sunView.value.set(0, 0, 0)
       if (input.shadow && input.sunDirection.y > 0.05) {
@@ -731,6 +770,8 @@ export class PostProcessing {
       o.frame.value = this.frame
       this.draw(this.occlusion, this.occlusionTarget)
       const [last, next] = this.steadyTargets
+      // The last one keeps its size, as it still has what this one goes on from.
+      next.setSize(this.occlusionTarget.width, this.occlusionTarget.height)
       const t = this.steady.uniforms
       t.tHistory.value = last.texture
       t.cameraWorld.value.copy(camera.matrixWorld)

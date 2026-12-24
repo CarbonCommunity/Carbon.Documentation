@@ -22,6 +22,9 @@ const SOLID = 25
 /** How near to an edge a click has to be, as a part of its distance. */
 const NEAR = 0.014
 
+/** Zones worked on between looks at the time. */
+const STEP = 64
+
 const UNIT = new THREE.Box3(new THREE.Vector3(-0.5, -0.5, -0.5), new THREE.Vector3(0.5, 0.5, 0.5))
 
 interface Shown {
@@ -33,8 +36,19 @@ interface Shown {
   size: number
 }
 
+/** A zone, with what of it is the same wherever it is placed. */
+interface Part {
+  zone: Zone
+  matrix: THREE.Matrix4
+  box: THREE.Box3 | null
+  /** Half its size at full scale. */
+  size: number
+  color: THREE.Color
+}
+
 interface Known {
   zones: Zone[]
+  parts: Part[]
   box: THREE.Box3
 }
 
@@ -93,7 +107,14 @@ export class ZoneLayer {
     }
     const box = new THREE.Box3()
     for (const zone of zones) box.union(this.boundsOf(zone).clone().applyMatrix4(new THREE.Matrix4().fromArray(zone.matrix)))
-    return { zones, box }
+    const parts = zones.map((zone) => ({
+      zone,
+      matrix: new THREE.Matrix4().fromArray(zone.matrix),
+      box: zone.shape === 'ball' ? null : zone.shape === 'box' ? UNIT : this.boundsOf(zone),
+      size: zone.shape === 'mesh' ? this.boundsOf(zone).getSize(new THREE.Vector3()).length() / 2 : 0.5,
+      color: new THREE.Color(COLORS[zone.kind]),
+    }))
+    return { zones, parts, box }
   }
 
   private geometryOf(zone: Zone) {
@@ -119,6 +140,8 @@ export class ZoneLayer {
     let material = this.materials.get(lines)
     if (!material) {
       material = new THREE.MeshBasicMaterial({ transparent: true, opacity: lines ? 0.1 : 0.22, side: THREE.DoubleSide, depthWrite: false, fog: false, toneMapped: false })
+      // Two passes make three.js look its programs up again for every draw of every frame.
+      material.forceSinglePass = true
       if (lines) material.defines = { USE_UV: '' }
       material.onBeforeCompile = (shader) => {
         shader.uniforms.zoneRange = this.range
@@ -151,30 +174,30 @@ export class ZoneLayer {
     return material
   }
 
-  private sizeOf(zone: Zone, matrix: THREE.Matrix4) {
-    return matrix.getMaxScaleOnAxis() * (zone.shape === 'mesh' ? this.boundsOf(zone).getSize(new THREE.Vector3()).length() / 2 : 0.5)
-  }
-
-  private build(items: { zone: Zone; matrix: THREE.Matrix4 }[]) {
+  private *build(items: { part: Part; matrix: THREE.Matrix4 }[]): Generator<void, THREE.InstancedMesh[]> {
     const sets = new Map<string, typeof items>()
+    let n = 0
     for (const item of items) {
-      const name = item.zone.mesh ?? item.zone.shape
+      const name = item.part.zone.mesh ?? item.part.zone.shape
       const set = sets.get(name)
       if (set) set.push(item)
       else sets.set(name, [item])
+      if (++n % (STEP * 8) === 0) yield
     }
-    const color = new THREE.Color()
-    return [...sets.values()].map((set) => {
-      const { zone: first } = set[0]
-      const mesh = new THREE.InstancedMesh(this.geometryOf(first), this.materialOf(first), set.length)
-      set.forEach(({ zone, matrix }, i) => {
+    const meshes: THREE.InstancedMesh[] = []
+    for (const set of sets.values()) {
+      const { zone } = set[0].part
+      const mesh = new THREE.InstancedMesh(this.geometryOf(zone), this.materialOf(zone), set.length)
+      for (const [i, { part, matrix }] of set.entries()) {
         mesh.setMatrixAt(i, matrix)
-        mesh.setColorAt(i, color.set(COLORS[zone.kind]))
-      })
+        mesh.setColorAt(i, part.color)
+        if (++n % (STEP * 4) === 0) yield
+      }
       mesh.frustumCulled = false
       mesh.renderOrder = 5
-      return mesh
-    })
+      meshes.push(mesh)
+    }
+    return meshes
   }
 
   setRange(meters: number) {
@@ -186,20 +209,23 @@ export class ZoneLayer {
     this.group.clear()
   }
 
-  /** Draws the zones of these objects, and nothing else. */
-  set(objects: { key: number; path: string; matrix: THREE.Matrix4 }[]) {
-    this.clear()
-    this.shown = []
-    const items: { zone: Zone; matrix: THREE.Matrix4 }[] = []
+  /** Draws the zones of these objects, and nothing else, once it is through. What was there stays until then. */
+  *set(objects: Iterable<{ key: number; path: string; matrix: THREE.Matrix4 }>): Generator<void, void> {
+    const shown: Shown[] = []
+    const items: { part: Part; matrix: THREE.Matrix4 }[] = []
+    let n = 0
     for (const { key, path, matrix: place } of objects) {
-      for (const zone of this.known.get(path)?.zones ?? []) {
-        const matrix = new THREE.Matrix4().multiplyMatrices(place, new THREE.Matrix4().fromArray(zone.matrix))
-        items.push({ zone, matrix })
-        const box = zone.shape === 'ball' ? null : zone.shape === 'box' ? UNIT : this.boundsOf(zone)
-        this.shown.push({ key, kind: zone.kind, matrix, box, size: this.sizeOf(zone, matrix) })
+      for (const part of this.known.get(path)?.parts ?? []) {
+        const matrix = new THREE.Matrix4().multiplyMatrices(place, part.matrix)
+        items.push({ part, matrix })
+        shown.push({ key, kind: part.zone.kind, matrix, box: part.box, size: matrix.getMaxScaleOnAxis() * part.size })
+        if (++n % STEP === 0) yield
       }
     }
-    if (items.length) this.group.add(...this.build(items))
+    const meshes = yield* this.build(items)
+    this.clear()
+    this.shown = shown
+    if (meshes.length) this.group.add(...meshes)
   }
 
   /** A copy that can be moved around freely, like those of `Shapes`. */
@@ -207,7 +233,10 @@ export class ZoneLayer {
     const known = await this.read(path)
     if (!known) return null
     const object = new THREE.Group()
-    const parts = this.build(known.zones.map((zone) => ({ zone, matrix: new THREE.Matrix4().fromArray(zone.matrix) })))
+    const building = this.build(known.parts.map((part) => ({ part, matrix: part.matrix })))
+    let step = building.next()
+    while (!step.done) step = building.next()
+    const parts = step.value
     object.add(...parts)
     object.matrixAutoUpdate = false
     const release = () => {

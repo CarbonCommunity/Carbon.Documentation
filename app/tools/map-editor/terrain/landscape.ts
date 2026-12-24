@@ -2,7 +2,7 @@ import { BIOME_COUNT, emptyGrids, type Grid, type Grids, heightOf, shortOf } fro
 import { B, S, T } from '../model/layers'
 import { Noise, smooth } from './noise'
 
-export type LandShape = 'island' | 'islands' | 'flat' | 'ocean'
+export type LandShape = 'island' | 'islands' | 'halves' | 'bay' | 'volcano' | 'fjords' | 'flat' | 'ocean'
 
 export interface LandOptions {
   size: number
@@ -56,11 +56,15 @@ export interface Shapes {
 
 // What ends in "Rows" only looks at its own rows, so several cores can each do some. What it gives starts at row z0.
 
-export function shapeRows({ size, shape, mountains, land }: LandOptions, res: number, noise: Noise, z0: number, z1: number): Shapes {
+export function shapeRows({ size, seed, shape, mountains, land }: LandOptions, res: number, noise: Noise, z0: number, z1: number): Shapes {
   const { step, coarse } = coarseOf(res)
   const base = new Float32Array((z1 - z0) * coarse)
   const rough = new Float32Array((z1 - z0) * coarse)
   const reach = 0.3 + land * 0.17
+  // Which way a strait or a bay lies.
+  const way = (seed * 2.399963) % (Math.PI * 2)
+  const wayX = Math.cos(way)
+  const wayZ = Math.sin(way)
   for (let z = z0; z < z1; z++) {
     for (let x = 0; x < coarse; x++) {
       const u = ((x - 1) * step) / (res - 1) - 0.5
@@ -79,11 +83,40 @@ export function shapeRows({ size, shape, mountains, land }: LandOptions, res: nu
       }
       let inland = Math.min(reach - edge + wobble * 0.24, (0.47 - edge) * 1.6)
       if (shape === 'islands') inland = Math.min(reach + 0.05 - edge + wobble * 0.13, (0.47 - edge) * 1.6, noise.layers(mx / (380 + size * 0.09) + 40, mz / (380 + size * 0.09) + 40, 5) * 0.34 - 0.055 + land * 0.12)
+      else if (shape === 'halves') {
+        // A winding strait from coast to coast, with a few small islands in it.
+        const across = u * wayX + v * wayZ + noise.layers(u * 2.6 + 61, v * 2.6 - 17, 4) * 0.19
+        const islets = noise.layers(u * 11 + 8, v * 11 + 31, 3) * 0.2 - 0.075
+        inland = Math.min(inland, Math.max(Math.abs(across) - 0.075 + land * 0.025, islets))
+      } else if (shape === 'bay') {
+        // Water bites a round piece out of one side.
+        const far = reach * 0.74
+        const torn = noise.layers(u * 5.3 - 21, v * 5.3 + 44, 4) * 0.17
+        const bite = Math.hypot(u - wayX * far, v - wayZ * far) - 0.21 + land * 0.03 + torn
+        const rock = 0.028 - Math.hypot(u - wayX * 0.26 + wayZ * 0.05, v - wayZ * 0.26 - wayX * 0.05) + torn * 0.5
+        inland = Math.min(inland + 0.03, Math.max(bite, rock))
+      } else if (shape === 'fjords') {
+        // Long narrow arms of the sea, all of them towards the middle.
+        const away = Math.hypot(u, v)
+        const bend = noise.layers(u * 4 + 13, v * 4 - 4, 3) * 0.42
+        const arms = Math.abs(noise.at((u / (away + 1e-6)) * 1.7 + bend + 19, (v / (away + 1e-6)) * 1.7 + bend - 27)) * away
+        inland = Math.min(inland + 0.02, (arms - 0.006 - away * 0.05) * 3.2 + smooth(0.2, 0.09, away) * 0.5)
+      }
       const coast = smooth(-0.075, 0.012, inland)
       const hills = noise.layers(mx / 520 - 11, mz / 520 + 23, 5) * 0.5 + 0.5
       const height = smooth(0.012, 0.16, inland)
       const peaks = noise.ridges(mx / 1300 + 5, mz / 1300 - 5, 5) * smooth(0.4, 0.62, noise.layers(mx / 1300 + 70, mz / 1300 + 9, 3) * 0.5 + 0.5)
-      base[i] = -55 + coast * 57.5 + height * (6 + hills * hills * (26 + mountains * 50)) + smooth(0.03, 0.17, inland) * peaks * mountains * 480
+      let cone = 0
+      if (shape === 'volcano') {
+        // One mountain that gets steeper towards its top, with a bowl in it.
+        const away = Math.hypot(u - wayX * 0.03, v - wayZ * 0.03) * (1 + wobble * 0.16) + noise.ridges(u * 7 + 3, v * 7 + 8, 3) * 0.012
+        const tall = (190 + mountains * 290) * Math.min(1, 0.25 + size / 5000)
+        const up = Math.max(0, 1 - away / 0.27)
+        const rim = 0.046
+        cone = up ** 2.3 * tall
+        if (away < rim) cone = (1 - rim / 0.27) ** 2.3 * tall - (1 - (away / rim) ** 2) ** 1.4 * tall * 0.36
+      }
+      base[i] = -55 + coast * 57.5 + height * (6 + hills * hills * (26 + mountains * 50)) + smooth(0.03, 0.17, inland) * peaks * mountains * (shape === 'volcano' ? 90 : 480) + cone * coast
       rough[i] = 0.25 + height * (0.6 + peaks * mountains * 9)
     }
   }

@@ -1,16 +1,19 @@
 import * as THREE from 'three'
 import { FOG_VALUES, installAtmosphere } from './atmosphere'
 import { type CloudLight, VolumetricClouds } from './clouds'
-import { ambientLeft, isSunless, VolumeType } from './environment-volumes'
+import { ambientLeft, isSunless, setLowSun, VolumeType } from './environment-volumes'
 import { BiomeGrading } from './grading'
 import { CLOUD_NOISE, drawNoise } from './noise-texture'
 import type { VolumetricInput } from './post-processing'
 import type { ShadowView } from './prop-renderer'
+import type { MovingShadows } from './moving-shadows'
 import { SHADOW_RATIO, useShadowTiles } from './shadow-tiles'
 import type { WaterLighting } from './water-renderer'
 
 /** The sun at noon: sunlit dirt, sand and grass come out as bright as in the game. */
 const SUNLIGHT = 9.2
+/** What is left of the sky's light with the sun low. */
+const LOW_SKY = 0.4
 /** What the haze in the air catches of it. */
 const HAZE_SHARE = 0.72
 
@@ -25,6 +28,8 @@ const SHADOW_REACH = 6000
 const SHADOW_SLACK = 0.06
 /** While content comes in, its shadows follow this often (ms). */
 const SHADOW_NEWS = 300
+/** But all of them are drawn again after this long, also when the same things cast them: leaves get their holes with their textures. */
+const SHADOW_LATE = 2500
 const SKY_RADIUS = 40000
 const ORIGIN = new THREE.Vector3()
 const UP = new THREE.Vector3(0, 1, 0)
@@ -45,6 +50,8 @@ interface FogProfile {
   /** Multipliers on the distance fog and on the valley (height) fog. */
   distance: number
   height: number
+  /** Mist between the trees: how thick it is on the ground (per metre). Seen from low down only. */
+  mist: number
 }
 
 /** Mild per-biome haze: dusty in the desert, clean in temperate, cold and murky up north, humid in the jungle. */
@@ -62,11 +69,11 @@ const GROUND_BOUNCE: [number, number, number][] = [
 ]
 
 const FOG_PROFILES: FogProfile[] = [
-  { tint: new THREE.Color(1.0, 0.82, 0.62), tintAmount: 0.38, distance: 1.15, height: 0.8 }, // arid
-  { tint: new THREE.Color(0.8, 0.88, 1.0), tintAmount: 0.0, distance: 1.0, height: 1.0 }, // temperate
-  { tint: new THREE.Color(0.78, 0.84, 0.9), tintAmount: 0.3, distance: 1.3, height: 1.4 }, // tundra
-  { tint: new THREE.Color(0.9, 0.95, 1.05), tintAmount: 0.5, distance: 1.65, height: 1.9 }, // arctic
-  { tint: new THREE.Color(0.72, 0.86, 0.76), tintAmount: 0.32, distance: 1.45, height: 2.1 }, // jungle
+  { tint: new THREE.Color(1.0, 0.82, 0.62), tintAmount: 0.38, distance: 1.15, height: 0.8, mist: 0 }, // arid
+  { tint: new THREE.Color(0.8, 0.88, 1.0), tintAmount: 0.0, distance: 1.0, height: 1.0, mist: 0 }, // temperate
+  { tint: new THREE.Color(0.78, 0.84, 0.9), tintAmount: 0.3, distance: 1.3, height: 1.4, mist: 0 }, // tundra
+  { tint: new THREE.Color(0.9, 0.95, 1.05), tintAmount: 0.5, distance: 1.65, height: 1.9, mist: 0 }, // arctic
+  { tint: new THREE.Color(0.72, 0.86, 0.76), tintAmount: 0.32, distance: 1.45, height: 2.1, mist: 0.005 }, // jungle
 ]
 
 const BASE_HEIGHT_FOG = 0.00008
@@ -293,8 +300,8 @@ void main() {
   private readonly zenith = new THREE.Color()
   private readonly horizon = new THREE.Color()
   /** Smoothed biome fog state around the camera. */
-  private readonly fogState = { tint: new THREE.Color(1, 1, 1), tintAmount: 0, distance: 1, height: 1, ground: new THREE.Color(...GROUND_BOUNCE[1]) }
-  private readonly fogTarget = { tint: new THREE.Color(1, 1, 1), tintAmount: 0, distance: 1, height: 1, ground: new THREE.Color(...GROUND_BOUNCE[1]) }
+  private readonly fogState = { tint: new THREE.Color(1, 1, 1), tintAmount: 0, distance: 1, height: 1, mist: 0, ground: new THREE.Color(...GROUND_BOUNCE[1]) }
+  private readonly fogTarget = { tint: new THREE.Color(1, 1, 1), tintAmount: 0, distance: 1, height: 1, mist: 0, ground: new THREE.Color(...GROUND_BOUNCE[1]) }
   /** Ground bounce scale from the sun's height and the time of day (see apply). */
   private groundScale = 1
   private readonly weights = [0, 1, 0, 0, 0]
@@ -354,7 +361,7 @@ void main() {
     // Drawn only when something about it changed (see updateShadow), and otherwise kept.
     this.sun.shadow.autoUpdate = false
     this.sun.castShadow = true
-    useShadowTiles(renderer, this.sun)
+    this.movingShadows = useShadowTiles(renderer, this.sun)
     // With depth reversed, up is towards the light.
     this.shadowLift = (renderer.capabilities.reversedDepthBuffer ? 1 : -1) / cam.far
     this.apply()
@@ -485,8 +492,12 @@ void main() {
     this.hemisphere.color.copy(this.zenith).lerp(new THREE.Color(0.55, 0.74, 1), 0.5 * day)
     this.groundScale = (0.25 + 0.4 * day) * bounce
     this.hemisphere.groundColor.copy(this.fogState.ground).multiplyScalar(this.groundScale)
-    this.skyIntensity = 2.4 - 0.8 * day
-    this.reflectionIntensity = 1.3 - 0.55 * day
+    // The sky fades long before the sun is gone: rooms and shadows are dark in the morning and the evening.
+    const high = LOW_SKY + (1 - LOW_SKY) * THREE.MathUtils.smoothstep(sunY, 0.05, 0.55)
+    const sky = 1 + (high - 1) * day
+    setLowSun((1 - high) / (1 - LOW_SKY))
+    this.skyIntensity = (2.4 - 0.8 * day) * sky
+    this.reflectionIntensity = (1.3 - 0.55 * day) * sky
     this.applyCamera()
 
     this.lighting.sunDirection.copy(day > 0.02 ? this.sunDirection : this.moonDirection)
@@ -578,6 +589,7 @@ void main() {
     target.tintAmount = 0
     target.distance = 0
     target.height = 0
+    target.mist = 0
     for (let i = 0; i < FOG_PROFILES.length; i++) {
       const k = (w[i] ?? 0) / total
       if (k <= 0) {
@@ -594,6 +606,7 @@ void main() {
       target.tintAmount += p.tintAmount * k
       target.distance += p.distance * k
       target.height += p.height * k
+      target.mist += p.mist * k
     }
   }
 
@@ -603,6 +616,7 @@ void main() {
     ambient: new THREE.Color(),
     distanceFactor: 1,
     heightFactor: 1,
+    mist: 0,
     shadow: null,
     grading: this.grading,
   }
@@ -616,6 +630,7 @@ void main() {
     const left = this.under > 0 ? 0 : 1 - this.inside.depth
     v.distanceFactor = this.fogState.distance * left
     v.heightFactor = this.fogState.height * left
+    v.mist = this.fogState.mist * left
     v.shadow = this.hasShadows ? this.sun.shadow : null
     return v
   }
@@ -624,7 +639,7 @@ void main() {
   private readonly cloudLight: CloudLight = { direction: new THREE.Vector3(), color: new THREE.Color(), sky: new THREE.Color(), ground: new THREE.Color(), haze: new THREE.Color() }
 
   /** Clouds with a body instead of a layer painted on the sky, and their shadows. Before the scene is drawn. */
-  updateClouds(isOn: boolean, camera: THREE.PerspectiveCamera, time: number, width: number, height: number, depth: THREE.Texture | null) {
+  updateClouds(isOn: boolean, camera: THREE.PerspectiveCamera, time: number, width: number, height: number, scene: THREE.WebGLRenderTarget) {
     const u = this.sky.material.uniforms
     const { direction, color, sky, ground, haze } = this.cloudLight
     direction.set(FOG_VALUES.sun.x, FOG_VALUES.sun.y, FOG_VALUES.sun.z)
@@ -646,9 +661,13 @@ void main() {
     sky.copy(this.horizon).lerp(this.zenith, 0.4).multiplyScalar(0.8)
     ground.copy(this.horizon).multiplyScalar(0.5).lerp(this.hemisphere.groundColor, 0.3)
     haze.copy(this.horizon).lerp(this.fog.color, 0.6)
-    this.volume.update(camera, this.cloudLight, time, width, height, depth)
+    // The first time at a new size the depth is still empty.
+    const { cloudViewSize } = u
+    const isDrawn = cloudViewSize.value.x === scene.width && cloudViewSize.value.y === scene.height
+    this.volume.update(camera, this.cloudLight, time, width, height, isDrawn ? scene.depthTexture : null)
     u.tCloudView.value = this.volume.texture
-    u.cloudViewSize.value.set(width, height)
+    // The scene may be drawn smaller than the canvas, and the sky looks its clouds up by its own pixels.
+    cloudViewSize.value.set(scene.width, scene.height)
   }
 
   /** What the sky's shader has of its clouds. */
@@ -682,6 +701,7 @@ void main() {
     s.tintAmount += (t.tintAmount - s.tintAmount) * k
     s.distance += (t.distance - s.distance) * k
     s.height += (t.height - s.height) * k
+    s.mist += (t.mist - s.mist) * k
     s.ground.lerp(t.ground, k)
     const total = this.weights.reduce((sum, weight) => sum + weight, 0)
     this.gradingWeights.forEach((weight, i) => (this.gradingWeights[i] = weight + (this.weights[i] / total - weight) * k))
@@ -701,7 +721,7 @@ void main() {
 
   private readonly shadowCenter = new THREE.Vector3(Infinity, 0, 0)
   private readonly shadowSun = new THREE.Vector3()
-  private readonly shadowView: ShadowView = { center: new THREE.Vector3(), direction: new THREE.Vector3(), radius: SHADOW_RADII[0], camera: new THREE.Vector3() }
+  private readonly shadowView: ShadowView = { center: new THREE.Vector3(), direction: new THREE.Vector3(), radius: SHADOW_RADII[0], camera: new THREE.Vector3(), isKept: false }
   private readonly lightView = new THREE.Matrix4()
   private readonly lightViewInverse = new THREE.Matrix4()
   private shadowVersion = -1
@@ -711,13 +731,22 @@ void main() {
   /** A metre towards the light, as depth. */
   private readonly shadowLift: number
   private shadowTime = -Infinity
+  private shadowDrawn = -Infinity
+  /** Those of what walks and swings, drawn on top of the ones that stay. */
+  readonly movingShadows: MovingShadows
+
+  /** Something came or went right in front of people: its shadow can't wait. */
+  redrawShadows() {
+    this.shadowVersion = -1
+    this.shadowTime = this.shadowDrawn = -Infinity
+  }
 
   /**
    * Shadows of a world that stands still only change when the sun does, when content comes in, or when the
    * box they are drawn in moves along with the camera. Returns that box when they have to be drawn again,
-   * and null when the ones there are still right. Without a version something moves all the time.
+   * and null when the ones there are still right.
    */
-  updateShadow(focus: THREE.Vector3, camera: THREE.Vector3, version: number | null): ShadowView | null {
+  updateShadow(focus: THREE.Vector3, camera: THREE.Vector3, version: number): ShadowView | null {
     if (!this.hasShadows) {
       return null
     }
@@ -729,12 +758,18 @@ void main() {
     const direction = unityToThree(this.lighting.sunDirection, this.tmp).normalize()
     const now = performance.now()
     const isOff = this.shadowCenter.distanceTo(focus) > radius * SHADOW_SLACK
-    const hasNews = version === null || (version !== this.shadowVersion && now - this.shadowTime > SHADOW_NEWS)
-    if (radius === this.shadowRadiusDrawn && !isOff && !hasNews && this.shadowSun.dot(direction) > 0.999998) {
+    const hasNews = version !== this.shadowVersion && now - this.shadowTime > SHADOW_NEWS
+    const isRight = radius === this.shadowRadiusDrawn && !isOff && this.shadowSun.dot(direction) > 0.999998
+    if (isRight && !hasNews) {
       return null
     }
-    this.shadowVersion = version ?? -1
+    this.shadowVersion = version
     this.shadowTime = now
+    view.isKept = isRight && now - this.shadowDrawn < SHADOW_LATE
+    if (view.isKept) {
+      view.camera.set(camera.x, camera.y, -camera.z)
+      return view
+    }
     this.shadowSun.copy(direction)
     this.shadowCenter.copy(focus)
 
@@ -760,7 +795,7 @@ void main() {
     this.sun.target.position.copy(center)
     this.sun.position.copy(center).addScaledVector(direction, SHADOW_REACH)
     this.sun.target.updateMatrixWorld()
-    shadow.needsUpdate = true
+    this.drawShadows()
 
     view.radius = this.shadowRadiusDrawn = radius
     view.direction.copy(this.lighting.sunDirection)
@@ -769,7 +804,14 @@ void main() {
     return view
   }
 
+  /** For a view that is kept: something else casts them now. */
+  drawShadows() {
+    this.shadowDrawn = performance.now()
+    this.sun.shadow.needsUpdate = true
+  }
+
   dispose() {
+    this.movingShadows.dispose()
     this.envTarget?.dispose()
     this.envCube.dispose()
     this.pmrem.dispose()

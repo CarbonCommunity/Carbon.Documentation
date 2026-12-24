@@ -1,19 +1,32 @@
 import * as THREE from 'three'
 import type { PropLoader } from './prop-loader'
 import type { AssetClient } from '../../../rust-files/client'
-import { type MeshData, packColors } from '../../../rust-files/unity/mesh'
+import { isMirrored, type MeshData, packColors, turnAround } from '../../../rust-files/unity/mesh'
 import { Rig } from '../../../rust-files/render/rig'
 import type { RenderItem } from '../../../rust-files/unity/scene-extract'
 
 /** Bigger prefabs are only known by the middles of their parts. */
 const MANY = 260
-/** A held copy of a prefab draws no more parts than this. */
-const MOST_PARTS = 500
+/** With more parts than this a held copy is merged by material: each part would be a draw. */
+const MOST_PARTS = 120
+/** It is made of what the prefab shows from this far away (m), which leaves out only litter. */
+const MERGED_FROM = 50
+const TEMPERATE = 2
+/** More copies than this are drawn with less detail. */
+const FINE_COPIES = 60
 
 export interface Shape {
   box: THREE.Box3
   /** Parts to test a click against. Empty for whole monuments. */
   parts: { matrix: THREE.Matrix4; mesh: MeshData }[]
+}
+
+export interface HeldShape {
+  object: THREE.Group
+  /** Those of its parts that would cast a shadow. */
+  casters: THREE.Object3D[]
+  place: (index: number, at: THREE.Matrix4) => void
+  release: () => void
 }
 
 /** One level of everything in a prefab: the finest or the coarsest. */
@@ -26,6 +39,14 @@ function shownItems(items: RenderItem[], isCoarse: boolean): RenderItem[] {
     if (best === undefined || (isCoarse ? lodLevel > best : lodLevel < best)) chains.set(lodChain, lodLevel)
   }
   return shown.filter((x) => x.lodChain < 0 || chains.get(x.lodChain) === x.lodLevel)
+}
+
+/** Without the snow, moss and leaves other biomes have. */
+const inBiome = (items: RenderItem[], biome: number) => items.filter((x) => x.biome === 0 || (x.biome & biome) !== 0)
+
+/** What a prefab shows from some way off. */
+function itemsFrom(items: RenderItem[], distance: number) {
+  return items.filter((x) => x.lodLevel < 100 && !x.isGlow && !x.isShadowOnly && x.lodMin <= distance && x.lodMax > distance)
 }
 
 /** The attributes the map's materials read, with a group for each submesh. */
@@ -79,6 +100,14 @@ export class Shapes {
     return this.known.get(path) ?? null
   }
 
+  /** How far a prefab reaches from its own middle to the sides. Null until it was read. */
+  reachOf(path: string) {
+    const shape = this.known.get(path)
+    if (!shape) return shape === null ? 0 : null
+    const { min, max } = shape.box
+    return Math.hypot(Math.max(-min.x, max.x), Math.max(-min.y, max.y), Math.max(-min.z, max.z))
+  }
+
   private async read(path: string): Promise<Shape | null> {
     const items = await this.items(path, false)
     if (!items.length) return null
@@ -104,42 +133,101 @@ export class Shapes {
     return parts.length ? { box, parts } : null
   }
 
-  private geometry(key: string, mesh: MeshData) {
+  private geometry(key: string, mesh: MeshData, isTurned = false) {
+    if (isTurned) key += '|turned'
     let geometry = this.geometries.get(key)
     if (geometry) return geometry
     geometry = toGeometry(mesh)
+    if (isTurned) geometry.setIndex(new THREE.BufferAttribute(turnAround(mesh.indices.slice()), 1))
     this.geometries.set(key, geometry)
     return geometry
   }
 
-  /** A copy of a prefab that can be moved around freely. Give it back with `release`. */
-  async hold(path: string): Promise<{ object: THREE.Group; release: () => void } | null> {
+  /**
+   * Copies of a prefab that can be moved around freely, `count` of them drawn in one go. Give them back with `release`.
+   * One is moved by the matrix of the object, more of them each by `place`. `biome` (a TerrainBiome bit) says which variant.
+   */
+  async hold(path: string, count = 1, biome = TEMPERATE): Promise<HeldShape | null> {
     const loader = this.loader()
     if (!loader) return null
-    let items = await this.items(path, false)
-    if (items.length > MOST_PARTS) items = await this.items(path, true)
-    // The parts that make up most of it.
-    items = items.slice(0, MOST_PARTS)
+    const items = inBiome(await this.items(path, count > FINE_COPIES), biome)
     if (!items.length) return null
-    const { parts, drop } = await this.holdParts(loader, items)
+    const { parts, drop } = items.length > MOST_PARTS ? await this.holdMerged(loader, path, biome) : await this.holdParts(loader, items, true)
     const object = new THREE.Group()
+    const casters: THREE.Object3D[] = []
+    const copies: { part: THREE.InstancedMesh; matrix: THREE.Matrix4 }[] = []
     for (const { item, geometry, materials } of parts) {
-      const part = new THREE.Mesh(geometry, materials)
+      // Instanced even when it's one: the map draws them that way, so their shaders are there already.
+      const part = new THREE.InstancedMesh(geometry, materials, count)
+      const matrix = new THREE.Matrix4().fromArray(item.matrix)
+      part.setMatrixAt(0, matrix)
       part.matrixAutoUpdate = false
-      part.matrix.fromArray(item.matrix)
+      part.frustumCulled = false
       part.receiveShadow = true
+      copies.push({ part, matrix })
+      if (item.castShadows) casters.push(part)
       object.add(part)
     }
     object.matrixAutoUpdate = false
+    const own = new THREE.Matrix4()
+    const place = (index: number, at: THREE.Matrix4) => {
+      for (const { part, matrix } of copies) {
+        part.setMatrixAt(index, own.multiplyMatrices(at, matrix))
+        part.instanceMatrix.needsUpdate = true
+      }
+    }
     const release = () => {
       object.removeFromParent()
+      for (const { part } of copies) part.dispose()
       drop()
     }
-    await loader.prepare([object])
-    return { object, release }
+    await loader.prepare(object.children)
+    return { object, casters, place, release }
   }
 
-  private async holdParts(loader: PropLoader, items: RenderItem[]) {
+  /** All of a big prefab, in one piece for each material. */
+  private async holdMerged(loader: PropLoader, path: string, biome: number) {
+    const items = inBiome(itemsFrom((await this.client.prefab(path))?.items ?? [], MERGED_FROM), biome)
+    const meshKeys = [...new Set(items.map((x) => x.mesh))]
+    const materialKeys = [...new Set(items.flatMap((x) => x.materials).filter((x): x is string => !!x))]
+    const materials = await loader.holdMaterials(materialKeys)
+    const entries = [...materials].flatMap(([key, entry]) => (entry ? [{ key, entry }] : []))
+    const meshIndex = new Map(meshKeys.map((key, i) => [key, i]))
+    const geometries: THREE.BufferGeometry[] = []
+    const drop = () => {
+      for (const geometry of geometries) geometry.dispose()
+      loader.dropMaterials(materialKeys)
+    }
+    try {
+      const { groups } = await this.client.merge({
+        // All of it moves as one, so nothing about distances and cells may keep it apart.
+        items: items.map(({ mesh, matrix, materials }) => ({ mesh: meshIndex.get(mesh)!, matrix, materials, lodCenter: [0, 0, 0], lodMin: 0, lodMax: Infinity, castShadows: false })),
+        meshKeys,
+        placements: new Float32Array(IDENTITY),
+        visible: new Uint8Array(items.length).fill(1),
+        materials: entries.map(({ key }) => key),
+        tiled: entries.filter(({ entry }) => entry.tiled).map(({ key }) => key),
+      })
+      const parts = groups.map((group) => {
+        const geometry = new THREE.BufferGeometry()
+        geometry.setAttribute('position', new THREE.BufferAttribute(group.positions, 3))
+        geometry.setAttribute('normal', new THREE.BufferAttribute(group.normals, 3))
+        geometry.setAttribute('uv', new THREE.BufferAttribute(group.uvs, 2))
+        geometry.setAttribute('uv1', new THREE.BufferAttribute(group.uv1s, 2))
+        geometry.setAttribute('color', new THREE.BufferAttribute(group.colors, 4, true))
+        geometry.setIndex(new THREE.BufferAttribute(group.indices, 1))
+        geometries.push(geometry)
+        return { item: { matrix: IDENTITY, castShadows: false }, geometry, materials: materials.get(group.material)!.material }
+      })
+      return { parts, drop }
+    } catch (ex) {
+      drop()
+      throw ex
+    }
+  }
+
+  /** three.js sees by itself which meshes are mirrored, but not which copies of an instanced one are (`isInstanced`). */
+  private async holdParts(loader: PropLoader, items: RenderItem[], isInstanced = false) {
     const meshKeys = [...new Set(items.map((x) => x.mesh))]
     const materialKeys = [...new Set(items.flatMap((x) => x.materials).filter((x): x is string => !!x))]
     const [meshes, materials] = await Promise.all([loader.holdMeshes(meshKeys), loader.holdMaterials(materialKeys)])
@@ -147,7 +235,7 @@ export class Shapes {
       const mesh = meshes.get(item.mesh)
       if (!mesh) return []
       const list = mesh.submeshes.map((_, i) => materials.get(item.materials[Math.min(i, item.materials.length - 1)] ?? '')?.material)
-      return list.some(Boolean) ? [{ item, mesh, geometry: this.geometry(item.mesh, mesh), materials: list.map((x) => x ?? NOTHING) }] : []
+      return list.some(Boolean) ? [{ item, mesh, geometry: this.geometry(item.mesh, mesh, isInstanced && isMirrored(item.matrix)), materials: list.map((x) => x ?? NOTHING) }] : []
     })
     let isHeld = true
     const drop = () => {
@@ -200,7 +288,7 @@ export class Shapes {
       for (const skeleton of skeletons) skeleton.dispose()
       drop()
     }
-    await loader!.prepare([group])
+    await loader!.prepare(parts.length ? meshesOf(group) : [])
     return { group, rig, release }
   }
 
@@ -208,5 +296,13 @@ export class Shapes {
     for (const geometry of this.geometries.values()) geometry.dispose()
   }
 }
+
+function meshesOf(group: THREE.Object3D) {
+  const out: THREE.Object3D[] = []
+  group.traverse((x) => (x as THREE.Mesh).isMesh && out.push(x))
+  return out
+}
+
+const IDENTITY = new THREE.Matrix4().elements
 
 const NOTHING = new THREE.MeshBasicMaterial({ visible: false })

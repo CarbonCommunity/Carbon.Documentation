@@ -45,7 +45,7 @@ function show() {
 </script>
 
 <template>
-  <div class="fields">
+  <div class="fields rules">
     <section>
       <h3>Comes back after</h3>
       <RangeField v-for="x in TIMES" :key="x.id" :model-value="rules[x.id]" :label="x.name" :min="0" :max="120" unit="min" @update:model-value="(value) => set({ [x.id]: value }, `rules-${x.id}`)" />
@@ -58,10 +58,16 @@ function show() {
     <section>
       <h3>Where players start</h3>
       <p class="note">{{ spawns.length ? `Players only start at the ${spawns.length === 1 ? 'spawn point' : `${spawns.length} spawn points`} on the map.` : 'Anywhere on the beaches. Place spawn points, and players only start there.' }}</p>
-      <div class="row">
+      <div class="two">
         <button type="button" class="button small" @click="place"><MapPin :size="15" /> Place spawn points</button>
         <button v-if="spawns.length" type="button" class="button small" @click="show">Select them</button>
       </div>
     </section>
   </div>
 </template>
+
+<style scoped>
+.rules {
+  --columns: 112px minmax(0, 1fr);
+}
+</style>

@@ -105,6 +105,7 @@ export interface RuleSource {
   paths: string[]
   prefabRoot(path: string): Promise<{ file: AssetFile; root: AssetObject } | null>
   pictureOf(guid: string): Promise<TextureData | null>
+  prefabOf(guid: string): Promise<string | undefined>
 }
 
 const CLASS_MONOBEHAVIOUR = 114
@@ -209,7 +210,8 @@ const CHANGES: Record<string, [kind: PlacedChange['kind'], field: string]> = {
   TerrainHeightAdd: ['heightAdd', 'Delta'],
 }
 
-async function readPlaced(source: RuleSource, path: string): Promise<PlacedPrefab | null> {
+/** What the scripts of a prefab say about where it can stand, and how high. */
+export async function readPlaced(source: RuleSource, path: string): Promise<PlacedPrefab | null> {
   const out: PlacedPrefab = { path, priority: 2, count: 1, tier: -1, minWorldSize: 0, anchors: [], filters: [], checks: [], changes: [], rotate: null, scale: null, align: null, swims: false, links: [], reach: 0, sockets: [] }
   const isThere = await eachScript(source, path, async (name, read, at, isRoot) => {
     const change = CHANGES[name]

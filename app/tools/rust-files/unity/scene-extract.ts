@@ -80,6 +80,22 @@ export interface ColliderData {
   length?: number
   /** Part of a door: only solid where something can open it. */
   isDoor?: boolean
+  /** What it's made of, for the sound of steps. */
+  material?: string
+}
+
+/** The names of what colliders are made of. There are a few dozen, for tens of thousands of colliders. */
+const materialNames = new WeakMap<AssetSource, Map<string, Promise<string | undefined>>>()
+
+async function materialName(db: AssetSource, file: AssetFile, pointer: PPtr | null | undefined) {
+  const found = pointer && (await db.resolve(file, pointer))
+  if (!found) return undefined
+  let names = materialNames.get(db)
+  if (!names) materialNames.set(db, (names = new Map()))
+  const key = assetKey(found.file, found.info.pathID)
+  let name = names.get(key)
+  if (!name) names.set(key, (name = found.file.read(found.info).then((x) => x.m_Name || undefined, () => undefined)))
+  return name
 }
 
 /** An EnvironmentVolume: where less of the sky's light comes in. */
@@ -96,7 +112,7 @@ export interface LightData {
 }
 
 export interface VolumeData {
-  /** Rust's EnvironmentType bits. */
+  /** Rust's EnvironmentType bits, and one more for where there is no water. */
   type: number
   /** 0 a cube, 1 a sphere, 2 a capsule: one unit large, under `matrix`. */
   shape: number
@@ -144,6 +160,8 @@ const CLASS_LIGHT = 108
 const CLASS_SKINNEDMESHRENDERER = 137
 const CLASS_RECTTRANSFORM = 224
 
+/** VolumeType.Dry of the 3D map. */
+const DRY = 1 << 30
 const SHADOWS_ONLY = 3
 // Unity derives LOD switch distances from screen height; this is the vertical FOV we assume (Rust's default).
 const ASSUMED_FOV_DEGREES = 75
@@ -365,6 +383,8 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     let trigger: number[] | null = null
     let volume: any = null
     let opening: any = null
+    /** What keeps water out of it. */
+    let drain: any = null
     let isLadder = false
     let lamp: any = null
     let flicker: any = null
@@ -407,23 +427,24 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
             trigger = info.classID === CLASS_MESHCOLLIDER ? null : colliderBox(matrix, info.classID, c)
             break
           }
+          const material = await materialName(db, file, c.m_Material)
           if (info.classID === CLASS_MESHCOLLIDER) {
             const resolved = await db.resolve(file, c.m_Mesh)
             if (resolved) {
-              colliders.push({ kind: 'mesh', matrix: Array.from(matrix), mesh: assetKey(resolved.file, resolved.info.pathID) })
+              colliders.push({ kind: 'mesh', matrix: Array.from(matrix), mesh: assetKey(resolved.file, resolved.info.pathID), material })
             }
             break
           }
           if (info.classID !== CLASS_BOXCOLLIDER) {
             const round = colliderRound(matrix, info.classID, c)
             if (round) {
-              colliders.push(round)
+              colliders.push({ ...round, material })
             }
             break
           }
           const box = colliderBox(matrix, info.classID, c)
           if (box) {
-            colliders.push({ kind: 'box', matrix: box })
+            colliders.push({ kind: 'box', matrix: box, material })
           }
           break
         }
@@ -495,6 +516,14 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
             case 'EnvironmentVolume':
               volume = await file.read(info)
               break
+            case 'WaterCullingVolume':
+              drain ??= {}
+              break
+            case 'WaterVisibilityTrigger': {
+              const mb = await file.read(info)
+              if (Number(mb.toggleVisuals ?? 1)) drain = mb
+              break
+            }
             case 'TerrainCollisionTrigger':
               opening = await file.read(info)
               break
@@ -507,10 +536,13 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
             case 'LightGroupAtTime': {
               const mb = await file.read(info)
               const root: PPtr | undefined = mb.SearchRoot
-              const hours = mb.requiresPower ? [] : curvePoints(mb.IntensityScaleOverTime, mb.IntensityOverride ?? 1)
+              // Some only shine while the power lines next to them work: here they always do.
+              const hours = curvePoints(mb.IntensityScaleOverTime, mb.IntensityOverride ?? 1)
               timers.push({ root: root && root.m_FileID === 0 && root.m_PathID !== 0n ? root.m_PathID : transformInfo.pathID, hours: hours.length > 0 ? hours : [[0, 0]] })
               break
             }
+            case 'BirthdayBalloonHandler':
+              return // Only there on the game's birthday.
             case 'DeferredMeshDecal':
               node.isDecal = true
               break
@@ -544,12 +576,13 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     }
     if (!dormant) {
       const unit = (of: any) => Array.from(mat4Multiply(matrix, mat4FromTRS(of.Center ?? { x: 0, y: 0, z: 0 }, NO_ROTATION, of.Size ?? { x: 1, y: 1, z: 1 })))
-      if (volume?.Type) {
+      if (volume?.Type || drain) {
         const vector = (name: string): [number, number, number] => {
-          const v = field(volume, name)
+          const v = volume && field(volume, name)
           return [v?.x ?? 0, v?.y ?? 0, v?.z ?? 0]
         }
-        volumes.push({ type: volume.Type, shape: field(volume, 'SpatialVolumeShape') ?? 0, matrix: unit(volume), falloffPositive: vector('FalloffPositive'), falloffNegative: vector('FalloffNegative') })
+        const type = (volume?.Type ?? 0) | (drain ? DRY : 0)
+        volumes.push({ type, shape: (volume && field(volume, 'SpatialVolumeShape')) ?? 0, matrix: unit(volume ?? drain), falloffPositive: vector('FalloffPositive'), falloffNegative: vector('FalloffNegative') })
       }
       if (opening) {
         colliders.push({ kind: 'opening', matrix: unit(volume ?? opening) })

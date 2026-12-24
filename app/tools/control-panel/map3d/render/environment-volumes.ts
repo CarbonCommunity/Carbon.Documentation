@@ -19,6 +19,8 @@ export const VolumeType = {
   NoSunlight: 1 << 10,
   /** Fades in from its faces and works on surfaces. The others go by where the camera is. */
   Spatial: 1 << 11,
+  /** Not one of the game's: no water in it. The game has scripts of their own for that. */
+  Dry: 1 << 30,
 } as const
 
 /** What is left of the sky's light in each type. The lowest that fits a volume counts. */
@@ -73,10 +75,15 @@ texture.clone = () => texture
 export { data as tableData, texture as tableTexture, WIDTH as TABLE_WIDTH }
 export const LIGHT_START = ROWS * WIDTH
 
-/** xy: the grid's corner (Unity x and z), z: whether there is anything in it. */
+/** xy: the grid's corner (Unity x and z), z: whether there is anything in it, w: how low the sun is (0 to 1). */
 const GRID = { x: 0, y: 0, z: 0, w: 0 }
 /** The walker's flashlight: x how bright, y and z the cosines its beam starts to fade at and ends at. */
 export const FLASHLIGHT = { x: 0, y: Math.cos(0.2), z: Math.cos(0.62), w: 0 }
+
+/** With the sun low hardly any of the sky gets into a room. */
+export function setLowSun(low: number) {
+  GRID.w = low
+}
 
 export const VOLUME_UNIFORMS = {
   envVolumes: { value: texture },
@@ -131,11 +138,16 @@ export const volumeLight = (lamps: string) => /* glsl */ `
 {
 	vec3 envAt = cameraPosition - transpose( mat3( viewMatrix ) ) * vViewPosition;
 	vec3 envLight = envVolumeLight( vec3( envAt.xy, - envAt.z ) );
+	// The sky comes in through windows and doors, not through the roof: from the side, blue, and little of it.
+	float envRoof = 1.0 - envLight.x;
+	float envUp = max( ( vec4( geometryNormal, 0.0 ) * viewMatrix ).y, 0.0 );
+	vec3 envRoom = mix( vec3( 1.0 ), mix( vec3( 0.8 ), vec3( 0.32, 0.4, 0.54 ), envVolumeGrid.w ), smoothstep( 0.0, 0.5, envRoof ) );
 	#if defined( RE_IndirectDiffuse )
+		reflectedLight.indirectDiffuse *= envRoom * ( 1.0 - 0.5 * envUp * smoothstep( 0.0, 0.5, envRoof ) );
 		reflectedLight.indirectDiffuse *= envLight.x;
 	#endif
 	#if defined( RE_IndirectSpecular )
-		reflectedLight.indirectSpecular *= envLight.y;
+		reflectedLight.indirectSpecular *= envLight.y * envRoom;
 	#endif
 	float envSun = envLight.z * cloudLight( envAt );
 	reflectedLight.directDiffuse *= envSun;
@@ -210,6 +222,8 @@ function isInside(volume: WorldVolume, x: number, y: number, z: number) {
 export class EnvironmentVolumes {
   private volumes: WorldVolume[] = []
   private near: WorldVolume[] = []
+  /** Those around the camera that keep water out. Another list whenever they are gathered again. */
+  dry: WorldVolume[] = []
   private readonly at = new THREE.Vector3(Infinity, 0, 0)
   private isDirty = true
   private isOn = true
@@ -236,6 +250,7 @@ export class EnvironmentVolumes {
   clear() {
     this.volumes = []
     this.near = []
+    this.dry = []
     this.isDirty = true
   }
 
@@ -264,6 +279,7 @@ export class EnvironmentVolumes {
       const dz = Math.max(v.min.z - camera.z, 0, camera.z - v.max.z)
       return dx * dx + dy * dy + dz * dz < reach * reach
     })
+    this.dry = this.near.filter((v) => v.type & VolumeType.Dry)
     const distance = (v: WorldVolume) => Math.hypot((v.min.x + v.max.x) / 2 - camera.x, (v.min.y + v.max.y) / 2 - camera.y, (v.min.z + v.max.z) / 2 - camera.z)
     let drawn = this.near.filter((v) => v.type & VolumeType.Spatial)
     if (drawn.length > MOST) {

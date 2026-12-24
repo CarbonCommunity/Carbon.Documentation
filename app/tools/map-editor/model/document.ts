@@ -1,10 +1,13 @@
 import { computed, ref, shallowRef } from 'vue'
-import type { FileMap, FilePath, Vec3, WorldFile } from '../format/world-file'
-import { FILE_VERSION } from '../format/world-file'
-import { FLOOR, type GridName, type Grids, gridsOf, HEIGHT, mapsOf, type Rect } from './grids'
-import { LOGIC_MAP, type LogicFile, logicFile, type LogicItem, logicItems } from './logic'
-import { fileObjectsOf, type MapObject, objectsOf } from './objects'
-import { type CellChange, cellsOf, putCells, stepTiles, type TileChange, TileRecorder } from './tiles'
+import type { TerrainPictures } from '../../control-panel/map3d/render/terrain-field'
+import type { FilePath, Vec3, WorldFile } from '../format/world-file'
+import { noteBlocks } from './cells'
+import { FLOOR, GRID_NAMES, type GridName, type Grids, gridsOf, HEIGHT, type Rect } from './grids'
+import type { MapKeeper } from './keeper'
+import { LOGIC_MAP, type LogicFile, type LogicItem, logicItems } from './logic'
+import { type MapObject, objectsOf } from './objects'
+import { isRustEdit, linkThings, type OldThing, type RustEditData, sameThings } from './rustedit-data'
+import { type CellChange, cellsOf, swapTiles, takeCells, type TileChange, TileRecorder } from './tiles'
 
 export interface MapPathItem extends FilePath {
   key: number
@@ -15,6 +18,7 @@ interface Kinds {
   objects: MapObject
   paths: MapPathItem
   logic: LogicItem
+  old: RustEditData
 }
 export type Kind = keyof Kinds
 
@@ -34,7 +38,7 @@ interface Step {
   time: number
 }
 
-/** One finished change, the way it goes to the others who edit the same map. */
+/** One finished change, the way it goes to the others who edit the same map. What RustEdit has is only named, as everyone has it. */
 export interface Op {
   items: { kind: Kind; key: number; after: Kinds[Kind] | null }[]
   cells: CellChange[]
@@ -48,6 +52,10 @@ export interface SharedLists {
   /** Place in the list and group. */
   groups: [number, number][]
   scaled: number[]
+  /** What RustEdit has in the map, also what was taken out, as that can come back. */
+  old: { key: number; name: string; data: string; things?: string[]; isIn: boolean }[]
+  /** Place in the list, thing and set. */
+  links: [number, string, number][]
   /** Their own new keys come after this one. */
   firstKey: number
 }
@@ -60,6 +68,7 @@ export interface Change {
   objects: ItemChange[]
   paths: ItemChange[]
   logic: ItemChange[]
+  old: ItemChange[]
 }
 
 type Listener = { onItems?: (change: Change) => void; onGrid?: (name: GridName, rect: Rect) => void }
@@ -68,6 +77,8 @@ const UNDO_BYTES = 512 * 1024 * 1024
 const UNDO_STEPS = 400
 /** Steps of a series further apart than this are undone one by one (ms). */
 const SERIES_GAP = 1500
+/** For so long a slow step may hold up a frame (ms). */
+const SLICE = 8
 
 const NOWHERE: Step = { name: '', items: [], tiles: null, series: '', time: 0 }
 
@@ -76,6 +87,8 @@ export class MapDocument {
   readonly objects = new Map<number, MapObject>()
   readonly paths = new Map<number, MapPathItem>()
   readonly logic = new Map<number, LogicItem>()
+  /** What RustEdit has in the map for its own extension. */
+  readonly old = new Map<number, RustEditData>()
   readonly grids: Grids
   readonly size: number
   /** Goes up with every change to a list, for what is worked out from them. */
@@ -83,15 +96,20 @@ export class MapDocument {
   readonly name = ref('')
   /** Tells maps apart that are open in several tabs. */
   id: string = crypto.randomUUID()
-  private readonly rest: FileMap[]
   private readonly listeners = new Set<Listener>()
   private readonly past = shallowRef<Step[]>([])
   private readonly future = shallowRef<Step[]>([])
   private lastKey = 0
-  private open: { name: string; series: string; items: Map<string, ItemChange>; tiles: TileRecorder } | null = null
+  private open: { name: string; series: string; items: Map<string, ItemChange>; tiles: TileRecorder; rest?: Generator<void> | null } | null = null
+  /** Whether the step that goes on over several frames is having its turn. */
+  private isWorking = false
 
-  /** Which parts changed since the last time they were kept. */
-  readonly unsaved = { grids: new Set<GridName>(), lists: false }
+  /** Which parts changed since the copy beside the page got them. */
+  readonly unsaved = { blocks: Object.fromEntries(GRID_NAMES.map((x) => [x, new Set<number>()])) as Record<GridName, Set<number>>, lists: false }
+  /** The worker with a copy of it, and what that worked out for the picture. */
+  beside: { keeper: MapKeeper; pictures: TerrainPictures | null } | null = null
+  /** Whether anything was ever done to it. A file that was only opened is written as it was. */
+  isTouched = false
   /** The step at which the file on disk was written. */
   private readonly savedAt = shallowRef<Step | null>(null)
 
@@ -105,29 +123,33 @@ export class MapDocument {
   onOp: ((op: Op) => void) | null = null
   private readonly waiting: (() => void)[] = []
   private ranges = 0
+  /** All of RustEdit's there ever was in this map, and its things by their ids. */
+  private readonly knownOld = new Map<number, RustEditData>()
+  private readonly knownThings = new Map<string, OldThing>()
 
   constructor(file: WorldFile, name: string, shared?: SharedLists) {
     const { grids, rest } = gridsOf(file.maps, file.size)
     this.grids = grids
     this.size = file.size
     this.name.value = name
+    if (shared) {
+      this.takeShared(file, shared)
+      return
+    }
     const extra = rest.find((x) => x.name === LOGIC_MAP)
-    this.rest = rest.filter((x) => x !== extra)
-    const keys = shared && [...shared.objects, ...shared.paths]
-    let at = 0
-    const keyOf = keys ? () => keys[at++] : this.nextKey
-    const objects = objectsOf(file.objects, keyOf)
+    const objects = objectsOf(file.objects, this.nextKey)
+    for (const map of rest.filter(isRustEdit)) {
+      const old = { ...map, key: this.nextKey() }
+      linkThings(old, objects)
+      this.old.set(old.key, old)
+    }
     for (const path of file.paths) {
-      const key = keyOf()
+      const key = this.nextKey()
       this.paths.set(key, { ...path, key })
     }
-    if (shared) {
-      for (const [i, group] of shared.groups) objects[i].group = group
-      for (const i of shared.scaled) objects[i].isScaled = true
-      for (const item of shared.logic) this.logic.set(item.key, item)
-      this.lastKey = shared.firstKey
-    } else if (extra) this.readExtra(extra.data, objects)
+    if (extra) this.readExtra(extra.data, objects)
     for (const object of objects) this.objects.set(object.key, object)
+    for (const old of this.old.values()) this.knowOld(old)
   }
 
   readonly nextKey = () => ++this.lastKey
@@ -148,7 +170,32 @@ export class MapDocument {
     for (const item of logicItems(file, keys, this.nextKey)) this.logic.set(item.key, item)
   }
 
-  /** What belongs to `toFile` for someone who joins. Each call gives another range of keys. */
+  private knowOld(old: RustEditData) {
+    this.knownOld.set(old.key, old)
+    for (const x of old.things ?? []) this.knownThings.set(x.id, x)
+  }
+
+  // ---------- Joining someone ----------
+
+  private takeShared(file: WorldFile, { objects: keys, paths, logic, groups, scaled, old, links, firstKey }: SharedLists) {
+    let at = 0
+    const objects = objectsOf(file.objects, () => keys[at++])
+    file.paths.forEach((path, i) => this.paths.set(paths[i], { ...path, key: paths[i] }))
+    for (const [i, group] of groups) objects[i].group = group
+    for (const i of scaled) objects[i].isScaled = true
+    for (const item of logic) this.logic.set(item.key, item)
+    for (const { key, name, data, things, isIn } of old) {
+      const map: RustEditData = { key, name, data: Uint8Array.from(atob(data), (x) => x.charCodeAt(0)) }
+      const known = things ? sameThings(map, things) : map
+      this.knowOld(known)
+      if (isIn) this.old.set(key, known)
+    }
+    for (const [i, id, set] of links) objects[i].old = { thing: this.knownThings.get(id)!, set }
+    for (const object of objects) this.objects.set(object.key, object)
+    this.lastKey = firstKey
+  }
+
+  /** What belongs to the file for someone who joins. Each call gives another range of keys. */
   sharedLists(): SharedLists {
     const objects = [...this.objects.values()]
     let last = this.lastKey
@@ -160,23 +207,31 @@ export class MapDocument {
       logic: [...this.logic.values()],
       groups: objects.flatMap((x, i): [number, number][] => (x.group === undefined ? [] : [[i, x.group]])),
       scaled: objects.flatMap((x, i) => (x.isScaled ? [i] : [])),
+      old: [...this.knownOld.values()].map(({ key, name, data, things }) => ({ key, name, data: textOfBytes(data), things: things?.map((x) => x.id), isIn: this.old.has(key) })),
+      links: objects.flatMap((x, i): [number, string, number][] => (this.isKnown(x) ? [[i, x.old!.thing.id, x.old!.set]] : [])),
       firstKey: this.ranges * KEY_RANGE,
     }
   }
 
-  /** Everything of the map, ready to write. The grids aren't copied. */
-  toFile(): WorldFile {
-    const objects = [...this.objects.values()]
-    const logic = logicFile(this.logic.values(), objects)
-    const extra: FileMap[] = [{ name: LOGIC_MAP, data: new TextEncoder().encode(JSON.stringify(logic)) }]
-    return {
-      version: FILE_VERSION,
-      time: Date.now(),
-      size: this.size,
-      maps: mapsOf(this.grids, [...this.rest, ...extra]),
-      objects: fileObjectsOf(objects),
-      paths: [...this.paths.values()].map(({ key: _, ...path }) => path),
-    }
+  /** Pasted from another map, it can still have a link into what RustEdit has there. */
+  private isKnown({ old }: MapObject) {
+    return !!old && this.knownThings.get(old.thing.id) === old.thing
+  }
+
+  /** For the others: with names in place of what RustEdit has. */
+  private tellOp(items: ItemChange[], tiles: TileChange | null) {
+    if (!this.onOp) return
+    const cells = tiles ? cellsOf(this.grids, tiles) : []
+    if (!items.length && !cells.length) return
+    this.onOp({
+      items: items.map(({ kind, key, after }) => {
+        if (kind === 'old') return { kind, key, after: after && ({ key } as RustEditData) }
+        const object = kind === 'objects' ? (after as MapObject | null) : null
+        if (!object?.old) return { kind, key, after }
+        return { kind, key, after: { ...object, old: this.isKnown(object) ? { thing: { id: object.old.thing.id } as OldThing, set: object.old.set } : undefined } }
+      }),
+      cells,
+    })
   }
 
   // ---------- Listening ----------
@@ -188,15 +243,16 @@ export class MapDocument {
 
   private tellItems(items: ItemChange[]) {
     if (!items.length) return
-    this.unsaved.lists = true
+    this.unsaved.lists = this.isTouched = true
     this.revision.value++
-    const change: Change = { objects: [], paths: [], logic: [] }
+    const change: Change = { objects: [], paths: [], logic: [], old: [] }
     for (const item of items) change[item.kind].push(item)
     for (const { onItems } of this.listeners) onItems?.(change)
   }
 
   private tellGrid(name: GridName, rect: Rect) {
-    this.unsaved.grids.add(name)
+    noteBlocks(this.unsaved.blocks[name], this.grids[name], rect)
+    this.isTouched = true
     for (const { onGrid } of this.listeners) onGrid?.(name, rect)
   }
 
@@ -214,7 +270,7 @@ export class MapDocument {
 
   /** Runs one step from beginning to end. Inside another step it becomes part of that one. */
   edit(name: string, run: () => void, series = '') {
-    if (this.open) return run()
+    if (this.open && (!this.open.rest || this.isWorking)) return run()
     this.begin(name, series)
     try {
       run()
@@ -223,7 +279,52 @@ export class MapDocument {
     }
   }
 
+  /**
+   * One step that is done a little every frame, up to each `yield`, so the map never stands still. Whatever
+   * comes before it's done, like the next step or saving, gets the rest at once. What changed in the grids is
+   * found and told at the end: there is no need for `touched`.
+   */
+  async editSlowly(name: string, work: () => Generator<void>) {
+    this.begin(name)
+    const open = this.open!
+    open.rest = (function* (tell: (name: GridName, rect: Rect) => void) {
+      yield* work()
+      yield* open.tiles.finishing(tell)
+    })((name, rect) => this.tellGrid(name, rect))
+    try {
+      while (this.open === open && !this.workOn(performance.now() + SLICE)) {
+        // A page that can't be seen gets no frames.
+        await new Promise((resolve) => (requestAnimationFrame(resolve), setTimeout(resolve, 100)))
+      }
+    } finally {
+      if (this.open === open) this.commit()
+    }
+  }
+
+  /** Whether that was all of it. */
+  private workOn(until: number) {
+    const open = this.open!
+    this.isWorking = true
+    try {
+      let isDone = false
+      do isDone = !!open.rest!.next().done
+      while (!isDone && performance.now() < until)
+      if (isDone) open.rest = null
+      return isDone
+    } catch (ex) {
+      open.rest = null
+      throw ex
+    } finally {
+      this.isWorking = false
+    }
+  }
+
+  private finishRest() {
+    if (this.open?.rest && !this.isWorking) this.workOn(Infinity)
+  }
+
   commit() {
+    this.finishRest()
     const { open } = this
     if (!open) return
     this.open = null
@@ -235,14 +336,14 @@ export class MapDocument {
     const items = [...open.items.values()].filter((x) => x.before !== x.after)
     const tiles = open.tiles.done()
     if (!items.length && !tiles) return
-    this.onOp?.({ items: items.map(({ kind, key, after }) => ({ kind, key, after })), cells: tiles ? cellsOf(this.grids, tiles) : [] })
+    this.tellOp(items, tiles)
     const past = this.past.value.slice()
     const last = past.at(-1)
     const time = performance.now()
-    const all = new Map(last?.items.map((x) => [`${x.kind}|${x.key}`, x]))
+    const isSeries = open.series && last?.series === open.series && last !== this.savedAt.value && time - last.time < SERIES_GAP && !tiles && !last.tiles
+    const all = new Map(isSeries ? last.items.map((x) => [`${x.kind}|${x.key}`, x]) : [])
     // Someone else can have changed it in between, and that isn't to be undone.
-    const isUnbroken = items.every((x) => (all.get(`${x.kind}|${x.key}`)?.after ?? x.before) === x.before)
-    if (open.series && last?.series === open.series && last !== this.savedAt.value && time - last.time < SERIES_GAP && !tiles && !last.tiles && isUnbroken) {
+    if (isSeries && items.every((x) => (all.has(`${x.kind}|${x.key}`) ? all.get(`${x.kind}|${x.key}`)!.after : x.before) === x.before)) {
       for (const item of items) {
         const id = `${item.kind}|${item.key}`
         all.set(id, { ...item, before: all.has(id) ? all.get(id)!.before : item.before })
@@ -319,10 +420,19 @@ export class MapDocument {
   /** Puts in what someone else did, but for what is also in `held`. It isn't among the steps that can be undone here. */
   apply({ items, cells }: Op, held: Op[] = []) {
     const isHeld = new Set(held.flatMap((x) => x.items.map(({ kind, key }) => `${kind}|${key}`)))
-    const changed = this.putItems(items.filter((x) => !isHeld.has(`${x.kind}|${x.key}`)))
-    putCells(this.grids, cells, held.flatMap((x) => x.cells), (name, rect) => this.tellGrid(name, rect))
+    const changed = this.putItems(items.filter((x) => !isHeld.has(`${x.kind}|${x.key}`)).map((x) => ({ ...x, after: this.withOld(x) })))
+    const steps = [...this.past.value, ...this.future.value].flatMap((x) => x.tiles ?? [])
+    takeCells(this.grids, cells, held.flatMap((x) => x.cells), steps, (name, rect) => this.tellGrid(name, rect))
     this.others.value++
     this.tellItems(changed)
+  }
+
+  private withOld({ kind, key, after }: Op['items'][number]) {
+    if (!after) return null
+    if (kind === 'old') return this.knownOld.get(key) ?? null
+    const link = kind === 'objects' ? (after as MapObject).old : undefined
+    const thing = link && this.knownThings.get(link.thing.id)
+    return link ? { ...after, old: thing && { thing, set: link.set } } : after
   }
 
   private putItems(items: Op['items']) {
@@ -347,9 +457,9 @@ export class MapDocument {
     if (isUndo) wanted.reverse()
     // What someone else changed since stays the way they left it.
     const items = this.putItems(wanted.filter(({ kind, key, before }) => (this[kind].get(key) ?? null) === before))
-    const cells = step.tiles ? stepTiles(this.grids, step.tiles, isUndo, (name, rect) => this.tellGrid(name, rect)) : []
+    if (step.tiles) swapTiles(this.grids, step.tiles, (name, rect) => this.tellGrid(name, rect))
     this.tellItems(items)
-    if (items.length || cells.length) this.onOp?.({ items: items.map(({ kind, key, after }) => ({ kind, key, after })), cells })
+    this.tellOp(items, step.tiles)
     return true
   }
 
@@ -366,14 +476,19 @@ export class MapDocument {
     this.savedAt.value = NOWHERE
   }
 
-  /** Whether anything isn't in the browser's copy yet. */
+  /** Whether the copy beside the page misses anything. */
   get hasUnsaved() {
-    return this.unsaved.lists || this.unsaved.grids.size > 0
+    return this.unsaved.lists || GRID_NAMES.some((x) => this.unsaved.blocks[x].size > 0)
   }
 
-  markSaved() {
-    this.savedAt.value = this.past.value.at(-1) ?? null
-    this.savedOthers.value = this.others.value
+  /** The newest step, and what others did, to say later that the file has everything up to it. */
+  get newest(): { step: object | null; others: number } {
+    return { step: this.past.value.at(-1) ?? null, others: this.others.value }
+  }
+
+  markSaved({ step, others } = this.newest) {
+    this.savedAt.value = step as Step | null
+    this.savedOthers.value = others
   }
 
   // ---------- Reading the ground ----------
@@ -406,4 +521,11 @@ export class MapDocument {
     const length = Math.hypot(dx, 1, dz)
     return [dx / length, 1 / length, dz / length]
   }
+}
+
+/** As base64, a part at a time, as a call only takes so many arguments. */
+function textOfBytes(data: Uint8Array) {
+  let text = ''
+  for (let i = 0; i < data.length; i += 8192) text += String.fromCharCode(...data.subarray(i, i + 8192))
+  return btoa(text)
 }

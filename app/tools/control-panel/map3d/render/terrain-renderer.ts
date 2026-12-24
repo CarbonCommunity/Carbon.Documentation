@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { GROUND_LAYERS_GLSL } from '../../../rust-files/render/material-factory'
 import type { SplatType } from '../world/map-data'
 import type { TerrainField } from './terrain-field'
 
@@ -202,6 +203,7 @@ export class TerrainRenderer {
     this.uniforms = {
       ...terrainUniforms(field),
       tTerrainNormal: { value: field.normalTexture },
+      tSea: { value: field.sea.texture },
       tSplat0: { value: null },
       tSplat1: { value: null },
       tBiome: { value: null },
@@ -435,7 +437,9 @@ export class TerrainRenderer {
         /* glsl */ `#include <common>
 ${TERRAIN_GLSL}
 uniform sampler2D tTerrainNormal;
+uniform sampler2D tSea;
 attribute vec4 chunk;
+varying float vSea;
 varying vec2 vTerrainXZ;
 varying float vTerrainHeight;
 vec3 terrainNormalAt(vec2 xz) {
@@ -456,6 +460,7 @@ vec3 objectTangent = vec3(1.0, 0.0, 0.0);
         /* glsl */ `float terrainY = terrainHeight(terrainXZ);
 vTerrainXZ = terrainXZ;
 vTerrainHeight = terrainY;
+vSea = texture2D(tSea, terrainUv(terrainXZ)).r;
 vec3 transformed = vec3(terrainXZ.x, terrainY - position.y * chunk.w, terrainXZ.y);`
       )
 
@@ -473,6 +478,7 @@ uniform sampler2D tMacro;
 uniform sampler2D tAlpha;
 uniform float oceanLevel;
 #ifdef USE_ARRAYS
+${GROUND_LAYERS_GLSL}
 uniform sampler2DArray tAlbedoArray;
 uniform sampler2DArray tNormalArray;
 uniform vec3 splatTint[40];
@@ -481,6 +487,7 @@ uniform vec4 splatOverlayParams[40]; // smoothness, normal intensity, blend fact
 uniform float splatTiling[8];
 uniform vec3 splatUvMix[8];
 #endif
+varying float vSea;
 varying vec2 vTerrainXZ;
 varying float vTerrainHeight;
 
@@ -524,74 +531,47 @@ TerrainSurface terrainSurface(vec2 xz, vec3 baseNormal, float viewDistance) {
   b /= max(bsum + jungle, 1e-4);
   jungle /= max(bsum + jungle, 1e-4);
 
-  vec3 albedoSum = vec3(0.0);
-  vec2 normalSum = vec2(0.0);
-  float smoothSum = 0.0;
-  float heights[8];
-  vec4 albedos[8];
-  vec4 normals[8];
-  float maxHeight = 0.0;
+  // Each layer goes over the ones before it, the higher parts of its relief first.
+  s.albedo = GROUND_FALLBACK;
+  vec2 relief = vec2(0.0);
+  float smoothness = 0.1;
+  float norm = inversesqrt(max(dot(s0, s0) + dot(s1, s1), 1e-5));
   for (int i = 0; i < 8; i++) {
-    heights[i] = 0.0;
-    if (weights[i] < 0.004) continue;
-    vec2 tuv = xz / splatTiling[i];
+    float most = weights[i] * norm * GROUND_FACTOR[i];
+    if (pow(most, GROUND_FALLOFF[i]) < 0.004) continue;
     vec3 mixParams = splatUvMix[i];
+    vec3 at = vec3(xz / splatTiling[i], float(i));
     float far = clamp((viewDistance - mixParams.y) / mixParams.z, 0.0, 1.0);
-    vec4 a = texture(tAlbedoArray, vec3(tuv, float(i)));
-    vec4 n = texture(tNormalArray, vec3(tuv, float(i)));
+    vec4 a = texture(tAlbedoArray, at);
+    vec4 n = texture(tNormalArray, at);
     if (far > 0.0) {
-      a = mix(a, texture(tAlbedoArray, vec3(tuv * mixParams.x, float(i))), far * 0.5);
-      n = mix(n, texture(tNormalArray, vec3(tuv * mixParams.x, float(i))), far * 0.5);
+      at.xy *= mixParams.x;
+      a = mix(a, texture(tAlbedoArray, at), far);
+      n = mix(n, texture(tNormalArray, at), far);
     }
-    albedos[i] = a;
-    normals[i] = n;
-    heights[i] = weights[i] + a.a * 0.5;
-    maxHeight = max(maxHeight, heights[i]);
-  }
-  // Tangent frame: +X and +Z in world space, re-orthogonalised against the terrain normal.
-  vec3 t = normalize(vec3(1.0, 0.0, 0.0) - baseNormal * baseNormal.x);
-  vec3 bt = normalize(cross(baseNormal, t)) * -1.0;
-  float total = 0.0;
-  for (int i = 0; i < 8; i++) {
-    if (weights[i] < 0.004) continue;
-    float w = max(heights[i] - (maxHeight - 0.25), 0.0) * weights[i];
-    if (w <= 0.0) continue;
     int base = i * 5;
     vec3 tint = splatTint[base] * b.r + splatTint[base + 1] * b.g + splatTint[base + 2] * b.b + splatTint[base + 3] * b.a + splatTint[base + 4] * jungle;
     vec4 ov = splatOverlay[base] * b.r + splatOverlay[base + 1] * b.g + splatOverlay[base + 2] * b.b + splatOverlay[base + 3] * b.a + splatOverlay[base + 4] * jungle;
     vec4 ovp = splatOverlayParams[base] * b.r + splatOverlayParams[base + 1] * b.g + splatOverlayParams[base + 2] * b.b + splatOverlayParams[base + 3] * b.a + splatOverlayParams[base + 4] * jungle;
-    vec3 c = albedos[i].rgb * tint;
-    // Normal array: A = X, G = Y, R = smoothness.
-    vec2 nxy = vec2(normals[i].a, normals[i].g) * 2.0 - 1.0;
-    float smoothness = normals[i].r;
-    // Overlay: a coat (snow, dry grass, moss) settling on upward-facing detail, with its own colour,
-    // smoothness and how much of the layer's normal shows through.
-    if (ov.a > 0.0 && ovp.z > 0.0) {
-      vec3 wn = normalize(t * nxy.x + bt * nxy.y + baseNormal * sqrt(max(0.0, 1.0 - dot(nxy, nxy))));
-      float coat = ov.a * clamp(pow(clamp(wn.y, 0.0, 1.0), max(ovp.w, 1e-3)) * ovp.z, 0.0, 1.0);
-      c = mix(c, ov.rgb, coat);
-      smoothness = mix(smoothness, ovp.x, coat);
-      nxy *= mix(1.0, ovp.y, coat);
-    }
-    albedoSum += c * w;
-    normalSum += nxy * w;
-    smoothSum += smoothness * w;
-    total += w;
+    // Overlay: a coat (snow, dry grass, moss) that fills the low parts, with its own colour, smoothness and how much
+    // of the layer's normal shows through.
+    float coat = min(1.0, pow(max((1.0 - n.g) * ov.a * (ovp.z + 1.0), 0.0), max(ovp.w, 1e-3)));
+    float w = min(1.0, pow(most * n.g, GROUND_FALLOFF[i]));
+    s.albedo = mix(s.albedo, mix(a.rgb * tint, ov.rgb, coat), w);
+    relief = mix(relief, (vec2(a.a, n.a) * 2.0 - 1.0) * mix(1.0, ovp.y, coat), w);
+    smoothness = mix(smoothness, mix(n.r, ovp.x, coat), w);
   }
-  if (total > 0.0) {
-    s.albedo = albedoSum / total;
-    vec2 nxy = normalSum / total;
-    vec3 tn = vec3(nxy, sqrt(max(0.0, 1.0 - dot(nxy, nxy))));
-    s.normal = normalize(t * tn.x + bt * tn.y + baseNormal * tn.z);
-    s.roughness = clamp(1.0 - (smoothSum / total), 0.3, 1.0);
-  }
+  // Tangent frame: +X and +Z in world space, re-orthogonalised against the terrain normal.
+  vec3 t = normalize(vec3(1.0, 0.0, 0.0) - baseNormal * baseNormal.x);
+  s.normal = normalize(t * relief.x + cross(t, baseNormal) * relief.y + baseNormal * sqrt(max(0.0, 1.0 - dot(relief, relief))));
+  s.roughness = clamp(1.0 - smoothness, 0.3, 1.0);
   // Past a few kilometres the macro colour is steadier than tiled textures.
   s.albedo = mix(s.albedo, macro, smoothstep(1500.0, 3500.0, viewDistance));
 #elif defined(USE_SPLAT)
   s.albedo *= 0.85 + 0.3 * terrainNoise(xz * 0.35) * terrainNoise(xz * 0.07 + 3.1);
 #endif
-  // Wet sand near the waterline.
-  float wet = 1.0 - smoothstep(oceanLevel + 0.1, oceanLevel + 1.2, vTerrainHeight);
+  // Wet sand near the waterline. The floor of a canyon can be lower and dry.
+  float wet = vSea * (1.0 - smoothstep(oceanLevel + 0.1, oceanLevel + 1.2, vTerrainHeight));
   s.albedo *= mix(1.0, 0.55, wet);
   s.roughness = mix(s.roughness, 0.35, wet);
   return s;

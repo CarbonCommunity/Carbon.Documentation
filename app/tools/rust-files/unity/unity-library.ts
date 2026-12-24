@@ -28,6 +28,7 @@ const CLASS_SPRITE = 213
 const CONTENT = 'shared/content.bundle'
 const ITEMS = 'shared/items.preload.bundle'
 const SOUNDS = 'shared/audio.bundle'
+const SKINNABLES = 'shared/skinnables.preload.bundle'
 const FONT_FILE = /\.(ttf|otf)$/
 const PROCEDURAL_SCENE = 'BuildPlayer-Procedural Map'
 
@@ -112,6 +113,29 @@ export class UnityLibrary extends AssetLibrary {
 
   protected async prefabOfGuid(guid: string, from: string): Promise<string | undefined> {
     return (await this.guidMap()).get(guid) ?? DOOR_EFFECTS.get(guid) ?? this.sourcePrefabFor(from)
+  }
+
+  private names: Promise<{ byGuid: Map<string, string>; byHash: Map<number, string> }> | null = null
+
+  /** The game's own list of all its prefabs. Many of them have no looks, so nothing is drawn by it. */
+  prefabNames() {
+    this.names ??= (async () => {
+      const key = await this.containerAsset(CONTENT, 'assets/manifest.asset')
+      const resolved = key ? await this.db.resolveKey(key) : null
+      const byGuid = new Map<string, string>()
+      const byHash = new Map<number, string>()
+      for (const { name, guid, hash } of resolved ? ((await resolved.file.read(resolved.info)).prefabProperties ?? []) : []) {
+        const path = String(name).toLowerCase()
+        byGuid.set(guid, path)
+        byHash.set(Number(hash), path)
+      }
+      return { byGuid, byHash }
+    })().catch(() => ({ byGuid: new Map(), byHash: new Map() }))
+    return this.names
+  }
+
+  protected async prefabNamed(guid: string) {
+    return (await this.prefabNames()).byGuid.get(guid)
   }
 
   protected async pictureOfGuid(guid: string): Promise<TextureData | null> {
@@ -328,6 +352,10 @@ export class UnityLibrary extends AssetLibrary {
 
   async itemAssets(): Promise<AssetKey[]> {
     return [...(await this.container(ITEMS)).values()].flat()
+  }
+
+  protected async skinnableAssets(): Promise<AssetKey[]> {
+    return [...(await this.container(SKINNABLES)).values()].flat()
   }
 
   async clips(path: string, names: string[]): Promise<Map<string, ClipData>> {

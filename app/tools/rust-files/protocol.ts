@@ -1,6 +1,7 @@
 import type { PrefabParts } from './parts'
 import type { Zone } from './zones'
 import type { AmbientLayer } from './ambience'
+import type { Footsteps } from './footsteps'
 import type { AnimationInfo } from './animations'
 import type { DoorData } from './door'
 import type { Catalog, Picture, PrefabFacts, Sound } from './catalog'
@@ -8,12 +9,14 @@ import type { EffectData } from './effect'
 import type { FontData } from './font'
 import type { FigureData, FigureRequest, Garment } from './figure'
 import type { LibraryInfo, ProceduralAssets, TerrainTextureSet } from './library'
+import type { Skin } from './skin'
 import type { ClipData } from './unity/clip'
 import type { MaterialData } from './unity/material'
 import type { MeshData } from './unity/mesh'
 import type { TemplateData } from './unity/scene-extract'
 import type { TextureData } from './unity/texture'
-import type { PrefabStamp, WorldRules } from './world-rules'
+import type { GrowthRule, SpawnRule } from './spawn-rules'
+import type { PlacedPrefab, PrefabStamp, WorldRules } from './world-rules'
 import type { MergeRequest, MergeResult } from './render/static-merge'
 
 /** A game file handed to the worker: its path relative to the Bundles (or Ferrite's content) folder, and the File itself. */
@@ -31,6 +34,8 @@ export type ContentFolder = FileSystemDirectoryHandle | BundleFile[]
 export type AssetRequest =
   | { type: 'open'; files: BundleFile[]; store?: ContentFolder }
   | { type: 'prefab'; path: string; withSkinned?: boolean }
+  | { type: 'skin'; skin: Skin }
+  | { type: 'skinTypes'; path: string }
   | { type: 'level'; name: string }
   | { type: 'mesh'; key: string }
   | { type: 'material'; key: string }
@@ -40,6 +45,7 @@ export type AssetRequest =
   | { type: 'figure'; request: FigureRequest }
   | { type: 'moves' }
   | { type: 'wardrobe' }
+  | { type: 'placedNames' }
   | { type: 'merge'; request: MergeRequest }
   | { type: 'catalog' }
   | { type: 'picture'; path: string; maxSize: number }
@@ -49,10 +55,15 @@ export type AssetRequest =
   | { type: 'prefabFacts'; path: string }
   | { type: 'fixedSize'; paths: string[] }
   | { type: 'ambience' }
+  | { type: 'footsteps'; shoes: string }
   | { type: 'zones'; path: string; isWhole?: boolean }
   | { type: 'parts'; path: string }
   | { type: 'worldRules' }
   | { type: 'stamp'; path: string }
+  | { type: 'placed'; path: string }
+  | { type: 'spawnRules' }
+  | { type: 'growth' }
+  | { type: 'spread' }
   | { type: 'effect'; path: string }
   | { type: 'door'; path: string }
   | { type: 'animations'; path: string }
@@ -63,6 +74,8 @@ export type AssetRequest =
 export interface AssetResults {
   open: LibraryInfo
   prefab: TemplateData | null
+  skin: null
+  skinTypes: string[]
   level: TemplateData | null
   mesh: MeshData | null
   material: MaterialData | null
@@ -72,6 +85,7 @@ export interface AssetResults {
   figure: FigureData
   moves: Record<string, ClipData>
   wardrobe: Garment[]
+  placedNames: Record<string, string>
   merge: MergeResult
   catalog: Catalog
   picture: Picture | null
@@ -81,10 +95,15 @@ export interface AssetResults {
   prefabFacts: PrefabFacts | null
   fixedSize: string[]
   ambience: AmbientLayer[]
+  footsteps: Footsteps
   zones: Zone[]
   parts: PrefabParts
   worldRules: WorldRules
   stamp: PrefabStamp | null
+  placed: PlacedPrefab | null
+  spawnRules: SpawnRule[]
+  growth: GrowthRule[]
+  spread: GrowthRule[]
   effect: EffectData | null
   door: DoorData | null
   animations: AnimationInfo[]

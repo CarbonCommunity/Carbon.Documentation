@@ -1,3 +1,5 @@
+import type { PackCrew } from './pack-crew'
+
 /** The block format LZ4 streams of a map file are made of. */
 const MIN_MATCH = 4
 const LAST_LITERALS = 5
@@ -119,7 +121,7 @@ export function packBlock(source: Uint8Array): Uint8Array | null {
 const CHUNK = 1024 * 1024
 
 /** Unpacks a stream of blocks, each with how it is packed and its sizes in front. */
-export function unpackStream(source: Uint8Array, start: number): Uint8Array {
+export async function unpackStream(source: Uint8Array, start: number, crew: PackCrew, onProgress?: (part: number) => void): Promise<Uint8Array> {
   let i = start
   const varint = () => {
     let value = 0
@@ -146,43 +148,78 @@ export function unpackStream(source: Uint8Array, start: number): Uint8Array {
   }
   const out = new Uint8Array(total)
   let at = 0
+  let done = 0
+  const waiting: Promise<void>[] = []
   for (const { from, packed, size, isPacked } of blocks) {
     const bytes = source.subarray(from, from + packed)
-    if (isPacked) unpackBlock(bytes, out.subarray(at, at + size), 0)
-    else out.set(bytes, at)
+    const to = at
     at += size
+    if (!isPacked) {
+      out.set(bytes, to)
+      done += size
+      continue
+    }
+    const part = crew.unpack(bytes, size).then((bytes) => {
+      out.set(bytes, to)
+      onProgress?.((done += size) / total)
+    })
+    // Whoever waits for it hears of it. Until then it isn't lost.
+    part.catch(() => {})
+    waiting.push(part)
+    // The next ones are copies already, so not all of them at once.
+    if (waiting.length > crew.depth) await waiting.shift()
   }
+  await Promise.all(waiting)
   return out
 }
 
-/** Packs data given in parts, without ever joining them. */
+/** Packs data given in parts, without ever joining them, and hands the packed parts on in order. */
 export class StreamPacker {
-  readonly parts: Uint8Array[] = []
-  private readonly block = new Uint8Array(CHUNK)
+  private block = new Uint8Array(CHUNK)
   private filled = 0
+  private last: Promise<void> = Promise.resolve()
+  private readonly waiting: Promise<void>[] = []
 
-  write(bytes: Uint8Array) {
+  constructor(
+    private readonly crew: PackCrew,
+    /** Gets the packed parts, and how many bytes they were before. */
+    private readonly take: (parts: Uint8Array[], size: number) => Promise<void> | void
+  ) {}
+
+  async write(bytes: Uint8Array) {
     for (let i = 0; i < bytes.length; ) {
       const count = Math.min(CHUNK - this.filled, bytes.length - i)
       this.block.set(bytes.subarray(i, i + count), this.filled)
       this.filled += count
       i += count
-      if (this.filled === CHUNK) this.flush()
+      if (this.filled === CHUNK) await this.pack()
     }
   }
 
-  flush() {
-    if (!this.filled) return
-    const source = this.block.subarray(0, this.filled)
-    const packed = packBlock(source)
-    const head: number[] = [packed ? 1 : 0]
-    const varint = (value: number) => {
-      for (; value > 127; value = Math.floor(value / 128)) head.push((value & 127) | 128)
-      head.push(value)
-    }
-    varint(this.filled)
-    if (packed) varint(packed.length)
-    this.parts.push(new Uint8Array(head), (packed ?? source).slice())
+  private async pack() {
+    const size = this.filled
+    const packing = this.crew.pack(size < CHUNK ? this.block.slice(0, size) : this.block)
+    packing.catch(() => {})
+    this.block = new Uint8Array(CHUNK)
     this.filled = 0
+    this.last = this.last.then(async () => {
+      const { bytes, isPacked } = await packing
+      const head: number[] = [isPacked ? 1 : 0]
+      const varint = (value: number) => {
+        for (; value > 127; value = Math.floor(value / 128)) head.push((value & 127) | 128)
+        head.push(value)
+      }
+      varint(size)
+      if (isPacked) varint(bytes.length)
+      await this.take([new Uint8Array(head), bytes], size)
+    })
+    this.last.catch(() => {})
+    this.waiting.push(this.last)
+    if (this.waiting.length > this.crew.depth) await this.waiting.shift()
+  }
+
+  async finish() {
+    if (this.filled) await this.pack()
+    await this.last
   }
 }

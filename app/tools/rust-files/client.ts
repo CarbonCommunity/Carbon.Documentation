@@ -1,5 +1,6 @@
 import type { FigureRequest } from './figure'
 import type { AssetReply, AssetRequest, AssetResults, BundleFile, ContentFolder } from './protocol'
+import type { Skin } from './skin'
 import type { MergeRequest } from './render/static-merge'
 import { frameProfiler } from './render/frame-profiler'
 
@@ -13,7 +14,7 @@ type Pending = {
 class AssetChannel {
   readonly pending = new Map<number, Pending>()
 
-  constructor(readonly worker: Worker) {
+  constructor(readonly worker: Worker, private readonly onCrash: () => void) {
     this.worker.onmessage = (event: MessageEvent<AssetReply>) => {
       // Timed for the frame profiler: reading event.data is where the reply is deserialized.
       const start = performance.now()
@@ -21,6 +22,7 @@ class AssetChannel {
       frameProfiler.message(performance.now() - start)
     }
     this.worker.onerror = (event) => {
+      this.onCrash()
       const error = new Error(event.message || 'Asset worker crashed')
       for (const pending of this.pending.values()) {
         pending.reject(error)
@@ -63,12 +65,14 @@ class AssetChannel {
  */
 export class AssetClient {
   // Vite needs each Worker constructor's options to be literal.
-  private readonly geometry = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-assets' }))
-  private readonly textures = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-textures' }))
+  private readonly geometry = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-assets' }), () => (this.hasCrashed = true))
+  private readonly textures = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-textures' }), () => (this.hasCrashed = true))
   /** Only the map merges, so this one starts with the first request. */
   private merger: { channel: AssetChannel; isOpen: Promise<unknown> } | null = null
   private source: { files: BundleFile[]; store?: ContentFolder } = { files: [] }
   private isDisposed = false
+  /** What was read since may be missing parts. */
+  private hasCrashed = false
   private nextId = 1
 
   private request<K extends AssetRequest['type']>(
@@ -93,9 +97,30 @@ export class AssetClient {
     return info
   }
 
+  get isReliable() {
+    return !this.isDisposed && !this.hasCrashed
+  }
+
+  /** Different for every version of the game. */
+  async fingerprint() {
+    const files = this.source.files.map(({ path, file }) => `${path}|${file.size}|${file.lastModified}`).sort()
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(files.join('\n')))
+    return [...new Uint8Array(hash, 0, 12)].map((x) => x.toString(16).padStart(2, '0')).join('')
+  }
+
   /** `withSkinned` keeps the skeletons of what has one, to move it. Otherwise it stands still. */
   prefab(path: string, withSkinned = false) {
     return this.request(this.geometry, { type: 'prefab', path, withSkinned })
+  }
+
+  /** From here on what is asked for with this skin has it. */
+  async addSkin(skin: Skin) {
+    await Promise.all([this.request(this.geometry, { type: 'skin', skin }), this.request(this.textures, { type: 'skin', skin })])
+  }
+
+  /** The kinds of skins a prefab can have, by the names skins use. */
+  skinTypes(path: string) {
+    return this.request(this.geometry, { type: 'skinTypes', path })
   }
 
   level(name: string) {
@@ -155,6 +180,11 @@ export class AssetClient {
     return this.request(this.textures, { type: 'ambience' })
   }
 
+  /** What steps sound like on each kind of ground, in these shoes. */
+  footsteps(shoes: string) {
+    return this.request(this.textures, { type: 'footsteps', shoes })
+  }
+
   /** Those of these prefabs that players always see at full size, whatever size a map gives them. */
   fixedSize(paths: string[]) {
     return this.request(this.textures, { type: 'fixedSize', paths })
@@ -168,6 +198,26 @@ export class AssetClient {
   /** The land that comes with a monument. */
   stamp(path: string) {
     return this.request(this.textures, { type: 'stamp', path })
+  }
+
+  /** What a prefab's own scripts say about where it stands. */
+  placed(path: string) {
+    return this.request(this.textures, { type: 'placed', path })
+  }
+
+  /** Where the game lets trees, ore and animals come up. */
+  spawnRules() {
+    return this.request(this.textures, { type: 'spawnRules' })
+  }
+
+  /** The trees, bushes and wood a server grows by itself. */
+  growth() {
+    return this.request(this.textures, { type: 'growth' })
+  }
+
+  /** The ore, barrels, junk piles and all else it spreads over the land. */
+  spread() {
+    return this.request(this.textures, { type: 'spread' })
   }
 
   /** The particles and sounds a prefab starts by itself. */
@@ -209,7 +259,7 @@ export class AssetClient {
       throw new Error('Asset worker stopped')
     }
     if (!this.merger) {
-      const channel = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-merge' }))
+      const channel = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-merge' }), () => {})
       this.merger = { channel, isOpen: this.request(channel, { type: 'open', ...this.source }) }
     }
     const { channel, isOpen } = this.merger
@@ -230,6 +280,11 @@ export class AssetClient {
   /** Everything players can put on. */
   wardrobe() {
     return this.request(this.geometry, { type: 'wardrobe' })
+  }
+
+  /** What the game calls the things players put down, by the path of their prefab. */
+  placedNames() {
+    return this.request(this.geometry, { type: 'placedNames' })
   }
 
   /** Road / rail mesh generators and grass rules from the procedural map scene. */

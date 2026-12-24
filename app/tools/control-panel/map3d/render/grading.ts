@@ -26,6 +26,8 @@ const PROFILES: GradingProfile[] = [
   { temperature: 0, tint: 0, contrast: 4, saturation: 10, curve: [0, 0.2, 0.4, 1.5, 1], lift: [1, 1, 1, 0.00907], gamma: [1, 0.9967, 0.8579, -0.0545] },
 ]
 
+/** Turns the scene's light levels into the ones Rust's grading expects. */
+export const EXPOSURE = 1.42
 /** Samples of the curve; they are spread by the square root, so the dark end gets more. */
 const CURVE_SIZE = 256
 /**
@@ -61,6 +63,32 @@ function whiteBalance(temperature: number, tint: number, out: THREE.Vector3) {
   const s = 0.003 * X + 0.0136 + 0.9834 * Z
   return out.set(0.949237 / l, 1.03542 / m, 1.08728 / s)
 }
+
+/** Everything a shader needs to give its light the game's grading, as sRGB. */
+export const GRADING_GLSL = /* glsl */ `
+uniform sampler2D tCurve;
+uniform float curveEnd;
+uniform float exposure;
+uniform vec3 whiteBalance;
+uniform float contrast;
+uniform float saturation;
+uniform vec3 lift;
+uniform vec3 inverseGamma;
+const mat3 TO_LMS = mat3(vec3(0.390405, 0.0708416, 0.0231082), vec3(0.549941, 0.963172, 0.128021), vec3(0.00892632, 0.00135775, 0.936245));
+const mat3 FROM_LMS = mat3(vec3(2.85847, -0.210182, -0.0418120), vec3(-1.62879, 1.15820, -0.118169), vec3(-0.0248910, 0.000324281, 1.06867));
+
+vec3 toSRGB(vec3 c) {
+  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+vec3 graded(vec3 hdr) {
+  hdr = 0.18 * exp2(log2(max(hdr * exposure, vec3(1e-6)) / 0.18) * contrast);
+  hdr = FROM_LMS * (TO_LMS * hdr * whiteBalance);
+  hdr = pow(max(hdr + lift, 0.0), inverseGamma);
+  hdr = max(mix(vec3(dot(hdr, vec3(0.2126, 0.7152, 0.0722))), hdr, saturation), 0.0);
+  vec3 at = sqrt(clamp(hdr / curveEnd, 0.0, 1.0)) * (255.0 / 256.0) + 0.5 / 256.0;
+  vec3 color = vec3(texture2D(tCurve, vec2(at.r, 0.5)).r, texture2D(tCurve, vec2(at.g, 0.5)).r, texture2D(tCurve, vec2(at.b, 0.5)).r);
+  return toSRGB(clamp(color, 0.0, 1.0));
+}`
 
 const luminance = (c: number[]) => c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722
 

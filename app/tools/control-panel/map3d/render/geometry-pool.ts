@@ -4,6 +4,8 @@ import type { MergedGroup } from '../../../rust-files/render/static-merge'
 /** Room in one page. Anything bigger gets a page of its own. */
 const PAGE_VERTICES = 1 << 20
 const PAGE_INDICES = 3 << 20
+/** A material only starts in a page with this much of it free, so that the rest of the material fits in there too. */
+const START_ROOM = 0.7
 
 const ATTRIBUTES = [
   { name: 'position', field: 'positions', size: 3 },
@@ -13,12 +15,18 @@ const ATTRIBUTES = [
   { name: 'color', field: 'colors', size: 4 },
 ] as const
 
+/** What a group's buffers are, however it was made. */
+export type PooledBuffers = Pick<MergedGroup, (typeof ATTRIBUTES)[number]['field'] | 'indices'>
+
 /** Free room in a page, as [start, length] pieces in order. */
 class Room {
   private readonly free: [number, number][]
+  /** What is free in all of its pieces. */
+  left: number
 
   constructor(readonly size: number) {
     this.free = [[0, size]]
+    this.left = size
   }
 
   take(length: number) {
@@ -28,6 +36,7 @@ class Room {
     }
     const piece = this.free[i]
     const start = piece[0]
+    this.left -= length
     piece[0] += length
     piece[1] -= length
     if (piece[1] === 0) {
@@ -37,6 +46,7 @@ class Room {
   }
 
   give(start: number, length: number) {
+    this.left += length
     let i = this.free.findIndex((piece) => piece[0] > start)
     if (i < 0) {
       i = this.free.length
@@ -67,6 +77,8 @@ interface Page {
   buffers: Record<string, WebGLBuffer>
   index: WebGLBuffer
   geometry: THREE.BufferGeometry
+  /** How many groups of each material are in it. */
+  materials: Map<string, number>
 }
 
 /** Where one merged group sits. */
@@ -76,6 +88,7 @@ export interface PooledRange {
   vertexCount: number
   index: number
   indexCount: number
+  material: string
 }
 
 /**
@@ -90,6 +103,9 @@ export class PooledDraw {
   /** Groups that use it. */
   users = 0
   count = 0
+  /** How much of the picture it takes up, and whether that was enough to draw it. */
+  area = 0
+  isWorth = true
   private counts = new Int32Array(16)
   private offsets = new Int32Array(16)
   private total = 0
@@ -112,6 +128,7 @@ export class PooledDraw {
   begin() {
     this.count = 0
     this.total = 0
+    this.area = 0
   }
 
   add(range: PooledRange) {
@@ -150,19 +167,27 @@ export class GeometryPool {
     multiDrawElementsInstancedWEBGL(mode: number, counts: Int32Array, countsOffset: number, type: number, offsets: Int32Array, offsetsOffset: number, instances: Int32Array, instancesOffset: number, drawCount: number): void
   } | null
 
-  constructor(private readonly renderer: THREE.WebGLRenderer) {
+  /** `part` is how much of the usual size its pages are, for what never needs that much. */
+  constructor(
+    private readonly renderer: THREE.WebGLRenderer,
+    private readonly part = 1
+  ) {
     this.gl = renderer.getContext() as WebGL2RenderingContext
     this.multi = this.gl.getExtension('WEBGL_multi_draw')
   }
 
-  /** Room for a group. Kinds don't share pages, so what draws together stays together. */
-  take(group: MergedGroup, kind: number): PooledRange {
+  /**
+   * Room for a group. Kinds don't share pages, so what draws together stays together. Every page a material is in is
+   * one more draw, so it goes where there is some of it already, or else where the rest of it can follow.
+   */
+  take(group: PooledBuffers, kind: number, material = ''): PooledRange {
     const vertexCount = group.positions.length / 3
     const indexCount = group.indices.length
-    for (const page of this.pages) {
-      if (page.kind !== kind) {
-        continue
-      }
+    const has = (page: Page) => (page.materials.has(material) ? 1 : 0)
+    const canStart = ({ vertices, indices }: Page) => vertices.left > vertices.size * START_ROOM && indices.left > indices.size * START_ROOM
+    const pages = this.pages.filter((page) => page.kind === kind && (has(page) || canStart(page)))
+    pages.sort((a, b) => has(b) - has(a) || b.vertices.left - a.vertices.left)
+    for (const page of pages) {
       const vertex = page.vertices.take(vertexCount)
       if (vertex < 0) {
         continue
@@ -172,11 +197,17 @@ export class GeometryPool {
         page.vertices.give(vertex, vertexCount)
         continue
       }
-      return { page, vertex, vertexCount, index, indexCount }
+      return this.note({ page, vertex, vertexCount, index, indexCount, material })
     }
-    const page = this.createPage(kind, Math.max(PAGE_VERTICES, vertexCount), Math.max(PAGE_INDICES, indexCount))
+    const page = this.createPage(kind, Math.max(PAGE_VERTICES * this.part, vertexCount), Math.max(PAGE_INDICES * this.part, indexCount))
     this.pages.push(page)
-    return { page, vertex: page.vertices.take(vertexCount), vertexCount, index: page.indices.take(indexCount), indexCount }
+    return this.note({ page, vertex: page.vertices.take(vertexCount), vertexCount, index: page.indices.take(indexCount), indexCount, material })
+  }
+
+  private note(range: PooledRange) {
+    const { materials } = range.page
+    materials.set(range.material, (materials.get(range.material) ?? 0) + 1)
+    return range
   }
 
   private createPage(kind: number, vertexCount: number, indexCount: number): Page {
@@ -206,10 +237,10 @@ export class GeometryPool {
     geometry.index = new THREE.GLBufferAttribute(index, gl.UNSIGNED_INT, 1, 4, indexCount) as unknown as THREE.BufferAttribute
     // three.js can't read these buffers to work it out itself.
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6)
-    return { id: this.nextPage++, kind, vertices: new Room(vertexCount), indices: new Room(indexCount), buffers, index, geometry }
+    return { id: this.nextPage++, kind, vertices: new Room(vertexCount), indices: new Room(indexCount), buffers, index, geometry, materials: new Map() }
   }
 
-  upload(range: PooledRange, group: MergedGroup) {
+  upload(range: PooledRange, group: PooledBuffers) {
     const { gl } = this
     for (const { name, field, size } of ATTRIBUTES) {
       gl.bindBuffer(gl.COPY_WRITE_BUFFER, range.page.buffers[name])
@@ -225,7 +256,10 @@ export class GeometryPool {
   }
 
   give(range: PooledRange) {
-    const { page } = range
+    const { page, material } = range
+    const others = (page.materials.get(material) ?? 1) - 1
+    if (others) page.materials.set(material, others)
+    else page.materials.delete(material)
     page.vertices.give(range.vertex, range.vertexCount)
     page.indices.give(range.index, range.indexCount)
     if (page.vertices.isEmpty && this.pages.some((other) => other !== page && other.kind === page.kind)) {

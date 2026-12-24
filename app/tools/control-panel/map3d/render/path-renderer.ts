@@ -3,8 +3,10 @@ import type { PathMeshSet, ProceduralAssets } from '../../../rust-files/library'
 import { type MapPath, PathKind } from '../world/map-data'
 import { type MeshData, packColors } from '../../../rust-files/unity/mesh'
 import { STARVE_FRAMES } from './frame-budget'
+import { type GeometryPool, PooledDraw, type PooledBuffers, type PooledRange } from './geometry-pool'
 import type { MaterialEntry } from '../../../rust-files/render/material-factory'
 import type { TerrainField } from './terrain-field'
+import type { SolidMesh } from './collision-world'
 
 /** PathList.CreateMeshTemplates: one mesh object per this many segments. */
 const SEGMENTS_PER_CHUNK = 5
@@ -12,7 +14,8 @@ const SEGMENTS_PER_CHUNK = 5
 const ROAD_LIFT = 0.03
 /** Geometry of a LOD no chunk has shown for this long (ms) is freed. */
 const GEOMETRY_IDLE = 15000
-/** Most mesh building done per frame (ms). */
+/** Tracks farther away than this cast no shadow (m, at detail 1). */
+const SHADOW_REACH = 160
 
 export interface PathSettings {
   detail: number
@@ -37,11 +40,13 @@ interface Style {
   snapToTerrain: boolean
   pivotAligned: boolean
   castShadow: boolean
+  /** What it's like to walk on, by the names of the footstep sounds. */
+  ground: string
 }
 
 const STYLES: Record<PathKind, Style> = {
-  [PathKind.Road]: { kind: PathKind.Road, lodMax: [70, 220, Infinity], snapToTerrain: true, pivotAligned: false, castShadow: false },
-  [PathKind.Rail]: { kind: PathKind.Rail, lodMax: [45, 160, 900], snapToTerrain: false, pivotAligned: true, castShadow: true },
+  [PathKind.Road]: { kind: PathKind.Road, lodMax: [70, 220, Infinity], snapToTerrain: true, pivotAligned: false, castShadow: false, ground: 'concrete' },
+  [PathKind.Rail]: { kind: PathKind.Rail, lodMax: [45, 160, 900], snapToTerrain: false, pivotAligned: true, castShadow: true, ground: 'gravel' },
 }
 
 interface Template {
@@ -65,7 +70,8 @@ interface Chunk {
   radius: number
   snapStart: boolean
   snapEnd: boolean
-  meshes: (THREE.Mesh | null)[]
+  /** Where each LOD's geometry is, once it was built. */
+  ranges: (PooledRange | null)[]
   used: number[]
   shown: number
 }
@@ -192,6 +198,10 @@ function slerp(a: THREE.Vector3, b: THREE.Vector3, t: number, out: THREE.Vector3
  */
 export class PathRenderer {
   readonly group = new THREE.Group()
+  /** What draws, per material and page. */
+  private readonly draws = new Map<string, { draw: PooledDraw; caster: PooledDraw | null; isReady: boolean }>()
+  private readonly sphere = new THREE.Sphere()
+  private readonly camera = new THREE.Vector3()
   private chunks: Chunk[] = []
   private readonly holds: { meshes: string[]; materials: string[] }[] = []
   private disposed = false
@@ -207,20 +217,14 @@ export class PathRenderer {
   constructor(
     private readonly field: TerrainField,
     private readonly resources: PathResources,
-    private settings: PathSettings
+    private settings: PathSettings,
+    private readonly pool: GeometryPool
   ) {
     this.group.name = 'Paths'
   }
 
   setSettings(settings: PathSettings) {
     this.settings = settings
-    for (const chunk of this.chunks) {
-      for (const mesh of chunk.meshes) {
-        if (mesh) {
-          mesh.castShadow = chunk.style.castShadow && settings.shadows
-        }
-      }
-    }
   }
 
   async build(paths: MapPath[], assets: ProceduralAssets) {
@@ -248,13 +252,7 @@ export class PathRenderer {
       this.chunks = this.chunks.filter((x) => !gone.has(x))
       this.queue = this.queue.filter((x) => !gone.has(x.chunk))
       for (const chunk of old) {
-        for (const mesh of chunk.meshes) {
-          if (mesh) {
-            this.group.remove(mesh)
-            mesh.geometry.dispose()
-            this.stats.geometries--
-          }
-        }
+        this.free(chunk)
       }
     }
     if (path) {
@@ -270,6 +268,15 @@ export class PathRenderer {
     }
     this.addChunks(key, new PathCurve(path), STYLES[path.kind], kit.template, path.kind === PathKind.Road && path.hierarchy === 0 ? kit.ring : kit.main)
     this.stats.chunks = this.chunks.length
+  }
+
+  /** What people stand on around a place: the simplest shapes, whose tops are as high as those of the finest within 2 cm. */
+  *solidsNear(x: number, z: number, radius: number): Generator<SolidMesh> {
+    for (const chunk of [...this.chunks]) {
+      if (Math.hypot(chunk.origin.x - x, chunk.origin.z - z) > radius + chunk.radius) continue
+      const buffers = this.generate(chunk, chunk.template.meshes.findLastIndex((mesh) => !!mesh))
+      if (buffers) yield { positions: buffers.positions, indices: buffers.indices, material: chunk.style.ground }
+    }
   }
 
   private async loadKit(set: PathMeshSet, style: Style) {
@@ -335,15 +342,15 @@ export class PathRenderer {
         radius: segmentCount * stepSize * 0.5 + path.width,
         snapStart,
         snapEnd,
-        meshes: template.meshes.map(() => null),
+        ranges: template.meshes.map(() => null),
         used: template.meshes.map(() => 0),
         shown: -1,
       })
     }
   }
 
-  /** PathMeshTemplate.GenerateImpl, for one LOD of one chunk. Positions are relative to the chunk origin. */
-  private generate(chunk: Chunk, lod: number): THREE.BufferGeometry | null {
+  /** PathMeshTemplate.GenerateImpl, for one LOD of one chunk. */
+  private generate(chunk: Chunk, lod: number): PooledBuffers | null {
     const mesh = chunk.template.meshes[lod]
     if (!mesh) {
       return null
@@ -412,9 +419,9 @@ export class PathRenderer {
           py += height
         }
         const o = (vertexBase + k) * 3
-        positions[o] = px - chunk.origin.x
-        positions[o + 1] = py + lift - chunk.origin.y
-        positions[o + 2] = pz - chunk.origin.z
+        positions[o] = px
+        positions[o + 1] = py + lift
+        positions[o + 2] = pz
         // Quaternion.LookRotation(forward, up) applied to the template normal.
         axisX.crossVectors(up, forward)
         if (axisX.lengthSq() < 1e-10) {
@@ -445,16 +452,7 @@ export class PathRenderer {
         indices[indexBase + i] = vertexBase + mesh.indices[i]
       }
     }
-    const geometry = new THREE.BufferGeometry()
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-    geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
-    const uv = new THREE.BufferAttribute(uvs, 2)
-    geometry.setAttribute('uv', uv)
-    geometry.setAttribute('uv1', uv)
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4, true))
-    geometry.setIndex(new THREE.BufferAttribute(indices, 1))
-    geometry.computeBoundingSphere()
-    return geometry
+    return { positions, normals, uvs, uv1s: uvs, colors, indices }
   }
 
   private wantedLod(chunk: Chunk, camera: THREE.Vector3): number {
@@ -474,23 +472,48 @@ export class PathRenderer {
     if (chunk.shown === lod || !this.canShow(chunk, lod)) {
       return
     }
-    if (chunk.shown >= 0) {
-      const old = chunk.meshes[chunk.shown]
-      if (old) {
-        old.visible = false
-      }
-    }
     chunk.shown = lod
-    const mesh = lod >= 0 ? chunk.meshes[lod] : null
-    if (mesh) {
-      mesh.visible = true
-    }
   }
 
   /** A LOD whose shaders are still compiling isn't switched to yet: the current one stays up meanwhile. */
   private canShow(chunk: Chunk, lod: number) {
-    const mesh = lod >= 0 ? chunk.meshes[lod] : null
-    return !mesh || !mesh.userData.compiling
+    const range = lod >= 0 ? chunk.ranges[lod] : null
+    return !range || this.drawOf(chunk, range).isReady
+  }
+
+  /** What draws a range, made with the first one of its material in its page. */
+  private drawOf({ material, style }: Chunk, { page }: PooledRange) {
+    const key = `${page.id}|${material.uuid}`
+    let entry = this.draws.get(key)
+    if (!entry) {
+      const draw = new PooledDraw(key, this.pool, page, material)
+      draw.mesh.receiveShadow = true
+      draw.mesh.visible = false
+      const caster = style.castShadow ? new PooledDraw(key, this.pool, page, material) : null
+      const made = { draw, caster, isReady: false }
+      entry = made
+      this.draws.set(key, entry)
+      this.group.add(draw.mesh)
+      if (caster) {
+        caster.mesh.castShadow = true
+        caster.mesh.visible = false
+        this.group.add(caster.mesh)
+      }
+      void this.resources.prepare([(caster ?? draw).mesh]).then(() => (made.isReady = true))
+    }
+    return entry
+  }
+
+  private free(chunk: Chunk) {
+    chunk.ranges.forEach((range, lod) => this.freeLod(chunk, range, lod))
+  }
+
+  private freeLod(chunk: Chunk, range: PooledRange | null, lod: number) {
+    if (range) {
+      this.pool.give(range)
+      chunk.ranges[lod] = null
+      this.stats.geometries--
+    }
   }
 
   private ensure(chunk: Chunk, lod: number) {
@@ -502,36 +525,63 @@ export class PathRenderer {
   }
 
   private build1(chunk: Chunk, lod: number) {
-    if (chunk.meshes[lod]) {
+    if (chunk.ranges[lod]) {
       return
     }
-    const geometry = this.generate(chunk, lod)
-    if (!geometry) {
+    const buffers = this.generate(chunk, lod)
+    if (!buffers) {
       return
     }
-    const mesh = new THREE.Mesh(geometry, chunk.material)
-    mesh.position.copy(chunk.origin)
-    mesh.updateMatrix()
-    mesh.matrixAutoUpdate = false
-    mesh.castShadow = chunk.style.castShadow && this.settings.shadows
-    mesh.receiveShadow = true
-    mesh.visible = false
-    mesh.userData.compiling = true
-    this.resources.prepare([mesh]).then(() => {
-      delete mesh.userData.compiling
-    })
-    chunk.meshes[lod] = mesh
-    this.group.add(mesh)
+    const range = this.pool.take(buffers, 0, chunk.material.uuid)
+    this.pool.upload(range, buffers)
+    chunk.ranges[lod] = range
+    this.drawOf(chunk, range)
     this.stats.geometries++
   }
 
-  /** `timeLeft` is what is left of the frame's shared streaming budget (ms). */
-  update(camera: THREE.Vector3, timeLeft: () => number) {
+  private listDrawn(isShadow: boolean, frustum: THREE.Frustum | null) {
+    for (const { draw, caster } of this.draws.values()) {
+      ;(isShadow ? caster : draw)?.begin()
+    }
+    let count = 0
+    for (const chunk of this.chunks) {
+      const range = chunk.shown >= 0 ? chunk.ranges[chunk.shown] : null
+      if (!range || (isShadow && (!chunk.style.castShadow || chunk.origin.distanceTo(this.camera) - chunk.radius > SHADOW_REACH * this.settings.detail))) continue
+      this.sphere.center.copy(chunk.origin)
+      // Snapped to the ground it can be a little lower or higher than its path.
+      this.sphere.radius = chunk.radius + 4
+      if (frustum && !frustum.intersectsSphere(this.sphere)) continue
+      const { draw, caster } = this.drawOf(chunk, range)
+      ;(isShadow ? caster : draw)?.add(range)
+      count++
+    }
+    for (const { draw, caster } of this.draws.values()) {
+      draw.mesh.visible = !isShadow && draw.count > 0
+      if (caster) caster.mesh.visible = isShadow && caster.count > 0
+    }
+    return count
+  }
+
+  /** Swaps what draws for what casts shadows, around the shadow pass. */
+  beginShadows() {
+    if (this.settings.shadows) this.listDrawn(true, null)
+  }
+
+  endShadows() {
+    for (const { draw, caster } of this.draws.values()) {
+      draw.mesh.visible = draw.count > 0
+      if (caster) caster.mesh.visible = false
+    }
+  }
+
+  /** `timeLeft` is what is left of the frame's shared streaming budget (ms), and `frustum` what the camera sees, in Unity space. */
+  update(camera: THREE.Vector3, frustum: THREE.Frustum, timeLeft: () => number) {
+    this.camera.copy(camera)
     if (this.chunks.length === 0) {
+      this.listDrawn(false, frustum)
       return
     }
     const now = performance.now()
-    let drawn = 0
     for (const chunk of this.chunks) {
       const lod = this.wantedLod(chunk, camera)
       if (lod < 0) {
@@ -539,38 +589,30 @@ export class PathRenderer {
         continue
       }
       chunk.used[lod] = now
-      if (chunk.meshes[lod]) {
+      if (chunk.ranges[lod]) {
         this.show(chunk, lod)
       } else {
         this.ensure(chunk, lod)
         // Until it's built, a coarser (or finer) LOD that is there stands in.
         let stand = -1
-        for (let i = lod + 1; i < chunk.meshes.length && stand < 0; i++) {
-          if (chunk.meshes[i]) stand = i
+        for (let i = lod + 1; i < chunk.ranges.length && stand < 0; i++) {
+          if (chunk.ranges[i]) stand = i
         }
         for (let i = lod - 1; i >= 0 && stand < 0; i--) {
-          if (chunk.meshes[i]) stand = i
+          if (chunk.ranges[i]) stand = i
         }
         if (stand >= 0) {
           chunk.used[stand] = now
         }
         this.show(chunk, stand)
       }
-      if (chunk.shown >= 0) {
-        drawn++
-      }
       // Free LODs that haven't been needed for a while.
-      for (let i = 0; i < chunk.meshes.length; i++) {
-        const mesh = chunk.meshes[i]
-        if (mesh && i !== chunk.shown && now - chunk.used[i] > GEOMETRY_IDLE) {
-          this.group.remove(mesh)
-          mesh.geometry.dispose()
-          chunk.meshes[i] = null
-          this.stats.geometries--
+      for (let i = 0; i < chunk.ranges.length; i++) {
+        if (chunk.ranges[i] && i !== chunk.shown && now - chunk.used[i] > GEOMETRY_IDLE) {
+          this.freeLod(chunk, chunk.ranges[i], i)
         }
       }
     }
-    this.stats.drawn = drawn
 
     if (this.queue.length > 0) {
       // Nearest first.
@@ -585,22 +627,20 @@ export class PathRenderer {
           continue
         }
         this.build1(chunk, lod)
-        if (chunk.meshes[lod]) {
+        if (chunk.ranges[lod]) {
           chunk.used[lod] = now
           this.show(chunk, lod)
         }
       }
       this.waited = built === 0 ? this.waited + 1 : 0
     }
+    this.stats.drawn = this.listDrawn(false, frustum)
   }
 
   dispose() {
     this.disposed = true
-    for (const chunk of this.chunks) {
-      for (const mesh of chunk.meshes) {
-        mesh?.geometry.dispose()
-      }
-    }
+    this.pool.dispose()
+    this.draws.clear()
     this.chunks = []
     this.queue = []
     this.queued.clear()

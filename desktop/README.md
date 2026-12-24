@@ -12,9 +12,13 @@ npm run pack                # release/Carbon-Map-Editor.zip and the installer
 
 ## Make a release
 
+On GitHub, open Actions, Desktop app, "Run workflow", type a version like `1.2.3` and run it. It releases what is on `main`, and the version has to be newer than the last one. Without a version it only builds the app, to try it.
+
+Pushing a tag does the same:
+
 ```bash
-git tag map-editor-v1.0.0
-git push origin map-editor-v1.0.0
+git tag -m "Map Editor 1.2.3" map-editor-v1.2.3
+git push origin map-editor-v1.2.3
 ```
 
 The Desktop app workflow builds that version and publishes it on the releases page of this repository. The version is only in the tag.
@@ -34,3 +38,23 @@ There are two kinds of apps, and each release has the files for both:
 ## Without internet
 
 Rust's items come with the app and are replaced by the newest list when there is internet. Pictures of items are kept once they were seen. Everything else is in the app or in the user's own Rust folder.
+
+## Opening maps
+
+A `.map` file opens in the app by a double click once the installer has told Windows about it. With the zip, pick the app under "Open with", or drop the file on its icon. Files the user opened are also in the app's list in the taskbar.
+
+The page never gets a path. `src/maps.ts` gives it a number for each of these files, and `app://editor/files/<number>` reads and writes only those. A file picked in the page itself goes through the browser's own file handles, which are faster than this.
+
+## Skins
+
+The page asks `app://editor/skins/<skin ID>/<file>` for a skin. `src/skins.ts` finds Steam in the registry and looks through all of its library folders, then through the skins the app downloaded itself. It only gives out files of skins.
+
+A `POST` to `app://editor/workshop/skins/<skin ID>` downloads a skin. `src/steamcmd.ts` does that with SteamCMD, signed in as nobody, which it gets from Valve the first time and keeps in `steamcmd` in the app's folder in AppData. The skins stay in there too. The page only downloads by itself once somebody pressed the button for the first one.
+
+`app://editor/workshop/list` has the skins on Steam's Workshop. Steam's API for that needs a key, so `src/workshop.ts` reads the data out of the Workshop's web page. When Steam changes that page, the window with the skins says it can't read the list. Downloading by ID still works then.
+
+## What makes it fast
+
+- The scripts keep their compiled form between starts (`codeCache`), and the graphics card's shaders are kept in `GPUCache`, both in the app's folder in AppData.
+- While a map is opened, made or saved, the window isn't slowed down when it is behind others.
+- After a crash of the page it starts over by itself. The start screen then offers the map as it was kept a moment before.
