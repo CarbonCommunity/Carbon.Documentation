@@ -149,7 +149,8 @@ export class EditorView {
     window.addEventListener('keydown', this.onCtrl)
     window.addEventListener('keyup', this.onCtrl)
     canvas.addEventListener('pointermove', this.onMove)
-    canvas.addEventListener('pointerup', this.onUp)
+    // Not only on the canvas: the name of a monument can lie under the pointer by then, and the stroke would never end.
+    window.addEventListener('pointerup', this.onUp)
     canvas.addEventListener('pointercancel', this.onUp)
     canvas.addEventListener('pointerleave', this.onLeave)
     canvas.addEventListener('dblclick', this.onDouble)
@@ -1537,6 +1538,7 @@ export class EditorView {
   }
 
   dispose() {
+    window.removeEventListener('pointerup', this.onUp)
     document.removeEventListener('pointerlockchange', this.onLock)
     window.removeEventListener('keydown', this.onCtrl)
     window.removeEventListener('keyup', this.onCtrl)

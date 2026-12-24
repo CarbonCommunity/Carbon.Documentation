@@ -108,13 +108,14 @@ async function change<T>(run: (stores: { versions: IDBObjectStore; lists: IDBObj
   try {
     out = await run({ versions: transaction.objectStore(VERSIONS), lists: transaction.objectStore(LISTS), blocks: transaction.objectStore(BLOCKS) })
   } catch (ex) {
-    // The reason is in the transaction when it is the storage that failed.
     try {
       transaction.abort()
     } catch {
-      await isDone
+      // It ended by itself already.
     }
-    throw ex
+    await isDone.catch(() => {})
+    // The reason is in the transaction when it is the storage that failed.
+    throw transaction.error ?? ex
   }
   await isDone
   return out

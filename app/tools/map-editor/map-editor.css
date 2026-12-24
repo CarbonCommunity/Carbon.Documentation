@@ -675,6 +675,10 @@
   color: var(--faint);
 }
 
+.map-editor > .status .unkept {
+  color: #dda15e;
+}
+
 .map-editor > .status .wide {
   min-width: 92px;
 }

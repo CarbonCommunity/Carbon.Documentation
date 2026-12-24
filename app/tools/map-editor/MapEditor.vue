@@ -699,7 +699,7 @@ const KEYS: [string, string][] = [
       <span class="name"><b>{{ document.name.value }}</b></span>
       <span v-if="savedNote" class="saved" role="status"><CircleCheck :size="12" /> {{ savedNote }}</span>
       <span v-else-if="document.isChanged.value" class="unsaved">Has changes that aren’t saved</span>
-      <span v-if="keepProblem" class="unkept" role="status" title="A copy in this browser brings your map back after a crash or a closed tab. Save the file so nothing is lost.">{{ keepProblem === 'room' ? 'There is no room in this browser for a copy' : 'This browser doesn’t keep a copy' }}</span>
+      <span v-if="keepProblem" class="unkept" role="status" title="A copy on this computer brings your map back after a crash or a closed window. Save the file so nothing is lost.">{{ keepProblem === 'room' ? 'There is no room for a safety copy' : 'No safety copy is kept' }}</span>
       <span class="gap" />
       <span v-if="loading.text" class="loading"><i :style="{ transform: `scaleX(${loading.part || 0.05})` }" />{{ loading.text }}</span>
       <template v-if="spot"><span>{{ gridSquare(spot.position, document.size) }}</span><span class="wide">{{ spot.position[0].toFixed(1) }}, {{ spot.position[2].toFixed(1) }}</span><span>{{ spot.position[1].toFixed(1) }} m high</span><span>{{ Math.round(spot.slope) }}° slope</span></template>

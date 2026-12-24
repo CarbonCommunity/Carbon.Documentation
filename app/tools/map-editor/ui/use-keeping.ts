@@ -119,7 +119,13 @@ export function useKeeping(editor: Editor, camera: () => Pose | null) {
     if (map?.isChanged.value && (map.hasUnsaved || keeping || problem.value)) event.preventDefault()
   }
 
+  /** Whoever goes somewhere else may not come back. */
+  function onHidden() {
+    if (window.document.hidden && !document.value?.isOpen && !problem.value) void keep()
+  }
+
   onMounted(() => {
+    window.document.addEventListener('visibilitychange', onHidden)
     addEventListener('beforeunload', onLeave)
     addEventListener('pagehide', keepSession)
   })
@@ -127,6 +133,7 @@ export function useKeeping(editor: Editor, camera: () => Pose | null) {
     clearInterval(timer)
     keepSession()
     void leave()
+    window.document.removeEventListener('visibilitychange', onHidden)
     removeEventListener('beforeunload', onLeave)
     removeEventListener('pagehide', keepSession)
   })
