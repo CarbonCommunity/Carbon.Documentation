@@ -481,7 +481,8 @@ function onKey(event: KeyboardEvent) {
   } else if (event.altKey) isDone = false
   else if (event.shiftKey && onShifted(event.code)) isDone = true
   else if (event.key === 'Escape') {
-    if (isDrawing) editor.cancelDrawing()
+    if (view?.cancelBrush()) isDone = true
+    else if (isDrawing) editor.cancelDrawing()
     else if (logic.from) logic.from = null
     else if (tool.value === 'place') (place.path = ''), (place.custom = null)
     else if (editor.nodes.value.size) editor.nodes.value = new Set()
@@ -500,6 +501,7 @@ function onKey(event: KeyboardEvent) {
   else if (event.code === 'KeyG') walk(true)
   else if (event.code === 'KeyN') editor.snap.isOn = !editor.snap.isOn
   else if (event.code === 'KeyR' && tool.value === 'place') place.turn = (place.turn + (event.shiftKey ? 345 : 15)) % 360
+  else if (event.code === 'KeyR' && tool.value === 'sculpt' && editor.sculpt.mode === 'stamp') editor.stamp.turn = (editor.stamp.turn + (event.shiftKey ? 345 : 15)) % 360
   else if (HANDLE_KEYS[event.code]) setHandle(HANDLE_KEYS[event.code]!)
   else if (event.key === '?') workspace.toggle('keys')
   else {
@@ -565,6 +567,7 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
       { name: 'New or open', key: 'Ctrl O', run: () => (isStarting.value = true) },
       { name: 'Save', key: 'Ctrl S', isOff: isSaving.value, starts: true, run: () => void save() },
       { name: 'Save as', key: 'Ctrl Shift S', isOff: isSaving.value, run: () => void save(true) },
+      { name: 'Import or export heights', starts: true, run: () => workspace.open('map') },
       { name: library.value ? 'Change Rust’s folder' : 'Open Rust’s folder', starts: true, run: () => (showsFiles.value = true) },
     ] },
     { name: 'Edit', items: [
@@ -614,8 +617,11 @@ const hints = computed<[string, string][]>(() => {
     if (!place.path && !place.custom) return [['Drag', 'a prefab from below onto the map'], look]
     return place.isScatter ? [['Drag', 'to scatter'], ['[ ]', 'size'], ['Esc', 'stop']] : [['Click', 'to place'], ['R', 'turn'], ['Esc', 'stop'], look]
   }
-  if (tool.value === 'sculpt') return sculpt.mode === 'ramp' ? [['Drag', 'from one end of the slope to the other'], look] : [['Drag', 'to shape'], ['Ctrl', 'the other way'], ['Shift', 'smooth'], ['[ ]', 'size'], look]
-  if (tool.value === 'paint') return [['Drag', 'to paint'], ...(paint.layer === 'splat' || paint.layer === 'biome' ? [] : [['Ctrl', 'take away'] as [string, string]]), ['Alt click', 'pick up'], ['[ ]', 'size'], look]
+  const sizes: [string, string][] = [['S and move', 'size and strength'], ['Shift wheel', 'size'], look]
+  if (tool.value === 'sculpt' && sculpt.mode === 'ramp') return [['Drag', 'from one end of the slope to the other'], ['Shift wheel', 'width'], look]
+  if (tool.value === 'sculpt' && sculpt.mode === 'stamp') return editor.stamp.isCopying ? [['Drag', 'a circle around the land to copy'], ['Esc', 'cancel']] : [['Click', 'to stamp'], ['Drag', 'to size and turn it, with Ctrl the height'], ['S and move', 'size and height'], ['R', 'turn'], look]
+  if (tool.value === 'sculpt') return [['Drag', 'to shape'], ...(/^(raise|lower|smooth|sharpen)$/.test(sculpt.mode) ? [['Ctrl', 'the other way'] as [string, string]] : []), ...(sculpt.mode === 'height' ? [['Alt click', 'take a height'] as [string, string]] : []), ['Shift', 'smooth'], ...sizes]
+  if (tool.value === 'paint') return [['Drag', 'to paint'], ...(paint.layer === 'look' ? [] : [['Ctrl', 'take away'] as [string, string]]), ...(paint.layer === 'splat' || paint.layer === 'biome' ? [['Shift', 'soften'] as [string, string]] : []), ...(paint.layer === 'look' ? [] : [['Alt click', 'pick up'] as [string, string]]), ...sizes]
   const points: [string, string][] = editor.nodes.value.size
     ? [['Drag', 'the arrows or a point'], ['Ctrl click', 'one more'], ...(editor.nodes.value.size > 1 ? [['W E R', 'move, turn, scale'] as [string, string]] : []), ['Del', 'delete'], ['Esc', 'let go'], look]
     : [['Click', 'a point'], ['Drag', 'a box around several'], ['Double click', 'the line for a new point'], ['Esc', 'done'], look]
@@ -630,7 +636,7 @@ const hints = computed<[string, string][]>(() => {
 const KEYS: [string, string][] = [
   ['Alt + left button', 'Go around the selection'], ['Right button', 'Look around'], ['… and W A S D, Q E', 'Fly, down and up. Shift is faster, the wheel sets the speed'], ['Middle button, or Ctrl + Alt + left button', 'Move the view'], ['Wheel, Alt + right button', 'Zoom'], ['Arrow keys', 'Move over the map'],
   ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S, Ctrl Shift S', 'Save, save as'], ['Ctrl O', 'New or open'], ['W E R', 'Move, turn, scale'], ['Ctrl + drag the middle', 'Put it on the surface under the pointer'], ['N', 'Snap'], ['F11', 'Fullscreen. Ctrl W can’t close the page then, and holding Esc leaves'], ['F, Home', 'Look at the selection, at the whole map'], ['G', 'Walk around. E opens doors, L is a light, Tab changes clothes. Afterwards the body stays there, to compare heights with'],
-  ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl A, Shift A', 'Select all, select all like it'], ['Ctrl G, Ctrl Shift G', 'Group, ungroup'], ['Ctrl B', 'Break a monument into its prefabs'], ['Del', 'Delete'], ['End', 'Drop to the ground'], ['[ ]', 'Brush size'], ['Shift, Ctrl', 'Smooth, reverse the brush'], ['Esc', 'Stop or deselect'], ['V P T B L I', 'Tools'], ['H O K U M , C', 'Hierarchy, prefabs, tool settings, properties, map settings, settings, clothes'],
+  ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl A, Shift A', 'Select all, select all like it'], ['Ctrl G, Ctrl Shift G', 'Group, ungroup'], ['Ctrl B', 'Break a monument into its prefabs'], ['Del', 'Delete'], ['End', 'Drop to the ground'], ['[ ], Shift wheel', 'Brush size'], ['Ctrl wheel', 'Brush strength, or the height of a stamp'], ['S and move', 'Brush size to the sides, strength up and down'], ['Shift, Ctrl', 'Smooth, reverse the brush'], ['Esc', 'Stop or deselect'], ['V P T B L I', 'Tools'], ['H O K U M , C', 'Hierarchy, prefabs, tool settings, properties, map settings, settings, clothes'],
   ...VIEWS.map((x): [string, string] => [`Shift ${x.key}`, x.name]), ['Shift D', 'Dark tunnels and rooms, or bright ones to work in'],
 ]
 </script>

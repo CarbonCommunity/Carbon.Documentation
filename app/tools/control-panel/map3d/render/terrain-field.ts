@@ -107,19 +107,20 @@ export class TerrainField {
     const h = this.heights!
     const spacingX = this.size[0] / (res - 1)
     const spacingZ = this.size[2] / (res - 1)
+    const last = res - 1
+    const scaleX = 0.5 / spacingX
+    const scaleZ = 0.5 / spacingZ
     for (let z = z0; z <= z1; z++) {
-      for (let x = x0; x <= x1; x++) {
-        const l = h[z * res + Math.max(0, x - 1)]
-        const r = h[z * res + Math.min(res - 1, x + 1)]
-        const d = h[Math.max(0, z - 1) * res + x]
-        const u = h[Math.min(res - 1, z + 1) * res + x]
-        const nx = (l - r) / (2 * spacingX)
-        const nz = (d - u) / (2 * spacingZ)
-        const inv = 1 / Math.sqrt(nx * nx + 1 + nz * nz)
-        const o = (z * res + x) * 4
-        out[o] = (nx * inv * 0.5 + 0.5) * 255
-        out[o + 1] = (inv * 0.5 + 0.5) * 255
-        out[o + 2] = (nz * inv * 0.5 + 0.5) * 255
+      const row = z * res
+      const down = z > 0 ? res : 0
+      const up = z < last ? res : 0
+      for (let x = x0, i = row + x0, o = i * 4; x <= x1; x++, i++, o += 4) {
+        const nx = (h[x > 0 ? i - 1 : i] - h[x < last ? i + 1 : i]) * scaleX
+        const nz = (h[i - down] - h[i + up]) * scaleZ
+        const inv = 127.5 / Math.sqrt(nx * nx + 1 + nz * nz)
+        out[o] = nx * inv + 127.5
+        out[o + 1] = inv + 127.5
+        out[o + 2] = nz * inv + 127.5
         out[o + 3] = 255
       }
     }
@@ -262,7 +263,7 @@ export class TerrainField {
       }
       layerColors.push(perBiome)
     }
-    this.layerColors = layerColors
+    this.layerColors = Float32Array.from(layerColors.flat(2))
 
     const out = new Uint8Array(res * res * 4)
     this.paintMacro(out, 0, 0, res - 1, res - 1)
@@ -272,62 +273,69 @@ export class TerrainField {
     this.macroTexture = texture
   }
 
-  private layerColors: number[][][] = []
+  /** Each layer in each biome, as red, green and blue. */
+  layerColors = new Float32Array(8 * 5 * 3)
 
   /** Works the terrain colour out again for some texels, the last ones included. */
   paintMacro(out: Uint8Array, x0: number, z0: number, x1: number, z1: number) {
     const map = this.splatMap!
-    const { layerColors } = this
-    const res = map.res
+    const { layerColors, biome, biomeRes } = this
+    const { res, data } = map
     const count = res * res
-    const biome = this.biome
-    const biomeCount = this.biomeRes * this.biomeRes
-    const biomeScale = this.biomeRes / res
+    const layers = Math.min(8, map.channels)
+    const biomeCount = biomeRes * biomeRes
+    const biomes = Math.min(5, this.biomeChannels)
+    const biomeScale = biomeRes / res
+    // Of the biomes of the cell before. They rarely change from one to the next.
+    const colors = new Float64Array(8 * 3)
+    const weights = new Float64Array(5)
     for (let z = z0; z <= z1; z++) {
+      const biomeRow = Math.min(biomeRes - 1, Math.floor(z * biomeScale)) * biomeRes
+      let isFirst = true
       for (let x = x0; x <= x1; x++) {
         const i = z * res + x
-        // Biome weights (arid, temperate, tundra, arctic, jungle).
-        const bw = [0, 1, 0, 0, 0]
+        let isSame = !isFirst
+        isFirst = false
         if (biome) {
-          const bi = Math.min(this.biomeRes - 1, Math.floor(z * biomeScale)) * this.biomeRes + Math.min(this.biomeRes - 1, Math.floor(x * biomeScale))
-          let total = 0
-          for (let b = 0; b < 5; b++) {
-            bw[b] = b < this.biomeChannels ? biome[b * biomeCount + bi] : 0
-            total += bw[b]
+          const bi = biomeRow + Math.min(biomeRes - 1, Math.floor(x * biomeScale))
+          for (let b = 0; b < biomes; b++) {
+            const weight = biome[b * biomeCount + bi]
+            if (weight === weights[b]) continue
+            weights[b] = weight
+            isSame = false
           }
-          if (total > 0) {
-            for (let b = 0; b < 5; b++) bw[b] /= total
-          } else {
-            bw[1] = 1
+        }
+        if (!isSame) {
+          let total = 0
+          for (let b = 0; b < 5; b++) total += weights[b]
+          for (let layer = 0; layer < layers; layer++) {
+            for (let k = 0; k < 3; k++) {
+              let sum = 0
+              // Without any biome it's a temperate one.
+              if (total === 0) sum = layerColors[(layer * 5 + 1) * 3 + k]
+              else for (let b = 0; b < 5; b++) sum += (layerColors[(layer * 5 + b) * 3 + k] * weights[b]) / total
+              colors[layer * 3 + k] = sum
+            }
           }
         }
         let r = 0
         let g = 0
         let bl = 0
         let wsum = 0
-        for (let layer = 0; layer < Math.min(8, map.channels); layer++) {
-          const w = map.data[layer * count + i]
+        for (let layer = 0; layer < layers; layer++) {
+          const w = data[layer * count + i]
           if (w === 0) continue
-          let lr = 0
-          let lg = 0
-          let lb = 0
-          for (let b = 0; b < 5; b++) {
-            if (bw[b] === 0) continue
-            const c = layerColors[layer][b]
-            lr += c[0] * bw[b]
-            lg += c[1] * bw[b]
-            lb += c[2] * bw[b]
-          }
-          r += lr * w
-          g += lg * w
-          bl += lb * w
+          r += colors[layer * 3] * w
+          g += colors[layer * 3 + 1] * w
+          bl += colors[layer * 3 + 2] * w
           wsum += w
         }
         const o = i * 4
         if (wsum > 0) {
-          out[o] = (r / wsum) * 255
-          out[o + 1] = (g / wsum) * 255
-          out[o + 2] = (bl / wsum) * 255
+          const scale = 255 / wsum
+          out[o] = r * scale
+          out[o + 1] = g * scale
+          out[o + 2] = bl * scale
         } else {
           out[o] = out[o + 1] = out[o + 2] = 128
         }

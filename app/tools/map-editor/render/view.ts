@@ -23,9 +23,10 @@ import type { MapObject } from '../model/objects'
 import { readableName } from '../model/prefabs'
 import { countOf, distance, drawnPath, evenly, flatDistance, isLoop, nextName, routeColor, routeKind, ROUTES, settle, smoothLine, weightsOf, without } from '../model/routes'
 import { matrixOf, mirrored, placeOfMatrix } from '../model/transform'
-import { type Paint, paintDab, sample, SculptStroke, buildRamp, weightAt } from '../terrain/brush'
+import { sample, weightAt } from '../terrain/brush'
 import { applyRoadbed } from '../terrain/roadbed'
 import { LandMemory, moveRoadbed } from '../terrain/roadbed-move'
+import { BrushTool } from './brush-tool'
 import { DepthProbe } from './depth-probe'
 import { fieldOf, GroundLayer, placeOf } from './ground-layer'
 import { Dots, type Line, Lines } from './lines'
@@ -85,12 +86,9 @@ export class EditorView {
   private isOver = false
   /** What the left button is doing. */
   private press: { x: number; y: number; isDrag: boolean; keys: { shift: boolean; ctrl: boolean } } | null = null
-  private stroke: SculptStroke | null = null
-  private isPainting = false
-  private rampStart: [number, number] | null = null
+  private readonly brushes: BrushTool
+  private isScattering = false
   private lastSpot: Vec3 | null = null
-  private before: Float32Array | null = null
-  private touchedArea: { x0: number; z0: number; x1: number; z1: number } | null = null
   /** The points of a line that is being drawn. */
   private points: Vec3[] = []
   /** The point of a route under the pointer when it went down, and where on the ground that was. */
@@ -153,6 +151,7 @@ export class EditorView {
     canvas.addEventListener('pointerleave', this.onLeave)
     canvas.addEventListener('dblclick', this.onDouble)
     canvas.addEventListener('contextmenu', stop)
+    this.brushes = this.scope.run(() => new BrushTool(this.scene, container, editor, this.overlay, { document: () => this.document, ground: () => this.ground, pick: (x, y) => this.pickAt(x, y), isFree: () => this.isOver && !this.press && !this.isFlying && !this.isWalking }))!
     this.editor.focus = (position, far) => this.scene.focus(position, far)
     this.editor.finishDrawing = () => this.finishDrawing()
     this.editor.cancelDrawing = () => this.cancelDrawing()
@@ -194,6 +193,7 @@ export class EditorView {
     watchEffect(() => {
       const { layer, topology, opacity } = editor.paint
       if (editor.tool.value !== 'paint' || layer === 'alpha' || layer === 'water') return this.overlay.show('none', 0)
+      if (layer === 'look') return this.overlay.show('none', 0)
       if (layer !== 'topology') return this.overlay.show(layer === 'splat' ? 'ground' : 'biome', opacity)
       const only = TOPOLOGIES.find((x) => 1 << x.index === topology)
       this.overlay.show('topology', opacity, topology, only?.color ?? PICKED)
@@ -212,6 +212,7 @@ export class EditorView {
     this.stopListening()
     this.objects?.dispose()
     this.objects = null
+    this.ground?.dispose()
     this.ground = null
     this.document = document
     this.showSelection()
@@ -331,17 +332,15 @@ export class EditorView {
     editor.stats.value = this.scene.stats
     this.stick()
     const spot = this.isOver || this.press ? this.pickSpot() : null
-    const tool = editor.tool.value
-    const isBrush = tool === 'sculpt' || tool === 'paint' || (tool === 'place' && editor.place.isScatter)
-    this.overlay.brush(isBrush && spot ? [spot[0], spot[2]] : null, editor.brush, this.stroke || this.isPainting ? PICKED : '#ffffff')
     if (spot) {
       const moved = !this.lastSpot || distance(spot, this.lastSpot) > 0.01
       if (moved) editor.spot.value = { position: spot, slope: (Math.acos(document.normalAt(spot[0], spot[2])[1]) * 180) / Math.PI }
-      this.work(spot, seconds)
+      if (this.isScattering) this.scatter(spot, seconds)
       this.lastSpot = spot
     }
     this.showGhost(spot)
-    this.ground?.update()
+    this.brushes.update(spot, seconds, (at) => this.onScreen(at))
+    this.ground?.update(this.brushes.isWorking)
     this.objects?.update()
     if (this.isWalking && !this.doors) this.findDoors()
     this.doors?.update(seconds)
@@ -448,7 +447,9 @@ export class EditorView {
 
   /** The place on the ground or the sea bed under the pointer. */
   private pickGround(): Vec3 | null {
-    const field = this.scene.field!
+    // Land that is only shown isn't there yet.
+    const field = this.brushes.isStamping ? this.document! : this.scene.field!
+    const half = this.document!.size / 2
     this.raycaster.setFromCamera(this.pointer, this.scene.camera)
     const { origin, direction } = this.raycaster.ray
     const isSea = this.route()?.isSea || (this.editor.tool.value === 'logic' && this.editor.logic.tab === 'cargo')
@@ -465,7 +466,6 @@ export class EditorView {
           else to = middle
         }
         const [x, z] = [origin.x + direction.x * to, -(origin.z + direction.z * to)]
-        const half = field.size[0] / 2
         return Math.abs(x) > half || Math.abs(z) > half ? null : [x, isSea ? 0 : field.heightAt(x, z), z]
       }
       if (direction.y >= 0 && height > 600) return null
@@ -473,6 +473,15 @@ export class EditorView {
       t += Math.max(0.4, height * 0.5)
     }
     return null
+  }
+
+  /** The same for a point of the page. */
+  private pickAt(x: number, y: number) {
+    const { x: ownX, y: ownY } = this.pointer
+    this.aim({ clientX: x, clientY: y })
+    const spot = this.pickGround()
+    this.pointer.set(ownX, ownY)
+    return spot
   }
 
   /** Where something would be placed: on whatever is under the pointer, also on top of other things. */
@@ -516,12 +525,15 @@ export class EditorView {
     return middle.setZ(-middle.z)
   }
 
-  /** Alt and a click takes the paint from the ground. */
+  /** Alt and a click takes the paint or the height from the ground. */
   private pickUp(event: PointerEvent) {
-    if (this.editor.tool.value !== 'paint' || !this.document) return
+    const { tool, sculpt } = this.editor
+    if ((tool.value !== 'paint' && tool.value !== 'sculpt') || !this.document) return
     this.aim(event)
     const spot = this.pickGround()
-    if (spot) this.pickLayer(spot)
+    if (!spot) return
+    if (tool.value === 'paint') this.pickLayer(spot)
+    else if (sculpt.mode === 'height') sculpt.height = Math.round(spot[1] * 2) / 2
   }
 
   /** Letters fly now, and don't pick tools. */
@@ -533,8 +545,8 @@ export class EditorView {
     this.isCtrl = event.ctrlKey || event.metaKey
   }
 
-  private aim(event: PointerEvent | MouseEvent) {
-    this.isCtrl = event.ctrlKey || event.metaKey
+  private aim(event: { clientX: number; clientY: number; ctrlKey?: boolean; metaKey?: boolean }) {
+    if (event.ctrlKey !== undefined) this.isCtrl = event.ctrlKey || !!event.metaKey
     const rect = this.scene.renderer.domElement.getBoundingClientRect()
     this.pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
   }
@@ -555,21 +567,10 @@ export class EditorView {
     const spot = this.pickGround()
     const { editor, document } = this
     const tool = editor.tool.value
-    if (tool === 'sculpt' && spot) {
-      if (editor.sculpt.mode === 'ramp') this.rampStart = [spot[0], spot[2]]
-      else {
-        document.begin('Sculpt')
-        const opposite: Record<string, 'raise' | 'lower' | 'smooth'> = { raise: 'lower', lower: 'raise' }
-        const mode = event.shiftKey ? 'smooth' : event.ctrlKey || event.metaKey ? opposite[editor.sculpt.mode] ?? editor.sculpt.mode : editor.sculpt.mode
-        this.stroke = new SculptStroke(document, mode, editor.brush, editor.limits, editor.sculpt.height, spot[0], spot[2])
-        this.noteHeights()
-      }
-    } else if (tool === 'paint' && spot) {
-      document.begin('Paint')
-      this.isPainting = true
-    } else if (tool === 'place' && editor.place.isScatter && spot) {
+    if (this.brushes.down(event, spot)) return
+    if (tool === 'place' && editor.place.isScatter && spot) {
       document.begin('Scatter')
-      this.isPainting = true
+      this.isScattering = true
     } else if (tool === 'paths' || tool === 'logic') this.grab()
   }
 
@@ -577,6 +578,7 @@ export class EditorView {
     if (this.scene.walking) return
     this.aim(event)
     this.isOver = true
+    this.brushes.move(event)
     const { press } = this
     if (!press) return
     if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > CLICK) press.isDrag = true
@@ -598,28 +600,10 @@ export class EditorView {
     this.aim(event)
     this.press = null
     this.frame.hidden = true
-    if (this.stroke) {
-      this.stroke = null
-      if (this.editor.sculpt.movesObjects) this.moveWithGround()
-      document.commit()
-      return
-    }
-    if (this.isPainting) {
-      this.isPainting = false
+    if (this.brushes.up(event)) return
+    if (this.isScattering) {
+      this.isScattering = false
       return document.commit()
-    }
-    if (this.rampStart) {
-      const from = this.rampStart
-      this.rampStart = null
-      const spot = this.pickGround()
-      if (spot) document.edit('Ramp', () => {
-        this.noteHeights()
-        buildRamp(document, this.editor.brush, from, [spot[0], spot[2]])
-        const reach = this.editor.brush.radius
-        this.touchedArea = { x0: Math.min(from[0], spot[0]) - reach, x1: Math.max(from[0], spot[0]) + reach, z0: Math.min(from[1], spot[2]) - reach, z1: Math.max(from[1], spot[2]) + reach }
-        if (this.editor.sculpt.movesObjects) this.moveWithGround()
-      })
-      return
     }
     const mode = press.keys.shift ? 'add' : press.keys.ctrl ? 'toggle' : 'set'
     if (this.grabbed) {
@@ -717,48 +701,9 @@ export class EditorView {
 
   // ---------- Brushes ----------
 
-  private work(spot: Vec3, seconds: number) {
-    const { editor, document } = this
-    if (this.stroke) {
-      this.stroke.dab(spot[0], spot[2], seconds)
-      const { radius } = editor.brush
-      const area = { x0: spot[0] - radius, z0: spot[2] - radius, x1: spot[0] + radius, z1: spot[2] + radius }
-      const all = this.touchedArea
-      this.touchedArea = all ? { x0: Math.min(all.x0, area.x0), z0: Math.min(all.z0, area.z0), x1: Math.max(all.x1, area.x1), z1: Math.max(all.z1, area.z1) } : area
-    } else if (this.isPainting && editor.tool.value === 'paint') {
-      const { layer, splat, biome, topology, isErasing, waterLevel } = editor.paint
-      const paint: Paint = { layer, value: layer === 'splat' ? splat : layer === 'biome' ? biome : topology, isErasing: isErasing !== !!this.press?.keys.ctrl, level: waterLevel }
-      // Fast strokes leave no gaps.
-      const from = this.lastSpot ?? spot
-      const steps = this.press?.isDrag ? Math.min(12, Math.max(1, Math.ceil(flatDistance(from, spot) / (editor.brush.radius * 0.35)))) : 1
-      for (let i = 1; i <= steps; i++) paintDab(document!, paint, editor.brush, editor.limits, from[0] + ((spot[0] - from[0]) * i) / steps, from[2] + ((spot[2] - from[2]) * i) / steps, seconds / steps)
-    } else if (this.isPainting) this.scatter(spot, seconds)
-  }
-
-  /** How high the ground is under every object, to move them along with it. */
-  private noteHeights() {
-    const { objects } = this.document!
-    this.touchedArea = null
-    this.before = new Float32Array(objects.size)
-    let i = 0
-    for (const { position } of objects.values()) this.before[i++] = this.document!.heightAt(position[0], position[2])
-  }
-
-  private moveWithGround() {
-    const { before, touchedArea: area, document } = this
-    this.before = null
-    if (!before || !area) return
-    const moved: MapObject[] = []
-    let i = 0
-    for (const object of document!.objects.values()) {
-      const [x, y, z] = object.position
-      const height = before[i++]
-      // What hangs in the air or is deep under the ground wasn't standing on it.
-      if (x < area.x0 || x > area.x1 || z < area.z0 || z > area.z1 || Math.abs(y - height) > 6) continue
-      const by = document!.heightAt(x, z) - height
-      if (Math.abs(by) > 0.02) moved.push({ ...object, position: [x, y + by, z] })
-    }
-    if (moved.length) document!.change('objects', moved)
+  /** Takes back the stroke or stamp that isn't done yet. Gives whether there was one. */
+  cancelBrush() {
+    return this.brushes.cancel()
   }
 
   private pickLayer(spot: Vec3) {
@@ -1446,8 +1391,7 @@ export class EditorView {
     if (this.grabbed && spot) this.dragNode(spot)
     const { route, logic } = this.editor
     const isDrawing = route.isDrawing || logic.isDrawing
-    const ramp = this.rampStart
-    const state = this.bending ? `g${this.bends}` : isDrawing ? `d${this.points.length}|${spot}` : ramp ? `r${spot}` : ''
+    const state = this.bending ? `g${this.bends}` : isDrawing ? `d${this.points.length}|${spot}` : ''
     if (state === this.sketched) return
     const wasDrawing = this.sketched !== ''
     this.sketched = state
@@ -1456,7 +1400,6 @@ export class EditorView {
       if (wasDrawing) this.isRoutesDirty = true
       return
     }
-    if (ramp) return this.sketch.set(spot ? [{ points: [[ramp[0], this.document!.heightAt(...ramp) + 0.5, ramp[1]], lifted(spot)], color: PICKED, width: 3 }] : [])
     if (this.bending) {
       const { now } = this.bending
       this.sketch.set([{ points: now.map(lifted), color: '#ffffff', width: 3, isClosed: this.editor.tool.value === 'logic' && this.route()?.isClosed }])
@@ -1510,6 +1453,8 @@ export class EditorView {
     window.removeEventListener('keydown', this.onCtrl)
     window.removeEventListener('keyup', this.onCtrl)
     this.doors?.dispose()
+    this.brushes.dispose()
+    this.ground?.dispose()
     this.navigation.dispose()
     this.isDisposed = true
     this.scope.stop()

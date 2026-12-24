@@ -48,13 +48,18 @@ export class TileRecorder {
     let bytes = 0
     for (const tile of this.tiles.values()) {
       const after = copy(this.grids[tile.grid], tile.x, tile.z)
-      if (after.every((value, i) => value === tile.before[i])) continue
+      if (isSame(after, tile.before)) continue
       tile.after = after
       tiles.push(tile)
       bytes += after.byteLength * 2
     }
     return tiles.length ? { tiles, bytes } : null
   }
+}
+
+function isSame(a: Grid['data'], b: Grid['data']) {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
 }
 
 function copy({ res, channels, data }: Grid, tx: number, tz: number) {

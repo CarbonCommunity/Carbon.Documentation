@@ -37,10 +37,11 @@ export function saveSession(session: Session) {
 }
 
 /** What isn't about one map. Tools that were in the middle of something start over. */
-const settingsOf = ({ gizmo, snap, brush, limits, sculpt, paint, view, place, route, logic }: Editor) => {
+const settingsOf = ({ gizmo, snap, brush, limits, sculpt, paint, view, place, route, logic, stamp }: Editor) => {
   const { path: _, custom: __, ...placing } = place
   const { kind, reach, shape, ground, topology } = route
-  return { gizmo: gizmo.value, snap, brush, limits, sculpt, paint, view, place: placing, route: { kind, reach, shape, ground, topology }, logic: { tab: logic.tab, color: logic.color } }
+  const { picked, seed, radius, height, turn, mode, fade, isFlipped, standsOnSea, base, isFilled, paints, varies } = stamp
+  return { gizmo: gizmo.value, stamp: { picked, seed, radius, height, turn, mode, fade, isFlipped, standsOnSea, base, isFilled, paints, varies }, snap, brush, limits, sculpt, paint, view, place: placing, route: { kind, reach, shape, ground, topology }, logic: { tab: logic.tab, color: logic.color } }
 }
 
 /** The routes that can be picked, in the order the map file has them. */
