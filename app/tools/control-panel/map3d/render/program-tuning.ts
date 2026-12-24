@@ -5,7 +5,7 @@ import type * as THREE from 'three'
  * change of program each of these moves to another unit and is bound anew. Here they keep one of their own, in the
  * upper half that no single program gets to.
  */
-const PINNED = ['directionalShadowMap', 'envMap', 'dfgLUT', 'envVolumes', 'tCloudShadow', 'tTerrainMacro', 'tTerrainBiome', 'tTerrainHeightShared', 'tSplat0Shared', 'tSplat1Shared', 'tAlbedoArrayShared']
+const PINNED = ['directionalShadowMap', 'envMap', 'dfgLUT', 'envVolumes', 'tCloudShadow', 'tTerrainBiome', 'tTerrainHeightShared', 'tSplat0Shared', 'tSplat1Shared', 'tAlbedoArrayShared', 'tNormalArrayShared']
 const FIRST_UNIT = 16
 
 /** The parts of three.js that aren't in its types. */

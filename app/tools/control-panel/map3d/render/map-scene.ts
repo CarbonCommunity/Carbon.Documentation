@@ -999,7 +999,6 @@ export class MapScene {
     this.terrain?.refreshMaps()
     this.water?.setWaterMap()
     const shared = this.shared
-    shared.tTerrainMacro.value = field.macroTexture
     shared.tTerrainBiome.value = field.biomeTexture
     shared.tSplat0Shared.value = field.splatTextures?.[0] ?? null
     shared.tSplat1Shared.value = field.splatTextures?.[1] ?? null
@@ -1067,7 +1066,7 @@ export class MapScene {
           return
         }
         const albedo = set.albedo ? createTexture(set.albedo, this.caps) : null
-        const normal = set.normal ? createTexture(set.normal, this.caps, { linear: true }) : null
+        const normal = set.normal ? createTexture(set.normal, this.caps) : null
         for (const t of [albedo, normal]) {
           if (t) {
             t.wrapS = t.wrapT = THREE.RepeatWrapping
@@ -1077,9 +1076,10 @@ export class MapScene {
         }
         this.terrainTextures = [albedo, normal].filter((t) => t !== null)
         this.terrain.setTextureArrays(albedo, normal)
-        // Terrain-blended props (cliffs, rocks) sample the same albedo layers.
+        // Terrain-blended props (cliffs, rocks) sample the same layers.
         this.shared.tAlbedoArrayShared.value = albedo
-        this.shared.terrainInfoShared.value.y = albedo ? 1 : 0
+        this.shared.tNormalArrayShared.value = normal
+        this.shared.terrainInfoShared.value.y = albedo && normal ? 1 : 0
       } catch {
         if (this.loader === loader) {
           onProblem('The ground textures could not be read, so the ground stays in plain colors.')
@@ -1170,6 +1170,7 @@ export class MapScene {
     }
     this.terrainTextures = []
     this.shared.tAlbedoArrayShared.value = null
+    this.shared.tNormalArrayShared.value = null
     this.shared.terrainInfoShared.value.y = 0
   }
 
