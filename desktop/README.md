@@ -57,4 +57,4 @@ A `POST` to `app://editor/workshop/skins/<skin ID>` downloads a skin. `src/steam
 
 - The scripts keep their compiled form between starts (`codeCache`), and the graphics card's shaders are kept in `GPUCache`, both in the app's folder in AppData.
 - While a map is opened, made or saved, the window isn't slowed down when it is behind others.
-- After a crash of the page it starts over by itself, with the map as it was kept a moment before.
+- After a crash of the page it starts over by itself. The start screen then offers the map as it was kept a moment before.

@@ -9,8 +9,6 @@ export interface DesktopApp {
   onUpdate(listener: (version: string, isReady: boolean) => void): void
   checkForUpdate(): void
   restart(): void
-  /** Whether it was started to open a map. Then the one from last time isn't wanted. */
-  isOpening(): boolean
   /** Called for maps opened from outside, by a double click or from the list of the taskbar. Also for one that came before this was called. */
   onOpen(listener: (id: string, name: string) => void): void
   /** Puts a file on the list of the taskbar. */

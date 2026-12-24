@@ -377,7 +377,8 @@ async function reopenKept(version: Version) {
   if (view && session.camera) view.pose = session.camera
 }
 
-const resume = (isAsked = true) => mayLeave() && attempt('Reading the map', async () => {
+/** The map that was open last. Only when asked for: the start screen tells which one it is. */
+const resume = () => mayLeave() && attempt('Reading the map', async () => {
   const version = await lastKept()
   if (version) return reopenKept(version)
   const old = await openOldDraft()
@@ -386,7 +387,7 @@ const resume = (isAsked = true) => mayLeave() && attempt('Reading the map', asyn
     if (map && old.isChanged !== false) map.markUnsaved()
     await keeping.keep()
     if (!keepProblem.value) void dropOldDraft()
-  } else if (isAsked) throw new Error('The map kept in this browser can’t be read anymore.')
+  } else throw new Error('The map kept in this browser can’t be read anymore.')
 })
 
 useWindow(editor, () => (isSaving.value ? savedPart.value : busy.value ? making.value?.part ?? busy.value.part : null),  openForApp)
@@ -402,26 +403,9 @@ function openVersion(version: Version) {
   showsVersions.value = false
   return attempt('Reading the map', async () => {
     await reopenKept(version)
-    // So it is this one that opens after a reload.
+    // So it is this one that the start screen offers after a reload.
     if (version.isLast && document.value) document.value.unsaved.lists = true
   })
-}
-
-/** Until it's known whether there is a map to go on with. */
-const isReopening = ref(true)
-const TRIES = 'map-editor-tries'
-async function reopen() {
-  try {
-    // A map that takes the page down with it is only opened again when asked for.
-    const tries = Number(sessionStorage.getItem(TRIES) ?? 0)
-    sessionStorage.setItem(TRIES, String(tries + 1))
-    if (tries < 2 && !desktopApp()?.isOpening()) await resume(false)
-    if (document.value) setTimeout(() => sessionStorage.removeItem(TRIES), 5000)
-    else sessionStorage.removeItem(TRIES)
-  } catch {
-    // Without storage there is nothing to go on with.
-  }
-  isReopening.value = false
 }
 
 async function save(isNew = false) {
@@ -752,7 +736,6 @@ async function onDrop(event: DragEvent) {
 onMounted(() => {
   addEventListener('keydown', onKey, true)
   window.document.addEventListener('fullscreenchange', onFullscreen)
-  void reopen()
   observer?.observe(layer.value!)
 })
 onBeforeUnmount(() => {
@@ -833,9 +816,8 @@ function toggleMenu() {
 
     <ContextMenu v-if="document" @break="breakApart" />
 
-    <p v-if="isStarting && isReopening" class="reopening" role="status">{{ busy ? 'Opening your map' : '' }}</p>
     <Transition name="start" @before-leave="isLeaving = true" @after-leave="isLeaving = false" @leave-cancelled="isLeaving = false">
-      <StartScreen v-if="isStarting && !isReopening" ref="start" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :is-refused="isRefused" :is-plain="isPlain" :current="document && { name: document.name.value, size: document.size, objects: document.objects.size }" @create="create" @stop="stop?.abort()" @open="open" @draft="resume()" @back="isStarting = false" />
+      <StartScreen v-if="isStarting" ref="start" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :is-refused="isRefused" :is-plain="isPlain" :current="document && { name: document.name.value, size: document.size, objects: document.objects.size }" @create="create" @stop="stop?.abort()" @open="open" @draft="resume()" @back="isStarting = false" />
     </Transition>
     <CommandPalette v-if="isSearching && document" :commands="searchable" :thumbnails="thumbnails" @close="isSearching = false" />
     <ToolTips v-if="root" :area="root" />

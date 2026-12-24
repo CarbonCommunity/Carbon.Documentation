@@ -52,8 +52,7 @@
   visibility: hidden;
 }
 
-.map-editor:not(:fullscreen) > .start.start,
-.map-editor:not(:fullscreen) > .reopening {
+.map-editor:not(:fullscreen) > .start.start {
   top: var(--bar);
 }
 
@@ -588,16 +587,6 @@
   padding: 40px;
   font-size: 15px;
   text-align: center;
-}
-
-.map-editor .reopening {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  margin: 0;
-  background: var(--panel);
-  color: var(--muted);
 }
 
 .map-editor .start-enter-active,

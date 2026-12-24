@@ -56,8 +56,9 @@ const latest = computed(() => props.current ?? draft.value)
 
 onMounted(async () => {
   void loadLastPicture()
-  recent.value = await recentMaps()
+  // The last map first: nothing else has to be read for it.
   draft.value = await draftInfo()
+  recent.value = await recentMaps()
 })
 onBeforeUnmount(() => {
   for (const x of pictures.values()) URL.revokeObjectURL(x)
@@ -399,9 +400,10 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
             <span class="view"><img v-if="lastPicture" :src="pictureOf(lastPicture)" alt="" /><Mountain v-else :size="30" /></span>
             <span class="about">
               <strong>{{ latest.name }}</strong>
-              <small>{{ current ? 'Open now' : draft ? when(draft.time) : '' }}</small>
+              <small>{{ current ? 'Open now' : draft ? `Last project, ${when(draft.time)}` : '' }}</small>
               <span>{{ metres(latest.size) }}, {{ things(latest.objects) }}</span>
-              <em class="button small">{{ current ? 'Back to it' : 'Open it' }} <ArrowRight :size="15" /></em>
+              <span v-if="!current && draft?.isChanged">Has changes that aren’t in a file yet</span>
+              <em class="button small">{{ current ? 'Back to it' : 'Continue' }} <ArrowRight :size="15" /></em>
             </span>
           </button>
           <button v-if="!current" type="button" class="icon remove" title="Delete the copy kept in this browser" aria-label="Delete the copy kept in this browser" @click="forget"><Trash2 :size="14" /></button>
@@ -872,6 +874,10 @@ h2 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.open .about > span:last-of-type {
+  margin-bottom: 8px;
 }
 
 .open .button {

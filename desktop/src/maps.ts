@@ -84,7 +84,6 @@ export function startMaps(current: () => BrowserWindow | null) {
     canOpen = true
     send()
   })
-  ipcMain.on('is-map-waiting', (event) => (event.returnValue = !!waiting))
   ipcMain.on('note-map', (_event, path: unknown) => typeof path === 'string' && MAP.test(path) && note(path))
   openFrom(process.argv, process.cwd())
 }
