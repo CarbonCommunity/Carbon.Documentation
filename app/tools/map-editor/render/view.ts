@@ -21,12 +21,12 @@ import { TOPOLOGIES } from '../model/layers'
 import type { BradleyPath, CargoPath, LogicItem } from '../model/logic'
 import type { Rect } from '../model/grids'
 import type { MapObject } from '../model/objects'
-import { readableName } from '../model/prefabs'
 import { countOf, distance, drawnPath, evenly, flatDistance, isLoop, nextName, routeColor, routeKind, ROUTES, settle, smoothLine, weightsOf, without } from '../model/routes'
 import type { Axis } from '../model/arrange'
 import { noteUsed } from '../model/favourites'
 import { Near } from '../model/near'
 import { matrixOf, mirrored, placeOfMatrix, quaternionOf } from '../model/transform'
+import { isLabelled, namedOn } from '../model/named'
 import { reshaped } from '../model/zones'
 import { sample } from '../terrain/brush'
 import { applyRoadbed } from '../terrain/roadbed'
@@ -435,16 +435,7 @@ export class EditorView {
 
   private showMonuments() {
     this.isMonumentsDirty = false
-    const monuments: Monument[] = []
-    for (const object of this.document!.objects.values()) {
-      if (!isLabelled(object)) continue
-      const path = this.editor.prefabs.pathOf(object.prefab)
-      const isMarker = !!path?.includes('monument_marker')
-      if (!path && object.category !== 'Monument') continue
-      if (path && !isMarker && object.category !== 'Monument') continue
-      monuments.push({ label: isMarker ? object.category : path ? readableName(path) : 'Monument', prefab: '', position: object.position, rotation: [0, 0, 0, 1] })
-    }
-    this.scene.setMonuments(monuments)
+    this.scene.setMonuments(namedOn(this.document!, this.editor.prefabs).map((x): Monument => ({ ...x, prefab: '', rotation: [0, 0, 0, 1] })))
   }
 
   // ---------- Every frame ----------
@@ -501,6 +492,16 @@ export class EditorView {
   set pose(pose: Pose) {
     this.navigation.pose = pose
   }
+
+  /** Where the camera or who walks is (Unity space), and which way they look: clockwise from north. */
+  get whereabouts() {
+    const { camera } = this.scene
+    camera.getWorldDirection(this.looking)
+    return { x: camera.position.x, z: -camera.position.z, heading: Math.atan2(this.looking.x, -this.looking.z) }
+  }
+
+  /** Whether the sea is there where the land is low enough (Unity space). */
+  readonly isSea = (x: number, z: number) => this.scene.field?.sea.has(x, z) ?? true
 
   // ---------- Walking ----------
 
@@ -2128,5 +2129,3 @@ function alongLine(here: { x: number; y: number }, from: { x: number; y: number 
   return { t, far: Math.hypot(here.x - from.x - dx * t, here.y - from.y - dy * t) }
 }
 const stop = (event: Event) => event.preventDefault()
-/** Whether an object can have its name on the map: monuments and the markers map makers place. */
-const isLabelled = (object: MapObject | null) => !!object && !/^(Decor|River \d+|Road \d+|Powerline \d+|Rail \d+|Dungeon|DungeonBase)$/.test(object.category)
