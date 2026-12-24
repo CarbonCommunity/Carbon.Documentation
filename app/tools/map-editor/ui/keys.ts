@@ -1,5 +1,5 @@
 /**
- * The list in the Keys window. Commands with a key are added to it by themselves (see commands.ts),
+ * The list in the Keys panel. Commands with a key are added to it by themselves (see commands.ts),
  * so this only has what isn't one: the mouse, and keys the editor handles in its own way.
  */
 export interface KeyGroup {
@@ -22,6 +22,6 @@ export const KEY_GROUPS: KeyGroup[] = [
     ['G', 'Start and stop. The body stays there, to compare heights with'], ['W A S D', 'Walk. Shift runs, Space jumps, C crouches'], ['E', 'Open doors'], ['L', 'Light'], ['O', 'Fly through anything'], ['Tab', 'Change clothes'],
   ] },
   { name: 'Showing things', keys: [
-    ['Tab', 'Hide the windows and bring them back, with the pointer on the map'], ['F6', 'Go on to the next window with the keyboard'], ['F11', 'Fullscreen. Ctrl W can’t close the page then, and holding Esc leaves'], ['Ctrl K, F1', 'Search everything'], ['Shift S', 'Map squares'], ['Shift H', 'Height lines'], ['Shift N', 'Monument names'], ['Shift V', 'Volumes and triggers'], ['Shift D', 'Dark tunnels and rooms, or bright ones to work in'], ['H O K U M , C', 'Hierarchy, prefabs, tool settings, properties, map settings, settings, clothes'],
+    ['Tab', 'Hide the panels and bring them back, with the pointer on the map'], ['F6', 'Go on to the next panel with the keyboard'], ['F11', 'Fullscreen. Ctrl W can’t close the page then, and holding Esc leaves'], ['Ctrl K, F1', 'Search everything'], ['Shift S', 'Map squares'], ['Shift H', 'Height lines'], ['Shift N', 'Monument names'], ['Shift V', 'Volumes and triggers'], ['Shift D', 'Dark tunnels and rooms, or bright ones to work in'], ['H O M , C', 'Hierarchy, prefabs, map settings, settings, clothes'], ['K', 'The tool’s panel'], ['U', 'What is selected, below the tool’s settings'],
   ] },
 ]

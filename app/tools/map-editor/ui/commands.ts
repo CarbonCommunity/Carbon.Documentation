@@ -12,7 +12,7 @@ export interface Command {
   name: string
   /** What it belongs to, shown small next to it. */
   kind: string
-  /** The menu it goes into: File, Edit, View, Windows or Help. Without one only the search and its key know it. */
+  /** The column of the menu it goes into: File, Edit, Selected, Windows (the panels, and View with them) or Help. Without one only the search and its key know it. */
   menu?: string
   /** As people read it: "Shift M", "Ctrl Alt 3", "F8", "[". Keys the editor has already are still free with another of Ctrl, Shift and Alt. */
   key?: string

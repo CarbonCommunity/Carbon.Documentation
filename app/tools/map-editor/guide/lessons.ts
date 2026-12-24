@@ -75,16 +75,16 @@ const inWindow = (id: WindowId, selector = '') => `[data-window="${id}"] ${selec
 
 /** The tool first, when another one is on. */
 function using({ editor }: Scene, tool: ToolId, name: string, key: string, then: Ask): Ask {
-  return editor.tool.value === tool ? then : { text: `Pick ${name} at the top, or press ${key}.`, act: { keys: [key] }, at: button(`tool-${tool}`) }
+  return editor.tool.value === tool ? then : { text: `Pick ${name} at the left, or press ${key}.`, act: { keys: [key] }, at: button(`tool-${tool}`) }
 }
 
-/** The window first, when it is closed or hidden. */
+/** The panel first, when it is closed, folded or hidden. */
 function showing({ workspace }: Scene, id: WindowId, name: string, then: Ask): Ask {
-  return workspace.boxes.value.has(id) ? then : { text: `This needs the ${name} window, which is closed.`, at: button('menu-Windows'), help: { name: `Open ${name}`, run: () => workspace.open(id) } }
+  return workspace.isSeen(id) ? then : { text: `This needs ${name}, which is closed.`, at: `${button('menu-Windows')}, ${button(id === 'prefabs' ? 'panel-prefabs' : 'menu')}`, help: { name: `Open ${name}`, run: () => workspace.open(id) } }
 }
 
 /** Drawing first, when it was stopped halfway. */
-const drawing = (x: Scene, isDrawing: boolean, then: Ask): Ask => (isDrawing ? then : showing(x, 'tool', 'Tool settings', { text: 'Drawing was stopped. Press the green button to start again.', at: inWindow('tool', '.button.primary') }))
+const drawing = (x: Scene, isDrawing: boolean, then: Ask): Ask => (isDrawing ? then : showing(x, 'tool', 'the tool’s panel', { text: 'Drawing was stopped. Press the green button to start again.', at: inWindow('tool', '.button.primary') }))
 
 const isHolding = ({ editor }: Scene) => !!editor.place.path || !!editor.place.custom
 const hasObjects = ({ editor }: Scene) => !!editor.document.value?.objects.size
@@ -102,7 +102,7 @@ export const LESSONS: Lesson[] = [
         title: 'Raise a hill',
         ask: (x) => using(x, 'sculpt', 'Shape', 'T', x.editor.sculpt.mode === 'raise'
           ? { text: 'Hold the left button on the land and draw slowly over it. [ and ] make the brush smaller and larger.', act: { mouse: 'left', isDrag: true } }
-          : showing(x, 'tool', 'Tool settings', { text: 'Pick Raise.', at: inWindow('tool', '[aria-label="Brush"]') })),
+          : showing(x, 'tool', 'the tool’s panel', { text: 'Pick Raise.', at: inWindow('tool', '[aria-label="Brush"]') })),
         done: ({ since, editor }) => (since.grids.has('height') && editor.sculpt.mode === 'raise' && since.brushed > 0.4 ? 1 : Math.min(0.8, since.brushed)),
       },
       {
@@ -113,8 +113,8 @@ export const LESSONS: Lesson[] = [
       {
         title: 'Paint the ground',
         ask: (x) => using(x, 'paint', 'Paint', 'B', x.editor.paint.layer === 'splat'
-          ? { text: 'Pick a ground such as Rock or Snow, then draw on the map.', act: { mouse: 'left', isDrag: true }, at: inWindow('tool', '[aria-label="Ground"]') }
-          : showing(x, 'tool', 'Tool settings', { text: 'Pick Ground.', at: LAYER })),
+          ? showing(x, 'tool', 'the tool’s panel', { text: 'Pick a ground such as Rock or Snow, then draw on the map.', act: { mouse: 'left', isDrag: true }, at: inWindow('tool', '[aria-label="Ground"]') })
+          : showing(x, 'tool', 'the tool’s panel', { text: 'Pick Ground.', at: LAYER })),
         done: ({ since }) => yes(since.grids.has('splat')),
       },
       {
@@ -129,14 +129,14 @@ export const LESSONS: Lesson[] = [
         fits: (x) => x.hasFiles,
         ask: (x) => (isHolding(x)
           ? using(x, 'place', 'Place', 'P', { text: 'Now click on the map, as often as you like. R turns it.', act: { mouse: 'left' } })
-          : showing(x, 'prefabs', 'Prefabs', { text: 'Click something in the Prefabs window. Search for rock if you can’t decide.', at: inWindow('prefabs') })),
+          : showing(x, 'prefabs', 'the prefabs', { text: 'Click something in Prefabs at the bottom. Search for rock if you can’t decide.', at: inWindow('prefabs') })),
         done: ({ since }) => yes(since.added),
       },
       {
         title: 'Move it',
         fits: hasObjects,
         ask: (x) => {
-          if (x.editor.tool.value !== 'select') return { text: 'Pick Select at the top, or press V.', act: { keys: ['V'] }, at: button('tool-select') }
+          if (x.editor.tool.value !== 'select') return { text: 'Pick Select at the left, or press V.', act: { keys: ['V'] }, at: button('tool-select') }
           return x.editor.selection.value.size
             ? { text: 'Drag one of the arrows. E turns it and R makes it larger, both the same way.', act: { mouse: 'left', isDrag: true } }
             : { text: 'Click something on the map to select it.', act: { mouse: 'left' } }
@@ -176,15 +176,15 @@ export const LESSONS: Lesson[] = [
     tool: 'place',
     steps: [
       { title: 'Open Rust’s models', fits: (x) => !x.hasFiles, ask: (x) => ({ text: 'What can be placed comes from the folder Rust is installed in.', help: { name: 'Open Rust’s folder', run: x.openFiles } }), done: (x) => yes(x.hasFiles) },
-      { title: 'Pick a tree or a rock', fits: (x) => x.hasFiles, ask: (x) => showing(x, 'prefabs', 'Prefabs', { text: 'Click it in the Prefabs window. You can also drag it onto the map right away.', at: inWindow('prefabs') }), done: (x) => yes(isHolding(x)) },
-      { title: 'Place it', fits: (x) => x.hasFiles, ask: (x) => (isHolding(x) ? { text: 'Click on the map. R turns it before you do.', act: { mouse: 'left', keys: ['R'] } } : { text: 'Pick something in the Prefabs window first.', at: inWindow('prefabs') }), done: ({ since }) => yes(since.added) },
+      { title: 'Pick a tree or a rock', fits: (x) => x.hasFiles, ask: (x) => showing(x, 'prefabs', 'the prefabs', { text: 'Click it in Prefabs at the bottom. You can also drag it onto the map right away.', at: inWindow('prefabs') }), done: (x) => yes(isHolding(x)) },
+      { title: 'Place it', fits: (x) => x.hasFiles, ask: (x) => (isHolding(x) ? { text: 'Click on the map. R turns it before you do.', act: { mouse: 'left', keys: ['R'] } } : showing(x, 'prefabs', 'the prefabs', { text: 'Pick something in Prefabs first.', at: inWindow('prefabs') })), done: ({ since }) => yes(since.added) },
       {
         title: 'Scatter many',
         fits: (x) => x.hasFiles,
         ask: (x) => {
-          if (!isHolding(x)) return { text: 'Pick something in the Prefabs window first.', at: inWindow('prefabs') }
+          if (!isHolding(x)) return showing(x, 'prefabs', 'the prefabs', { text: 'Pick something in Prefabs first.', at: inWindow('prefabs') })
           if (x.editor.place.isScatter) return { text: 'Hold the left button and draw. Least distance and How many decide how close they stand.', act: { mouse: 'left', isDrag: true } }
-          return showing(x, 'tool', 'Tool settings', { text: 'Pick Scatter.', at: inWindow('tool', '[aria-label="How to place it"]') })
+          return showing(x, 'tool', 'the tool’s panel', { text: 'Pick Scatter.', at: inWindow('tool', '[aria-label="How to place it"]') })
         },
         done: ({ since, editor }) => (editor.place.isScatter ? since.added / 5 : 0),
       },
@@ -199,12 +199,12 @@ export const LESSONS: Lesson[] = [
       { title: 'Lower and raise', ask: (x) => using(x, 'sculpt', 'Shape', 'T', { text: 'Hold Ctrl while you draw. The brush then does the opposite, so Raise digs.', act: { mouse: 'left', isDrag: true, keys: ['Ctrl'] } }), done: ({ since }) => yes(since.grids.has('height')) },
       {
         title: 'Make a flat place',
-        ask: (x) => using(x, 'sculpt', 'Shape', 'T', x.editor.sculpt.mode === 'flatten' ? { text: 'Press where the height is right, then draw around it.', act: { mouse: 'left', isDrag: true } } : showing(x, 'tool', 'Tool settings', { text: 'Pick Flatten.', at: inWindow('tool', '[aria-label="Brush"]') })),
+        ask: (x) => using(x, 'sculpt', 'Shape', 'T', x.editor.sculpt.mode === 'flatten' ? { text: 'Press where the height is right, then draw around it.', act: { mouse: 'left', isDrag: true } } : showing(x, 'tool', 'the tool’s panel', { text: 'Pick Flatten.', at: inWindow('tool', '[aria-label="Brush"]') })),
         done: ({ since, editor }) => yes(since.grids.has('height') && editor.sculpt.mode === 'flatten'),
       },
       {
         title: 'Build a ramp',
-        ask: (x) => using(x, 'sculpt', 'Shape', 'T', x.editor.sculpt.mode === 'ramp' ? { text: 'Drag from the foot of a hill to its top and let go.', act: { mouse: 'left', isDrag: true } } : showing(x, 'tool', 'Tool settings', { text: 'Pick Ramp.', at: inWindow('tool', '[aria-label="Brush"]') })),
+        ask: (x) => using(x, 'sculpt', 'Shape', 'T', x.editor.sculpt.mode === 'ramp' ? { text: 'Drag from the foot of a hill to its top and let go.', act: { mouse: 'left', isDrag: true } } : showing(x, 'tool', 'the tool’s panel', { text: 'Pick Ramp.', at: inWindow('tool', '[aria-label="Brush"]') })),
         done: ({ since, editor }) => yes(since.grids.has('height') && editor.sculpt.mode === 'ramp'),
       },
     ],
@@ -215,11 +215,11 @@ export const LESSONS: Lesson[] = [
     about: 'Grounds, topology and painting by rules.',
     tool: 'paint',
     steps: [
-      { title: 'Paint a ground', ask: (x) => using(x, 'paint', 'Paint', 'B', x.editor.paint.layer === 'splat' ? { text: 'Pick a ground and draw on the map.', act: { mouse: 'left', isDrag: true }, at: inWindow('tool', '[aria-label="Ground"]') } : showing(x, 'tool', 'Tool settings', { text: 'Pick Ground.', at: LAYER })), done: ({ since }) => yes(since.grids.has('splat')) },
+      { title: 'Paint a ground', ask: (x) => using(x, 'paint', 'Paint', 'B', x.editor.paint.layer === 'splat' ? showing(x, 'tool', 'the tool’s panel', { text: 'Pick a ground and draw on the map.', act: { mouse: 'left', isDrag: true }, at: inWindow('tool', '[aria-label="Ground"]') }) : showing(x, 'tool', 'the tool’s panel', { text: 'Pick Ground.', at: LAYER })), done: ({ since }) => yes(since.grids.has('splat')) },
       { title: 'Pick up a ground', ask: (x) => using(x, 'paint', 'Paint', 'B', { text: 'Hold Alt and click anywhere on the map. The brush takes what is there.', act: { mouse: 'left', keys: ['Alt'] } }), done: ({ since }) => yes(since.hadAlt) },
-      { title: 'See the topology', ask: (x) => using(x, 'paint', 'Paint', 'B', showing(x, 'tool', 'Tool settings', { text: 'Pick Topology. It tells the game what a place is: a beach, a forest, a road. What spawns goes by it.', at: LAYER })), done: ({ editor }) => yes(editor.paint.layer === 'topology') },
-      { title: 'Paint some', ask: (x) => using(x, 'paint', 'Paint', 'B', { text: 'Pick one in the list and draw it on the map. With Ctrl it goes away again.', act: { mouse: 'left', isDrag: true }, at: inWindow('tool', '[aria-label="Topology"]') }), done: ({ since }) => yes(since.grids.has('topology')) },
-      { title: 'Keep to some places', ask: (x) => using(x, 'paint', 'Paint', 'B', showing(x, 'tool', 'Tool settings', { text: 'Turn on Limit where. The brush then only works at the heights and slopes you set. Further down, Paint by rules does the whole map.', at: inWindow('tool') })), done: ({ editor }) => yes(editor.limits.isOn) },
+      { title: 'See the topology', ask: (x) => using(x, 'paint', 'Paint', 'B', showing(x, 'tool', 'the tool’s panel', { text: 'Pick Topology. It tells the game what a place is: a beach, a forest, a road. What spawns goes by it.', at: LAYER })), done: ({ editor }) => yes(editor.paint.layer === 'topology') },
+      { title: 'Paint some', ask: (x) => using(x, 'paint', 'Paint', 'B', showing(x, 'tool', 'the tool’s panel', x.editor.paint.layer === 'topology' ? { text: 'Pick one in the list and draw it on the map. With Ctrl it goes away again.', act: { mouse: 'left', isDrag: true }, at: inWindow('tool', '[aria-label="Topology"]') } : { text: 'Pick Topology.', at: LAYER })), done: ({ since }) => yes(since.grids.has('topology')) },
+      { title: 'Keep to some places', ask: (x) => using(x, 'paint', 'Paint', 'B', showing(x, 'tool', 'the tool’s panel', { text: 'Turn on Limit where. The brush then only works at the heights and slopes you set. Further down, Paint by rules does the whole map.', at: inWindow('tool') })), done: ({ editor }) => yes(editor.limits.isOn) },
     ],
   },
   {
@@ -230,7 +230,7 @@ export const LESSONS: Lesson[] = [
     steps: [
       {
         title: 'Start a road',
-        ask: (x) => using(x, 'paths', 'Roads', 'L', showing(x, 'tool', 'Tool settings', { text: 'Pick what it should be, then press the green button.', at: inWindow('tool', '.button.primary') })),
+        ask: (x) => using(x, 'paths', 'Roads', 'L', showing(x, 'tool', 'the tool’s panel', { text: 'Pick what it should be, then press the green button.', at: inWindow('tool', '.button.primary') })),
         done: ({ editor }) => yes(editor.route.isDrawing),
       },
       { title: 'Click its way', ask: (x) => using(x, 'paths', 'Roads', 'L', drawing(x, x.editor.route.isDrawing, { text: 'Click four places on the land. Backspace takes the last one back.', act: { mouse: 'left' } })), done: ({ editor, since }) => (since.drawn ? 1 : editor.route.points / 4) },
@@ -244,8 +244,8 @@ export const LESSONS: Lesson[] = [
     about: 'A route for the cargo ship. The other tabs work alike.',
     tool: 'logic',
     steps: [
-      { title: 'Open the ship’s route', ask: (x) => using(x, 'logic', 'Logic', 'I', showing(x, 'tool', 'Tool settings', { text: 'Pick Cargo ship. What you set up here needs a server with Carbon, others ignore it.', at: inWindow('tool', '[aria-label="What to set up"]') })), done: ({ editor }) => yes(editor.tool.value === 'logic' && editor.logic.tab === 'cargo') },
-      { title: 'Start drawing', ask: (x) => using(x, 'logic', 'Logic', 'I', showing(x, 'tool', 'Tool settings', { text: 'Press the green button.', at: inWindow('tool', '.button.primary') })), done: ({ editor }) => yes(editor.logic.isDrawing) },
+      { title: 'Open the ship’s route', ask: (x) => using(x, 'logic', 'Logic', 'I', showing(x, 'tool', 'the tool’s panel', { text: 'Pick Cargo ship. What you set up here needs a server with Carbon, others ignore it.', at: inWindow('tool', '[aria-label="What to set up"]') })), done: ({ editor }) => yes(editor.tool.value === 'logic' && editor.logic.tab === 'cargo') },
+      { title: 'Start drawing', ask: (x) => using(x, 'logic', 'Logic', 'I', showing(x, 'tool', 'the tool’s panel', { text: 'Press the green button.', at: inWindow('tool', '.button.primary') })), done: ({ editor }) => yes(editor.logic.isDrawing) },
       { title: 'Click around the island', ask: (x) => using(x, 'logic', 'Logic', 'I', drawing(x, x.editor.logic.isDrawing, { text: 'Click four places on the water, well away from land. The ship is 150 m long.', act: { mouse: 'left' } })), done: ({ editor, since }) => (since.drawn ? 1 : editor.logic.points / 4) },
       { title: 'Finish it', ask: (x) => using(x, 'logic', 'Logic', 'I', drawing(x, x.editor.logic.isDrawing, { text: 'Press Enter. The end joins the start by itself.', act: { keys: ['Enter'] } })), done: ({ since }) => yes(since.drawn) },
     ],
