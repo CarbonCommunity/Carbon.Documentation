@@ -796,7 +796,8 @@
   pointer-events: none;
 }
 
-/* The site rounds these. */
+/* The site rounds these, and whatever the keyboard is on. */
+:where(.map-editor) :focus-visible,
 .map-editor kbd,
 .map-editor .segments,
 .map-editor .segments > button {
