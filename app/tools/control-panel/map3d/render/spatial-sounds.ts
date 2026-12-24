@@ -1,7 +1,7 @@
 import type * as THREE from 'three'
-import type { AssetClient } from '../../rust-files/client'
-import type { EffectSound } from '../../rust-files/effect'
-import { outputOf } from '../../sound'
+import type { AssetClient } from '../../../rust-files/client'
+import type { EffectSound } from '../../../rust-files/effect'
+import { outputOf } from '../../../sound'
 
 const around = (value: number, by: number) => value * (1 + (Math.random() * 2 - 1) * by)
 

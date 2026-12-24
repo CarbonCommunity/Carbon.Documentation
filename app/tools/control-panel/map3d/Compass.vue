@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import type { Side } from './render/navigation'
 
 /** Which way the view looks. A click on a letter turns it that way, and one in the middle looks straight down. */
-const emit = defineEmits<{ look: [from: 'N' | 'E' | 'S' | 'W' | 'top'] }>()
+const emit = defineEmits<{ look: [from: Side] }>()
 /** The camera's turn around the map and how steeply it looks down, both in radians. */
 const heading = ref(0)
 const pitch = ref(0.6)

@@ -1,13 +1,8 @@
 import * as THREE from 'three'
-import type { MapScene } from '../../control-panel/map3d/render/map-scene'
-import type { AssetClient } from '../../rust-files/client'
-import type { DoorData, DoorMove } from '../../rust-files/door'
-import { Rig } from '../../rust-files/render/rig'
-import type { MapDocument } from '../model/document'
-import type { MapObject } from '../model/objects'
-import type { Prefabs } from '../model/prefabs'
-import { matrixOf } from '../model/transform'
-import type { ObjectLayer } from './object-layer'
+import type { MapScene } from './map-scene'
+import type { AssetClient } from '../../../rust-files/client'
+import type { DoorData, DoorMove } from '../../../rust-files/door'
+import { Rig } from '../../../rust-files/render/rig'
 import type { Shapes } from './shapes'
 import { SpatialSounds } from './spatial-sounds'
 
@@ -16,13 +11,27 @@ const REACH = 3
 const NAMES = /door|gate|hatch|shutter/
 /** No door is further from its own middle than this. */
 const LARGEST = 14
+/** Nor scaled up more than this. */
+const MOST_SCALE = 8
 /** So one that swings doesn't slip out from under the eyes. */
 const SLACK = 0.15
 /** Milliseconds a door waits at most before it swings. */
 const LIFT_TIME = 500
 
+/** A placed prefab that may be a door. */
+export interface PlacedDoor {
+  key: number
+  path: string
+  /** Where the map has it. */
+  position: readonly [number, number, number]
+  /** The way the game shows it, which may only be known later. */
+  matrix: () => THREE.Matrix4
+}
+
+export const isDoorPath = (path: string) => NAMES.test(path.slice(path.lastIndexOf('/')))
+
 interface Moving {
-  object: MapObject
+  door: PlacedDoor
   data: DoorData
   model: { group: THREE.Group; rig: Rig; release: () => void }
   isOpen: boolean
@@ -37,8 +46,9 @@ const placeKey = (x: number, y: number, z: number) => `${x.toFixed(1)}|${y.toFix
 
 /** Opens and closes placed doors for who walks around. Only in the picture: the map stays as it is. */
 export class Doors {
-  private readonly near: { object: MapObject; path: string }[] = []
-  private readonly places = new Set<string>()
+  private readonly near: PlacedDoor[] = []
+  /** The path of what is at each place. */
+  private readonly places = new Map<string, string>()
   private readonly moving = new Map<number, Moving>()
   private readonly known = new Map<string, DoorData | null>()
   private readonly asked = new Set<string>()
@@ -50,25 +60,34 @@ export class Doors {
   private readonly inverse = new THREE.Matrix4()
   private readonly hit = new THREE.Vector3()
   /** What E would do something with. */
-  aimed: { object: MapObject; path: string; data: DoorData } | null = null
+  aimed: { door: PlacedDoor; data: DoorData } | null = null
 
   constructor(
-    document: MapDocument,
+    doors: Iterable<PlacedDoor>,
     private readonly scene: MapScene,
-    private readonly prefabs: Prefabs,
     private readonly client: AssetClient,
-    private readonly objects: ObjectLayer,
+    /** Takes what has these keys out of the picture, and puts all else back. Resolves once that shows. */
+    private readonly lift: (keys: Iterable<number>) => Promise<unknown>,
     private readonly shapes: Shapes,
     private readonly onAim: (text: string) => void
   ) {
-    for (const object of document.objects.values()) {
-      const path = prefabs.pathOf(object.prefab)
-      if (!path || !NAMES.test(path.slice(path.lastIndexOf('/')))) continue
-      this.near.push({ object, path })
-      this.places.add(placeKey(...object.position))
-    }
     this.sounds = new SpatialSounds(client)
-    scene.setDoors((matrix) => this.places.has(placeKey(matrix[12], matrix[13], matrix[14])))
+    scene.setDoors((matrix) => {
+      const path = this.places.get(placeKey(matrix[12], matrix[13], matrix[14]))
+      // What turned out not to open would be in the way for good.
+      return !!path && this.known.get(path) !== null
+    })
+    this.add(doors)
+  }
+
+  /** More of them, as a server says where they are bit by bit. */
+  add(doors: Iterable<PlacedDoor>) {
+    for (const door of doors) {
+      if (!isDoorPath(door.path)) continue
+      this.near.push(door)
+      this.places.set(placeKey(...door.position), door.path)
+    }
+    this.scene.refreshCollision()
   }
 
   update(seconds: number) {
@@ -98,48 +117,50 @@ export class Doors {
     camera.getWorldDirection(this.ray.direction).z *= -1
     let best = REACH
     let found: Doors['aimed'] = null
-    for (const { object: placed, path } of this.near) {
-      const object = this.prefabs.shown(placed)
-      const [x, y, z] = object.position
-      const size = Math.max(...object.scale.map(Math.abs))
-      if (Math.hypot(x - this.ray.origin.x, y - this.ray.origin.y, z - this.ray.origin.z) > REACH + LARGEST * size) continue
+    for (const door of this.near) {
+      const { path, position: [x, y, z] } = door
+      const far = Math.hypot(x - this.ray.origin.x, y - this.ray.origin.y, z - this.ray.origin.z)
+      if (far > REACH + LARGEST * MOST_SCALE) continue
+      const matrix = door.matrix()
+      if (far > REACH + LARGEST * matrix.getMaxScaleOnAxis()) continue
       if (!this.asked.has(path)) {
         this.asked.add(path)
         void this.shapes.of(path)
         void this.client.door(path).catch(() => null).then((data) => {
           this.known.set(path, data)
-          if (data) void this.sounds.prepare([data.open, data.close].flatMap((move) => move.sounds.flatMap((x) => x.sounds)))
+          if (!data) this.scene.refreshCollision()
+          else void this.sounds.prepare([data.open, data.close].flatMap((move) => move.sounds.flatMap((x) => x.sounds)))
         })
       }
       const data = this.known.get(path)
       const shape = this.shapes.peek(path)
       if (!data || !shape) continue
-      const matrix = matrixOf(object)
       if (Math.abs(matrix.determinant()) < 1e-9) continue
       this.local.copy(this.ray).applyMatrix4(this.inverse.copy(matrix).invert())
       const box = shape.box.clone().expandByScalar(SLACK)
-      const far = box.containsPoint(this.local.origin) ? 0 : (this.local.intersectBox(box, this.hit)?.applyMatrix4(matrix).distanceTo(this.ray.origin) ?? Infinity)
-      if (far > best) continue
-      best = far
-      found = { object, path, data }
+      const away = box.containsPoint(this.local.origin) ? 0 : (this.local.intersectBox(box, this.hit)?.applyMatrix4(matrix).distanceTo(this.ray.origin) ?? Infinity)
+      if (away > best) continue
+      best = away
+      found = { door, data }
     }
     this.aimed = found
-    this.onAim(!found ? '' : this.moving.get(found.object.key)?.isOpen ? 'Close door' : 'Open door')
+    this.onAim(!found ? '' : this.moving.get(found.door.key)?.isOpen ? 'Close door' : 'Open door')
   }
 
   /** Opens or closes the one in front. One on its way finishes first, like in the game. */
   use() {
     const { aimed } = this
-    if (!aimed || this.loading.has(aimed.object.key)) return
+    if (!aimed || this.loading.has(aimed.door.key)) return
     this.sounds.wake()
-    const door = this.moving.get(aimed.object.key)
+    const door = this.moving.get(aimed.door.key)
     if (!door) void this.open(aimed)
     else if (!door.move) this.start(door, false)
   }
 
-  private async open({ object, path, data }: NonNullable<Doors['aimed']>) {
-    this.loading.add(object.key)
-    const matrix = matrixOf(object)
+  private async open({ door: placed, data }: NonNullable<Doors['aimed']>) {
+    const { key, path } = placed
+    this.loading.add(key)
+    const matrix = placed.matrix()
     try {
       const model = await this.shapes.holdRig(path)
       if (!model) return
@@ -147,17 +168,17 @@ export class Doors {
       model.group.matrix.copy(matrix)
       this.scene.root.add(model.group)
       const middle = (this.shapes.peek(path)?.box.getCenter(new THREE.Vector3()) ?? new THREE.Vector3()).applyMatrix4(matrix)
-      const door: Moving = { object, data, model, isOpen: false, move: null, time: 0, heard: 0, middle }
-      this.moving.set(object.key, door)
+      const door: Moving = { door: placed, data, model, isOpen: false, move: null, time: 0, heard: 0, middle }
+      this.moving.set(key, door)
       model.rig.use(data.open.clip, data.below)
       model.rig.pose(0)
       // Both stand in the same place until the map has taken its own away. Else a shut one would stay behind.
-      await Promise.race([this.objects.lift(this.moving.keys()), new Promise((resolve) => setTimeout(resolve, LIFT_TIME))])
+      await Promise.race([this.lift(this.moving.keys()), new Promise((resolve) => setTimeout(resolve, LIFT_TIME))])
       if (this.isGone) return
       this.start(door, true)
       this.scene.refreshCollision()
     } finally {
-      this.loading.delete(object.key)
+      this.loading.delete(key)
     }
   }
 
@@ -172,11 +193,11 @@ export class Doors {
   }
 
   private async settle(door: Moving) {
-    const { key } = door.object
+    const { key } = door.door
     this.moving.delete(key)
     this.loading.add(key)
     // The copy goes once the map has drawn its own, so there is no gap.
-    await this.objects.lift(this.moving.keys())
+    await this.lift(this.moving.keys())
     door.model.release()
     this.scene.props.version++
     this.scene.refreshCollision()
@@ -190,7 +211,7 @@ export class Doors {
     this.onAim('')
     const all = [...this.moving.values()]
     this.moving.clear()
-    if (all.length) void this.objects.lift([]).finally(() => all.forEach((x) => x.model.release()))
+    if (all.length) void this.lift([]).finally(() => all.forEach((x) => x.model.release()))
     this.sounds.dispose()
   }
 }

@@ -1,8 +1,11 @@
 import * as THREE from 'three'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
 import { effectScope, watch, watchEffect } from 'vue'
+import { Doors, isDoorPath, type PlacedDoor } from '../../control-panel/map3d/render/doors'
 import { MapScene } from '../../control-panel/map3d/render/map-scene'
 import { closeMemory, openMemory } from '../../control-panel/map3d/render/memory-budget'
+import { Navigation, type Pose, type Side } from '../../control-panel/map3d/render/navigation'
+import { Shapes } from '../../control-panel/map3d/render/shapes'
 import { viewerSettings } from '../../control-panel/map3d/settings'
 import type { MapWorldInfo, Monument } from '../../control-panel/map3d/world/map-data'
 import { gridOf, skyAt } from '../../control-panel/map3d/world/places'
@@ -17,19 +20,15 @@ import type { BradleyPath, CargoPath, LogicItem } from '../model/logic'
 import type { MapObject } from '../model/objects'
 import { readableName } from '../model/prefabs'
 import { countOf, distance, drawnPath, evenly, flatDistance, isLoop, nextName, routeColor, routeKind, ROUTES, settle, smoothLine, weightsOf, without } from '../model/routes'
-import type { Pose } from '../model/session'
 import { matrixOf, mirrored, placeOfMatrix } from '../model/transform'
 import { type Paint, paintDab, sample, SculptStroke, buildRamp, weightAt } from '../terrain/brush'
 import { applyRoadbed } from '../terrain/roadbed'
 import { LandMemory, moveRoadbed } from '../terrain/roadbed-move'
 import { DepthProbe } from './depth-probe'
-import { Doors } from './doors'
 import { fieldOf, GroundLayer, placeOf } from './ground-layer'
 import { Dots, type Line, Lines } from './lines'
-import { Navigation } from './navigation'
 import { ObjectLayer } from './object-layer'
 import { GroundOverlay } from './overlay'
-import { Shapes } from './shapes'
 
 /** Pixels the pointer may move and still count as a click. */
 const CLICK = 4
@@ -181,10 +180,8 @@ export class EditorView {
       this.scene.setTime(sun, moon, editor.view.hour)
     })
     watchEffect(() => {
-      const u = this.overlay.uniforms
       const size = editor.document.value?.size ?? 0
-      u.editorGrid.value = editor.view.grid && size ? gridOf(size).square : 0
-      u.editorContours.value = editor.view.contours ? 5 : 0
+      this.overlay.lines.draw(size, editor.view.grid && size ? gridOf(size).square : 0, editor.view.contours)
       this.scene.setMarkersEnabled(editor.view.labels && !this.isWalking)
     })
     watchEffect(() => {
@@ -355,19 +352,12 @@ export class EditorView {
 
   // ---------- The camera ----------
 
-  get pose(): Pose {
-    const { camera, controls, walking } = this.scene
-    const position = camera.position.toArray()
-    return { position, target: walking ? camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(20).add(camera.position).toArray() : controls.target.toArray() }
+  get pose() {
+    return this.navigation.pose
   }
 
-  set pose({ position, target }: Pose) {
-    if (![...position, ...target].every(Number.isFinite)) return
-    const { camera, controls } = this.scene
-    this.scene.halt()
-    camera.position.set(...position)
-    controls.target.set(...target)
-    controls.update()
+  set pose(pose: Pose) {
+    this.navigation.pose = pose
   }
 
   // ---------- Walking ----------
@@ -386,10 +376,8 @@ export class EditorView {
       this.editor.cancelDrawing()
       this.editor.tool.value = 'select'
       this.editor.select([])
-      this.navigation.settle()
     }
-    this.scene.setWalking(isOn, true)
-    if (!isOn) this.navigation.settle()
+    this.navigation.walk(isOn)
   }
 
   /** Opens or closes the door in front. */
@@ -400,8 +388,15 @@ export class EditorView {
   /** The game's files may still be opening when someone starts to walk. */
   private findDoors() {
     const client = this.editor.client.value
-    if (!client || !this.objects || !this.shapes || !this.editor.prefabs.isKnown.value) return
-    this.doors = new Doors(this.document!, this.scene, this.editor.prefabs, client, this.objects, this.shapes, this.events.onAim)
+    const { objects, shapes, scene } = this
+    const { prefabs } = this.editor
+    if (!client || !objects || !shapes || !prefabs.isKnown.value) return
+    const doors: PlacedDoor[] = []
+    for (const object of this.document!.objects.values()) {
+      const path = prefabs.pathOf(object.prefab)
+      if (path && isDoorPath(path)) doors.push({ key: object.key, path, position: object.position, matrix: () => matrixOf(prefabs.shown(object)) })
+    }
+    this.doors = new Doors(doors, scene, client, (keys) => objects.lift(keys), shapes, this.events.onAim)
   }
 
   private showZones() {
@@ -430,17 +425,12 @@ export class EditorView {
     this.wasLocked = isLocked
   }
 
-  /** Turns the view to a side of the map, as steep as it was, or lets it look straight down. */
-  lookTo(side: 'N' | 'E' | 'S' | 'W' | 'top') {
-    const { camera, controls } = this.scene
-    this.navigation.settle()
-    const from = camera.position.clone().sub(controls.target).normalize()
-    const flat = Math.hypot(from.x, from.z)
-    // Not all the way: straight above, there would be no telling which way is up.
-    if (side === 'top') return this.scene.swing(new THREE.Vector3((from.x / (flat || 1)) * 0.02, 1, (from.z / (flat || 1)) * 0.02 || 0.02))
-    const height = Math.min(0.85, Math.max(0.35, from.y))
-    const angle = { N: 0, E: 90, S: 180, W: 270 }[side] * THREE.MathUtils.DEG2RAD
-    this.scene.swing(new THREE.Vector3(-Math.sin(angle), height / Math.sqrt(1 - height * height), Math.cos(angle)))
+  lookTo(side: Side) {
+    this.navigation.lookTo(side)
+  }
+
+  seeAll() {
+    if (this.document) this.navigation.seeAll(this.document.size)
   }
 
   /** The place on the ground or the sea bed under the pointer. */

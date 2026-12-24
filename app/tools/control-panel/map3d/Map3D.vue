@@ -3,17 +3,22 @@ import { Download, Footprints, Keyboard, MapPin, Maximize, Minimize, RotateCw, S
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import type { ServerConnection } from '../../server/types'
 import { giveKeysBack, takeKeys } from './browser-keys'
+import { loadCamera, saveCamera, worldKey } from './camera-memory'
+import Compass from './Compass.vue'
 import GameFiles from './GameFiles.vue'
+import HeadingStrip from './HeadingStrip.vue'
 import LoadSteps, { type LoadStep } from './LoadSteps.vue'
 import MapKeys from './MapKeys.vue'
 import MonumentList from './MonumentList.vue'
 import ViewSettings from './ViewSettings.vue'
+import WalkSight from './WalkSight.vue'
 import { useBundles } from './use-bundles'
 import type { FrameStats, MapScene } from './render/map-scene'
+import type { MapTools, Spot } from './render/map-tools'
 import { closeMemory, openMemory } from './render/memory-budget'
 import { loadSettings, saveSettings, viewerSettings } from './settings'
 import type { Monument } from './world/map-data'
-import { formatHour } from './world/places'
+import { formatHour, gridSquare } from './world/places'
 import { useWorld, type MapPermissions } from './world/use-world'
 
 const props = defineProps<{ connection: ServerConnection; permissions?: MapPermissions }>()
@@ -39,6 +44,14 @@ const graphics = ref<'starting' | 'ready' | 'missing' | 'lost'>('starting')
 const stats = shallowRef<FrameStats | null>(null)
 const history: FrameStats[] = []
 const isWalking = ref(false)
+const isNoclip = ref(false)
+/** What E does while walking. */
+const prompt = ref('')
+const spot = shallowRef<Spot | null>(null)
+const compass = useTemplateRef('compass')
+const strip = useTemplateRef('strip')
+/** Not deep: it holds a whole 3D scene. */
+let tools: MapTools | null = null
 let isGone = false
 
 function hasWebGl() {
@@ -53,12 +66,23 @@ async function draw() {
     graphics.value = 'missing'
     return
   }
-  const { MapScene } = await import('./render/map-scene')
+  const [{ MapScene }, { MapTools }] = await Promise.all([import('./render/map-scene'), import('./render/map-tools')])
   if (isGone || !canvas.value) return
   try {
     const drawn = new MapScene(canvas.value, viewerSettings(settings), openMemory())
     drawn.setMarkersEnabled(settings.labels)
     drawn.onWalkChange = (walking) => (isWalking.value = walking)
+    drawn.onNoclipChange = (isOn) => (isNoclip.value = isOn)
+    // Before there is a world, as it draws on its ground.
+    tools = new MapTools(drawn, {
+      onTurn: (heading, pitch) => {
+        compass.value?.turn(heading, pitch)
+        strip.value?.turn(heading)
+      },
+      onAim: (text) => (prompt.value = text),
+      onSpot: (at) => (spot.value = at),
+    })
+    tools.setSettings({ ...settings })
     drawn.onContextLost = () => {
       stop(true)
       graphics.value = 'lost'
@@ -74,8 +98,13 @@ async function draw() {
 function stop(ranOut = false) {
   const drawn = scene.value
   if (drawn) closeMemory(ranOut)
+  keepCamera()
+  tools?.dispose()
+  tools = null
   scene.value = null
-  isWalking.value = false
+  shown = ''
+  spot.value = null
+  isWalking.value = isNoclip.value = false
   drawn?.dispose()
 }
 
@@ -85,6 +114,7 @@ const statsTimer = setInterval(() => {
   stats.value = latest
   history.push(latest)
   if (history.length > HISTORY) history.shift()
+  keepCamera()
 }, 250)
 
 watch(
@@ -95,7 +125,36 @@ watch(
   () => settings.labels,
   (labels) => scene.value?.setMarkersEnabled(labels)
 )
+watch(
+  () => [settings.grid, settings.contours, settings.zones],
+  () => tools?.setSettings({ ...settings })
+)
 watch(settings, saveSettings)
+
+/** The world the camera is on. */
+let shown = ''
+let kept = ''
+
+/** So a reload, or a look at the flat map, doesn't start over from far away. */
+function keepCamera() {
+  if (!tools || !shown) return
+  const { pose } = tools.navigation
+  const now = JSON.stringify(pose)
+  if (now === kept) return
+  kept = now
+  saveCamera(shown, pose)
+}
+
+watch(world, (info) => {
+  // The scene stays as it is until the next world is there.
+  if (!info || !tools) return void (shown = '')
+  tools.setSize(info.size)
+  const key = worldKey(info)
+  if (key === shown) return
+  shown = key
+  const pose = isWalking.value ? null : loadCamera(key)
+  if (pose) tools.navigation.pose = pose
+}, { flush: 'sync' })
 
 // ---------- Panels ----------
 
@@ -141,14 +200,19 @@ async function toggleFull() {
   isCovering.value = !document.fullscreenElement
 }
 
-const toggleWalk = () => scene.value?.setWalking(!isWalking.value)
+const toggleWalk = () => world.value && tools?.walk(!isWalking.value)
+const seeAll = () => world.value && tools?.navigation.seeAll(world.value.size)
 
 function onKey(event: KeyboardEvent) {
-  if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return
+  // With Ctrl held someone crouches, and doors open then too.
+  const isDoor = event.code === 'KeyE' && isWalking.value
+  if ((event.ctrlKey && !isDoor) || event.metaKey || event.altKey || event.repeat) return
   const target = event.target as HTMLElement
   if (target !== document.body && !root.value?.contains(target)) return
   if (target.matches('input:not([type="checkbox"], [type="range"]), select, textarea')) return
-  if (event.code === 'KeyV' && scene.value) toggleWalk()
+  if (isDoor) tools?.useDoor()
+  else if ((event.code === 'KeyV' || event.code === 'KeyG') && scene.value) toggleWalk()
+  else if (event.code === 'Home' && !isWalking.value && !target.matches('input')) seeAll()
   else if (event.code === 'KeyF') toggleFull()
   else if (event.code === 'Escape' && isCovering.value) isCovering.value = false
   else return
@@ -245,7 +309,7 @@ function setHour(event: Event) {
       <button type="button" class="button small quiet" :aria-pressed="panels.places" title="Monuments" @click="togglePlaces"><MapPin :size="16" /><span>Monuments</span></button>
       <h2>{{ title }} <small v-if="summary">{{ summary }}</small></h2>
       <div class="tools">
-        <button type="button" class="button small quiet walk" :aria-pressed="isWalking" :disabled="!world || graphics !== 'ready'" title="Walk (V)" @click="toggleWalk"><Footprints :size="16" /><span>Walk</span></button>
+        <button type="button" class="button small quiet walk" :aria-pressed="isWalking" :disabled="!world || graphics !== 'ready'" title="Walk (G)" @click="toggleWalk"><Footprints :size="16" /><span>Walk</span></button>
         <button type="button" class="button small quiet" :aria-pressed="panels.side === 'view'" title="View" @click="toggleSide('view')"><SlidersHorizontal :size="16" /><span>View</span></button>
         <button type="button" class="button small quiet" :aria-pressed="panels.side === 'keys'" title="Controls" @click="toggleSide('keys')"><Keyboard :size="16" /><span>Controls</span></button>
         <button type="button" class="button small quiet" :title="isFull || isCovering ? 'Leave full screen (F)' : 'Full screen (F)'" :aria-label="isFull || isCovering ? 'Leave full screen' : 'Full screen'" @click="toggleFull">
@@ -276,9 +340,12 @@ function setHour(event: Event) {
         <div ref="canvas" class="canvas" />
         <LoadSteps v-if="showSteps" class="steps" :class="{ centered: !world }" :steps="steps" />
         <template v-if="isWalking">
-          <i v-if="isLooking" class="dot" />
-          <p v-else class="hint">Click to look around</p>
+          <WalkSight class="sight" :prompt="prompt" />
+          <p v-if="!isLooking" class="hint">Click to look around</p>
+          <p v-else-if="isNoclip" class="hint">Flying through everything. O walks again</p>
+          <HeadingStrip ref="strip" class="strip" />
         </template>
+        <Compass v-else-if="world && graphics === 'ready'" ref="compass" class="compass" @look="(side) => tools?.navigation.lookTo(side)" />
 
         <div v-if="graphics === 'missing'" class="blocked">
           <h3>This browser can’t draw the map</h3>
@@ -297,7 +364,7 @@ function setHour(event: Event) {
       </div>
 
       <aside v-if="panels.side" class="side">
-        <ViewSettings v-if="panels.side === 'view'" :settings="settings" :stats="stats" :history="history" />
+        <ViewSettings v-if="panels.side === 'view'" :settings="settings" :stats="stats" :history="history" :has-models="!!bundles.files.library.value" />
         <MapKeys v-else />
       </aside>
     </div>
@@ -307,6 +374,9 @@ function setHour(event: Event) {
       <input id="map3d-hour" type="range" min="0" max="23.95" step="0.05" :value="hour" aria-label="Time of day" :aria-valuetext="formatHour(hour)" @input="setHour" />
       <label v-if="canFollowTime"><input v-model="settings.followServerTime" type="checkbox" /> Server time</label>
       <p class="status" role="status">{{ status }}</p>
+      <p v-if="spot && world" class="spot">
+        <span>{{ gridSquare(spot.position, world.size) }}</span><span title="x, y, z, the way teleportpos takes them">{{ spot.position.map((x) => (Math.round(x * 10) / 10 + 0).toFixed(1)).join(', ') }}</span><span class="slope">{{ Math.round(spot.slope) }}° slope</span>
+      </p>
       <span v-if="stats" class="fps">{{ stats.fps }} fps</span>
     </footer>
   </section>
@@ -467,16 +537,17 @@ aside {
   transform: translate(-50%, 50%);
 }
 
-.dot {
-  position: absolute;
-  inset: 50% auto auto 50%;
-  width: 6px;
-  height: 6px;
-  margin: -3px;
-  border: 1px solid var(--bg);
-  border-radius: 50%;
-  background: var(--text);
-  pointer-events: none;
+.sight {
+  top: 50%;
+  left: 50%;
+}
+
+.strip {
+  left: 50%;
+}
+
+.compass {
+  right: 12px;
 }
 
 .hint {
@@ -557,6 +628,15 @@ footer label {
   white-space: nowrap;
 }
 
+.spot {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .fps {
   flex: none;
   color: var(--faint);
@@ -573,6 +653,7 @@ footer label {
 @container (max-width: 760px) {
   header .button span,
   h2 small,
+  .slope,
   .fps {
     display: none;
   }

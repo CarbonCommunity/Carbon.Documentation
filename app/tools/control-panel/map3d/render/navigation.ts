@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { MapScene } from '../../control-panel/map3d/render/map-scene'
+import type { MapScene } from './map-scene'
 
 type Mode = 'orbit' | 'look' | 'pan' | 'zoom'
 
@@ -11,10 +11,27 @@ const STEEPEST = 1.55
 const CURSORS: Record<Mode, string> = { orbit: 'grabbing', look: 'none', pan: 'move', zoom: 'ns-resize' }
 const UP = new THREE.Vector3(0, 1, 0)
 
+export type Side = 'N' | 'E' | 'S' | 'W' | 'top'
+
+/** Where the camera is and what it goes around, in three.js space. */
+export interface Pose {
+  position: [number, number, number]
+  target: [number, number, number]
+}
+
+interface NavigationOptions {
+  /** The middle of what is selected, if anything is. */
+  middle?: () => THREE.Vector3 | null
+  /** Alt and a click that didn't move. */
+  altClick?: (event: PointerEvent) => void
+  /** Nothing else needs the left button and the letters, so they move the map at any time. */
+  isViewer?: boolean
+}
+
 /**
  * Moves the camera the way Unity's scene view does: Alt and the left button go around what is selected,
  * the right one looks around and flies with W A S D, the middle one or Ctrl, Alt and the left one move sideways, and Alt with the
- * right one zooms. Touch stays with the scene's own controls.
+ * right one zooms. Touch stays with the scene's own controls. For viewers the left button drags the map as well.
  */
 export class Navigation {
   private mode: Mode | null = null
@@ -38,16 +55,12 @@ export class Navigation {
 
   constructor(
     private readonly scene: MapScene,
-    private readonly events: {
-      /** The middle of what is selected, if anything is. */
-      middle: () => THREE.Vector3 | null
-      /** Alt and a click that didn't move. */
-      altClick: (event: PointerEvent) => void
-    }
+    private readonly options: NavigationOptions = {}
   ) {
     this.canvas = scene.renderer.domElement
     scene.pilot = this.update
-    scene.controls.mouseButtons = { LEFT: null, MIDDLE: null, RIGHT: null }
+    scene.controls.mouseButtons = { LEFT: options.isViewer ? THREE.MOUSE.PAN : null, MIDDLE: null, RIGHT: null }
+    scene.staysAbove = !!options.isViewer
     scene.controls.minPolarAngle = 0.005
     scene.controls.maxPolarAngle = Math.PI - 0.005
     // Before anything else on the map hears of it.
@@ -65,9 +78,11 @@ export class Navigation {
   }
 
   private readonly onDown = (event: PointerEvent) => {
-    if (event.pointerType === 'touch' || this.scene.walking) return
+    if (this.scene.walking) return
+    if (event.pointerType === 'touch') return this.beginDrag()
     if (this.mode) return event.stopImmediatePropagation()
     const mode: Mode | null = event.button === 1 ? 'pan' : event.button === 2 ? (event.altKey ? 'zoom' : 'look') : event.button === 0 && event.altKey ? (event.ctrlKey || event.metaKey ? 'pan' : 'orbit') : null
+    if (!mode && event.button === 0) this.beginDrag()
     // The left button is busy with something: that goes on.
     if (!mode || (event.button !== 0 && event.buttons & 1)) return
     event.preventDefault()
@@ -82,10 +97,28 @@ export class Navigation {
     this.last.set(event.clientX, event.clientY)
     this.start.copy(this.last)
     this.canvas.style.cursor = CURSORS[mode]
+    // Tunnels and the sea bed are worth a look too.
+    if (mode === 'look') this.scene.staysAbove = false
     this.settle()
     const { target } = this.scene.controls
     if (mode === 'pan') this.pivot.copy(this.scene.pickTerrain(this.pointOf(event)) ?? target)
     else this.pivot.copy(this.seenMiddle() ?? target)
+  }
+
+  /** The scene's own controls move the map as far as what they look at is away. */
+  private beginDrag() {
+    if (!this.options.isViewer) return
+    this.stayAbove()
+    this.settle()
+    const { camera, controls } = this.scene
+    const far = Math.max(40, Math.abs(this.heightAt(camera.position)) * 5)
+    // Towards the horizon a few pixels would be kilometers.
+    if (controls.target.distanceTo(camera.position) > far) controls.target.sub(camera.position).setLength(far).add(camera.position)
+  }
+
+  /** Dragged into a hill the camera goes over it, unless it's in the ground already. */
+  private stayAbove() {
+    this.scene.staysAbove = !!this.options.isViewer && this.heightAt(this.scene.camera.position) > 0
   }
 
   private readonly onMove = (event: PointerEvent) => {
@@ -160,7 +193,7 @@ export class Navigation {
     if (event.button !== this.button) return
     this.stop()
     if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId)
-    if (mode === 'orbit' && !this.isDrag) this.events.altClick(event)
+    if (mode === 'orbit' && !this.isDrag) this.options.altClick?.(event)
   }
 
   private readonly stop = () => {
@@ -188,7 +221,7 @@ export class Navigation {
 
   /** Going around something out of sight would only confuse. */
   private seenMiddle() {
-    const middle = this.events.middle()
+    const middle = this.options.middle?.()
     if (!middle) return null
     const { x, y } = middle.clone().project(this.scene.camera)
     const isAhead = middle.clone().sub(this.scene.camera.position).dot(this.scene.camera.getWorldDirection(this.ahead)) > 0
@@ -203,6 +236,61 @@ export class Navigation {
     const height = Math.max(5, Math.abs(this.heightAt(camera.position)))
     const far = Math.min(8000, Math.max(3.5, ground ? ground.distanceTo(camera.position) : Math.min(target.distanceTo(camera.position), height * 4)))
     target.copy(camera.position).addScaledVector(camera.getWorldDirection(this.ahead), far)
+  }
+
+  get pose(): Pose {
+    const { camera, controls, walking } = this.scene
+    const position = camera.position.toArray()
+    return { position, target: walking ? camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(20).add(camera.position).toArray() : controls.target.toArray() }
+  }
+
+  set pose({ position, target }: Pose) {
+    if (![...position, ...target].every(Number.isFinite)) return
+    const { camera, controls } = this.scene
+    this.scene.halt()
+    camera.position.set(...position)
+    controls.target.set(...target)
+    controls.update()
+    this.stayAbove()
+  }
+
+  /** Turns the view to a side of the map, as steep as it was, or lets it look straight down. */
+  lookTo(side: Side) {
+    const { camera, controls } = this.scene
+    this.settle()
+    const from = camera.position.clone().sub(controls.target).normalize()
+    if (side === 'top') return this.scene.swing(this.above(from))
+    const height = Math.min(0.85, Math.max(0.35, from.y))
+    const angle = { N: 0, E: 90, S: 180, W: 270 }[side] * THREE.MathUtils.DEG2RAD
+    this.scene.swing(new THREE.Vector3(-Math.sin(angle), height / Math.sqrt(1 - height * height), Math.cos(angle)))
+  }
+
+  /** The whole map from above, with north up. */
+  seeAll(size: number) {
+    const { aspect, fov } = this.scene.camera
+    const far = (size * 0.55) / Math.tan((fov * THREE.MathUtils.DEG2RAD) / 2) / Math.min(1, aspect)
+    this.scene.swing(this.above(new THREE.Vector3(0, 0, 1)).setLength(far), new THREE.Vector3())
+  }
+
+  /** Not all the way up: straight above, there would be no telling which way is up. */
+  private above({ x, z }: THREE.Vector3) {
+    const flat = Math.hypot(x, z) || 1
+    return new THREE.Vector3((x / flat) * 0.02, 1, (z / flat) * 0.02 || 0.02)
+  }
+
+  /** On foot from the middle of the view, or from where the camera is. Ends where it got to. */
+  walk(isOn: boolean, isHere = true) {
+    if (isOn === this.scene.walking) return
+    if (isOn) this.settle()
+    this.scene.setWalking(isOn, isHere)
+    if (isOn) return
+    this.stayAbove()
+    this.settle()
+  }
+
+  /** How far the camera is above the ground or the sea, in metres. */
+  get height() {
+    return this.heightAt(this.scene.camera.position)
   }
 
   private heightAt({ x, y, z }: THREE.Vector3) {
@@ -239,13 +327,14 @@ export class Navigation {
     this.scene.controls.target.add(step)
   }
 
-  /** Every frame: flying with W A S D while looking around, and the arrow keys at any time. */
+  /** Every frame: flying with W A S D while looking around, and the arrow keys at any time. In viewers the letters do the same as the arrows. */
   private readonly update = (dt: number) => {
     const { camera, controls, keys } = this.scene
     const held = (...codes: string[]) => (codes.some((code) => keys.has(code)) ? 1 : 0)
-    const letter = this.isFlying ? 1 : 0
-    const along = letter * (held('KeyW') - held('KeyS'))
-    const flat = held('ArrowUp') - held('ArrowDown')
+    const letter = this.isFlying || this.options.isViewer ? 1 : 0
+    const ahead = letter * (held('KeyW') - held('KeyS'))
+    const along = this.isFlying ? ahead : 0
+    const flat = held('ArrowUp') - held('ArrowDown') + ahead - along
     const side = letter * (held('KeyD') - held('KeyA')) + held('ArrowRight') - held('ArrowLeft')
     const up = letter * (held('KeyE') - held('KeyQ'))
     const wanted = new THREE.Vector3()

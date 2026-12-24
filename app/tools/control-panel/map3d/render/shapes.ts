@@ -1,9 +1,9 @@
 import * as THREE from 'three'
-import type { PropLoader } from '../../control-panel/map3d/render/prop-loader'
-import type { AssetClient } from '../../rust-files/client'
-import { type MeshData, packColors } from '../../rust-files/unity/mesh'
-import { Rig } from '../../rust-files/render/rig'
-import type { RenderItem } from '../../rust-files/unity/scene-extract'
+import type { PropLoader } from './prop-loader'
+import type { AssetClient } from '../../../rust-files/client'
+import { type MeshData, packColors } from '../../../rust-files/unity/mesh'
+import { Rig } from '../../../rust-files/render/rig'
+import type { RenderItem } from '../../../rust-files/unity/scene-extract'
 
 /** Bigger prefabs are only known by the middles of their parts. */
 const MANY = 260

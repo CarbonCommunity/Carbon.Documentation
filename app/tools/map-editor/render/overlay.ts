@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { GroundLines, LINES_DECLARATIONS, LINES_FRAGMENT } from '../../control-panel/map3d/render/ground-lines'
 import type { TerrainOverlay } from '../../control-panel/map3d/render/terrain-renderer'
 import type { TerrainField } from '../../control-panel/map3d/render/terrain-field'
 import { BIOMES, GROUNDS, rgbOf } from '../model/layers'
@@ -11,7 +12,9 @@ const colorsOf = (list: { color: string }[]) => list.map((x) => new THREE.Color(
 
 /** What the editor draws on the ground: the brush, the layer being painted, a grid and height lines. */
 export class GroundOverlay implements TerrainOverlay {
+  readonly lines = new GroundLines()
   readonly uniforms = {
+    ...this.lines.uniforms,
     editorMode: { value: 0 },
     editorStrength: { value: 0.55 },
     editorBits: { value: new THREE.Vector4() },
@@ -22,9 +25,6 @@ export class GroundOverlay implements TerrainOverlay {
     editorBrush: { value: new THREE.Vector4(0, 0, 0, 0) },
     editorBrushTint: { value: new THREE.Color(1, 1, 1) },
     editorBrushShape: { value: 0 },
-    editorGrid: { value: 0 },
-    editorContours: { value: 0 },
-    editorSize: { value: 1 },
   }
 
   readonly declarations = /* glsl */ `
@@ -38,14 +38,7 @@ uniform vec3 editorGroundColors[8];
 uniform vec4 editorBrush; // x, z, radius, hardness
 uniform vec3 editorBrushTint;
 uniform int editorBrushShape;
-uniform float editorGrid;
-uniform float editorContours;
-uniform float editorSize;
-
-float editorLine(float value, float width) {
-  float d = abs(fract(value - 0.5) - 0.5) / max(fwidth(value), 1e-6);
-  return 1.0 - smoothstep(width - 0.5, width + 0.5, d);
-}`
+${LINES_DECLARATIONS}`
 
   readonly fragment = /* glsl */ `
   {
@@ -66,17 +59,7 @@ float editorLine(float value, float width) {
       amount = 1.0;
     }
     diffuseColor.rgb = mix(diffuseColor.rgb, tint, amount * editorStrength);
-    totalEmissiveRadiance += tint * amount * editorStrength * 0.18;
-    if (editorContours > 0.0) {
-      float line = max(editorLine(vTerrainHeight / editorContours, 0.6) * 0.5, editorLine(vTerrainHeight / (editorContours * 5.0), 1.0) * 0.8);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), line);
-    }
-    if (editorGrid > 0.0) {
-      vec2 cell = (vTerrainXZ + vec2(editorSize, -editorSize) * 0.5) / editorGrid;
-      float line = max(editorLine(cell.x, 0.7), editorLine(cell.y, 0.7));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), line * 0.6);
-      totalEmissiveRadiance += line * 0.08;
-    }
+    totalEmissiveRadiance += tint * amount * editorStrength * 0.18;${LINES_FRAGMENT}
     if (editorBrush.z > 0.0) {
       vec2 d = vTerrainXZ - editorBrush.xy;
       float distance = editorBrushShape == 1 ? max(abs(d.x), abs(d.y)) : length(d);
@@ -91,7 +74,6 @@ float editorLine(float value, float width) {
 
   setField(field: TerrainField) {
     this.uniforms.editorTopology.value = field.topologyTexture
-    this.uniforms.editorSize.value = field.size[0]
   }
 
   show(view: GroundView, strength: number, bits = 0, color = '#ffffff') {

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 const MAP = [
   [['Drag'], 'Move the map'],
-  [['Right drag'], 'Turn and tilt'],
+  [['Right drag'], 'Look around'],
+  [['Alt', 'Drag'], 'Go around the middle'],
   [['Wheel'], 'Zoom to the pointer'],
   [['W', 'A', 'S', 'D'], 'Fly'],
   [['E', 'Q'], 'Up and down'],
   [['Shift'], 'Faster'],
-  [['V'], 'Walk on foot'],
+  [['G'], 'Walk on foot'],
+  [['Home'], 'Whole map from above'],
   [['F'], 'Fill the screen'],
 ] as const
 
@@ -16,10 +18,11 @@ const WALK = [
   [['Shift'], 'Run straight ahead'],
   [['Space'], 'Jump, or swim up'],
   [['Left Ctrl', 'C'], 'Crouch'],
+  [['E'], 'Open and close doors'],
   [['L'], 'Flashlight'],
   [['O'], 'Fly through anything (noclip)'],
   [['Esc'], 'Let go of the mouse'],
-  [['V'], 'Back to the map'],
+  [['G'], 'Back to the map'],
 ] as const
 
 const TOUCH = [

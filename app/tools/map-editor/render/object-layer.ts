@@ -7,8 +7,8 @@ import type { MapDocument } from '../model/document'
 import type { MapObject } from '../model/objects'
 import { matrixOf, quaternionOf } from '../model/transform'
 import type { Prefabs } from '../model/prefabs'
-import type { Shapes } from './shapes'
-import { ZoneLayer } from './zone-layer'
+import type { Shapes } from '../../control-panel/map3d/render/shapes'
+import { ZoneLayer } from '../../control-panel/map3d/render/zone-layer'
 
 const MARKER_COLORS: Record<string, string> = { Monument: '#ff5b38', Decor: '#8fae6a', Dungeon: '#8b7fd0', Road: '#a09a92', River: '#4aa3d8', Powerline: '#d8c14a' }
 const markerColor = (category: string) => new THREE.Color(MARKER_COLORS[category.split(' ')[0]] ?? '#d9d3ca')
