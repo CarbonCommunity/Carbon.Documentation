@@ -353,6 +353,7 @@ export class EditorView {
         const { paths } = this.scene
         void paths?.loadKits(procedural).then(() => {
           if (isCurrent()) for (const path of document.paths.values()) paths.setPath(path.key, drawnPath(path))
+          this.scene.refreshCollision()
         })
       }
       await this.scene.loadAssets(
@@ -418,7 +419,10 @@ export class EditorView {
       if (objects.some((x) => isLabelled(x.before as MapObject) || isLabelled(x.after as MapObject))) this.isMonumentsDirty = true
     }
     for (const { key, after } of paths) this.scene.paths?.setPath(key, after ? drawnPath(after as MapPathItem) : null)
-    if (paths.length) this.isRoutesDirty = true
+    if (paths.length) {
+      this.isRoutesDirty = true
+      this.scene.refreshCollision()
+    }
     if (logic.length) this.isRoutesDirty = this.isWiresDirty = this.zones.isDirty = true
     const { route, logic: routes, tool, nodes } = this.editor
     const change = (tool.value === 'paths' ? paths : logic).find((x) => x.key === (tool.value === 'paths' ? route.key : routes.key))

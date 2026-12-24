@@ -551,6 +551,8 @@ export class MapScene {
     if (forward.lengthSq() < 1e-6) forward.set(0, 0, -1)
     forward.normalize()
     if (on) {
+      // The land, roads and things may have changed since the last walk.
+      this.refreshCollision()
       // Stand where the orbit pivot was, facing the way the camera faced.
       const t = this.controls.target
       this.walkYaw = Math.atan2(-forward.x, -forward.z)
@@ -1048,7 +1050,7 @@ export class MapScene {
     this.collision?.dispose()
     const loader = new PropLoader(client, this.props, field, this.caps, this.shared, this.settings.textureSize, this.memoryBudget, this.renderer, this.budget, this.warmup, onProgress)
     this.loader = loader
-    this.collision = new CollisionWorld(loader)
+    this.collision = new CollisionWorld(loader, (x, z, radius) => this.paths?.solidsNear(x, z, radius) ?? [])
     this.collision.isShut = this.isShut
     this.player.setFiles(client, loader)
 
@@ -1108,6 +1110,7 @@ export class MapScene {
         this.paths = renderer
         this.root.add(renderer.group)
         await renderer.build(list, assets)
+        this.refreshCollision()
       }
     })
     const world = level ? null : prefabs().catch(() => null)

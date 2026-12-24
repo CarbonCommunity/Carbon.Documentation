@@ -6,6 +6,7 @@ import { STARVE_FRAMES } from './frame-budget'
 import { type GeometryPool, PooledDraw, type PooledBuffers, type PooledRange } from './geometry-pool'
 import type { MaterialEntry } from '../../../rust-files/render/material-factory'
 import type { TerrainField } from './terrain-field'
+import type { SolidMesh } from './collision-world'
 
 /** PathList.CreateMeshTemplates: one mesh object per this many segments. */
 const SEGMENTS_PER_CHUNK = 5
@@ -39,11 +40,13 @@ interface Style {
   snapToTerrain: boolean
   pivotAligned: boolean
   castShadow: boolean
+  /** What it's like to walk on, by the names of the footstep sounds. */
+  ground: string
 }
 
 const STYLES: Record<PathKind, Style> = {
-  [PathKind.Road]: { kind: PathKind.Road, lodMax: [70, 220, Infinity], snapToTerrain: true, pivotAligned: false, castShadow: false },
-  [PathKind.Rail]: { kind: PathKind.Rail, lodMax: [45, 160, 900], snapToTerrain: false, pivotAligned: true, castShadow: true },
+  [PathKind.Road]: { kind: PathKind.Road, lodMax: [70, 220, Infinity], snapToTerrain: true, pivotAligned: false, castShadow: false, ground: 'concrete' },
+  [PathKind.Rail]: { kind: PathKind.Rail, lodMax: [45, 160, 900], snapToTerrain: false, pivotAligned: true, castShadow: true, ground: 'gravel' },
 }
 
 interface Template {
@@ -265,6 +268,15 @@ export class PathRenderer {
     }
     this.addChunks(key, new PathCurve(path), STYLES[path.kind], kit.template, path.kind === PathKind.Road && path.hierarchy === 0 ? kit.ring : kit.main)
     this.stats.chunks = this.chunks.length
+  }
+
+  /** What people stand on around a place: the simplest shapes, whose tops are as high as those of the finest within 2 cm. */
+  *solidsNear(x: number, z: number, radius: number): Generator<SolidMesh> {
+    for (const chunk of [...this.chunks]) {
+      if (Math.hypot(chunk.origin.x - x, chunk.origin.z - z) > radius + chunk.radius) continue
+      const buffers = this.generate(chunk, chunk.template.meshes.findLastIndex((mesh) => !!mesh))
+      if (buffers) yield { positions: buffers.positions, indices: buffers.indices, material: chunk.style.ground }
+    }
   }
 
   private async loadKit(set: PathMeshSet, style: Style) {
