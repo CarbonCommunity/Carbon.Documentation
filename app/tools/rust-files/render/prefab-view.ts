@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { AssetClient } from '../client'
 import type { EffectData } from '../effect'
-import { HIDDEN, ModelAssets, TEXTURE_SIZE, type LoadedMesh } from './model-assets'
+import { HIDDEN, ModelAssets, TEXTURE_SIZE, type LoadedMesh, type UsedAssets } from './model-assets'
 import { ParticleLook } from './particle-look'
 import { ParticleEffect, type ShapeMesh } from './particles'
 import { Rig } from './rig'
@@ -25,6 +25,8 @@ const LOOK_AHEAD = 4
 const PAUSE = 0.6
 /** A slow frame doesn't make things jump. */
 const MAX_FRAME = 0.1
+/** Models photographed one after another often share meshes and textures, so those of the last few stay. */
+const KEPT_MODELS = 8
 
 /** A prefab and where it goes, in Unity's axes and angles. */
 export interface PrefabPart {
@@ -38,8 +40,6 @@ interface Model {
   root: THREE.Group
   /** Only for this model, unlike the ones it shares. */
   own: THREE.BufferGeometry[]
-  materials: Set<string>
-  meshes: Set<string>
   rig: Rig | null
   skeletons: THREE.Skeleton[]
 }
@@ -65,6 +65,23 @@ export interface ShowOptions {
   /** Built out of moving parts, for a clip. Only the first prefab can have one. */
   isRigged?: boolean
   /** Particles to have in it. */
+  effect?: EffectData | null | Promise<EffectData | null>
+}
+
+type Progress = (done: number, total: number) => void
+
+interface PlacedItem {
+  item: RenderItem
+  place: THREE.Matrix4
+}
+
+interface PresentOptions<T> {
+  isStale: () => boolean
+  /** Runs right after the model is there, before another one can take its place. */
+  finish: (size: Size | null) => T
+  onProgress?: Progress
+  missing?: THREE.Material
+  nodes?: RigNode[]
   effect?: EffectData | null
 }
 
@@ -100,6 +117,10 @@ export class PrefabView {
   private readonly bounds = new THREE.Sphere(new THREE.Vector3(), 1)
   /** Goes up with everything asked for, so what took longer can't replace something newer. */
   private asked = 0
+  /** What the models that are still loading need. */
+  private readonly loading = new Set<UsedAssets>()
+  private readonly recent: UsedAssets[] = []
+  private readonly programs = new Set<THREE.WebGLProgram>()
   private isDisposed = false
   private ball: LoadedMesh | null = null
   private effect: Effect | null = null
@@ -139,7 +160,9 @@ export class PrefabView {
     this.controls = new OrbitControls(this.camera, canvas)
     this.controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN
     canvas.addEventListener('mousedown', keepFromScrolling)
-    this.controls.addEventListener('change', () => this.draw())
+    if (!options.size) {
+      this.controls.addEventListener('change', () => this.draw())
+    }
     this.resize()
   }
 
@@ -147,10 +170,37 @@ export class PrefabView {
    * Swaps in other prefabs once everything of them is there. Null when there is nothing to draw in them,
    * and undefined when something newer was asked for meanwhile.
    */
-  async show(parts: PrefabPart[], onProgress: (done: number, total: number) => void, { isRigged = false, effect = null }: ShowOptions = {}): Promise<Size | null | undefined> {
+  show(parts: PrefabPart[], onProgress: Progress, options: ShowOptions = {}): Promise<Size | null | undefined> {
+    return this.load(parts, options, { isStale: this.staleness(), finish: (size) => size, onProgress })
+  }
+
+  /** A material on a ball. Null when it is one that can't be drawn. */
+  showMaterial(key: string, onProgress?: Progress): Promise<Size | null | undefined> {
+    return this.present(ballWith(key), { isStale: this.staleness(), finish: (size) => size, onProgress })
+  }
+
+  /** A picture of a prefab. Several can be asked for at once, and each is taken as soon as all of it is there. Null when there is nothing to see. */
+  async photograph(parts: PrefabPart[], options: ShowOptions = {}): Promise<Blob | null> {
+    return (await this.load(parts, options, this.snapshot())) ?? null
+  }
+
+  async photographMaterial(key: string): Promise<Blob | null> {
+    return (await this.present(ballWith(key), this.snapshot())) ?? null
+  }
+
+  private snapshot(): PresentOptions<Promise<Blob | null> | null> {
+    return { isStale: () => this.isDisposed, finish: (size) => size && this.picture() }
+  }
+
+  /** Tells whether something newer was asked for since. */
+  private staleness() {
     const current = ++this.asked
-    const isStale = () => this.isDisposed || current !== this.asked
-    const templates = await Promise.all(parts.map((x) => this.template(x.paths)))
+    return () => this.isDisposed || current !== this.asked
+  }
+
+  private async load<T>(parts: PrefabPart[], { isRigged = false, effect = null }: ShowOptions, options: PresentOptions<T>): Promise<T | undefined> {
+    const { isStale } = options
+    const [effectData, ...templates] = await Promise.all([effect, ...parts.map((x) => this.template(x.paths))])
     if (isStale()) {
       return undefined
     }
@@ -159,79 +209,94 @@ export class PrefabView {
       return finest(x?.items ?? []).map((item) => ({ item, place }))
     })
     const isModel = parts.every((x) => x.paths.every((path) => !path.toLowerCase().endsWith('.prefab')))
-    return this.present(current, items, onProgress, { missing: isModel ? PLAIN : HIDDEN, nodes: isRigged ? templates[0]?.nodes : undefined, effect })
+    return this.present(items, { ...options, missing: isModel ? PLAIN : HIDDEN, nodes: isRigged ? templates[0]?.nodes : undefined, effect: effectData })
   }
 
-  /** A material on a ball. Null when it is one that can't be drawn. */
-  async showMaterial(key: string, onProgress: (done: number, total: number) => void = () => {}): Promise<Size | null | undefined> {
-    const item: RenderItem = { ...BALL_ITEM, materials: [key] }
-    return this.present(++this.asked, [{ item, place: new THREE.Matrix4() }], onProgress)
-  }
-
-  private async present(
-    current: number,
-    items: { item: RenderItem; place: THREE.Matrix4 }[],
-    onProgress: (done: number, total: number) => void,
-    { missing = HIDDEN, nodes, effect: data }: { missing?: THREE.Material; nodes?: RigNode[]; effect?: EffectData | null } = {}
-  ): Promise<Size | null | undefined> {
-    const isStale = () => this.isDisposed || current !== this.asked
+  private async present<T>(items: PlacedItem[], { isStale, finish, onProgress, missing = HIDDEN, nodes, effect: data }: PresentOptions<T>): Promise<T | undefined> {
     const meshKeys = new Set(items.map((x) => x.item.mesh))
     const systems = data?.systems.filter((x) => x.look) ?? []
     if ((items.length === 0 && systems.length === 0) || meshKeys.size > (this.options.maxMeshes ?? Infinity)) {
-      this.clear()
-      this.draw()
-      return null
+      if (!this.options.size) {
+        this.clear()
+        this.draw()
+      }
+      return finish(null)
     }
 
     const materialKeys = new Set(items.flatMap((x) => x.item.materials.filter((m) => m !== null)))
     const effectMeshes = new Set((data?.systems ?? []).flatMap((x) => [x.look?.mesh, x.shape?.mesh].filter((m) => m != null)))
     const effectMaterials = new Set(systems.map((x) => x.look!.material))
+    const used: UsedAssets = { meshes: new Set([...meshKeys, ...effectMeshes]), materials: materialKeys }
     let done = 0
     let total = meshKeys.size + materialKeys.size + effectMeshes.size + effectMaterials.size
     const count = <T>(pending: Promise<T>) =>
       pending.then((x) => {
         if (!isStale()) {
-          onProgress(++done, total)
+          onProgress?.(++done, total)
         }
         return x
       })
-    const [meshes, materials, particleMeshes, particleMaterials] = await Promise.all([
-      Promise.all([...meshKeys].map(async (key) => [key, await count(key === BALL ? Promise.resolve((this.ball ??= ball())) : this.assets.mesh(key))] as const)),
-      Promise.all([...materialKeys].map(async (key) => [key, await count(this.client.material(key).catch(() => null))] as const)),
-      Promise.all([...effectMeshes].map(async (key) => [key, await count(this.assets.mesh(key))] as const)),
-      Promise.all([...effectMaterials].map(async (key) => [key, await count(this.client.material(key).catch(() => null))] as const)),
-    ])
-    if (isStale()) {
-      return undefined
-    }
-    const drawn = new Map(materials.map(([key, data]) => [key, data ? this.assets.material(key, data) : missing]))
-    const next = build(items, new Map(meshes), drawn, missing, nodes)
-    effectMeshes.forEach((x) => next.meshes.add(x))
-    const effect = data && systems.length ? this.buildEffect(data, new Map(particleMeshes), new Map(particleMaterials)) : null
+    this.loading.add(used)
+    try {
+      const [meshes, materials, particleMeshes, particleMaterials] = await Promise.all([
+        Promise.all([...meshKeys].map(async (key) => [key, await count(key === BALL ? Promise.resolve((this.ball ??= ball())) : this.assets.mesh(key))] as const)),
+        Promise.all([...materialKeys].map(async (key) => [key, await count(this.client.material(key).catch(() => null))] as const)),
+        Promise.all([...effectMeshes].map(async (key) => [key, await count(this.assets.mesh(key))] as const)),
+        Promise.all([...effectMaterials].map(async (key) => [key, await count(this.client.material(key).catch(() => null))] as const)),
+      ])
+      if (isStale()) {
+        return undefined
+      }
+      const drawn = new Map(materials.map(([key, data]) => [key, data ? this.assets.material(key, data) : missing]))
+      const next = build(items, new Map(meshes), drawn, missing, nodes)
+      const effect = data && systems.length ? this.buildEffect(data, new Map(particleMeshes), new Map(particleMaterials)) : null
 
-    const textures = [...this.assets.loadingTextures, ...(effect?.looks.flatMap((x) => x.loading) ?? [])]
-    total += textures.length
-    await Promise.all(textures.map((x) => count<unknown>(x)))
-    if (!isStale()) {
-      // Compiles in the background where the browser can.
-      await this.renderer.compileAsync(next.root, this.camera, this.scene).catch(() => {})
+      const textures = [...this.assets.texturesOf(materialKeys), ...(effect?.looks.flatMap((x) => x.loading) ?? [])]
+      total += textures.length
+      await Promise.all(textures.map((x) => count<unknown>(x)))
+      if (!isStale()) {
+        // Compiles in the background where the browser can.
+        await this.renderer.compileAsync(next.root, this.camera, this.scene).catch(() => {})
+      }
+      if (isStale()) {
+        letGo(next, effect)
+        return undefined
+      }
+      this.keepPrograms()
+      this.clear()
+      this.model = next
+      this.stage.add(next.root)
+      this.assets.keepOnly([used, ...this.loading, ...this.recent])
+      if (this.options.size) {
+        this.recent.push(used)
+        this.recent.splice(0, this.recent.length - KEPT_MODELS)
+      }
+      if (effect) {
+        this.effect = effect
+        this.stage.add(effect.root)
+      }
+      const size = this.aim()
+      this.seekEffect(this.options.size ? (effect?.peak ?? 0) : 0)
+      if (!this.options.size) {
+        this.draw()
+      }
+      return finish(size)
+    } finally {
+      this.loading.delete(used)
     }
-    if (isStale()) {
-      letGo(next, effect)
-      return undefined
+  }
+
+  /** three.js throws a shader away with the last material that uses it, and the next model most likely needs it again. */
+  private keepPrograms() {
+    if (!this.options.size) {
+      return
     }
-    this.clear()
-    this.model = next
-    this.stage.add(next.root)
-    this.assets.keepOnly(next)
-    if (effect) {
-      this.effect = effect
-      this.stage.add(effect.root)
+    for (const program of this.renderer.info.programs ?? []) {
+      if (!this.programs.has(program)) {
+        this.programs.add(program)
+        program.usedTimes++
+      }
     }
-    const size = this.aim()
-    this.seekEffect(this.options.size ? (effect?.peak ?? 0) : 0)
-    this.draw()
-    return size
   }
 
   private async template(paths: string[]) {
@@ -587,6 +652,8 @@ const BALL_ITEM: RenderItem = {
   castShadows: true,
 }
 
+const ballWith = (material: string): PlacedItem[] => [{ item: { ...BALL_ITEM, materials: [material] }, place: new THREE.Matrix4() }]
+
 function letGo(model: Model, effect: Effect | null) {
   model.own.forEach((x) => x.dispose())
   model.skeletons.forEach((x) => x.dispose())
@@ -618,20 +685,16 @@ function placeOf({ position, rotation }: PrefabPart) {
   return new THREE.Matrix4().compose(new THREE.Vector3(...position), new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z, 'YXZ')), new THREE.Vector3(1, 1, 1))
 }
 
-function build(items: { item: RenderItem; place: THREE.Matrix4 }[], meshes: Map<string, LoadedMesh | null>, materials: Map<string, THREE.Material | null>, missing: THREE.Material, nodes?: RigNode[]): Model {
+function build(items: PlacedItem[], meshes: Map<string, LoadedMesh | null>, materials: Map<string, THREE.Material | null>, missing: THREE.Material, nodes?: RigNode[]): Model {
   const root = new THREE.Group()
-  const model: Model = { root, own: [], materials: new Set(), meshes: new Set(), rig: nodes ? new Rig(nodes, root) : null, skeletons: [] }
+  const model: Model = { root, own: [], rig: nodes ? new Rig(nodes, root) : null, skeletons: [] }
   for (const { item, place } of items) {
     const loaded = meshes.get(item.mesh)
     if (!loaded) {
       continue
     }
     const drawn = item.materials.map((key) => {
-      const material = key ? materials.get(key) : missing
-      if (key && material) {
-        model.materials.add(key)
-      }
-      return material || HIDDEN
+      return (key ? materials.get(key) : missing) || HIDDEN
     })
     if (drawn.every((x) => x === HIDDEN)) {
       continue
@@ -640,7 +703,6 @@ function build(items: { item: RenderItem; place: THREE.Matrix4 }[], meshes: Map<
     while (drawn.length < loaded.geometry.groups.length) {
       drawn.push(HIDDEN)
     }
-    model.meshes.add(item.mesh)
     const { skin } = loaded.data
     const { rig } = model
     if (rig && item.node !== undefined) {

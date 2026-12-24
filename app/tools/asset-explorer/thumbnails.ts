@@ -3,12 +3,15 @@ import { isNormalMap, PictureRenderer } from '../rust-files/render/picture-rende
 import { PrefabView } from '../rust-files/render/prefab-view'
 import { FontPainter } from './font-painter'
 import type { Section } from './kinds'
+import { KeptPictures } from './kept-pictures'
 
 const PICTURE_SIZE = 256
 const MODEL_SIZE: [number, number] = [320, 240]
 /** Whole monuments would hold up everything behind them. */
 const MAX_MESHES = 160
 const KEPT = 1500
+/** How many are made at the same time. Most of it is waiting for files. */
+const LIMITS: Record<Lane, number> = { pictures: 4, models: 8 }
 const STILL = [0, 0, 0] as [number, number, number]
 
 type Lane = 'pictures' | 'models'
@@ -24,7 +27,7 @@ interface Job {
 const laneOf = (section: Section): Lane | null =>
   ['cui', 'sprite', 'texture', 'skin', 'font'].includes(section) ? 'pictures' : ['prefab', 'model', 'material'].includes(section) ? 'models' : null
 
-/** Small pictures of assets, made one after another for the cards that are on screen. */
+/** Small pictures of assets, made for the cards that are on screen. Those of models are kept between visits. */
 export class Thumbnails {
   private readonly done = new Map<string, string | null>()
   private readonly jobs = new Map<string, Job>()
@@ -32,10 +35,13 @@ export class Thumbnails {
   private readonly running: Record<Lane, number> = { pictures: 0, models: 0 }
   private readonly pictures = new PictureRenderer()
   private view: PrefabView | null = null
+  private readonly kept: KeptPictures
   private isPaused = false
   private isDisposed = false
 
-  constructor(private readonly client: AssetClient) {}
+  constructor(private readonly client: AssetClient) {
+    this.kept = new KeptPictures(client.fingerprint())
+  }
 
   /** The picture if it was made before: undefined when it wasn't, null when there is nothing to show. */
   known(section: Section, path: string) {
@@ -56,11 +62,10 @@ export class Thumbnails {
       const url = new Promise<string | null>((resolve) => (finish = resolve))
       job = { run: () => (section === 'font' ? this.font(path) : lane === 'pictures' ? this.picture(section, path) : this.model(section, path)), lane, users: 0, url, finish }
       this.jobs.set(key, job)
-      if (isNext) this.waiting[lane].unshift(key)
-      else this.waiting[lane].push(key)
+      if (lane === 'models') void this.findKept(key, isNext)
+      else this.wait(lane, key, isNext)
     }
     job.users++
-    this.next(lane)
     let isGone = false
     return {
       url: job.url,
@@ -72,6 +77,28 @@ export class Thumbnails {
     }
   }
 
+  private async findKept(key: string, isNext: boolean) {
+    const blob = await this.kept.get(key)
+    if (this.isDisposed) return
+    if (blob === undefined) return this.wait('models', key, isNext)
+    this.settle(key, blob)
+  }
+
+  private wait(lane: Lane, key: string, isNext: boolean) {
+    if (isNext) this.waiting[lane].unshift(key)
+    else this.waiting[lane].push(key)
+    // Whoever asked is counted by then.
+    queueMicrotask(() => this.next(lane))
+  }
+
+  private settle(key: string, blob: Blob | null) {
+    const job = this.jobs.get(key)!
+    this.jobs.delete(key)
+    const url = blob && URL.createObjectURL(blob)
+    this.keep(key, url)
+    job.finish(url)
+  }
+
   /** Models share a worker with the one that is being looked at, which goes first. */
   pause(isPaused: boolean) {
     this.isPaused = isPaused
@@ -79,8 +106,7 @@ export class Thumbnails {
   }
 
   private next(lane: Lane) {
-    const limit = lane === 'pictures' ? 4 : 1
-    while (!this.isDisposed && this.running[lane] < limit && !(lane === 'models' && this.isPaused)) {
+    while (!this.isDisposed && this.running[lane] < LIMITS[lane] && !(lane === 'models' && this.isPaused)) {
       const key = this.waiting[lane].shift()
       if (key === undefined) return
       const job = this.jobs.get(key)!
@@ -92,14 +118,15 @@ export class Thumbnails {
       this.running[lane]++
       void job
         .run()
+        .then((blob) => {
+          if (lane === 'models' && !this.isDisposed && this.client.isReliable) this.kept.set(key, blob)
+          return blob
+        })
         .catch(() => null)
         .then((blob) => {
           this.running[lane]--
-          this.jobs.delete(key)
           if (this.isDisposed) return job.finish(null)
-          const url = blob && URL.createObjectURL(blob)
-          this.keep(key, url)
-          job.finish(url)
+          this.settle(key, blob)
           this.next(lane)
         })
     }
@@ -134,15 +161,16 @@ export class Thumbnails {
   private async model(section: Section, path: string): Promise<Blob | null> {
     const view = (this.view ??= new PrefabView(document.createElement('canvas'), this.client, { size: MODEL_SIZE, textureSize: 256, maxMeshes: MAX_MESHES }))
     if (section !== 'material') {
-      const effect = section === 'prefab' ? await this.client.effect(path).catch(() => null) : null
-      return (await view.show([{ paths: [path], position: STILL, rotation: STILL }], () => {}, { effect })) ? view.picture() : null
+      const effect = section === 'prefab' ? this.client.effect(path).catch(() => null) : null
+      return view.photograph([{ paths: [path], position: STILL, rotation: STILL }], { effect })
     }
     const key = await this.client.materialKey(path)
-    return key && (await view.showMaterial(key)) ? view.picture() : null
+    return key ? view.photographMaterial(key) : null
   }
 
   dispose() {
     this.isDisposed = true
+    this.kept.dispose()
     this.pictures.dispose()
     this.view?.dispose()
     for (const url of this.done.values()) {
