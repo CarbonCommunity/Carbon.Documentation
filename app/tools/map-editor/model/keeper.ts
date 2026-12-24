@@ -1,7 +1,7 @@
 import type { TerrainPictures } from '../../control-panel/map3d/render/terrain-field'
 import type { SplatType } from '../../control-panel/map3d/world/map-data'
 import type { MapLists, VersionNote } from '../format/map-copy'
-import type { FileHandle } from '../format/save-file'
+import type { FileHandle } from '../format/file-handle'
 import type { FileReply, FileRequest } from '../format/worker'
 import type { FileObjects, WorldFile } from '../format/world-file'
 import { blockRect, copyCells } from './cells'
@@ -11,7 +11,13 @@ import type { MapObject } from './objects'
 
 /** How long the page may be busy at a stretch with handing things over (ms). A frame at 144 Hz has 7. */
 const SLICE = 2
-const rest = () => new Promise<void>((resolve) => setTimeout(resolve))
+/** Not a timer: those come once a second or less while the window is behind others, and a map has hundreds of blocks. */
+const { port1, port2 } = new MessageChannel()
+const rest = () => new Promise<void>((resolve) => {
+  port1.addEventListener('message', () => resolve(), { once: true })
+  port1.start()
+  port2.postMessage(null)
+})
 
 /** There is no room in the browser for the map. */
 export class NoRoom extends Error {}

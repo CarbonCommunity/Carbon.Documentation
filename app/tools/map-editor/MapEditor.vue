@@ -15,12 +15,12 @@ import { useRustFiles } from '../rust-files/use-rust-files'
 import { saveSettings } from '../control-panel/map3d/settings'
 import { Editor, editorKey, type ToolId } from './editor'
 import { createFile, readFile, reopenVersion, withKeeper, type OpenedMap, type WorldSource } from './format/files'
+import { type FileHandle, mayWrite, readHandle, timeOf } from './format/file-handle'
 import type { Version } from './format/kept-maps'
-import type { FileHandle } from './format/save-file'
 import type { MakingProgress } from './format/worker'
 import type { WorldFile } from './format/world-file'
 import type { WorldParts } from './generate/world'
-import { canDownload, DOWNLOAD } from './model/desktop'
+import { canDownload, desktopApp, DOWNLOAD } from './model/desktop'
 import { MapDocument, type MapPathItem } from './model/document'
 import { dropOldDraft, lastKept, openOldDraft } from './model/draft'
 import { loadSession, restoreSession } from './model/session'
@@ -41,6 +41,7 @@ import SculptPanel from './ui/SculptPanel.vue'
 import SelectPanel from './ui/SelectPanel.vue'
 import StartScreen from './ui/StartScreen.vue'
 import { useKeeping } from './ui/use-keeping'
+import { useWindow } from './ui/use-window'
 import VersionsWindow from './ui/VersionsWindow.vue'
 import { type WindowId, Workspace } from './ui/workspace'
 
@@ -264,23 +265,24 @@ const isRefused = ref(false)
 const isPlain = ref(false)
 onMounted(() => (isPlain.value = !!needsPlainPicker('map')))
 
-const open = (picked: File | null, isFromInput = false) => mayLeave() && attempt('Reading the map', async () => {
+const open = (picked: File | null, isFromInput = false, known: FileHandle | null = null) => mayLeave() && attempt('Reading the map', async () => {
   isRefused.value = false
   let from = picked
-  let next: FileHandle | null = null
-  if (!from) {
+  let next = known
+  if (!from && !next) {
     try {
       ;[next] = await (window as unknown as { showOpenFilePicker(options: object): Promise<FileHandle[]> }).showOpenFilePicker({ types: TYPES })
     } catch (ex) {
       isRefused.value = ex instanceof DOMException && ex.name === 'AbortError'
       throw ex
     }
-    from = await next.getFile()
   }
+  from ??= await readHandle(next!)
   try {
     const file = await readFile(from, onMaking)
-    if (next || (isFromInput && 'showOpenFilePicker' in window)) setPlainPicker('map', (isPlain.value = !next))
+    if ((next && !known) || (isFromInput && 'showOpenFilePicker' in window)) setPlainPicker('map', (isPlain.value = !next))
     await show(file, from.name.replace(/\.map$/i, ''), { handle: next, fileTime: from.lastModified })
+    if (!(next && 'isInApp' in next)) desktopApp()?.noteFile(from)
   } finally {
     making.value = null
   }
@@ -312,6 +314,14 @@ const resume = (isAsked = true) => mayLeave() && attempt('Reading the map', asyn
   } else if (isAsked) throw new Error('The map kept in this browser can’t be read anymore.')
 })
 
+useWindow(editor, () => (isSaving.value ? savedPart.value : busy.value ? making.value?.part ?? busy.value.part : null),  openForApp)
+
+/** A map opened outside of the page may come while another one is still being opened. */
+async function openForApp(file: FileHandle) {
+  while (busy.value) await new Promise((resolve) => setTimeout(resolve, 100))
+  void open(null, false, file)
+}
+
 /** Nothing is lost by this: the map as it is now becomes an earlier version itself. */
 function openVersion(version: Version) {
   showsVersions.value = false
@@ -330,7 +340,7 @@ async function reopen() {
     // A map that takes the page down with it is only opened again when asked for.
     const tries = Number(sessionStorage.getItem(TRIES) ?? 0)
     sessionStorage.setItem(TRIES, String(tries + 1))
-    if (tries < 2) await resume(false)
+    if (tries < 2 && !desktopApp()?.isOpening()) await resume(false)
     if (document.value) setTimeout(() => sessionStorage.removeItem(TRIES), 5000)
     else sessionStorage.removeItem(TRIES)
   } catch {
@@ -353,8 +363,8 @@ async function save(isNew = false) {
     // Asked first: the browser only allows it right after a click.
     if (isOther) handle = await (window as unknown as { showSaveFilePicker(options: object): Promise<FileHandle> }).showSaveFilePicker({ suggestedName: name, types: TYPES })
     // After a reload the browser asks once more.
-    if (handle?.requestPermission && (await handle.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('The browser needs your permission to write the file.')
-    if (handle && !isOther && fileTime && (await handle.getFile().then((x) => x.lastModified, () => fileTime)) !== fileTime && !confirm(`Something else changed ${handle.name} since you opened it. Write over that?`)) return
+    if (handle && !(await mayWrite(handle))) throw new Error('The browser needs your permission to write the file.')
+    if (handle && !isOther && fileTime && (await timeOf(handle).catch(() => fileTime)) !== fileTime && !confirm(`Something else changed ${handle.name} since you opened it. Write over that?`)) return
     map.commit()
     const { newest } = map
     const keeper = keeping.keeper!
@@ -368,6 +378,7 @@ async function save(isNew = false) {
     // What was done while it was written isn't in the file.
     map.markSaved(newest)
     keeping.placed({ handle, fileTime: time })
+    if (isOther && handle) void readHandle(handle).then((x) => desktopApp()?.noteFile(x), () => {})
     savedNote.value = `Saved, ${(size / 1048576).toFixed(1)} MB`
     setTimeout(() => (savedNote.value = ''), 5000)
   } catch (ex) {
@@ -520,9 +531,13 @@ function fit(path: MapPathItem) {
   document.value!.edit('Fit the land', () => view!.fitLand(path))
 }
 
-function onDrop(event: DragEvent) {
+async function onDrop(event: DragEvent) {
   const file = event.dataTransfer?.files[0]
-  if (file?.name.toLowerCase().endsWith('.map')) void open(file)
+  if (!file?.name.toLowerCase().endsWith('.map')) return
+  // Has to be asked for before anything else happens. With it the map saves into the same file.
+  const item = event.dataTransfer!.items[0] as DataTransferItem & { getAsFileSystemHandle?(): Promise<(FileHandle & { kind?: string }) | null> }
+  const handle = await item.getAsFileSystemHandle?.().catch(() => null)
+  void open(file, false, handle?.kind === 'file' ? handle : null)
 }
 
 onMounted(() => {

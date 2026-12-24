@@ -10,10 +10,11 @@ import type { Pin } from '../render/land-model'
 import { createLandOnCores } from '../terrain/crew'
 import { type LandPicture, pictureLand, pictureOf } from '../terrain/land-picture'
 import type { LandOptions } from '../terrain/landscape'
+import type { FileHandle } from './file-handle'
 import { isFull, readVersion } from './kept-maps'
 import { listsOf, MapCopy, type MapLists, type VersionNote } from './map-copy'
 import { PackCrew } from './pack-crew'
-import { type FileHandle, writeTo } from './save-file'
+import { writeTo } from './save-file'
 import { FILE_VERSION, readWorld, type WorldFile } from './world-file'
 
 declare const self: DedicatedWorkerGlobalScope

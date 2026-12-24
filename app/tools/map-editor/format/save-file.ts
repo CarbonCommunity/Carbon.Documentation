@@ -1,13 +1,6 @@
+import { type FileHandle, timeOf, writeHandle } from './file-handle'
 import type { PackCrew } from './pack-crew'
 import { type WorldFile, writeWorld } from './world-file'
-
-/** A file someone picked, as browsers give it. */
-export interface FileHandle {
-  name: string
-  getFile(): Promise<File>
-  createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void>; abort(): Promise<void> }>
-  requestPermission?(options: { mode: 'readwrite' }): Promise<PermissionState>
-}
 
 /** Written this many bytes at a time: a disk likes a few large parts better than many small ones. */
 const PART = 8 * 1024 * 1024
@@ -18,7 +11,7 @@ export async function writeTo(to: FileHandle | null, world: WorldFile, crew: Pac
   let parts: Uint8Array[] = []
   let waiting = 0
   let size = 0
-  const stream = await to?.createWritable()
+  const stream = to && (await writeHandle(to))
   const flush = async () => {
     const part = new Blob(parts as BlobPart[], TYPE)
     parts = []
@@ -42,5 +35,5 @@ export async function writeTo(to: FileHandle | null, world: WorldFile, crew: Pac
     await stream?.abort().catch(() => {})
     throw ex
   }
-  return { size, time: (await to!.getFile()).lastModified }
+  return { size, time: await timeOf(to!) }
 }
