@@ -410,6 +410,14 @@ export abstract class AssetLibrary {
         facts.inputs = data.inputs.map(readSocket)
         facts.outputs = data.outputs.map(readSocket)
       }
+      // Signs have a list, frames for photos just one.
+      const sources = Array.isArray(data.paintableSources) ? data.paintableSources : data.PaintableSource ? [data.PaintableSource] : []
+      const source = sources.length ? await this.db.resolve(script.file, sources[0]) : null
+      const { texWidth: width, texHeight: height, replacementTextureName: slot } = source ? await source.file.read(source.info) : {}
+      // A pumpkin takes a picture for where to carve.
+      if (width > 0 && height > 0 && /Decal/.test(slot)) {
+        facts.pictures = { width, height, count: sources.length }
+      }
     }
     return facts
   }

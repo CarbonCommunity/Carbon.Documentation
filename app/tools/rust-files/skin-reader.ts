@@ -1,6 +1,6 @@
 import type { AssetLibrary } from './library'
 import { readPicture } from './skin-picture'
-import { type Skin, type Skinnable, splitSkin, wear, withSkin } from './skin'
+import { isPaintable, paint, type Skin, type Skinnable, splitSkin, wear, withSkin } from './skin'
 import type { MaterialData } from './unity/material'
 import type { RenderItem, TemplateData } from './unity/scene-extract'
 import type { TextureData } from './unity/texture'
@@ -33,6 +33,9 @@ export class SkinReader {
     const { name, id } = splitSkin(path)
     const template = await this.library.prefab(name, withSkinned)
     const skin = id && this.skins.get(id)
+    if (template && skin && skin.isPicture) {
+      return this.painted(template, id)
+    }
     const replaced = skin && (await this.skinnables()).get(skin.itemType)?.materials.slice(0, skin.groups.length)
     if (!template || !replaced) {
       return template
@@ -41,10 +44,21 @@ export class SkinReader {
     return { ...template, items: template.items.map(dress), shadows: template.shadows.map(dress) }
   }
 
+  private async painted(template: TemplateData, id: string): Promise<TemplateData> {
+    const keys = [...new Set([...template.items, ...template.shadows].flatMap((x) => x.materials))].filter((x) => x !== null)
+    const materials = await Promise.all(keys.map((x) => this.library.material(x)))
+    const paintable = new Set(keys.filter((_, i) => materials[i] && isPaintable(materials[i])))
+    const dress = (item: RenderItem): RenderItem => ({ ...item, materials: item.materials.map((key) => (key && paintable.has(key) ? withSkin(key, id) : key)) })
+    return { ...template, items: template.items.map(dress), shadows: template.shadows.map(dress) }
+  }
+
   async material(key: string): Promise<MaterialData | null> {
     const { name, id } = splitSkin(key)
     const material = await this.library.material(name)
     const skin = id && this.skins.get(id)
+    if (material && skin && skin.isPicture) {
+      return paint(material, id)
+    }
     const group = skin && skin.groups[(await this.skinnables()).get(skin.itemType)?.materials.indexOf(name) ?? -1]
     return material && group ? wear(material, group, id) : material
   }

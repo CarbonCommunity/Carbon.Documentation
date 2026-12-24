@@ -1,6 +1,6 @@
 import { blockCount, blockRect, copyCells, putCells } from '../model/cells'
 import { GRID_NAMES, type Grid, type GridName, type Grids, gridsOf, mapsOf } from '../model/grids'
-import { LOGIC_MAP, logicFile, type LogicItem, type Placed } from '../model/logic'
+import { LOGIC_MAP, logicFile, type Placed, unpackLogic } from '../model/logic'
 import { isRustEdit } from '../model/rustedit-data'
 import { pictureOf } from '../terrain/land-picture'
 import { type Cover, coverOf, covered } from './cover'
@@ -114,7 +114,7 @@ export class MapCopy {
       isScaled: scaled[i] === 1,
       group: groups[i] || undefined,
     }))
-    const items = JSON.parse(logic) as LogicItem[]
+    const items = unpackLogic(logic)
     return { name: LOGIC_MAP, data: new TextEncoder().encode(JSON.stringify(logicFile(items, placed))) }
   }
 

@@ -634,6 +634,19 @@ export class Editor {
     const items: LogicItem[] = keys.map((object) => ({ ...(this.optionsOf(object) ?? { key: document.nextKey(), kind: 'options' as const, object }), ...change }))
     document.edit('Change behavior', () => document.change('logic', items), series)
   }
+
+  /** Puts a picture on each of these signs, or takes it away. `at` is which one, of those that have several. */
+  setPictures(keys: number[], at: number, pictureOf: (key: number) => { picture: string | null; count: number }) {
+    const document = this.document.value!
+    const known = new Map([...document.logic.values()].flatMap((x): [number, ObjectOptions][] => (x.kind === 'options' ? [[x.object, x]] : [])))
+    const items = keys.filter((x) => document.objects.has(x)).map((object): ObjectOptions => {
+      const options = known.get(object) ?? { key: document.nextKey(), kind: 'options', object }
+      const { picture, count } = pictureOf(object)
+      const pictures = Array.from({ length: count }, (_, i) => (i === at ? picture : (options.pictures?.[i] ?? null)))
+      return { ...options, pictures: pictures.some(Boolean) ? pictures : undefined }
+    })
+    if (items.length) document.edit('Change picture', () => document.change('logic', items))
+  }
 }
 
 export interface BreakPlan {

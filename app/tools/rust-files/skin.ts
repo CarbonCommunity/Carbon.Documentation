@@ -16,6 +16,8 @@ export interface Skin {
   itemType: string
   groups: SkinGroup[]
   files: Map<string, Blob>
+  /** Not from Steam: somebody's own picture, for whatever players can paint on. */
+  isPicture?: boolean
 }
 
 /** An item that can have skins, and the materials these replace, in the order of a skin's groups. */
@@ -24,6 +26,9 @@ export interface Skinnable {
   materials: (AssetKey | null)[]
 }
 
+/** What a material has a picture on it as. The game puts it into one of its decals, which one depends on the shader. */
+export const PAINTED = '_PaintedTexture'
+const PICTURE_FILE = 'picture.png'
 const MARK = '#skin='
 const FILE = /^[\w.-]+\.(png|jpe?g)$/i
 
@@ -56,6 +61,19 @@ export function readSkinList(text: string): Pick<Skin, 'itemType' | 'groups'> | 
   })
   return { itemType: list.ItemType, groups }
 }
+
+/** Somebody's own picture, to be put on things the way a skin is. */
+export const pictureSkin = (id: string, picture: Blob): Skin => ({ id, itemType: '', groups: [], files: new Map([[PICTURE_FILE, picture]]), isPicture: true })
+
+/** The parts of signs and frames that players paint. Of the layers of a neon sign, the one that shows the first picture. */
+export const isPaintable = ({ name, shader, keywords }: MaterialData) =>
+  /StandardWith(Two)?Decal/.test(shader) || keywords.includes('_DECAL_LAYER1AND2_ON') || (shader.endsWith('/NeonSign') && !name.endsWith('.bottom'))
+
+/** The game's material with a picture on it. */
+export const paint = (material: MaterialData, id: string): MaterialData => ({
+  ...material,
+  textures: { ...material.textures, [PAINTED]: { scale: [1, 1], offset: [0, 0], key: withSkin(`${PAINTED}/${PICTURE_FILE}`, id) } },
+})
 
 export const filesOf = (groups: SkinGroup[]) => [...new Set(groups.flatMap((x) => Object.values(x.textures)).filter((x) => x !== null))]
 
