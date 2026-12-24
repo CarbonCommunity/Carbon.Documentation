@@ -797,7 +797,9 @@
 }
 
 /* The site rounds these. */
-.map-editor kbd {
+.map-editor kbd,
+.map-editor .segments,
+.map-editor .segments > button {
   border-radius: 0;
 }
 
