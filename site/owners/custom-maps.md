@@ -1,6 +1,6 @@
 ---
 title: Use your own map
-description: Make a map in the Map Editor, load it on your server, and let Carbon add ship routes, Bradleys, wiring, loot and shops to it.
+description: Make a map in the Map Editor, load it on your server, and let Carbon add ship routes, Bradleys, wiring, loot, shops and zones to it.
 ---
 
 # Use your own map
@@ -34,6 +34,7 @@ These are saved inside the map file. A server without Carbon loads the same map 
 | Logic, **Wires** | Switches, doors, lights and pumps on the map are connected when the server starts |
 | Logic, **Loot** | Crates and barrels hold the items you chose, and fill up again if you want them to |
 | Logic, **Shops** | Vending machines sell what you chose, for the price you chose |
+| Logic, **Zones** | Areas have their own rules: no building, no PvP, radiation, NPCs, teleporters and more. [See below](#give-an-area-its-own-rules). |
 | Logic, **Rules** | Loot, resources, junk piles, NPCs and vehicles you placed come back after the time you set |
 | Logic, **Rules**, **Where players start** | Players start only at the spawn points you placed |
 | Properties, **On a Carbon server** | A thing can't be damaged or picked up, runs without power, starts switched on, or has a code lock |
@@ -42,12 +43,39 @@ These are saved inside the map file. A server without Carbon loads the same map 
 When the server has started, its console says what it found:
 
 ```console
-Map extras: 12 cargo ship points, 1 Bradley patrols, 2 of 2 connections, 3 of 3 entities, 40 that come back, 6 spawn points
+Map extras: 12 cargo ship points, 1 Bradley patrols, 2 of 2 connections, 3 of 3 entities, 40 that come back, 6 spawn points, 4 of 4 zones
 ```
 
 If it says fewer than the map has, or nothing at all, [update Carbon](/owners/updates) first.
 
 Doors, lights, furniture and other things you place don't decay, and players can't pick them up. The arm of a giant excavator points the way you turned the excavator.
+
+## Give an area its own rules
+
+1. In the editor, pick **Logic** and then **Zones**.
+2. Choose a shape, and what the zone starts as, such as **Safe zone** or **Radiation**.
+3. Click **Draw a zone** and drag on the map. For an outline, click its corners one after another and press Enter.
+4. Drag the white handles to change the zone, and set the rest in the panel.
+
+| Setting | What it does on your server |
+| --- | --- |
+| **No building** | Players can't build or place anything |
+| **No PvP** | Players can't hurt each other when one of them is in the zone. NPCs still can. |
+| **No raiding** | Players can't damage what others built |
+| **No decay** | What players built stays without upkeep |
+| **No sleeper looting** | Nobody can loot players who are asleep |
+| **No vehicles** | Nobody can get into one, and whoever drives in has to get out. Helicopters can fly through. |
+| **Safe zone** | Works like the Outpost |
+| **Radiation**, **Comfort**, **Fixed temperature** | What the air is like. Clothes help against radiation as they do elsewhere. |
+| **Coming in**, **Leaving** | A message for the player. `{player}` and `{zone}` turn into their names. |
+| **On the map** | The name, a circle, or both on the map players open. The circle is about as large as the zone, whatever its shape. |
+| **Name above the health** | Players see the name as long as they're in the zone |
+| **Sends players to** | Takes players who stay for some seconds to the middle of another zone. People in a vehicle have to get out first. |
+| **NPCs** | Scientists or animals live in the zone and come back some time after they died |
+
+For a teleporter, draw two zones that start as **Teleporter**. They lead to each other. Players who arrive only go back after they stepped out of the zone once.
+
+Type `c.mapzones` in the server console to see every zone and how many players are in it. Plugins can [use the zones too](/devs/map-zones).
 
 ## The size and seed of the editor
 
