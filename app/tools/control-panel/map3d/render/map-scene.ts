@@ -10,6 +10,7 @@ import { GrassRenderer } from './grass-renderer'
 import { Impostors } from './impostors'
 import { createTerrainSharedUniforms, type TerrainSharedUniforms } from '../../../rust-files/render/material-factory'
 import { MarkerLayer } from './marker-layer'
+import { Occlusion } from './occlusion'
 import { PathRenderer } from './path-renderer'
 import { PostProcessing } from './post-processing'
 import { CollisionWorld } from './collision-world'
@@ -82,6 +83,10 @@ export interface FrameStats {
   profile: ProfileReport
   /** The size of the 3D picture as a part of the canvas's own. */
   scale: number
+  /** How far away small things show, as a part of what the settings say. */
+  reach: number
+  /** How high the square is that something in the background has to fill to be drawn, as a part of the picture. */
+  least: number
 }
 
 const MIRROR = new THREE.Matrix4().makeScale(1, 1, -1)
@@ -135,6 +140,8 @@ export class MapScene {
   readonly shared: TerrainSharedUniforms = createTerrainSharedUniforms()
   readonly props: PropRenderer
   private readonly impostors: Impostors
+  /** What is hidden behind other things isn't drawn. */
+  readonly occlusion: Occlusion
   field: TerrainField | null = null
   terrain: TerrainRenderer | null = null
   water: WaterRenderer | null = null
@@ -204,6 +211,8 @@ export class MapScene {
     queued: 0,
     profile: emptyProfile(),
     scale: 1,
+    reach: 1,
+    least: 0,
   }
   private worstFrame = 0
   private readonly gpuTimer: GpuTimer
@@ -288,6 +297,8 @@ export class MapScene {
 
     this.props = new PropRenderer({ detailFactor: 160 * settings.detail, maxDistance: settings.viewDistance, shadows: settings.shadows }, new GeometryPool(this.renderer))
     this.root.add(this.props.group)
+    this.occlusion = new Occlusion(this.renderer)
+    this.props.occlusion = this.occlusion
     this.impostors = new Impostors(this.renderer, this.shared, this.budget, this.renderOnly, (objects) => this.warmup.prepare(objects))
     this.props.setImpostors(this.impostors)
     // What casts shadows isn't what is in view, so props are swapped for the shadow pass.
@@ -1322,6 +1333,8 @@ export class MapScene {
     this.terrain?.update(this.cameraUnity, this.viewProjection, reversed)
     profiler.lap('terrain')
     this.hideSurface()
+    this.props.setReach(this.pacer.reach)
+    this.props.setLeast(this.pacer.least)
     this.props.update(this.camera, this.cameraUnity, isMoving)
     profiler.lap('props')
     this.loader?.update(this.cameraUnity, this.frustum)
@@ -1385,6 +1398,7 @@ export class MapScene {
       this.props.endShadows()
       this.paths?.endShadows()
     }
+    this.occlusion.capture(this.camera, this.water?.depthBehind ?? sceneTarget.depthTexture!, this.pacer.idle(frameStart) > 1000)
     const sceneCalls = this.renderer.info.render.calls
     const sceneTriangles = this.renderer.info.render.triangles
     const field = this.field
@@ -1417,6 +1431,8 @@ export class MapScene {
         queued: this.budget.queued,
         profile: { ...profiler.report(), gpu: this.gpuTimer.take() },
         scale: this.pacer.scale,
+        reach: this.pacer.reach,
+        least: this.pacer.least,
       }
       this.worstFrame = 0
       this.workTime = 0
@@ -1439,6 +1455,7 @@ export class MapScene {
     this.pacer.dispose()
     this.warmup.dispose()
     this.post.dispose()
+    this.occlusion.dispose()
     this.impostors.dispose()
     this.markers.dispose()
     document.removeEventListener('mousemove', this.onMouseMove)

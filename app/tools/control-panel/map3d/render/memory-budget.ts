@@ -9,7 +9,7 @@ const MB = 1024 * 1024
 /** Of the device's memory. The graphics card, the page and other tabs need the rest. */
 const DEVICE_PART = 1 / 8
 const MIN_BYTES = 128 * MB
-const MAX_BYTES = 2048 * MB
+const MAX_BYTES = 4096 * MB
 const MAX_PHONE_BYTES = 384 * MB
 /** For browsers that don't tell (Firefox, Safari). */
 const ASSUMED_GB = 8

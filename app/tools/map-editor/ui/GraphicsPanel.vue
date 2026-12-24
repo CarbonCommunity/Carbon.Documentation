@@ -44,7 +44,7 @@ const kilometres = computed({ get: () => graphics.viewDistance / 1000, set: (val
       <div class="choices" role="group" aria-labelledby="map-goal">
         <button v-for="x in FRAME_GOALS" :key="x.value" type="button" :title="x.value === 0 ? 'Always as sharp as it can be' : x.value > 200 ? 'As many frames a second as your screen shows' : `At least ${x.value} frames a second, if the graphics card can`" :aria-pressed="graphics.frameGoal === x.value" @click="graphics.frameGoal = x.value">{{ x.name }}</button>
       </div>
-      <p class="note">When the graphics card can’t keep up, the 3D picture gets a little less sharp for as long as it takes.</p>
+      <p class="note">When your computer can’t keep up, what only shows a few pixels far away goes first, then small things, or the 3D picture gets a little less sharp, for as long as it takes.</p>
     </section>
     <section>
       <label v-for="x in SWITCHES" :key="x.key" class="check"><input v-model="graphics[x.key]" type="checkbox" /> {{ x.name }}</label>
@@ -57,6 +57,6 @@ const kilometres = computed({ get: () => graphics.viewDistance / 1000, set: (val
         <select v-model.number="graphics.textureSize" class="field"><option v-for="size in [256, 512, 1024, 2048]" :key="size" :value="size">{{ size }} px</option></select>
       </label>
     </section>
-    <p v-if="stats" class="note">{{ stats.fps }} frames per second{{ stats.scale < 1 ? `, picture at ${Math.round(stats.scale * 100)}%` : '' }}</p>
+    <p v-if="stats" class="note">{{ stats.fps }} frames per second{{ stats.scale < 1 ? `, picture at ${Math.round(stats.scale * 100)}%` : '' }}{{ stats.least > 0 ? ', less in the background' : '' }}{{ stats.reach < 1 ? `, small things up to ${Math.round(stats.reach * 100)}% as far` : '' }}</p>
   </div>
 </template>
