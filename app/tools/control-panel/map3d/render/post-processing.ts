@@ -43,6 +43,8 @@ const FOG_STEPS = 28
 /** How far from the camera the haze is ray marched; past this the materials' own fog carries on. */
 const FOG_RANGE = 320
 const BLOOM_LEVELS = 5
+/** The glow around what is bright, from the volume the game always has on (main_base). Its light levels are the ones after EXPOSURE. The dirt on the game's lens isn't drawn, only the quarter more light it gives. */
+const BLOOM = { strength: (2 ** (0.15 / 10) - 1) * 1.25, threshold: 1.5 / EXPOSURE, knee: 0.75 / EXPOSURE, most: 15 / EXPOSURE }
 const OCCLUSION_SAMPLES = 10
 const CONTACT_STEPS = 9
 
@@ -176,13 +178,14 @@ uniform sampler2D tFog;
 uniform vec2 texel;
 uniform float threshold;
 uniform float knee;
+uniform float most;
 varying vec2 vUv;
 vec3 fetch(vec2 uv) {
   vec4 fog = texture2D(tFog, uv);
   // Clamped so the sun's disc and specular sparkles don't turn into flickering blobs.
   vec3 c = texture2D(tScene, uv).rgb * fog.a + fog.rgb;
   // One broken pixel would spread over everything around it.
-  return any(isnan(c)) ? vec3(0.0) : min(c, vec3(24.0));
+  return any(isnan(c)) ? vec3(0.0) : min(c, vec3(most));
 }
 void main() {
   vec3 c = fetch(vUv) * 4.0;
@@ -583,8 +586,9 @@ export class PostProcessing {
       tScene: { value: this.sceneTarget.texture },
       tFog: { value: this.fogBlurTarget.texture },
       texel: { value: new THREE.Vector2() },
-      threshold: { value: 1.1 },
-      knee: { value: 0.6 },
+      threshold: { value: BLOOM.threshold },
+      knee: { value: BLOOM.knee },
+      most: { value: BLOOM.most },
     })
     this.down = pass(BLOOM_DOWN, { tInput: { value: null }, texel: { value: new THREE.Vector2() } })
     this.up = pass(BLOOM_UP, { tLow: { value: null }, tCurrent: { value: null }, texel: { value: new THREE.Vector2() } })
@@ -643,7 +647,7 @@ export class PostProcessing {
       this.composite.needsUpdate = true
     }
     u.exposure.value = isGraded ? EXPOSURE : 1
-    u.bloomStrength.value = 0.05
+    u.bloomStrength.value = BLOOM.strength
     u.vignette.value = 0.24
     // Smoothed over time the picture is a little softer, and has fewer jagged edges to make worse.
     if (this.settings.temporal) u.sharpness.value.set(0.6, 0.2)

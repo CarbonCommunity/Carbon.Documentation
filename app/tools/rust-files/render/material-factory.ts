@@ -94,7 +94,8 @@ export function classifyMaterial(data: MaterialData): MaterialKind {
   return 'standard'
 }
 
-const srgbToLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))
+/** Like Unity, which has another curve for what is brighter than white. */
+const srgbToLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : c < 1 ? Math.pow((c + 0.055) / 1.055, 2.4) : Math.pow(c, 2.2))
 
 function solidTexture(rgba: [number, number, number, number], srgb: boolean) {
   const texture = new THREE.DataTexture(new Uint8Array(rgba), 1, 1, THREE.RGBAFormat)
@@ -109,6 +110,7 @@ const PLACEHOLDER = {
   // Unity's "grey": neutral for ×2 detail blending.
   grey: solidTexture([128, 128, 128, 255], true),
   normal: solidTexture([128, 128, 255, 255], false),
+  black: solidTexture([0, 0, 0, 255], true),
 }
 type Placeholder = keyof typeof PLACEHOLDER
 
@@ -721,6 +723,32 @@ function firstFloat(data: MaterialData, ...names: string[]) {
 /** These have no `_ApplyVertexColor`: with some, it's left over from another shader, and the colours are where the layers go. */
 const WITHOUT_VERTEX_COLOR = /Blend 4-Way|StandardWithDecal/
 
+/** What glows, the way Rust/Standard has it: often only small bulbs, which have their places in the second set of UVs. */
+function emissionLayer(b: Builder, st: string) {
+  const { textures, floats } = b.data
+  const glow = [`${b.color('_EmissionColor', [0, 0, 0, 1])}.rgb`]
+  if (b.has('_EmissionMap', 8)) {
+    const tiling = b.hasKeyword('_INDEPENDENT_EMISSION_TILING_OFFSET') ? undefined : st
+    glow.push(`${b.tex('_EmissionMap', `rustUvSet(${b.float('_EmissionUVSec', 0)})`, { st: tiling, placeholder: 'black' })}.rgb`)
+  } else if (textures._EmissionMap) {
+    return // Without its map all of it would glow.
+  }
+  if (b.has('_EmissionMask', 9)) {
+    glow.push(`${b.tex('_EmissionMask', 'uvMain')}.r`)
+  }
+  b.line(`s.emission = ${glow.join(' * ')};`)
+  if ((floats._EmissionFresnel ?? 0) > 0.5) {
+    // Lamps are brightest where they face the camera, or the other way around.
+    b.line(
+      '{',
+      '  float facing = clamp(dot(normalize(tbn * s.normal), normalize(vViewPosition)), 0.0, 1.0);',
+      `  facing = mix(facing, 1.0 - facing, step(0.5, ${b.float('_EmissionFresnelInvert', 0)}));`,
+      `  s.emission *= pow(max(facing, 1e-4), ${b.float('_EmissionFresnelPower', 1)});`,
+      '}'
+    )
+  }
+}
+
 /** Base layer of Rust/Standard (metallic or specular setup), shared by its Blend / Terrain variants. */
 function standardBase(b: Builder) {
   const d = b.data
@@ -787,8 +815,7 @@ function standardBase(b: Builder) {
   if (b.hasKeyword('_EMISSION')) {
     const emission = d.colors._EmissionColor
     if (emission && emission[0] + emission[1] + emission[2] > 0.01) {
-      const color = b.color('_EmissionColor', [0, 0, 0, 1])
-      b.line(b.has('_EmissionMap', 8) ? `s.emission = ${color}.rgb * ${b.tex('_EmissionMap', 'uvMain', { st })}.rgb;` : `s.emission = ${color}.rgb;`)
+      emissionLayer(b, st)
     }
   }
   return st
