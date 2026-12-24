@@ -1,7 +1,7 @@
 import type { FilePath, Vec3 } from '../format/world-file'
 import { FLOOR, HEIGHT, heightOf, type Rect, shortOf } from '../model/grids'
 import type { MapPathItem } from '../model/document'
-import { distance, routeKind } from '../model/routes'
+import { distance, routeKind, widestOf } from '../model/routes'
 import { cellsUnder } from './brush'
 import { bedHeight, layerOf, markBed, near, paintBed, reachOf, type RoadbedOptions, type Roadland, sideOf, shareOf } from './roadbed'
 
@@ -166,7 +166,7 @@ export function moveRoadbed(document: Roadland, before: MapPathItem, after: MapP
     const now = near(document, after, name, reach, rect)
     const isKept = new Uint8Array(width * height)
     for (const path of inWay) {
-      const { far, radius } = near(document, path, name, path.width + path.outerPadding + 2, rect)
+      const { far, radius } = near(document, path, name, Math.max(path.width, widestOf(path)) + path.outerPadding + 2, rect)
       far.forEach((x, k) => {
         if (x < radius[k] + path.outerPadding + 1) isKept[k] = 1
       })
@@ -197,7 +197,7 @@ export function moveRoadbed(document: Roadland, before: MapPathItem, after: MapP
       }
       // What it was blended with. A river's banks were only blended where they were higher.
       const edge = old.radius[k] + before.outerPadding
-      const wanted = old.height[k] + before.terrainOffset * (isRiver ? 0.2 : 1) + (isRiver ? Math.max(0, old.far[k] - edge) * 0.35 : 0)
+      const wanted = old.height[k] + (isRiver ? 0 : before.terrainOffset) + (isRiver ? Math.max(0, old.far[k] - edge) * 0.35 : 0)
       if (!isRiver || is > wanted) land[k] = (is - wanted * share) / (1 - share)
     }
     if (known.includes(1)) fillGaps(land, known, width, height)
@@ -210,7 +210,7 @@ export function moveRoadbed(document: Roadland, before: MapPathItem, after: MapP
       const i = cell(k)
       const share = shareOf(after, now.radius[k], now.far[k])
       if (share > 0 || shareOf(before, old.radius[k], old.far[k]) > 0) {
-        const height = share > 0 ? bedHeight(after, land[k], now.height[k], now.far[k], now.radius[k], true) : land[k]
+        const height = share > 0 ? bedHeight(after, land[k], now.height[k], now.far[k], now.radius[k], now.along[k]) : land[k]
         data[i] = shortOf(Math.max(FLOOR, Math.min(FLOOR + HEIGHT, height)))
         memory.keep(after.key, i, shortOf(land[k]), data[i])
       }

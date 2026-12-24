@@ -2,7 +2,7 @@ import type { FilePath } from '../format/world-file'
 import type { MapDocument } from '../model/document'
 import { FLOOR, type Grid, HEIGHT, heightOf, type Rect, shortOf } from '../model/grids'
 import { T } from '../model/layers'
-import { distance, radiusAt, routeKind } from '../model/routes'
+import { bankAt, depthAt, distance, radiusAt, routeKind, widestOf } from '../model/routes'
 import { cellsUnder } from './brush'
 import { smooth } from './noise'
 
@@ -28,12 +28,14 @@ interface Near {
   far: Float32Array
   height: Float32Array
   radius: Float32Array
+  /** How far along the line that is. */
+  along: Float32Array
   /** The number of the point that the closest stretch ends at. */
   segment: Int32Array
 }
 
 /** As far from its line as a path can change anything. */
-export const reachOf = (path: FilePath) => path.width * 2 + path.outerPadding + path.outerFade + 10
+export const reachOf = (path: FilePath) => Math.max(path.width * 2, widestOf(path)) + path.outerPadding + path.outerFade + 10
 
 /** How much of the land at a place is the path's, 0 to 1. */
 export function shareOf(path: FilePath, radius: number, far: number) {
@@ -41,15 +43,24 @@ export function shareOf(path: FilePath, radius: number, far: number) {
   return 1 - smooth(edge, edge + path.outerFade, far)
 }
 
-/** What the land becomes there. Rivers only dig, unless they were lifted: then the land has to hold them. */
-export function bedHeight(path: FilePath, now: number, height: number, far: number, radius: number, isLifted = false) {
+/**
+ * How deep a river's bed is below its line, like PathList.AdjustTerrainHeight: nothing at its edge, and deeper and
+ * deeper towards the middle.
+ */
+function riverDepth(path: FilePath, far: number, radius: number, along: number) {
+  const bank = bankAt(along)
+  const edge = radius - path.innerPadding * bank
+  return depthAt(path, along) * (1 - smooth(edge - path.innerFade * bank, edge, far))
+}
+
+/** What the land becomes there. Next to a river it has to hold the water, but there are no dams in the sea. */
+export function bedHeight(path: FilePath, now: number, height: number, far: number, radius: number, along: number) {
   const isRiver = routeKind(path) === 'river'
   const edge = radius + path.outerPadding
-  // A river's bed is lowest in the middle, and its banks only ever go down to it.
-  const wanted = height + path.terrainOffset * (isRiver ? 1 - smooth(0, edge, far) * 0.8 : 1)
+  const wanted = height + (isRiver ? riverDepth(path, far, radius, along) : path.terrainOffset)
   const most = wanted + Math.max(0, far - edge) * 0.35
-  const least = far < edge ? wanted : height
-  const next = !isRiver ? wanted : isLifted ? Math.max(least, Math.min(now, most)) : Math.min(now, most)
+  const dug = isRiver ? Math.min(now, most) : wanted
+  const next = isRiver && dug < wanted ? dug + (wanted - dug) * smooth(0.5, 1.5, height) : dug
   return now + (next - now) * shareOf(path, radius, far)
 }
 
@@ -80,11 +91,19 @@ export function near(document: Roadland, path: FilePath, name: 'height' | 'splat
   const { size } = document
   const width = rect.x1 - rect.x0 + 1
   const count = width * (rect.z1 - rect.z0 + 1)
-  const out: Near = { far: new Float32Array(count).fill(1e9), height: new Float32Array(count), radius: new Float32Array(count), segment: new Int32Array(count) }
+  const out: Near = { far: new Float32Array(count).fill(4e18), height: new Float32Array(count), radius: new Float32Array(count), along: new Float32Array(count), segment: new Int32Array(count) }
   const isCorner = name === 'height'
   const world = (cell: number) => (isCorner ? (cell / (grid.res - 1) - 0.5) * size : ((cell + 0.5) / grid.res - 0.5) * size)
   const { nodes } = path
   const total = nodes.reduce((sum, x, i) => (i ? sum + distance(nodes[i - 1], x) : 0), 0)
+  // On land a river ends where its line does, however wide it is there. In the sea it may as well be round.
+  const isWide = routeKind(path) === 'river'
+  const end = nodes.at(-1)!
+  const endRadius = isWide && end[1] > 1 ? radiusAt(path, total, total) : 0
+  const shorter = Math.max(1, endRadius / (path.width || 1)) ** 2 - 1
+  const before = nodes.at(-2) ?? end
+  const endLength = Math.hypot(end[0] - before[0], end[2] - before[2]) || 1
+  const [endX, endZ] = [(end[0] - before[0]) / endLength, (end[2] - before[2]) / endLength]
   let along = 0
   for (let i = 1; i < nodes.length; i++) {
     const a = nodes[i - 1]
@@ -95,18 +114,26 @@ export function near(document: Roadland, path: FilePath, name: 'height' | 'splat
     const square = dx * dx + dz * dz
     const part = cellsUnder(grid, size, (a[0] + b[0]) / 2, (a[2] + b[2]) / 2, Math.sqrt(square) / 2 + reach)
     if (part && square > 0) {
-      const radius = radiusAt(path, along + length / 2, total)
+      const from = radiusAt(path, along, total)
+      const to = radiusAt(path, along + length, total)
+      const isAtEnd = shorter > 0 && total - along - length < endRadius * 2
       for (let z = Math.max(rect.z0, part.z0); z <= Math.min(rect.z1, part.z1); z++) {
         for (let x = Math.max(rect.x0, part.x0); x <= Math.min(rect.x1, part.x1); x++) {
           const px = world(x) - a[0]
           const pz = world(z) - a[2]
           const t = Math.min(1, Math.max(0, (px * dx + pz * dz) / square))
-          const far = Math.hypot(px - dx * t, pz - dz * t)
+          // Squared until the end: there are millions of these.
+          let far = (px - dx * t) ** 2 + (pz - dz * t) ** 2
+          if (isAtEnd) {
+            const beyond = Math.max(0, (px + a[0] - end[0]) * endX + (pz + a[2] - end[2]) * endZ)
+            far += beyond * beyond * shorter
+          }
           const k = (z - rect.z0) * width + x - rect.x0
           if (far < out.far[k]) {
             out.far[k] = far
             out.height[k] = a[1] + (b[1] - a[1]) * t
-            out.radius[k] = radius
+            out.radius[k] = from + (to - from) * t
+            out.along[k] = along + length * t
             out.segment[k] = i
           }
         }
@@ -114,6 +141,7 @@ export function near(document: Roadland, path: FilePath, name: 'height' | 'splat
     }
     along += length
   }
+  for (let k = 0; k < count; k++) out.far[k] = Math.sqrt(out.far[k])
   return out
 }
 
@@ -152,7 +180,7 @@ export function applyRoadbed(document: Roadland, path: FilePath, { shape, ground
     const isRiver = routeKind(path) === 'river'
     const rect = shape ? part(grids.height.res, true, x, z) : null
     if (rect) {
-      const { far, height, radius } = near(document, path, 'height', reach, rect)
+      const { far, height, radius, along } = near(document, path, 'height', reach, rect)
       const { res, data } = grids.height
       const water = grids.water
       const hasWater = isRiver && water.res === res
@@ -165,7 +193,7 @@ export function applyRoadbed(document: Roadland, path: FilePath, { shape, ground
             if (far[k] >= 1e9) continue
             if (shareOf(path, radius[k], far[k]) <= 0) continue
             const i = cz * res + cx
-            data[i] = shortOf(Math.min(FLOOR + HEIGHT, bedHeight(path, heightOf(data[i]), height[k], far[k], radius[k])))
+            data[i] = shortOf(Math.min(FLOOR + HEIGHT, bedHeight(path, heightOf(data[i]), height[k], far[k], radius[k], along[k])))
             if (hasWater && far[k] < radius[k] + path.outerPadding + 3) water.data[i] = Math.max(water.data[i], shortOf(height[k] + path.meshOffset))
           }
         }

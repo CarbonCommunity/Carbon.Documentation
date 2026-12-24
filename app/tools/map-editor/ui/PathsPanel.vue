@@ -55,7 +55,7 @@ const look = (path: MapPathItem) => {
       <p class="note">{{ routeLabel(chosen.kind) }}, {{ Math.round(chosen.length).toLocaleString('en-US') }} m. {{ editor.nodes.value.size ? `${editor.nodes.value.size.toLocaleString('en-US')} of its points picked.` : 'Click a point to move it, or drag a box around several.' }}</p>
       <VectorField v-if="node" is-slow label="Point" :value="node" @change="(axis, value) => editor.setNode(axis, value)" />
       <RangeField v-model="route.reach" label="Pull along" title="Points next to the one you move come along, up to this far" :min="0" :max="300" :step="5" unit="m" />
-      <RangeField :model-value="chosen.path.width" label="Width" :min="1" :max="60" :step="0.5" unit="m" @update:model-value="(x) => set({ width: x }, 'path-width')" />
+      <RangeField :model-value="chosen.path.width" :label="chosen.kind === 'river' ? 'Width at start' : 'Width'" :title="chosen.kind === 'river' ? 'The game makes rivers wider on their way, up to 24 times where they end' : undefined" :min="1" :max="60" :step="0.5" unit="m" @update:model-value="(x) => set({ width: x }, 'path-width')" />
       <RangeField :model-value="chosen.path.outerFade" label="Blend over" :min="0" :max="100" :step="1" unit="m" @update:model-value="(x) => set({ outerFade: x }, 'path-fade')" />
       <div class="two">
         <button type="button" class="button small" :disabled="!route.shape && !route.ground && !route.topology" @click="emit('fit', chosen.path)"><Hammer :size="15" /> Fit the land</button>
