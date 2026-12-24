@@ -6,6 +6,7 @@ import { createLandOnCores } from '../terrain/crew'
 import type { LandOptions } from '../terrain/landscape'
 import { type LandPicture, pictureLand, pictureOf } from '../terrain/land-picture'
 import type { Pin } from '../render/diorama/life'
+import { closeNames, openNames } from './old-names'
 import { FILE_VERSION, readWorld, type WorldFile, writeWorld } from './world-file'
 
 declare const self: DedicatedWorkerGlobalScope
@@ -44,11 +45,16 @@ self.onmessage = async ({ data }: MessageEvent<FileRequest>) => {
     if (data.type === 'stamp') giveStamp(data.stamp)
     else if (data.type === 'read') {
       const world = readWorld(new Uint8Array(await data.file.arrayBuffer()))
+      await openNames(world.maps, world.objects.count)
       const picture = pictureOf(gridsOf(world.maps, world.size).grids, world.size, 256)
       reply({ type: 'progress', part: 0.6, size: world.size, picture })
       send(world)
     }
-    else if (data.type === 'write') reply({ type: 'file', file: new Blob(writeWorld(data.world) as BlobPart[], { type: 'application/octet-stream' }) })
+    else if (data.type === 'write') {
+      const { world } = data
+      const maps = await closeNames(world.maps, world.objects.count)
+      reply({ type: 'file', file: new Blob(writeWorld({ ...world, maps }) as BlobPart[], { type: 'application/octet-stream' }) })
+    }
     else if (data.type === 'picture') {
       const picture = pictureLand(data.options, data.cells)
       reply({ type: 'picture', picture }, [picture.heights.buffer as ArrayBuffer, picture.colors.buffer as ArrayBuffer])
