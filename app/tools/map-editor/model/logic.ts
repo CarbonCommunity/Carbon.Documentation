@@ -7,7 +7,7 @@ import { type MapZone, type ZoneFile, zoneFile, zoneItem } from './zones'
  */
 export const LOGIC_MAP = 'carbon'
 export const LOGIC_VERSION = 1
-/** Carbon from before there were zones says so when it reads a map with some. */
+/** Carbon from before there were zones and settings of devices says so when it reads a map with some. */
 const ZONES_VERSION = 2
 
 export const WIRE_COLORS = ['Gray', 'Red', 'Green', 'Blue', 'Yellow', 'Pink', 'Purple', 'Orange', 'White', 'LightBlue', 'Invisible'] as const
@@ -43,6 +43,34 @@ export interface Connection {
   points: Vec3[]
 }
 
+/** Settings of single devices, as they come from maps made with RustEdit. Carbon looks for the same names. */
+export interface DeviceSettings {
+  /** How long a door stays open, a button stays pressed, or a timer runs. */
+  seconds?: number
+  /** The card it takes: 1 green, 2 blue, 3 red. */
+  level?: number
+  frequency?: number
+  /** Power a branch sends its second way. */
+  branch?: number
+  /** What a counter counts to. */
+  target?: number
+  passthrough?: boolean
+  /** The name of a camera. */
+  identifier?: string
+  phoneName?: string
+  /** What a door controller does with power: 0 closes, 1 opens, 2 turns it around. */
+  action?: number
+  /** What a turret holds. */
+  weapon?: string
+  endlessAmmo?: boolean
+  peacekeeper?: boolean
+  /** Which floor an elevator is, 0 is the lowest. */
+  floor?: number
+  isTop?: boolean
+  /** 0 is twigs, 4 is armored. */
+  grade?: number
+}
+
 /** How something a server spawns behaves. Only what isn't left to the game is set. */
 export interface ObjectOptions {
   key: number
@@ -64,6 +92,7 @@ export interface ObjectOptions {
   loot?: string
   /** The name of a shop. */
   shop?: string
+  device?: DeviceSettings
 }
 
 /** What holds for everything placed on the map. The minutes are how long it takes to come back, 0 is never. */
@@ -135,7 +164,7 @@ export interface LogicFile {
   cargo?: Vec3[]
   bradley?: { name: string; loop: boolean; respawnMinutes: number; nodes: Vec3[] }[]
   connections?: { from: ObjectRef; output: number; to: ObjectRef; input: number; color: string; points: Vec3[] }[]
-  entities?: { entity: ObjectRef; invincible?: boolean; locked?: boolean; on?: boolean; powered?: boolean; code?: string; skin?: string; respawnMinutes?: number; loot?: string; shop?: string }[]
+  entities?: { entity: ObjectRef; invincible?: boolean; locked?: boolean; on?: boolean; powered?: boolean; code?: string; skin?: string; respawnMinutes?: number; loot?: string; shop?: string; device?: DeviceSettings }[]
   rules?: MapRules
   loot?: Omit<LootProfile, 'key' | 'kind'>[]
   shops?: Omit<Shop, 'key' | 'kind'>[]
@@ -188,8 +217,9 @@ export function logicFile(items: Iterable<LogicItem>, objects: Placed[]): LogicF
       ;(file.zones ??= []).push(zoneFile(item))
     } else {
       const entity = ref(item.object)
-      const { isInvincible, isLocked, isOn, isPowered, code, skin, respawnMinutes, loot, shop } = item
-      const options = { invincible: isInvincible, locked: isLocked, on: isOn, powered: isPowered, code: code || undefined, skin: skin || undefined, respawnMinutes, loot, shop }
+      const { isInvincible, isLocked, isOn, isPowered, code, skin, respawnMinutes, loot, shop, device } = item
+      const options = { invincible: isInvincible, locked: isLocked, on: isOn, powered: isPowered, code: code || undefined, skin: skin || undefined, respawnMinutes, loot, shop, device }
+      if (entity && device) file.version = ZONES_VERSION
       if (entity && Object.values(options).some((x) => x !== undefined)) (file.entities ??= []).push({ entity, ...options })
     }
   }
@@ -217,7 +247,7 @@ export function logicItems(file: LogicFile, keys: number[], nextKey: () => numbe
   }
   for (const x of file.entities ?? []) {
     const object = keys[x.entity.index]
-    if (object !== undefined) items.push({ key: nextKey(), kind: 'options', object, isInvincible: x.invincible, isLocked: x.locked, isOn: x.on, isPowered: x.powered, code: x.code, skin: x.skin, respawnMinutes: x.respawnMinutes, loot: x.loot, shop: x.shop })
+    if (object !== undefined) items.push({ key: nextKey(), kind: 'options', object, isInvincible: x.invincible, isLocked: x.locked, isOn: x.on, isPowered: x.powered, code: x.code, skin: x.skin, respawnMinutes: x.respawnMinutes, loot: x.loot, shop: x.shop, device: x.device })
   }
   if (file.rules) items.push({ ...RULES, ...file.rules, key: nextKey(), kind: 'rules' })
   for (const x of file.loot ?? []) items.push({ ...x, key: nextKey(), kind: 'loot' })

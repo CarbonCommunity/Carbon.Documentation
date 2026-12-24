@@ -77,6 +77,21 @@ For a teleporter, draw two zones that start as **Teleporter**. They lead to each
 
 Type `c.mapzones` in the server console to see every zone and how many players are in it. Plugins can [use the zones too](/devs/map-zones).
 
+## Maps made with RustEdit
+
+RustEdit keeps wires, loot, shops, NPCs and routes in the map in its own way, and only its extension for the server reads them. You can go on using it: when you move, copy or delete something here, its wires follow.
+
+Carbon can also take over, so you don't need the extension:
+
+1. Open the map in the editor, and pick **File**, **Check the map**.
+2. Click **Use it with Carbon** where it says what RustEdit has in the map.
+3. Read what it says afterwards. Anything that couldn't come along is named there.
+4. Save the map under a new name.
+
+Wires, loot, shops and Bradley routes are then under **Logic**. NPCs stand on the map like anything else you place, and come back after the time RustEdit had for them. RustEdit's own data is no longer in the map, so nothing happens twice if the extension is still there.
+
+Some maps made with RustEdit 2 are locked. They work as before, but nobody can change or take over what is locked.
+
 ## The size and seed of the editor
 
 A size and a seed make the same map in the editor every time. It isn't the map a Rust server makes from them: the editor has its own generator. To change a map your server made, open its `.map` file in the editor. It's in your server's `server/<identity>` folder.

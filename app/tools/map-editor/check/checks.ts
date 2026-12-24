@@ -11,6 +11,7 @@ import { flatDistance, isLoop, lengthOf, routeKind, routeLabel } from '../model/
 import { doesNothing, isCrossed, outlineOf, zonesIn } from '../model/zones'
 import { applyRoadbed } from '../terrain/roadbed'
 import { footingOf, layTopology, shapeLand } from './footing'
+import { checkRustEdit } from './rustedit'
 import { addTopology } from './topology'
 
 export interface Finding {
@@ -59,6 +60,7 @@ export async function checkMap(source: CheckSource) {
   source.onPart('Looking at the roads', 0.5)
   await checkRoads(source)
   checkLogic(source)
+  checkRustEdit(source)
   await checkMonuments(source)
 }
 

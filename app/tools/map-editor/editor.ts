@@ -358,13 +358,15 @@ export class Editor {
   private regrouped(objects: Clip[]): MapObject[] {
     const document = this.document.value!
     const groups = new Map<number, number>()
+    // Copies keep RustEdit's wires among themselves.
+    const set = document.nextKey()
     return objects.map((x) => {
       let { group } = x
       if (group !== undefined) {
         if (!groups.has(group)) groups.set(group, document.nextKey())
         group = groups.get(group)
       }
-      return { ...x, group, key: document.nextKey() }
+      return { ...x, group, old: x.old && { ...x.old, set }, key: document.nextKey() }
     })
   }
 

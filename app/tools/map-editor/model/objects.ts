@@ -1,4 +1,5 @@
 import type { FileObjects, Vec3 } from '../format/world-file'
+import type { OldLink } from './rustedit-data'
 
 /** Something placed on the map. Never changed in place: an edit puts a new one with the same key in. */
 export interface MapObject {
@@ -14,6 +15,8 @@ export interface MapObject {
   isScaled?: boolean
   /** Objects with the same group are selected together. */
   group?: number
+  /** What RustEdit has wires or settings for. */
+  old?: OldLink
 }
 
 export function objectsOf(file: FileObjects, nextKey: () => number): MapObject[] {

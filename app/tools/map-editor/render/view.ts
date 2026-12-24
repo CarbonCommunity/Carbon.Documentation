@@ -1941,7 +1941,7 @@ export class EditorView {
   private async socket(object: MapObject, side: 'inputs' | 'outputs', index: number): Promise<Vec3> {
     const path = this.editor.prefabs.pathOf(object.prefab)
     const facts = path ? await this.editor.factsOf(path) : null
-    return this.editor.socketPosition(object, facts?.[side]?.[index]?.position ?? [0, 0.5, 0])
+    return this.editor.socketPosition(object, (facts?.[side]?.[index] ?? facts?.[side]?.at(-1))?.position ?? [0, 0.5, 0])
   }
 
   dispose() {
