@@ -29,6 +29,8 @@ const OPPOSITE: Partial<Record<string, SculptMode>> = { raise: 'lower', lower: '
 const ERASE = '#ff6b5e'
 /** A quick click does as much as holding the button this long (s), however fast the screen is. */
 const LEAST = 0.06
+/** Moving on by the brush's radius does as much as staying this long (s). */
+const PASSING = 0.06
 /** Pixels the pointer may move and still count as a click. */
 const CLICK = 4
 const MOST_SIZE = 400
@@ -320,6 +322,8 @@ export class BrushTool {
     }
     if (!seconds && !length) return
     this.seconds += seconds
+    // Even the fastest stroke does something all along its way.
+    const time = Math.max(seconds, (length / brush.radius) * PASSING)
     const count = Math.max(1, Math.ceil(length / Math.max(0.5, brush.radius * (0.22 - brush.hardness * 0.12))))
     let from = at
     let i = 0
@@ -345,9 +349,9 @@ export class BrushTool {
       const radius = uses === 'size' ? Math.max(1, brush.radius * pressure) : brush.radius
       if (work?.kind === 'sculpt') {
         work.stroke.mode = this.mode as SculptMode
-        work.stroke.dab(x, z, seconds / count, strength, radius)
+        work.stroke.dab(x, z, time / count, strength, radius)
         this.reach(x, z, radius)
-      } else this.paint(document, land, { ...brush, radius }, limits, x, z, seconds / count, strength, length > 0)
+      } else this.paint(document, land, { ...brush, radius }, limits, x, z, time / count, strength, length > 0)
     }
     this.at = last
     path.length = 0
@@ -489,7 +493,7 @@ export class BrushTool {
 
   private get settings() {
     const { brush, stamp } = this.editor
-    return this.isStamp ? `${stamp.radius} m wide, ${stamp.height} m high` : `${brush.radius} m, ${Math.round(brush.strength * 100)}%`
+    return this.isStamp ? `${stamp.radius} m, ${stamp.height} m high` : `${brush.radius} m, ${Math.round(brush.strength * 100)}%`
   }
 
   private readonly onWheel = (event: WheelEvent) => {

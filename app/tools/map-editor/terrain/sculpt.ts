@@ -125,10 +125,10 @@ export class SculptStroke {
     else if (mode === 'lower') this.add(footprint, -speed)
     else if (mode === 'flatten' || mode === 'height') this.level(footprint, push)
     else if (mode === 'smooth') this.even(footprint, radius, 1 - Math.exp(-seconds * strength * 26))
-    else if (mode === 'sharpen') this.even(footprint, radius, -Math.min(0.5, seconds * strength * 7))
+    else if (mode === 'sharpen') this.even(footprint, radius, -Math.min(0.3, seconds * strength * 2.5))
     else if (mode === 'noise') this.roughen(footprint, radius, speed * 1.6)
     else if (mode === 'terrace') this.terrace(footprint, push)
-    else if (mode === 'shore') this.shore(footprint, radius, push)
+    else if (mode === 'shore') this.shore(footprint, push)
     else if (mode === 'erode') this.slide(footprint, seconds, strength)
     else this.wash(footprint, radius, seconds, strength)
     this.write(footprint)
@@ -281,6 +281,10 @@ export class SculptStroke {
     for (let z = rect.z0, row = 0; z <= rect.z1; z++, row++) {
       const from = z * res + rect.x0
       const line = (z & 63) * 64
+      const z0 = Math.floor(z * 0.25)
+      const tz = z * 0.25 - z0
+      const a = (z0 & mask) * NOISE_TILE
+      const b = ((z0 + 1) & mask) * NOISE_TILE
       let tile: Float32Array | undefined
       let tileOf = -1
       for (let k = first[row], w = row * width + k; k <= last[row]; k++, w++) {
@@ -292,45 +296,109 @@ export class SculptStroke {
         const weight = weights[w]
         if (!tile || weight === 0) continue
         // Uneven, so the edges aren't exact lines of one height.
-        const at = tile[line + (x & 63)] / step + noise[((z >> 1) & mask) * NOISE_TILE + ((x >> 1) & mask)] * 0.22
+        const nx = x * 0.25
+        const x0 = Math.floor(nx)
+        const p = x0 & mask
+        const q = (x0 + 1) & mask
+        const top = noise[a + p] + (noise[a + q] - noise[a + p]) * (nx - x0)
+        const uneven = top + (noise[b + p] + (noise[b + q] - noise[b + p]) * (nx - x0) - top) * tz
+        const at = tile[line + (x & 63)] / step + uneven * 0.3
         const floor = Math.floor(at)
         // Flat for most of a step, then up to the next one.
-        const t = Math.max(0, (at - floor - 0.68) / 0.32)
+        const t = Math.max(0, (at - floor - 0.55) / 0.45)
         const target = (floor + t * t * (3 - 2 * t)) * step
         heights[from + k] += (target - heights[from + k]) * push * weight
       }
     }
   }
 
-  /** Lays a beach along the line where the land meets the sea: gently up from the water, and gently down below it. */
-  private shore({ rect, width, weights, first, last }: Footprint, radius: number, push: number) {
+  /** How far the edge of the sea is from places all over a rect and around it, in metres, below zero in the water. Every `step` cells, as it changes evenly. */
+  private seaside(rect: Rect, step: number, around: number) {
     const { heights, res, size } = this.land
+    const cell = (size / (res - 1)) * step
+    const side = Math.ceil(around / cell)
+    const x0 = rect.x0 - side * step
+    const z0 = rect.z0 - side * step
+    const width = Math.ceil((rect.x1 - x0) / step) + 1 + side
+    const rows = Math.ceil((rect.z1 - z0) / step) + 1 + side
+    const far = roomFor(width * rows)
+    const edge = res - 1
+    const at = (k: number, row: number) => heights[clampRow(z0 + row * step, edge) * res + clampRow(x0 + k * step, edge)]
+    far.fill(1e6, 0, width * rows)
+    // Where the sea begins between two places, both know how far it is.
+    const meet = (i: number, j: number, a: number, b: number) => {
+      if (a < 0 === b < 0) return
+      const part = a / (a - b)
+      far[i] = Math.min(far[i], part * cell)
+      far[j] = Math.min(far[j], (1 - part) * cell)
+    }
+    for (let row = 0; row < rows; row++) {
+      for (let k = 0; k < width; k++) {
+        const i = row * width + k
+        const here = at(k, row)
+        if (k < width - 1) meet(i, i + 1, here, at(k + 1, row))
+        if (row < rows - 1) meet(i, i + width, here, at(k, row + 1))
+      }
+    }
+    // From place to place, once down and once up again.
+    const across = cell * Math.SQRT2
+    for (let row = 0; row < rows; row++) {
+      for (let k = 0; k < width; k++) {
+        const i = row * width + k
+        let least = far[i]
+        if (k > 0) least = Math.min(least, far[i - 1] + cell)
+        if (row > 0) {
+          least = Math.min(least, far[i - width] + cell)
+          if (k > 0) least = Math.min(least, far[i - width - 1] + across)
+          if (k < width - 1) least = Math.min(least, far[i - width + 1] + across)
+        }
+        far[i] = least
+      }
+    }
+    for (let row = rows - 1; row >= 0; row--) {
+      for (let k = width - 1; k >= 0; k--) {
+        const i = row * width + k
+        let least = far[i]
+        if (k < width - 1) least = Math.min(least, far[i + 1] + cell)
+        if (row < rows - 1) {
+          least = Math.min(least, far[i + width] + cell)
+          if (k < width - 1) least = Math.min(least, far[i + width + 1] + across)
+          if (k > 0) least = Math.min(least, far[i + width - 1] + across)
+        }
+        far[i] = least
+      }
+    }
+    for (let row = 0; row < rows; row++) for (let k = 0; k < width; k++) if (at(k, row) < 0) far[row * width + k] *= -1
+    return { far, x0, z0, width }
+  }
+
+  /** Lays a beach along the line where the land meets the sea: gently up from the water, and gently down below it. */
+  private shore({ rect, width, weights, first, last }: Footprint, push: number) {
+    const { heights, res } = this.land
     const { beach } = this.settings
-    const cell = size / (res - 1)
-    const reach = Math.max(2, Math.min(24, Math.round(Math.min(radius, beach * 2) / cell / 6)))
-    const even = this.blur(rect, reach)
+    const step = Math.max(1, Math.ceil((rect.x1 - rect.x0) / 160))
+    const { far: lengths, x0, z0, width: across } = this.seaside(rect, step, beach * 2.2)
     const noise = noiseTile()
     const mask = NOISE_TILE - 1
-    const rows = rect.z1 - rect.z0
     for (let z = rect.z0, row = 0; z <= rect.z1; z++, row++) {
       const from = z * res + rect.x0
-      const up = row < rows ? width : 0
-      const down = row > 0 ? width : 0
+      const v = (z - z0) / step
+      const iz = Math.floor(v)
+      const tz = v - iz
       for (let k = first[row], w = row * width + k; k <= last[row]; k++, w++) {
         const weight = weights[w]
         if (weight === 0) continue
-        const height = even[w]
-        const right = k < width - 1 ? 1 : 0
-        const left = k > 0 ? 1 : 0
-        const dx = (even[w + right] - even[w - left]) / ((right + left || 1) * cell)
-        const dz = (even[w + up] - even[w - down]) / (((up + down) / width || 1) * cell)
-        // How far the water's edge is, going by how high it is here and how steep.
-        const far = height / Math.max(0.012, Math.sqrt(dx * dx + dz * dz))
+        const u = (rect.x0 + k - x0) / step
+        const ix = Math.floor(u)
+        const tx = u - ix
+        const i = iz * across + ix
+        const top = lengths[i] + (lengths[i + 1] - lengths[i]) * tx
+        const far = top + (lengths[i + across] + (lengths[i + across + 1] - lengths[i + across]) * tx - top) * tz
         const wide = beach * (1 + noise[(z & mask) * NOISE_TILE + ((rect.x0 + k) & mask)] * 0.45)
         const part = (far < 0 ? -far : far) / wide
         if (part >= 1.5) continue
         // A beach climbs faster the further it is from the water. Below it goes on down at the same angle.
-        const target = far > 0 ? far * (0.045 + 0.05 * Math.min(1, part)) : Math.max(far * 0.075, -8)
+        const target = far > 0 ? far * (0.045 + 0.05 * Math.min(1, part)) : far * 0.075
         const ends = part <= 0.7 ? 1 : 1 - (part - 0.7) / 0.8
         heights[from + k] += (target - heights[from + k]) * push * weight * ends * ends * (3 - 2 * ends)
       }

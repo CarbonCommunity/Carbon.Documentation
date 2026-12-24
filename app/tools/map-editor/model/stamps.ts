@@ -107,6 +107,7 @@ export class Stamps {
     const own = markRaw({ stamp: markRaw(stamp), ...how })
     this.mine = [own, ...this.mine].slice(0, MOST)
     this.use(own)
+    this.turn = 0
     this.save()
   }
 

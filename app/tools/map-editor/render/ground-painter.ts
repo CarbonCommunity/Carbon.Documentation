@@ -1,4 +1,4 @@
-import type * as THREE from 'three'
+import * as THREE from 'three'
 import type { TerrainField } from '../../control-panel/map3d/render/terrain-field'
 import type { Rect } from '../model/grids'
 
@@ -6,6 +6,8 @@ import type { Rect } from '../model/grids'
 interface Internals {
   properties: { get(texture: THREE.Texture): { __webglTexture?: WebGLTexture; __version?: number } }
 }
+
+const place = new THREE.Vector4()
 
 const VERTEX = `#version 300 es
 void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }`
@@ -107,25 +109,29 @@ export class GroundPainter {
     const { gl, renderer } = this
     const to = this.known(target)
     if (!to || sources.some(([, texture]) => !this.known(texture))) return false
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.frame)
+    // Told to three.js, which else goes on with what it thinks is set.
+    const { state } = renderer
+    const last = gl.getParameter(gl.VERTEX_ARRAY_BINDING)
+    state.bindFramebuffer(gl.FRAMEBUFFER, this.frame)
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, to, 0)
-    gl.useProgram(pass.program)
+    state.useProgram(pass.program)
     gl.bindVertexArray(this.corners)
-    for (const flag of [gl.BLEND, gl.DEPTH_TEST, gl.CULL_FACE, gl.SCISSOR_TEST, gl.STENCIL_TEST]) gl.disable(flag)
-    gl.colorMask(true, true, true, true)
+    state.setBlending(THREE.NoBlending)
+    for (const flag of [gl.DEPTH_TEST, gl.CULL_FACE, gl.STENCIL_TEST]) state.disable(flag)
+    state.setScissorTest(false)
+    state.buffers.color.setMask(true)
     sources.forEach(([name, texture], i) => {
-      gl.activeTexture(gl.TEXTURE0 + i)
-      gl.bindTexture(gl.TEXTURE_2D, this.known(texture)!)
+      state.activeTexture(gl.TEXTURE0 + i)
+      state.bindTexture(gl.TEXTURE_2D, this.known(texture)!)
       gl.uniform1i(pass.at(name), i)
     })
     set()
     for (const { x0, z0, x1, z1 } of rects) {
-      gl.viewport(x0, z0, x1 - x0 + 1, z1 - z0 + 1)
+      state.viewport(place.set(x0, z0, x1 - x0 + 1, z1 - z0 + 1))
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     }
-    gl.bindVertexArray(null)
-    // three.js doesn't know what was changed here.
-    renderer.resetState()
+    gl.bindVertexArray(last)
+    renderer.setRenderTarget(renderer.getRenderTarget())
     return true
   }
 

@@ -46,22 +46,26 @@ function pick(event: Event) {
   found.value = null
   void attempt('Reading the file', async () => {
     const picture = await readHeights(file)
+    // Land saved here only fills a little of what a map can hold. Other pictures go from black to white, which would be a kilometre.
+    const { low, high } = spanOf(picture)
+    const isWide = high - low > 0.4
     // Unity begins its RAW files in the south, and so does this.
-    Object.assign(range, { low: FLOOR, high: FLOOR + HEIGHT, isFlipped: /\.(raw|r16)$/i.test(file.name) })
+    Object.assign(range, { low: isWide ? -30 : FLOOR, high: isWide ? 200 : FLOOR + HEIGHT, isFlipped: /\.(raw|r16)$/i.test(file.name) })
     found.value = { picture, name: file.name }
   })
 }
 
-const levels = computed(() => {
-  if (!found.value) return null
+function spanOf({ values }: HeightPicture) {
   let low = 1
   let high = 0
-  for (const value of found.value.picture.values) {
+  for (const value of values) {
     if (value < low) low = value
     if (value > high) high = value
   }
   return { low, high }
-})
+}
+
+const levels = computed(() => found.value && spanOf(found.value.picture))
 const heightAt = (level: number) => Math.round(range.low + level * (range.high - range.low))
 
 /** What will be land and what will be sea. */
