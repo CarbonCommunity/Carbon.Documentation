@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { SeaMask } from './sea-mask'
 import type { MapWorldInfo, SplatType, TerrainMapData, Vec3 } from '../world/map-data'
 
 /** Average sRGB albedo of each terrain layer (Dirt, Snow, Sand, Rock, Grass, Forest, Stones, Gravel), measured from Rust's arrays. */
@@ -30,6 +31,9 @@ export const BIOME_TEMPERATE = 2
 export const BIOME_TUNDRA = 4
 export const BIOME_ARCTIC = 8
 export const BIOME_JUNGLE = 16
+
+/** The height the game gives water that isn't there (m). */
+export const NO_WATER = -1000
 
 const srgbToLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))
 const linearToSrgb = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055)
@@ -80,6 +84,9 @@ export class TerrainField {
   alphaTexture: THREE.DataTexture | null = null
   topologyTexture: THREE.DataTexture | null = null
   macroTexture: THREE.DataTexture | null = null
+
+  /** Where the sea is, as land below it can be dry. */
+  readonly sea = new SeaMask(this)
 
   constructor(info: Pick<MapWorldInfo, 'terrainPosition' | 'terrainSize' | 'oceanLevel'>, height: TerrainMapData, private readonly ready: Partial<TerrainPictures> = {}) {
     this.position = info.terrainPosition
@@ -195,8 +202,8 @@ export class TerrainField {
     this.topology = new Int32Array(bytes.buffer, bytes.byteOffset, map.res * map.res)
   }
 
-  private topologyRes = 0
-  private topology: Int32Array | null = null
+  topologyRes = 0
+  topology: Int32Array | null = null
 
   /** TerrainMap.Index: the texel a normalized coordinate falls in. */
   private index(norm: number, res: number) {
@@ -363,6 +370,19 @@ export class TerrainField {
     return this.sample(this.heights!, this.heightRes, x, z)
   }
 
+  /** The ground, or the sea over it. */
+  surfaceAt(x: number, z: number): number {
+    const ground = this.heightAt(x, z)
+    return ground < this.oceanLevel && this.sea.has(x, z) ? this.oceanLevel : ground
+  }
+
+  /** How high the water is, whether or not the ground is above it. Far below everything where there is none. */
+  waterLevelAt(x: number, z: number): number {
+    const water = this.waterHeightAt(x, z)
+    // The water map is at the level of the sea wherever it has no water of its own.
+    return water > this.oceanLevel + 0.1 ? water : this.sea.has(x, z) ? this.oceanLevel : NO_WATER
+  }
+
   waterHeightAt(x: number, z: number): number {
     return this.water ? this.sample(this.water, this.waterRes, x, z) : this.oceanLevel
   }
@@ -426,7 +446,7 @@ export class TerrainField {
   }
 
   dispose() {
-    for (const t of [this.heightTexture, this.normalTexture, this.waterTexture, this.biomeTexture, this.alphaTexture, this.topologyTexture, this.macroTexture, ...(this.splatTextures ?? [])]) {
+    for (const t of [this.heightTexture, this.normalTexture, this.waterTexture, this.biomeTexture, this.alphaTexture, this.topologyTexture, this.macroTexture, this.sea.texture, ...(this.splatTextures ?? [])]) {
       t?.dispose()
     }
   }

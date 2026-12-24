@@ -47,6 +47,7 @@ interface Actions {
   search: () => void
   walk: () => void
   seeAll: () => void
+  openMap: () => void
   toggleFull: () => void
   toggleDark: () => void
   breakApart: () => void
@@ -72,7 +73,7 @@ export function useMenus(editor: Editor, workspace: Workspace, guide: Guide, act
         { name: 'Save as', key: 'Ctrl Shift S', icon: SaveAll, isOff: act.isSaving.value, run: () => act.save(true) },
         { name: 'Earlier versions', icon: History, words: 'history backup restore older recover', run: act.openVersions },
         { name: 'Import or export heights', icon: Mountain, words: 'height map heightmap png raw terrain', run: () => workspace.open('map') },
-        { name: 'Map settings', key: 'M', icon: MapIcon, words: 'name size', run: () => workspace.open('map') },
+        { name: 'Map settings', key: 'Shift M', icon: MapIcon, words: 'name size', run: () => workspace.open('map') },
         { name: act.hasFiles.value ? 'Change Rust’s folder' : 'Open Rust’s folder', icon: FolderCog, words: 'bundles models game files', run: act.openFiles },
         { name: 'Use it on your server', icon: Server, words: 'custom map upload levelurl', href: '/owners/custom-maps' },
         { name: 'Settings', key: ',', icon: SlidersHorizontal, starts: true, words: 'graphics sound options quality fps', run: () => workspace.open('graphics') },
@@ -110,6 +111,7 @@ export function useMenus(editor: Editor, workspace: Workspace, guide: Guide, act
         { name: 'Swap left and right', icon: ArrowLeftRight, words: 'layout sides panels', run: () => workspace.swap() },
         { name: 'Put all panels back', icon: RotateCcw, words: 'reset layout default windows', run: () => workspace.reset() },
         { name: 'Whole map from above', key: 'Home', starts: true, icon: MapPinned, words: 'zoom out overview top', run: act.seeAll },
+        { name: 'Map', key: 'M', icon: MapIcon, words: 'world map whole overview 2d image go to', run: act.openMap },
         { name: 'Walk around', key: 'G', isOff: act.isWalking.value, icon: Footprints, words: 'on foot first person player', run: act.walk },
         { name: act.isFull.value ? 'Leave fullscreen' : 'Fullscreen', key: 'F11', icon: Maximize, run: act.toggleFull },
       ] },

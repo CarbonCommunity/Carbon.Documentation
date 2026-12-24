@@ -351,7 +351,7 @@ export class Navigation {
 
   private heightAt({ x, y, z }: THREE.Vector3) {
     const { field } = this.scene
-    return field ? y - Math.max(field.heightAt(x, -z), field.oceanLevel) : 50
+    return field ? y - field.surfaceAt(x, -z) : 50
   }
 
   /** Turns the camera and what it looks at around a place, which stays where it is on the screen. */

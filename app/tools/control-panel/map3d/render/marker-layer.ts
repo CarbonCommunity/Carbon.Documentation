@@ -87,7 +87,7 @@ export class MarkerLayer {
         continue
       }
       const [x, y, z] = monument.position
-      const ground = field ? Math.max(field.heightAt(x, z), field.oceanLevel) : y
+      const ground = field ? field.surfaceAt(x, z) : y
       this.markers.push({ monument, label: names.length, world: new THREE.Vector3(x, Math.max(y, ground) + PIN_HEIGHT, -z), occluded: false, x: 0, y: 0, distance: 0 })
       names.push(monument.label)
     }

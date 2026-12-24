@@ -202,6 +202,7 @@ export class TerrainRenderer {
     this.uniforms = {
       ...terrainUniforms(field),
       tTerrainNormal: { value: field.normalTexture },
+      tSea: { value: field.sea.texture },
       tSplat0: { value: null },
       tSplat1: { value: null },
       tBiome: { value: null },
@@ -435,7 +436,9 @@ export class TerrainRenderer {
         /* glsl */ `#include <common>
 ${TERRAIN_GLSL}
 uniform sampler2D tTerrainNormal;
+uniform sampler2D tSea;
 attribute vec4 chunk;
+varying float vSea;
 varying vec2 vTerrainXZ;
 varying float vTerrainHeight;
 vec3 terrainNormalAt(vec2 xz) {
@@ -456,6 +459,7 @@ vec3 objectTangent = vec3(1.0, 0.0, 0.0);
         /* glsl */ `float terrainY = terrainHeight(terrainXZ);
 vTerrainXZ = terrainXZ;
 vTerrainHeight = terrainY;
+vSea = texture2D(tSea, terrainUv(terrainXZ)).r;
 vec3 transformed = vec3(terrainXZ.x, terrainY - position.y * chunk.w, terrainXZ.y);`
       )
 
@@ -481,6 +485,7 @@ uniform vec4 splatOverlayParams[40]; // smoothness, normal intensity, blend fact
 uniform float splatTiling[8];
 uniform vec3 splatUvMix[8];
 #endif
+varying float vSea;
 varying vec2 vTerrainXZ;
 varying float vTerrainHeight;
 
@@ -590,8 +595,8 @@ TerrainSurface terrainSurface(vec2 xz, vec3 baseNormal, float viewDistance) {
 #elif defined(USE_SPLAT)
   s.albedo *= 0.85 + 0.3 * terrainNoise(xz * 0.35) * terrainNoise(xz * 0.07 + 3.1);
 #endif
-  // Wet sand near the waterline.
-  float wet = 1.0 - smoothstep(oceanLevel + 0.1, oceanLevel + 1.2, vTerrainHeight);
+  // Wet sand near the waterline. The floor of a canyon can be lower and dry.
+  float wet = vSea * (1.0 - smoothstep(oceanLevel + 0.1, oceanLevel + 1.2, vTerrainHeight));
   s.albedo *= mix(1.0, 0.55, wet);
   s.roughness = mix(s.roughness, 0.35, wet);
   return s;
