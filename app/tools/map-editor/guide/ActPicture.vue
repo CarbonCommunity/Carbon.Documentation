@@ -32,7 +32,6 @@ kbd {
   padding: 2px 6px;
   border: 1px solid var(--line-strong);
   border-bottom-width: 3px;
-  border-radius: 4px;
   background: var(--raised);
   color: #fff;
   font: inherit;

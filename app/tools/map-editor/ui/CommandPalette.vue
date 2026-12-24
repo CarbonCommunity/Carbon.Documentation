@@ -140,7 +140,6 @@ function press(event: KeyboardEvent) {
   margin: 40px auto 0;
   overflow: hidden;
   border: 1px solid var(--line-strong);
-  border-radius: 5px;
   background: var(--panel);
   box-shadow: 0 22px 70px rgb(0 0 0 / 0.6);
   animation: drop 0.1s ease-out;
@@ -197,7 +196,6 @@ li[role='option'] {
   gap: 9px;
   height: 29px;
   padding: 0 9px 0 6px;
-  border-radius: 3px;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -229,7 +227,6 @@ li[aria-disabled='true'] {
 .picture i {
   width: 14px;
   height: 4px;
-  border-radius: 2px;
 }
 
 li[aria-selected='true'] .picture {
@@ -286,7 +283,6 @@ li[aria-selected='true'] small {
 kbd {
   flex: none;
   padding: 1px 6px;
-  border-radius: 3px;
   background: var(--raised);
   color: var(--muted);
   font: inherit;

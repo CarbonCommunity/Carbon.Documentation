@@ -225,7 +225,6 @@ function setNpcs(by: Partial<ZoneNpcs>, series = '') {
   height: 21px;
   padding: 2px;
   border: 0;
-  border-radius: 2px;
   background: var(--well);
   cursor: pointer;
 }

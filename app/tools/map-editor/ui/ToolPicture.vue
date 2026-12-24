@@ -39,7 +39,6 @@ defineProps<{ tool: string }>()
 .picture {
   display: block;
   width: 100%;
-  border-radius: 3px;
   background: #22303a;
 }
 

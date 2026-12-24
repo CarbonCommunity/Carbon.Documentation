@@ -4,7 +4,6 @@ import * as THREE from 'three'
 const PIN = 20
 const HEIGHT = 18
 const PADDING = 6
-const RADIUS = 3
 /** Room between things in the picture, so none shows at the edge of another. */
 const GAP = 2
 const WIDTH = 1024
@@ -168,7 +167,7 @@ export class MarkerSprites {
       const part = this.parts[i]
       context.fillStyle = background
       context.beginPath()
-      context.roundRect(part.x, part.y, part.width, part.height, RADIUS)
+      context.rect(part.x, part.y, part.width, part.height)
       context.fill()
       context.fillStyle = text
       context.fillText(name, part.x + PADDING, part.y + HEIGHT / 2 + 0.5, WIDTH - PADDING * 2)

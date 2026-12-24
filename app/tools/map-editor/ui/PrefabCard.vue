@@ -33,7 +33,6 @@ onBeforeUnmount(() => cancel())
   grid-template-rows: 62px 1fr;
   overflow: hidden;
   border: 1px solid transparent;
-  border-radius: 2px;
   background: var(--well);
   cursor: grab;
   transition: background 0.08s;

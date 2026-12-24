@@ -95,7 +95,6 @@ function resize(event: PointerEvent) {
 .floating {
   border-width: 1px;
   border-color: var(--line-strong);
-  border-radius: 3px;
   box-shadow: 0 10px 34px rgb(0 0 0 / 0.55);
 }
 

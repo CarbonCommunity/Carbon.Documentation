@@ -201,7 +201,6 @@ function saveAs() {
   flex: none;
   width: 84px;
   height: 63px;
-  border-radius: 2px;
   background: var(--well);
 }
 

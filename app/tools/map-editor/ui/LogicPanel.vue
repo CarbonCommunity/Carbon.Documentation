@@ -215,7 +215,6 @@ h4 {
   gap: 10px;
   padding: 2px 6px;
   border: 1px solid var(--line-strong);
-  border-radius: 3px;
   background: var(--well);
   text-align: left;
 }

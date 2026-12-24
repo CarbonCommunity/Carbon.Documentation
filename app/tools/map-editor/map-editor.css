@@ -34,7 +34,7 @@
   --picked: #45592a;
   --listed: #bcd38d;
   --folder: #b49c62;
-  --radius: 2px;
+  --radius: 0px;
 }
 
 .map-editor:fullscreen {
@@ -74,7 +74,6 @@
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: 2px;
   color: var(--muted);
 }
 
@@ -97,7 +96,6 @@
   place-items: center;
   width: 18px;
   height: 18px;
-  border-radius: 3px;
   color: var(--faint);
 }
 
@@ -135,7 +133,6 @@
   gap: 5px;
   height: 24px;
   padding: 0 9px;
-  border-radius: 2px;
   font-weight: 560;
   white-space: nowrap;
   transition: background 0.08s;
@@ -209,7 +206,6 @@
   gap: 6px;
   height: 27px;
   padding: 0 11px;
-  border-radius: 2px;
   background: var(--ember-deep);
   color: #fff;
   font-weight: 560;
@@ -238,7 +234,6 @@
   max-width: calc(100% - 20px);
   height: 25px;
   padding: 0 11px;
-  border-radius: 2px;
   background: rgb(20 21 17 / 0.72);
   line-height: 25px;
   white-space: nowrap;
@@ -326,7 +321,6 @@
   min-height: 23px;
   padding: 0 9px;
   border: 0;
-  border-radius: 2px;
   background: var(--raised);
   color: var(--text);
   font-size: 12.5px;
@@ -403,7 +397,6 @@
   width: 25px;
   height: 14px;
   margin: 0;
-  border-radius: 7px;
   background: var(--well);
   box-shadow: inset 0 0 0 1px var(--line-strong);
   appearance: none;
@@ -441,7 +434,6 @@
 .map-editor .key {
   padding: 0 4px;
   border: 1px solid var(--line-strong);
-  border-radius: 3px;
   color: var(--faint);
   font-size: 10px;
 }
@@ -468,7 +460,6 @@
 
 .map-editor .workspace .field {
   border: 0;
-  border-radius: 2px;
   background-color: var(--well);
 }
 
@@ -497,7 +488,6 @@
   gap: 1px;
   padding: 0;
   border: 0;
-  border-radius: 2px;
   background: var(--well);
 }
 
@@ -505,7 +495,6 @@
   flex: 1;
   min-height: 21px;
   padding: 0 6px;
-  border-radius: 2px;
   color: var(--muted);
   font-size: 12.5px;
   font-weight: 540;
@@ -538,7 +527,6 @@
   gap: 6px;
   min-height: 22px;
   padding: 1px 6px;
-  border-radius: 2px;
   text-align: left;
 }
 
@@ -573,7 +561,6 @@
   flex: none;
   width: 11px;
   height: 11px;
-  border-radius: 2px;
 }
 
 .map-editor .items {
@@ -600,7 +587,6 @@
   gap: 6px;
   min-width: 0;
   padding: 2px 5px;
-  border-radius: 3px;
   text-align: left;
 }
 
@@ -694,7 +680,6 @@
   position: absolute;
   z-index: 60;
   border: 1px solid var(--line-strong);
-  border-radius: 5px;
   background: var(--surface);
 }
 

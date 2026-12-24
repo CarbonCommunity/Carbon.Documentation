@@ -135,7 +135,6 @@ nav button {
   gap: 7px;
   height: 21px;
   padding: 0 7px;
-  border-radius: 2px;
   color: var(--muted);
   text-align: left;
   white-space: nowrap;
@@ -261,7 +260,6 @@ nav small,
   display: grid;
   flex: 1;
   padding: 4px 8px;
-  border-radius: 2px;
   background: var(--well);
   line-height: 1.35;
   text-align: left;

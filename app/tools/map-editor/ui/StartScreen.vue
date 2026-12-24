@@ -557,7 +557,6 @@ header .problem {
   width: fit-content;
   max-width: 60ch;
   padding: 8px 12px;
-  border-radius: 6px;
   background: var(--behind);
   color: var(--warn);
   font-size: 14px;
@@ -596,7 +595,6 @@ header .problem {
   gap: 5px;
   margin: -4px 0;
   padding: 3px 10px;
-  border-radius: 13px;
   background: rgb(10 18 20 / 0.5);
   color: #e6e8e2;
   text-shadow: none;
@@ -610,7 +608,6 @@ header .problem {
 .new,
 .card {
   border: 1px solid rgb(255 255 255 / 0.08);
-  border-radius: 9px;
   background: var(--behind);
   box-shadow: 0 10px 34px rgb(0 0 0 / 0.28);
 }
@@ -643,7 +640,6 @@ h2 {
   gap: 6px;
   height: 28px;
   padding: 0 11px;
-  border-radius: 14px;
   background: var(--ember-tint);
   color: var(--listed);
   font-size: 13px;
@@ -915,7 +911,6 @@ li .remove {
   width: 100%;
   gap: 8px;
   padding: 3px 30px 3px 6px;
-  border-radius: 5px;
   text-align: left;
 }
 
@@ -1022,7 +1017,6 @@ header,
   width: min(440px, calc(100% - 40px));
   padding: 13px 16px 15px;
   border: 1px solid rgb(255 255 255 / 0.08);
-  border-radius: 9px;
   background: var(--behind);
   transform: translateX(-50%);
   transition: opacity 0.3s;
@@ -1044,14 +1038,12 @@ header,
   height: 4px;
   margin-top: 8px;
   overflow: hidden;
-  border-radius: 2px;
   background: var(--line-strong);
 }
 
 .bar i {
   display: block;
   height: 100%;
-  border-radius: 2px;
   background: var(--ember);
   transform-origin: left;
   transition: transform 0.35s;
@@ -1086,7 +1078,6 @@ header,
   position: absolute;
   inset: 14px;
   border: 2px dashed var(--ember);
-  border-radius: 14px;
   content: '';
 }
 

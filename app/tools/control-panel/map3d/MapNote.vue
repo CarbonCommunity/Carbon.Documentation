@@ -33,7 +33,6 @@ defineExpose({ show })
 .map-note p {
   margin: 0;
   padding: 4px 10px;
-  border-radius: 4px;
   background: rgb(12 14 16 / 0.82);
   color: #fff;
   font-size: 12px;

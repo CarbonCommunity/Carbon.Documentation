@@ -99,7 +99,6 @@ const typed = (event: Event) => Math.max(1, Math.round(Number((event.target as H
 .line :deep(.picker input) {
   height: 25px;
   border-color: var(--line-strong);
-  border-radius: 3px;
   background: var(--well);
 }
 

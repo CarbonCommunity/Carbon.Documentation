@@ -187,7 +187,6 @@ function pickPath(path: MapPathItem) {
   min-width: 0;
   height: 20px;
   padding: 0 6px 0 3px;
-  border-radius: 2px;
   text-align: left;
   white-space: nowrap;
 }
@@ -231,7 +230,6 @@ footer {
 .row-item {
   display: flex;
   align-items: center;
-  border-radius: 2px;
 }
 
 .row-item.picked {
@@ -260,7 +258,6 @@ footer {
   flex: none;
   width: 9px;
   height: 3px;
-  border-radius: 1px;
 }
 
 em {

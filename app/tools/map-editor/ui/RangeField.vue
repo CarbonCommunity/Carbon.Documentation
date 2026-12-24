@@ -137,7 +137,6 @@ async function leave(isKept: boolean) {
   height: var(--control, 21px);
   padding: 0 7px;
   overflow: hidden;
-  border-radius: 2px;
   background: var(--well);
   cursor: ew-resize;
   touch-action: pan-y;

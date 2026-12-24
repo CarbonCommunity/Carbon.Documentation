@@ -533,7 +533,7 @@ function labelOf(name: string, color: string) {
   canvas.height = 42
   context.font = font
   context.fillStyle = '#1b1c18'
-  context.roundRect(0, 0, canvas.width, canvas.height, 7)
+  context.rect(0, 0, canvas.width, canvas.height)
   context.fill()
   context.fillStyle = color
   context.beginPath()

@@ -64,7 +64,6 @@ button {
   justify-items: center;
   padding: 4px 2px 5px;
   border: 1px solid transparent;
-  border-radius: 6px;
   color: var(--muted);
   font-size: 13px;
   line-height: 1.3;

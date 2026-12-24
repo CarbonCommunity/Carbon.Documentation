@@ -72,7 +72,6 @@ onBeforeUnmount(() => removeEventListener('pointerdown', away, true))
 .menu > div > button {
   height: 24px;
   padding: 0 9px;
-  border-radius: 2px;
   font-weight: 620;
   letter-spacing: 0.03em;
   text-transform: uppercase;
@@ -90,7 +89,6 @@ onBeforeUnmount(() => removeEventListener('pointerdown', away, true))
   min-width: 216px;
   padding: 4px;
   border: 1px solid var(--line-strong);
-  border-radius: 3px;
   background: var(--panel);
   box-shadow: 0 12px 34px rgb(0 0 0 / 0.55);
   animation: drop 0.09s ease-out;
@@ -111,7 +109,6 @@ onBeforeUnmount(() => removeEventListener('pointerdown', away, true))
   gap: 18px;
   height: 25px;
   padding: 0 9px 0 26px;
-  border-radius: 2px;
   color: var(--text);
   text-align: left;
   text-decoration: none;

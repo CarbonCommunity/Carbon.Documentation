@@ -121,7 +121,6 @@ function showMe() {
   position: fixed;
   z-index: 85;
   border: 2px solid var(--ember);
-  border-radius: 5px;
   pointer-events: none;
   transition: left 0.22s var(--ease), top 0.22s var(--ease), width 0.22s var(--ease), height 0.22s var(--ease);
 }
@@ -129,7 +128,6 @@ function showMe() {
 .ring::after {
   position: absolute;
   inset: -2px;
-  border-radius: 5px;
   box-shadow: 0 0 0 5px rgb(147 184 79 / 0.32);
   content: '';
   animation: breathe 1.8s ease-in-out infinite;
@@ -153,7 +151,6 @@ function showMe() {
   gap: 7px;
   padding: 10px 12px 9px;
   border: 1px solid var(--line-strong);
-  border-radius: 5px;
   background: rgb(35 36 31 / 0.96);
   box-shadow: 0 10px 34px rgb(0 0 0 / 0.45);
 }
@@ -205,7 +202,6 @@ function showMe() {
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: 3px;
   color: var(--faint);
 }
 
@@ -225,7 +221,6 @@ function showMe() {
 .dots li {
   flex: 1;
   height: 3px;
-  border-radius: 2px;
   background: var(--line-strong);
 }
 
@@ -255,7 +250,6 @@ function showMe() {
 .bar {
   height: 3px;
   overflow: hidden;
-  border-radius: 2px;
   background: var(--well);
 }
 
@@ -285,7 +279,6 @@ function showMe() {
   gap: 4px;
   height: 25px;
   padding: 0 10px;
-  border-radius: 3px;
   font-weight: 560;
 }
 
@@ -324,7 +317,6 @@ function showMe() {
   gap: 4px;
   height: 25px;
   padding: 0 9px;
-  border-radius: 3px;
   background: var(--raised);
 }
 
@@ -359,7 +351,6 @@ function showMe() {
   min-height: 30px;
   padding: 4px 5px 4px 10px;
   border: 1px solid var(--ember-line);
-  border-radius: 4px;
   background: rgb(35 36 31 / 0.96);
   color: var(--text);
   pointer-events: auto;
@@ -373,7 +364,6 @@ function showMe() {
 .tip kbd {
   margin-right: 2px;
   padding: 1px 6px;
-  border-radius: 3px;
   background: var(--raised);
   color: #fff;
   font: inherit;

@@ -91,7 +91,6 @@ label {
   gap: 4px;
   height: 21px;
   padding: 0 5px;
-  border-radius: 2px;
   background: var(--well);
 }
 

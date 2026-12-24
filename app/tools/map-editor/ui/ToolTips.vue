@@ -114,7 +114,6 @@ onBeforeUnmount(() => {
   max-width: 270px;
   padding: 5px 9px;
   border: 1px solid var(--line-strong);
-  border-radius: 4px;
   background: #191a16;
   box-shadow: 0 6px 22px rgb(0 0 0 / 0.5);
   color: var(--text);
@@ -148,7 +147,6 @@ onBeforeUnmount(() => {
 kbd {
   margin-left: 8px;
   padding: 1px 6px;
-  border-radius: 3px;
   background: var(--raised);
   color: var(--listed);
   font: inherit;
