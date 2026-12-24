@@ -190,6 +190,11 @@ export class AssetClient {
     return this.request(this.textures, { type: 'growth' })
   }
 
+  /** The ore, barrels, junk piles and all else it spreads over the land. */
+  spread() {
+    return this.request(this.textures, { type: 'spread' })
+  }
+
   /** The particles and sounds a prefab starts by itself. */
   effect(path: string) {
     return this.request(this.geometry, { type: 'effect', path })

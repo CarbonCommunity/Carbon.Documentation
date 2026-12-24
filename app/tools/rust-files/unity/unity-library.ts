@@ -114,6 +114,29 @@ export class UnityLibrary extends AssetLibrary {
     return (await this.guidMap()).get(guid) ?? DOOR_EFFECTS.get(guid) ?? this.sourcePrefabFor(from)
   }
 
+  private names: Promise<{ byGuid: Map<string, string>; byHash: Map<number, string> }> | null = null
+
+  /** The game's own list of all its prefabs. Many of them have no looks, so nothing is drawn by it. */
+  prefabNames() {
+    this.names ??= (async () => {
+      const key = await this.containerAsset(CONTENT, 'assets/manifest.asset')
+      const resolved = key ? await this.db.resolveKey(key) : null
+      const byGuid = new Map<string, string>()
+      const byHash = new Map<number, string>()
+      for (const { name, guid, hash } of resolved ? ((await resolved.file.read(resolved.info)).prefabProperties ?? []) : []) {
+        const path = String(name).toLowerCase()
+        byGuid.set(guid, path)
+        byHash.set(Number(hash), path)
+      }
+      return { byGuid, byHash }
+    })().catch(() => ({ byGuid: new Map(), byHash: new Map() }))
+    return this.names
+  }
+
+  protected async prefabNamed(guid: string) {
+    return (await this.prefabNames()).byGuid.get(guid)
+  }
+
   protected async pictureOfGuid(guid: string): Promise<TextureData | null> {
     const path = (await this.guidMap()).get(guid)
     const key = path && (await this.objectAt((await this.paths()).get(path), CLASS_TEXTURE))

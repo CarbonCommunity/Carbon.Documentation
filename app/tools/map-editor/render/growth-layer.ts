@@ -13,7 +13,12 @@ const CELL = 96
 const SHARE = 3
 const PAUSE = 500
 
+/** Metres a side of the largest map that gets more of everything, and how finely a map is looked over for what suits. */
+const LARGE = 4000
+const SAMPLES = 128
+
 type Plants = Map<string, Placement[]>
+type Emit = (path: string, placement: Placement) => void
 
 /**
  * The trees, bushes, logs and driftwood a server puts on the map when it starts, by the game's own rules.
@@ -32,13 +37,16 @@ export class GrowthLayer {
     private readonly field: TerrainField,
     private readonly cellOf: (x: number, z: number) => number,
     /** Something else grows there now. */
-    private readonly onChange: (path: string, cell: number) => void
+    private readonly onChange: (path: string, cell: number) => void,
+    /** Adds what comes with something. */
+    private readonly fill?: (path: string, placement: Placement, emit: Emit) => void
   ) {
     this.ground = new Ground(document.grids, document.size)
   }
 
   setRules(rules: GrowthRule[]) {
     this.rules = rules
+    this.shares.clear()
     if (this.isShown) this.growAll()
   }
 
@@ -51,7 +59,29 @@ export class GrowthLayer {
     this.cells.clear()
   }
 
+  /** How much of the land suits each rule. */
+  private readonly shares = new Map<GrowthRule, number>()
+
+  /** How many there would be per square kilometre if all land suited them. */
+  private densityOf(rule: GrowthRule) {
+    const { size } = this.document
+    const capped = rule.isCapped ? rule.density * Math.min(1, (LARGE / size) ** 2) : rule.density
+    if (!rule.isFixed) return capped
+    let share = this.shares.get(rule)
+    if (share === undefined) {
+      let sum = 0
+      for (let i = 0; i < SAMPLES * SAMPLES; i++) {
+        const suits = this.ground.suits((((i % SAMPLES) + 0.5) / SAMPLES - 0.5) * size, ((Math.floor(i / SAMPLES) + 0.5) / SAMPLES - 0.5) * size, rule.filter, false)
+        if (suits >= rule.cutoff) sum += suits * suits
+      }
+      this.shares.set(rule, (share = sum / SAMPLES ** 2))
+    }
+    // With next to nothing found, trying everywhere for long wouldn't change much.
+    return capped / Math.max(share, 0.002)
+  }
+
   private growAll() {
+    this.shares.clear()
     const { size } = this.document
     this.growIn(-size / 2, -size / 2, size / 2, size / 2)
   }
@@ -99,11 +129,16 @@ export class GrowthLayer {
     const { ground, field } = this
     const out: Plants = new Map()
     const half = this.document.size / 2
+    const emit: Emit = (path, placement) => {
+      const list = out.get(path)
+      if (list) list.push(placement)
+      else out.set(path, [placement])
+    }
     this.rules.forEach((rule, i) => {
       const { filter, prefabs, cluster } = rule
       // The same ones come up in the same place every time, whatever else changed.
       const random = randomFrom(((Math.round(x0 / CELL) + 512) * 1024 + Math.round(z0 / CELL) + 512) * 131 + i)
-      const wanted = (rule.density * CELL * CELL) / 1e6 / ((cluster.min + cluster.max) / 2)
+      const wanted = (this.densityOf(rule) * CELL * CELL) / 1e6 / ((cluster.min + cluster.max) / 2)
       const count = Math.floor(wanted) + (random() < wanted % 1 ? 1 : 0)
       for (let n = 0; n < count; n++) {
         const seed = random()
@@ -123,9 +158,8 @@ export class GrowthLayer {
           const spot = fit(ground, prefab, x, z, { filter, anchorMode: ANCHORS.middle, filterMode: 0 }, own, { stance })
           if (!spot) continue
           const placement = { matrix: matrixOf(spot.position, spot.stance, spot.scale), biome: field.dominantBiome(x, z) }
-          const list = out.get(prefab.path)
-          if (list) list.push(placement)
-          else out.set(prefab.path, [placement])
+          emit(prefab.path, placement)
+          this.fill?.(prefab.path, placement, emit)
         }
       }
     })
