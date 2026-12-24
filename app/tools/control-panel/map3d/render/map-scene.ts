@@ -1204,10 +1204,14 @@ export class MapScene {
     }
   }
 
+  /** Draws nothing while something else covers all of it. */
+  isResting = false
+
   /** Goes by when the screen shows it, not by when it's this one's turn: that is a bit later each time, and would make everything that moves tremble. */
   private frame = (now: number) => {
     if (this.disposed) return
     this.frameHandle = requestAnimationFrame(this.frame)
+    if (this.isResting) return
     const frameStart = performance.now()
     const profiler = frameProfiler
     profiler.begin()

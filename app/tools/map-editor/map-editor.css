@@ -776,3 +776,21 @@
   background: var(--panel);
   color: var(--muted);
 }
+
+.map-editor .start-enter-active,
+.map-editor .start-leave-active {
+  transition: opacity 0.55s ease-in-out;
+}
+
+.map-editor .start-enter-active {
+  transition-duration: 0.2s;
+}
+
+.map-editor .start-enter-from,
+.map-editor .start-leave-to {
+  opacity: 0;
+}
+
+.map-editor .start-leave-active {
+  pointer-events: none;
+}

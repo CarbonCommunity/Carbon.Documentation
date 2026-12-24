@@ -5,7 +5,7 @@ import { gridsOf, mapsOf } from '../model/grids'
 import { createLandOnCores } from '../terrain/crew'
 import type { LandOptions } from '../terrain/landscape'
 import { type LandPicture, pictureLand, pictureOf } from '../terrain/land-picture'
-import type { Pin } from '../render/land-model'
+import type { Pin } from '../render/diorama/life'
 import { FILE_VERSION, readWorld, type WorldFile, writeWorld } from './world-file'
 
 declare const self: DedicatedWorkerGlobalScope
