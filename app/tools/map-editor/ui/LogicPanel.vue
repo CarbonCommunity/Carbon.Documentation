@@ -35,6 +35,9 @@ const cargo = computed(() => items.value.find((x) => x.kind === 'cargo') ?? null
 const bradleys = computed(() => items.value.filter((x): x is BradleyPath => x.kind === 'bradley'))
 const bradley = computed(() => bradleys.value.find((x) => x.key === logic.key) ?? null)
 const wires = computed(() => items.value.filter((x): x is Connection => x.kind === 'wire'))
+/** Maps can have thousands, so it's those of the object at hand, or the first few. */
+const MOST_WIRES = 50
+const listed = computed(() => (logic.object === null ? wires.value.slice(0, MOST_WIRES) : wires.value.filter((x) => x.from === logic.object || x.to === logic.object)))
 
 function edit(name: string, change: Partial<BradleyPath>, series = '') {
   const document = editor.document.value!
@@ -178,14 +181,15 @@ function look(key: number) {
         </template>
       </section>
       <p v-else class="note">Click a switch, a door controller or anything else with sockets. Pick an output, click the next thing, and pick its input.</p>
-      <section v-if="wires.length">
-        <h3>Wires</h3>
+      <section v-if="listed.length">
+        <h3>{{ logic.object === null ? `Wires (${wires.length.toLocaleString('en-US')})` : 'Its wires' }}</h3>
         <ul class="items">
-          <li v-for="x in wires" :key="x.key">
+          <li v-for="x in listed" :key="x.key">
             <button type="button" @click="look(x.from)"><span>{{ nameOf(x.from) }} to {{ nameOf(x.to) }}</span></button>
             <button type="button" class="icon" aria-label="Delete this wire" @click="remove('Delete wire', x.key)"><Trash2 :size="14" /></button>
           </li>
         </ul>
+        <p v-if="logic.object === null && wires.length > MOST_WIRES" class="note">Click something on the map to see the wires it has.</p>
       </section>
     </template>
   </div>
