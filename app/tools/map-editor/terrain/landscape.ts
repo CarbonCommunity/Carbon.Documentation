@@ -1,4 +1,4 @@
-import { emptyGrids, type Grid, type Grids, heightOf, shortOf } from '../model/grids'
+import { BIOME_COUNT, emptyGrids, type Grid, type Grids, heightOf, shortOf } from '../model/grids'
 import { B, S, T } from '../model/layers'
 import { Noise, smooth } from './noise'
 
@@ -37,21 +37,37 @@ export function createLand(options: LandOptions, onProgress: (part: number) => v
   return grids
 }
 
-function buildHeights({ res, data }: Grid, { size, shape, mountains, land }: LandOptions, noise: Noise) {
-  if (shape === 'ocean') return void data.fill(shortOf(-60))
-  // The big shapes come from a coarse grid and only the small ones from every cell, or it would take ages.
+function buildHeights({ res, data }: Grid, options: LandOptions, noise: Noise) {
+  if (options.shape === 'ocean') return void data.fill(shortOf(-60))
+  const { coarse } = coarseOf(res)
+  heightRows(shapeRows(options, res, noise, 0, coarse), options.size, res, noise, data as Int16Array, 0, res)
+}
+
+/** The big shapes come from a coarse grid and only the small ones from every cell, or it would take ages. */
+export function coarseOf(res: number) {
   const step = res > 600 ? 4 : 1
-  const coarse = Math.ceil((res - 1) / step) + 3
-  const base = new Float32Array(coarse * coarse)
-  const rough = new Float32Array(coarse * coarse)
+  return { step, coarse: Math.ceil((res - 1) / step) + 3 }
+}
+
+export interface Shapes {
+  base: Float32Array
+  rough: Float32Array
+}
+
+// What ends in "Rows" only looks at its own rows, so several cores can each do some. What it gives starts at row z0.
+
+export function shapeRows({ size, shape, mountains, land }: LandOptions, res: number, noise: Noise, z0: number, z1: number): Shapes {
+  const { step, coarse } = coarseOf(res)
+  const base = new Float32Array((z1 - z0) * coarse)
+  const rough = new Float32Array((z1 - z0) * coarse)
   const reach = 0.3 + land * 0.17
-  for (let z = 0; z < coarse; z++) {
+  for (let z = z0; z < z1; z++) {
     for (let x = 0; x < coarse; x++) {
       const u = ((x - 1) * step) / (res - 1) - 0.5
       const v = ((z - 1) * step) / (res - 1) - 0.5
       const mx = u * size
       const mz = v * size
-      const i = z * coarse + x
+      const i = (z - z0) * coarse + x
       // Coasts have big bays on any size of map, and small ones on top.
       const wobble = noise.layers(u * 3.1 + 3.7, v * 3.1 - 8.2, 3) * 0.75 + noise.layers(mx / 420 + 3.7, mz / 420 - 8.2, 5) * 0.25
       // Land ends well before the edge of the map: the ship needs its way around.
@@ -71,31 +87,50 @@ function buildHeights({ res, data }: Grid, { size, shape, mountains, land }: Lan
       rough[i] = 0.25 + height * (0.6 + peaks * mountains * 9)
     }
   }
-  const spacing = size / (res - 1)
-  for (let z = 0; z < res; z++) {
-    const fz = z / step + 1
-    for (let x = 0; x < res; x++) {
-      const fx = x / step + 1
-      const detail = curve(rough, coarse, fx, fz)
-      const small = detail > 0 ? (noise.at((x * spacing) / 21, (z * spacing) / 21) + noise.at((x * spacing) / 9 + 50, (z * spacing) / 9) * 0.45) * detail : 0
-      data[z * res + x] = shortOf(curve(base, coarse, fx, fz) + small)
-    }
-  }
+  return { base, rough }
 }
 
-/** Reads between the cells of a coarse grid without corners (Catmull-Rom). */
-function curve(data: Float32Array, res: number, fx: number, fz: number) {
-  const x = Math.floor(fx)
-  const z = Math.floor(fz)
-  const tx = fx - x
-  const tz = fz - z
-  let sum = 0
-  for (let dz = -1; dz <= 2; dz++) {
-    const wz = spline(tz, dz)
-    const row = Math.min(res - 1, Math.max(0, z + dz)) * res
-    for (let dx = -1; dx <= 2; dx++) sum += data[row + Math.min(res - 1, Math.max(0, x + dx))] * wz * spline(tx, dx)
+export function heightRows({ base, rough }: Shapes, size: number, res: number, noise: Noise, out: Int16Array, z0: number, z1: number) {
+  const { step, coarse } = coarseOf(res)
+  const spacing = size / (res - 1)
+  const last = coarse - 1
+  const inside = (cell: number) => (cell < 0 ? 0 : cell > last ? last : cell)
+  // Reads between the cells of the coarse grids without corners (Catmull-Rom). What a row needs of them is worked out once for all its cells.
+  const lows = new Float64Array(coarse * 4)
+  const details = new Float64Array(coarse * 4)
+  for (let z = z0; z < z1; z++) {
+    const fz = z / step + 1
+    const cz = Math.floor(fz)
+    for (let k = 0; k < 4; k++) {
+      const wz = spline(fz - cz, k - 1)
+      const row = inside(cz + k - 1) * coarse
+      for (let c = 0; c < coarse; c++) {
+        lows[k * coarse + c] = base[row + c] * wz
+        details[k * coarse + c] = rough[row + c] * wz
+      }
+    }
+    for (let x = 0; x < res; x++) {
+      const fx = x / step + 1
+      const cx = Math.floor(fx)
+      const w0 = spline(fx - cx, -1)
+      const w1 = spline(fx - cx, 0)
+      const w2 = spline(fx - cx, 1)
+      const w3 = spline(fx - cx, 2)
+      const c0 = inside(cx - 1)
+      const c1 = inside(cx)
+      const c2 = inside(cx + 1)
+      const c3 = inside(cx + 2)
+      let low = 0
+      let detail = 0
+      // Added up one by one, from the left: any other order rounds differently, and a seed has to keep making the same map.
+      for (let row = 0; row < lows.length; row += coarse) {
+        low = low + lows[row + c0] * w0 + lows[row + c1] * w1 + lows[row + c2] * w2 + lows[row + c3] * w3
+        detail = detail + details[row + c0] * w0 + details[row + c1] * w1 + details[row + c2] * w2 + details[row + c3] * w3
+      }
+      const small = detail > 0 ? (noise.at((x * spacing) / 21, (z * spacing) / 21) + noise.at((x * spacing) / 9 + 50, (z * spacing) / 9) * 0.45) * detail : 0
+      out[(z - z0) * res + x] = shortOf(low + small)
+    }
   }
-  return sum
 }
 
 function spline(t: number, i: number) {
@@ -108,8 +143,14 @@ function spline(t: number, i: number) {
 function buildBiomes({ res, data }: Grid, { size, biome }: LandOptions, noise: Noise) {
   const cells = res * res
   if (biome !== 'bands') return void (data as Uint8Array).fill(255, biome * cells, (biome + 1) * cells)
+  biomeRows(size, res, noise, data as Uint8Array, 0, res)
+}
+
+/** Layers one after the other, each with only these rows. */
+export function biomeRows(size: number, res: number, noise: Noise, out: Uint8Array, z0: number, z1: number) {
+  const cells = (z1 - z0) * res
   const weights = [0, 0, 0, 0, 0]
-  for (let z = 0; z < res; z++) {
+  for (let z = z0; z < z1; z++) {
     for (let x = 0; x < res; x++) {
       const mx = (x / res) * size
       const mz = (z / res) * size
@@ -124,7 +165,7 @@ function buildBiomes({ res, data }: Grid, { size, biome }: LandOptions, noise: N
       weights[B.Tundra] = tundra
       weights[B.Arctic] = arctic
       weights[B.Temperate] = Math.max(0, 1 - south - tundra - arctic)
-      put(data as Uint8Array, z * res + x, cells, weights)
+      put(out, (z - z0) * res + x, cells, weights)
     }
   }
 }
@@ -132,10 +173,10 @@ function buildBiomes({ res, data }: Grid, { size, biome }: LandOptions, noise: N
 function put(data: Uint8Array, i: number, cells: number, weights: number[]) {
   let total = 0
   let most = 0
-  weights.forEach((w, c) => {
-    total += w
-    if (w > weights[most]) most = c
-  })
+  for (let c = 0; c < weights.length; c++) {
+    total += weights[c]
+    if (weights[c] > weights[most]) most = c
+  }
   let sum = 0
   for (let c = 0; c < weights.length; c++) {
     const value = Math.round((weights[c] / total) * 255)
@@ -154,6 +195,14 @@ export interface Rules {
 
 /** Works out ground and topologies from the shape of the land and its biomes. */
 export function applyRules(grids: Grids, size: number, rules: Rules) {
+  const land = applyTopology(grids, size, rules)
+  if (!rules.ground) return
+  const { data, res } = grids.splat
+  groundRows({ ...land, biome: grids.biome.data as Uint8Array, biomeRes: grids.biome.res }, size, res, new Noise(rules.seed + 77), data as Uint8Array, 0, res)
+}
+
+/** Everything but the ground. Gives what the ground is worked out from. */
+export function applyTopology(grids: Grids, size: number, rules: Rules): Omit<GroundSource, 'biome' | 'biomeRes'> {
   const { res } = grids.splat
   const cells = res * res
   const noise = new Noise(rules.seed + 77)
@@ -215,15 +264,30 @@ export function applyRules(grids: Grids, size: number, rules: Rules) {
       topology[i] = (topology[i] & ~TIERS) | (north < 0.38 ? T.Tier0 : north < 0.64 ? T.Tier1 : T.Tier2)
     }
   }
-  if (!rules.ground) return
-  const splat = grids.splat.data as Uint8Array
-  const { data: biome, res: biomeRes } = grids.biome
-  const biomeCells = biomeRes * biomeRes
+  return { heights, slopes, toSea, topology }
+}
+
+/** All of it starts at the first row that is asked for. */
+export interface GroundSource {
+  heights: Float32Array
+  slopes: Float32Array
+  toSea: Float32Array
+  /** Null when no ground has to stay as it is. */
+  topology: Int32Array | null
+  biome: Uint8Array
+  biomeRes: number
+}
+
+export function groundRows({ heights, slopes, toSea, topology, biome, biomeRes }: GroundSource, size: number, res: number, noise: Noise, out: Uint8Array, z0: number, z1: number) {
+  const cell = size / res
+  const cells = (z1 - z0) * res
+  const biomeCells = biome.length / BIOME_COUNT
+  const biomeStart = Math.floor((z0 * biomeRes) / res)
   const weights = new Array<number>(8).fill(0)
-  for (let z = 0; z < res; z++) {
-    const biomeRow = Math.floor((z * biomeRes) / res) * biomeRes
+  for (let z = z0; z < z1; z++) {
+    const biomeRow = (Math.floor((z * biomeRes) / res) - biomeStart) * biomeRes
     for (let x = 0; x < res; x++) {
-      const i = z * res + x
+      const i = (z - z0) * res + x
       if (topology && topology[i] & FIXED_GROUND) continue
       const b = biomeRow + Math.floor((x * biomeRes) / res)
       const arid = biome[B.Arid * biomeCells + b] / 255
@@ -234,7 +298,6 @@ export function applyRules(grids: Grids, size: number, rules: Rules) {
       const mx = x * cell
       const mz = z * cell
       const patch = noise.layers(mx / 46 + 9, mz / 46, 3) * 0.5 + 0.5
-      const wood = noise.layers(mx / 210, mz / 210, 4)
       weights.fill(0)
       if (height < -1) {
         weights[S.Sand] = smooth(-26, -4, height) + 0.15
@@ -245,7 +308,7 @@ export function applyRules(grids: Grids, size: number, rules: Rules) {
         const rock = smooth(31, 43, slope + patch * 5)
         const loose = smooth(21, 31, slope + patch * 5) * (1 - rock)
         const open = Math.max(0, 1 - beach - rock - loose)
-        const forest = smooth(0.0, 0.14, wood) * open * (1 - arid)
+        const forest = open > 0 && arid < 1 ? smooth(0.0, 0.14, noise.layers(mx / 210, mz / 210, 4)) * open * (1 - arid) : 0
         const plain = open - forest
         weights[S.Rock] = rock
         weights[S.Stones] = loose * 0.45
@@ -260,7 +323,7 @@ export function applyRules(grids: Grids, size: number, rules: Rules) {
         for (let c = 0; c < 8; c++) weights[c] *= 1 - snow
         weights[S.Snow] += snow
       }
-      put(splat, i, cells, weights)
+      put(out, i, cells, weights)
     }
   }
 }
@@ -339,29 +402,29 @@ export function distances(res: number, cell: number, is: (i: number) => boolean)
   const side = cell
   const corner = cell * Math.SQRT2
   for (let i = 0; i < out.length; i++) out[i] = is(i) ? 0 : 1e9
-  const look = (i: number, from: number, step: number) => {
-    if (out[from] + step < out[i]) out[i] = out[from] + step
-  }
-  for (let z = 0; z < res; z++) {
-    for (let x = 0; x < res; x++) {
-      const i = z * res + x
-      if (x > 0) look(i, i - 1, side)
+  // Rounded like the grid rounds them, as the next cell goes on from what is in there.
+  for (let z = 0, i = 0; z < res; z++) {
+    for (let x = 0; x < res; x++, i++) {
+      let near = out[i]
+      if (x > 0 && out[i - 1] + side < near) near = Math.fround(out[i - 1] + side)
       if (z > 0) {
-        look(i, i - res, side)
-        if (x > 0) look(i, i - res - 1, corner)
-        if (x < res - 1) look(i, i - res + 1, corner)
+        if (out[i - res] + side < near) near = Math.fround(out[i - res] + side)
+        if (x > 0 && out[i - res - 1] + corner < near) near = Math.fround(out[i - res - 1] + corner)
+        if (x < res - 1 && out[i - res + 1] + corner < near) near = Math.fround(out[i - res + 1] + corner)
       }
+      out[i] = near
     }
   }
-  for (let z = res - 1; z >= 0; z--) {
-    for (let x = res - 1; x >= 0; x--) {
-      const i = z * res + x
-      if (x < res - 1) look(i, i + 1, side)
+  for (let z = res - 1, i = res * res - 1; z >= 0; z--) {
+    for (let x = res - 1; x >= 0; x--, i--) {
+      let near = out[i]
+      if (x < res - 1 && out[i + 1] + side < near) near = Math.fround(out[i + 1] + side)
       if (z < res - 1) {
-        look(i, i + res, side)
-        if (x < res - 1) look(i, i + res + 1, corner)
-        if (x > 0) look(i, i + res - 1, corner)
+        if (out[i + res] + side < near) near = Math.fround(out[i + res] + side)
+        if (x < res - 1 && out[i + res + 1] + corner < near) near = Math.fround(out[i + res + 1] + corner)
+        if (x > 0 && out[i + res - 1] + corner < near) near = Math.fround(out[i + res - 1] + corner)
       }
+      out[i] = near
     }
   }
   return out

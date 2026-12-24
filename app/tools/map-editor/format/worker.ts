@@ -2,7 +2,8 @@
 import type { PrefabStamp, WorldRules } from '../../rust-files/world-rules'
 import { buildWorld, type WorldParts } from '../generate/world'
 import { gridsOf, mapsOf } from '../model/grids'
-import { createLand, type LandOptions } from '../terrain/landscape'
+import { createLandOnCores } from '../terrain/crew'
+import type { LandOptions } from '../terrain/landscape'
 import { type LandPicture, pictureLand, pictureOf } from '../terrain/land-picture'
 import type { Pin } from '../render/land-model'
 import { FILE_VERSION, readWorld, type WorldFile, writeWorld } from './world-file'
@@ -55,7 +56,7 @@ self.onmessage = async ({ data }: MessageEvent<FileRequest>) => {
       const { options, world } = data
       const { size, seed } = options
       const share = world ? 0.12 : 1
-      const grids = createLand(options, (part) => reply({ type: 'progress', part: part * share }))
+      const grids = await createLandOnCores(options, (part) => reply({ type: 'progress', part: part * share }))
       if (world) {
         const { objects, paths } = await buildWorld(grids, size, seed, world.parts, world.rules, askStamp, ({ part, isNewLand, ...rest }) => {
           reply({ type: 'progress', part: share + part * (1 - share), picture: isNewLand ? pictureOf(grids, size, 256) : undefined, ...rest })
