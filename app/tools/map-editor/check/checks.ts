@@ -10,8 +10,12 @@ import { type Prefabs, readableName } from '../model/prefabs'
 import { flatDistance, isLoop, lengthOf, routeKind, routeLabel } from '../model/routes'
 import { doesNothing, isCrossed, outlineOf, zonesIn } from '../model/zones'
 import { applyRoadbed } from '../terrain/roadbed'
+import { findCulprits } from './culprits'
 import { footingOf, layTopology, shapeLand } from './footing'
+import { findInTheWay } from './on-roads'
+import { seaAround } from './sea'
 import { addTopology } from './topology'
+import { doubledIn, findGaps, withoutDoubled } from './tracks'
 
 export interface Finding {
   id: string
@@ -54,13 +58,17 @@ function listed(names: string[], most = 3) {
 export async function checkMap(source: CheckSource) {
   source.onPart('Looking at the objects', 0.02)
   await checkObjects(source)
+  await checkCulprits(source)
   source.onPart('Looking at the land', 0.25)
   await checkLand(source)
   source.onPart('Looking at the roads', 0.5)
   await checkRoads(source)
+  await checkTraffic(source)
   checkLogic(source)
   await checkMonuments(source)
 }
+
+const removal = (document: MapDocument, keys: number[]) => ({ name: keys.length === 1 ? 'Delete it' : 'Delete them', run: () => document.edit('Delete what doesn’t work', () => document.change('objects', [], keys)) })
 
 async function checkObjects({ document, prefabs, breathe, onFinding }: CheckSource) {
   const { objects, size } = document
@@ -81,13 +89,27 @@ async function checkObjects({ document, prefabs, breathe, onFinding }: CheckSour
     seen.add(id)
     if (isKnown && !prefabs.pathOf(prefab)) unknown.push(key)
   }
-  const remove = (keys: number[]) => ({ name: keys.length === 1 ? 'Delete it' : 'Delete them', run: () => document.edit('Delete what doesn’t work', () => document.change('objects', [], keys)) })
+  const remove = (keys: number[]) => removal(document, keys)
   if (unknown.length) onFinding({ id: 'unknown', level: 'bad', title: `${count(unknown.length, 'object is', 'objects are')} not in the game`, text: 'Your copy of Rust doesn’t know what they are. They were removed from the game, or the map is for another version. A server leaves them out.', keys: unknown, fix: remove(unknown) })
   if (outside.length) onFinding({ id: 'outside', level: 'warn', title: `${count(outside.length, 'object is', 'objects are')} far outside the map`, text: 'Nobody gets there, but every player loads them.', keys: outside, fix: remove(outside) })
   if (flat.length) onFinding({ id: 'flat', level: 'warn', title: `${count(flat.length, 'object has', 'objects have')} no size`, text: 'With a scale of 0 nobody can see or touch them.', keys: flat, fix: { name: 'Make them full size', run: () => document.edit('Make full size', () => document.change('objects', flat.map((key) => ({ ...objects.get(key)!, scale: objects.get(key)!.scale.map((v) => (Math.abs(v) < 1e-4 ? 1 : v)) as Vec3 })))) } })
   if (twice.length) onFinding({ id: 'twice', level: 'warn', title: `${count(twice.length, 'object is', 'objects are')} there twice`, text: 'They sit in exactly the same place as another of their kind. That flickers and costs players frames.', keys: twice, fix: { ...remove(twice), name: 'Delete the doubles' } })
   if (objects.size > MANY) onFinding({ id: 'many', level: 'warn', title: `${count(objects.size, 'object', 'objects')} is a lot`, text: `Above ${MANY.toLocaleString('en-US')} it takes players long to join, and older computers may not manage at all.` })
 }
+
+async function checkCulprits({ document, prefabs, client, breathe, onFinding }: CheckSource) {
+  if (!client || !prefabs.isKnown.value) return
+  const { splashes, vehicles, alive, quarries } = await findCulprits(document, prefabs, client, breathe)
+  const named = (keys: number[]) => listed(keys.map((x) => readableName(prefabs.pathOf(document.objects.get(x)!.prefab)!)))
+  if (splashes.length) onFinding({ id: 'splashes', level: 'bad', title: `${count(splashes.length, 'splash effect breaks', 'splash effects break')} the game for players`, text: `${named(splashes)}. Facepunch lists ${new Set(splashes.map((x) => document.objects.get(x)!.prefab)).size === 1 ? 'it' : 'them'} as broken on maps: everyone gets errors as soon as they join.`, keys: splashes, fix: removal(document, splashes) })
+  const spawners = 'With Carbon that’s fine: your rules bring back what gets lost. On other servers it’s there once, and after an update of the game it can keep them from starting. The spawner prefabs are safer there.'
+  if (vehicles.length) onFinding({ id: 'vehicles', level: 'info', title: `${count(vehicles.length, 'vehicle stands', 'vehicles stand')} on the map`, text: `${named(vehicles)}. ${spawners}`, keys: vehicles })
+  if (alive.length) onFinding({ id: 'alive', level: 'info', title: `${count(alive.length, 'animal or NPC lives', 'animals or NPCs live')} on the map`, text: `${named(alive)}. ${spawners}`, keys: alive })
+  if (quarries.length) onFinding({ id: 'quarries', level: 'info', title: `${count(quarries.length, 'quarry or pump jack stands', 'quarries or pump jacks stand')} on the map`, text: 'Some map makers think of these first when a server hangs while it starts, but nobody has shown that they are why. If yours does, try the map without them.', keys: quarries })
+}
+
+/** Less of the map than this being open sea is too little for the routes of ships. Maps that run well have at least a quarter. */
+const LITTLE_SEA = 0.05
 
 async function checkLand({ document, breathe, onFinding }: CheckSource) {
   const { grids, size } = document
@@ -130,6 +152,10 @@ async function checkLand({ document, breathe, onFinding }: CheckSource) {
   if (land && !tiers) onFinding({ id: 'tiers', level: 'warn', title: 'The map has no tiers', text: 'Loot along the roads and some monuments go by how hard a place is. Without tiers all of it is the same.', fix: { name: 'Add tiers', run: () => addTopology(document, 'Add tiers', { topology: false, tiers: true }, T.Tier0 | T.Tier1 | T.Tier2) } })
   if (!sea) onFinding({ id: 'sea', level: 'warn', title: 'The game doesn’t know where the sea is', text: 'Without Ocean topology there are no boats, fish or sharks.', fix: { name: 'Mark the sea', run: () => addTopology(document, 'Mark the sea', { topology: true, tiers: false }, T.Ocean | T.Oceanside | T.Offshore) } })
   if (dry * cell > 40_000) onFinding({ id: 'dry', level: 'warn', title: 'Some land counts as sea', text: `About ${(dry * cell / 1e6).toFixed(2)} km² of dry land has Ocean topology. Boats and fish may turn up there.`, places: drySpots })
+
+  if (!land) onFinding({ id: 'no-land', level: 'bad', title: 'There is no land', text: 'Players have nowhere to wake up, and the server may never finish working out where its ships go.' })
+  const open = await seaAround(document, breathe)
+  if (land && open < LITTLE_SEA) onFinding({ id: 'little-sea', level: 'warn', title: open ? 'There is hardly any open sea' : 'There is no open sea', text: 'When it starts, the server looks for a route around the island for the cargo ship. Without deep water along the edges it may never find one, and hangs there. Lower the land around the island.' })
 
   const { res, data } = height
   let edge = 0
@@ -185,6 +211,20 @@ async function checkRoads({ document, breathe, onFinding }: CheckSource) {
       for (const { key } of bare) if (paths.has(key)) applyRoadbed(document, paths.get(key)!, { shape: false, ground: false, topology: true })
     }) } })
   }
+}
+
+/** What stands on roads and tracks, and tracks that don't go on. */
+async function checkTraffic({ document, prefabs, client, breathe, onFinding, onPart }: CheckSource) {
+  const doubled = doubledIn(document)
+  if (doubled.length) onFinding({ id: 'doubled', level: 'warn', title: `${count(doubled.length, 'road or track has', 'roads or tracks have')} a point twice`, text: `${listed(doubled.map((x) => x.path.name))}. There the game can’t tell which way it goes, and what drives on it may get stuck.`, places: doubled.flatMap((x) => x.at), fix: { name: 'Take out the doubles', run: () => document.edit('Take out doubled points', () => document.change('paths', doubled.flatMap(({ path }) => (document.paths.has(path.key) ? [withoutDoubled(document.paths.get(path.key)!)] : [])))) } })
+  if (!client || !prefabs.isKnown.value) return
+  const gaps = await findGaps(document, prefabs, breathe)
+  if (gaps.length) onFinding({ id: 'gaps', level: 'warn', title: `${count(gaps.length, 'gap', 'gaps')} in the train tracks`, text: 'The track stops there and goes on a little further. Trains can’t get across. Move the end of one onto the first point of the other.', places: gaps.map(({ a, b }) => a.map((v, i) => (v + b[i]) / 2) as Vec3) })
+  onPart('Looking at what stands on the roads', 0.52)
+  const { road, rail } = await findInTheWay(document, prefabs, client, breathe)
+  const named = (keys: number[]) => listed(keys.map((x) => readableName(prefabs.pathOf(document.objects.get(x)!.prefab)!)))
+  if (rail.length) onFinding({ id: 'on-rails', level: 'warn', title: `${count(rail.length, 'rock, tree or ore is', 'rocks, trees or ores are')} on the train tracks`, text: `${named(rail)}. Trains may get stuck on ${rail.length === 1 ? 'it' : 'them'}. Move ${rail.length === 1 ? 'it' : 'them'} aside, or the track.`, keys: rail })
+  if (road.length) onFinding({ id: 'on-roads', level: 'warn', title: `${count(road.length, 'rock, tree or ore is', 'rocks, trees or ores are')} on a road`, text: `${named(road)}. Cars, Bradley and the travelling vendor may get stuck there.`, keys: road })
 }
 
 function checkLogic({ document, onFinding }: CheckSource) {
