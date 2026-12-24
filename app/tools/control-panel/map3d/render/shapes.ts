@@ -87,6 +87,14 @@ export class Shapes {
     return this.known.get(path) ?? null
   }
 
+  /** How far a prefab reaches from its own middle to the sides. Null until it was read. */
+  reachOf(path: string) {
+    const shape = this.known.get(path)
+    if (!shape) return shape === null ? 0 : null
+    const { min, max } = shape.box
+    return Math.hypot(Math.max(-min.x, max.x), Math.max(-min.y, max.y), Math.max(-min.z, max.z))
+  }
+
   private async read(path: string): Promise<Shape | null> {
     const items = await this.items(path, false)
     if (!items.length) return null

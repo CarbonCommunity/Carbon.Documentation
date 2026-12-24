@@ -14,6 +14,9 @@ const MARKER_COLORS: Record<string, string> = { Monument: '#ff5b38', Decor: '#8f
 const markerColor = (category: string) => new THREE.Color(MARKER_COLORS[category.split(' ')[0]] ?? '#d9d3ca')
 
 const PICK_TIME = 250
+/** Metres a click looks past the middles of a prefab's parts, and how much farther for one whose real size isn't known yet. */
+const PART_REACH = 12
+const UNREAD_REACH = 45
 /** How long changes may take in a frame (ms). */
 const FLUSH_SHARE = 4
 /** Metres between the places cells are looked up at. No cell is smaller. */
@@ -275,18 +278,22 @@ export class ObjectLayer {
     const { loader } = this
     const shapes = this.shapes()
     if (!loader || !shapes || !point) return zone
-    const close: { object: MapObject; path: string }[] = []
+    const close: { object: MapObject; path: string; isNear: boolean }[] = []
     for (const [path, cells] of this.cells) {
       const extent = loader.extentOf(path)
       // Not `!extent`: things of a single part have an extent of 0.
       if (extent === null) continue
-      const most = Math.min(800, extent * (this.sizes.get(path) ?? 1) + 12)
+      const reachOfAll = shapes.reachOf(path)
+      const own = Math.max(extent, reachOfAll ?? 0)
+      const past = reachOfAll === null ? UNREAD_REACH : PART_REACH
+      const most = Math.min(800, own * (this.sizes.get(path) ?? 1) + past)
       for (const keys of this.cellsNear(cells, point, most)) {
         for (const key of keys) {
           const placed = this.document.objects.get(key)
           if (!placed || hidden.has(key)) continue
-          const object = this.prefabs.shown(placed)
-          if (Math.hypot(object.position[0] - point.x, object.position[2] - point.z) < extent * largest(object.scale) + 12) close.push({ object, path })
+          const { position, scale } = placed
+          const away = Math.hypot(position[0] - point.x, position[2] - point.z) - own * Math.max(1, largest(scale))
+          if (away < past) close.push({ object: this.prefabs.shown(placed), path, isNear: away < PART_REACH })
         }
       }
     }
@@ -299,12 +306,12 @@ export class ObjectLayer {
     // While a lot is loading a shape can take seconds. A click is answered with what is known by then.
     const late = new Promise<'late'>((resolve) => setTimeout(resolve, PICK_TIME, 'late'))
     const read = await Promise.all(close.map(({ path }) => shapes.peek(path) ?? Promise.race([shapes.of(path), late])))
-    for (const [i, { object, path }] of close.entries()) {
+    for (const [i, { object, path, isNear }] of close.entries()) {
       const shape = read[i]
       if (!shape) continue
       if (shape === 'late') {
         const score = 5000 + (loader.extentOf(path) ?? 0)
-        if (!isGround && score < (best?.score ?? Infinity)) best = { key: object.key, score }
+        if (!isGround && isNear && score < (best?.score ?? Infinity)) best = { key: object.key, score }
         continue
       }
       const matrix = matrixOf(object)
@@ -356,15 +363,17 @@ export class ObjectLayer {
       const extent = loader.extentOf(path)
       const shape = shapes.peek(path)
       if (extent === null || !shape) continue
+      const own = Math.max(extent, shapes.reachOf(path) ?? 0)
       for (const keys of cells.values()) {
         for (const key of keys) {
           const placed = this.document.objects.get(key)
           if (!placed || hidden.has(key)) continue
-          const object = this.prefabs.shown(placed)
-          const [x, y, z] = [object.position[0] - origin.x, object.position[1] - origin.y, object.position[2] - origin.z]
+          const { position, scale } = placed
+          const [x, y, z] = [position[0] - origin.x, position[1] - origin.y, position[2] - origin.z]
           const along = x * direction.x + y * direction.y + z * direction.z
-          const radius = extent * largest(object.scale) + 8
+          const radius = own * Math.max(1, largest(scale)) + 8
           if (along < -radius || along > 3000 || x * x + y * y + z * z - along * along > radius * radius) continue
+          const object = this.prefabs.shown(placed)
           const matrix = matrixOf(object)
           if (Math.abs(matrix.determinant()) < 1e-9) continue
           local.copy(ray).applyMatrix4(inverse.copy(matrix).invert())

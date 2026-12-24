@@ -371,6 +371,7 @@ export class EditorView {
   private readonly update = (seconds: number) => {
     const { document, editor } = this
     if (!document) return
+    this.probe.poll()
     if (this.isMonumentsDirty) this.showMonuments()
     editor.stats.value = this.scene.stats
     this.stick()

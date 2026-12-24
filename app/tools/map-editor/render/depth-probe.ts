@@ -73,7 +73,7 @@ void main() {
     this.later.matrixWorld.copy(camera.matrixWorld)
     try {
       const size = this.drawBlock(at)
-      await this.scene.renderer.readRenderTargetPixelsAsync(this.block, 0, 0, WIDE, WIDE, this.blockOut)
+      await this.readLater(this.block, WIDE, this.blockOut)
       return this.seenIn(at, size, this.later)
     } catch {
       return null
@@ -153,7 +153,7 @@ void main() {
     this.isAsked = true
     this.drawSpot(ndc)
     this.drawDepth(this.spot.depthTexture!, MIDDLE, this.soonTarget)
-    this.scene.renderer.readRenderTargetPixelsAsync(this.soonTarget, 0, 0, 1, 1, this.soonOut).then(
+    this.readLater(this.soonTarget, 1, this.soonOut).then(
       () => (this.soon = this.placeAt(this.soonOut[0], MIDDLE, this.eye)),
       () => {}
     ).finally(() => (this.isAsked = false))
@@ -176,6 +176,50 @@ void main() {
     return this.placeAt(this.out[0], ndc, camera)
   }
 
+  private readonly pending: { sync: WebGLSync; buffer: WebGLBuffer; out: Float32Array; resolve: () => void; reject: () => void }[] = []
+
+  /**
+   * What three.js does for this looks for the answer at any time, also in the middle of a frame that is being
+   * drawn, and then all of that has to be done first. Here it is fetched before a frame starts (see `poll`).
+   */
+  private readLater(target: THREE.WebGLRenderTarget, size: number, out: Float32Array) {
+    const { renderer } = this.scene
+    const gl = renderer.getContext() as WebGL2RenderingContext
+    const before = renderer.getRenderTarget()
+    renderer.setRenderTarget(target)
+    const buffer = gl.createBuffer()!
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer)
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, out.byteLength, gl.STREAM_READ)
+    gl.readPixels(0, 0, size, size, gl.RGBA, gl.FLOAT, 0)
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
+    renderer.setRenderTarget(before)
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+    return new Promise<void>((resolve, reject) => {
+      if (sync) this.pending.push({ sync, buffer, out, resolve, reject })
+      else reject()
+    })
+  }
+
+  /** Call at the start of every frame: hands out what the graphics card is done with. */
+  poll() {
+    const gl = this.scene.renderer.getContext() as WebGL2RenderingContext
+    while (this.pending.length) {
+      const { sync, buffer, out, resolve, reject } = this.pending[0]
+      const isLost = gl.isContextLost()
+      if (!isLost && gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED) return
+      this.pending.shift()
+      gl.deleteSync(sync)
+      if (!isLost) {
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer)
+        gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, out)
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
+      }
+      gl.deleteBuffer(buffer)
+      if (isLost) reject()
+      else resolve()
+    }
+  }
+
   /** While the graphics card is still busy with something to be read later, three.js leaves the buffer for that in place, and nothing else can be read. */
   private readNow(target: THREE.WebGLRenderTarget, size: number, out: Float32Array) {
     const { renderer } = this.scene
@@ -191,6 +235,7 @@ void main() {
   }
 
   dispose() {
+    for (const { reject } of this.pending.splice(0)) reject()
     this.target.dispose()
     this.soonTarget.dispose()
     this.spot.depthTexture?.dispose()
