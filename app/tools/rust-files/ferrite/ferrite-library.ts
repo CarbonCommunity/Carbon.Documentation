@@ -337,6 +337,10 @@ export class FerriteLibrary extends AssetLibrary {
     return entry === undefined ? undefined : (await this.pack.pathOf(entry)).toLowerCase()
   }
 
+  protected prefabNamed(guid: string) {
+    return this.prefabOfGuid(guid)
+  }
+
   protected async pictureOfGuid(guid: string): Promise<TextureData | null> {
     const entry = this.pack.entriesOf(guid).find((x) => this.pack.kindOf(x) === Kind.GpuTexture)
     return entry === undefined ? null : decodeTexture((offset, length) => this.pack.read(entry, offset, length), 8192)

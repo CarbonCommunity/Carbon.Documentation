@@ -60,6 +60,7 @@ export type AssetRequest =
   | { type: 'placed'; path: string }
   | { type: 'spawnRules' }
   | { type: 'growth' }
+  | { type: 'spread' }
   | { type: 'effect'; path: string }
   | { type: 'door'; path: string }
   | { type: 'animations'; path: string }
@@ -97,6 +98,7 @@ export interface AssetResults {
   placed: PlacedPrefab | null
   spawnRules: SpawnRule[]
   growth: GrowthRule[]
+  spread: GrowthRule[]
   effect: EffectData | null
   door: DoorData | null
   animations: AnimationInfo[]

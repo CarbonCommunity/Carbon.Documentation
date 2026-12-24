@@ -5,6 +5,7 @@ import type { Placement } from '../../control-panel/map3d/render/prop-renderer'
 import type { PrefabSet } from '../../control-panel/map3d/world/map-data'
 import type { MapDocument } from '../model/document'
 import type { GrowthLayer } from './growth-layer'
+import type { SpawnLayer } from './spawn-layer'
 import type { Vec3 } from '../format/world-file'
 import type { MapObject } from '../model/objects'
 import { matrixOf, quaternionOf } from '../model/transform'
@@ -46,6 +47,8 @@ export class ObjectLayer {
   zones: ZoneLayer | null = null
   /** What grows by itself. The scene gets it together with the placed ones of the same prefab. */
   growth: GrowthLayer | null = null
+  /** What the server puts there by itself. */
+  spawns: SpawnLayer | null = null
   /** All of them, or only those of what is selected. */
   private showsZones = false
   private picked: ReadonlySet<number> = new Set<number>()
@@ -111,6 +114,11 @@ export class ObjectLayer {
     this.isPickDirty = true
   }
 
+  /** The scene has everything to begin with, and takes changes. */
+  get isReady() {
+    return this.isStreaming
+  }
+
   private get loader() {
     return this.isStreaming ? this.scene.loader : null
   }
@@ -145,6 +153,14 @@ export class ObjectLayer {
   begin() {
     this.isStreaming = true
     this.isMarksDirty = true
+  }
+
+  /** Everything placed that isn't out of the picture. */
+  *all() {
+    for (const [key, { path }] of this.homes) {
+      const object = this.document.objects.get(key)
+      if (object) yield { key, path, matrix: matrixOf(this.prefabs.shown(object)) }
+    }
   }
 
   private put(object: MapObject, path: string, cell: number) {
@@ -184,7 +200,9 @@ export class ObjectLayer {
     const path = object && !this.lifted.has(key) && this.prefabs.pathOf(object.prefab)
     if (object && !this.lifted.has(key) && !path) this.unknown.add(key)
     else this.unknown.delete(key)
-    if (!path) return
+    if (!path) return this.spawns?.remove(key)
+    if (this.spawns?.has(path)) this.spawns.place(key, path, matrixOf(this.prefabs.shown(object)))
+    else this.spawns?.remove(key)
     const cell = loader.cellOf(object.position[0], object.position[2])
     this.put(object, path, cell)
     this.spoil(path, cell)
@@ -243,7 +261,7 @@ export class ObjectLayer {
           const object = this.document.objects.get(key)!
           return { matrix: matrixOf(this.prefabs.shown(object)).toArray(new Float32Array(16)), biome: this.scene.field!.dominantBiome(object.position[0], object.position[2]) }
         })
-        all.set(cell, placed.concat(this.growth?.at(path, cell) ?? []))
+        all.set(cell, placed.concat(this.growth?.at(path, cell) ?? [], this.spawns?.at(path, cell) ?? []))
       }
       this.dirty.delete(path)
       this.busy.set(path, loader.setPlacements(path, all).catch(() => {}).finally(() => this.busy.delete(path)))

@@ -541,6 +541,8 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
               timers.push({ root: root && root.m_FileID === 0 && root.m_PathID !== 0n ? root.m_PathID : transformInfo.pathID, hours: hours.length > 0 ? hours : [[0, 0]] })
               break
             }
+            case 'BirthdayBalloonHandler':
+              return // Only there on the game's birthday.
             case 'DeferredMeshDecal':
               node.isDecal = true
               break

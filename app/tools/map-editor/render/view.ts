@@ -41,6 +41,7 @@ import { DepthProbe, type Seen } from './depth-probe'
 import { fieldOf, GroundLayer, placeOf } from './ground-layer'
 import { Dots, type Line, Lines } from './lines'
 import { GrowthLayer } from './growth-layer'
+import { SpawnLayer } from './spawn-layer'
 import { ObjectLayer } from './object-layer'
 import { GroundOverlay } from './overlay'
 import { Readout } from './readout'
@@ -253,6 +254,7 @@ export class EditorView {
     watch([() => editor.place.mix.map((x) => x.path), () => editor.place.isScatter, editor.client], ([paths, isScatter]) => isScatter && void editor.readShapes(paths.filter(Boolean)))
     watch(() => [editor.view.zones, editor.view.zoneRange], () => this.showZones())
     watch(() => editor.view.growth, (isShown) => this.growth?.show(isShown))
+    watch(() => editor.view.spawns, () => this.showSpawns())
     watch([editor.tool, () => editor.logic.tab, () => editor.logic.key, () => editor.view.zones], () => (this.zones.isDirty = true))
     watch(() => editor.logic.isDrawing, () => this.zones.cancel())
     watchEffect(() => {
@@ -298,7 +300,7 @@ export class EditorView {
     this.walk(false)
     this.stopListening()
     this.objects?.dispose()
-    this.objects = this.growth = null
+    this.objects = this.growth = this.spawns = null
     this.ground?.dispose()
     this.ground = null
     this.document = document
@@ -320,6 +322,7 @@ export class EditorView {
     this.stopListening = document.listen({ onItems: (change) => this.onItems(change), onGrid: (name, rect) => {
       this.ground?.change(name, rect)
       this.growth?.change(name, rect)
+      this.spawns?.change(name, rect)
     } })
     this.isRoutesDirty = this.isWiresDirty = this.isMonumentsDirty = this.zones.isDirty = true
     void this.loadAssets()
@@ -355,6 +358,8 @@ export class EditorView {
       this.scene.onPlaced = () => {
         objects.begin()
         void this.startGrowth(client, objects, isCurrent)
+        this.spawns = objects.spawns = null
+        this.showSpawns()
         void this.loadGhost()
         const { paths } = this.scene
         void paths?.loadKits(procedural).then(() => {
@@ -386,6 +391,21 @@ export class EditorView {
     growth.show(this.editor.view.growth)
     const rules = await client.growth().catch(() => [])
     if (isCurrent() && this.growth === growth) growth.setRules(rules)
+  }
+
+  private spawns: SpawnLayer | null = null
+
+  /** What the server puts on the map by itself. Nothing of it is read before someone wants to see it. */
+  private showSpawns() {
+    const { objects, document } = this
+    const client = this.editor.client.value
+    const isShown = this.editor.view.spawns
+    if (!this.spawns && isShown && objects && document && client && objects.isReady) {
+      const spawns = new SpawnLayer(document, this.scene.field!, (x, z) => this.scene.loader!.cellOf(x, z), () => objects.all(), (path, cell) => objects.spoil(path, cell))
+      this.spawns = objects.spawns = spawns
+      void spawns.load(() => client.spread().catch(() => []), () => this.spawns === spawns)
+    }
+    this.spawns?.show(isShown)
   }
 
   /** What the colours of the land from far away were made with. */
@@ -485,6 +505,7 @@ export class EditorView {
     this.brushes.update(spot, seconds, (at) => this.onScreen(at))
     this.ground?.update(this.brushes.isWorking)
     this.growth?.update(this.scene.camera.position.x, -this.scene.camera.position.z)
+    this.spawns?.update(this.scene.camera.position.x, -this.scene.camera.position.z)
     this.objects?.update()
     if (this.isWalking && !this.doors) this.findDoors()
     this.doors?.update(seconds)

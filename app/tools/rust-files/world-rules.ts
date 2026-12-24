@@ -105,6 +105,7 @@ export interface RuleSource {
   paths: string[]
   prefabRoot(path: string): Promise<{ file: AssetFile; root: AssetObject } | null>
   pictureOf(guid: string): Promise<TextureData | null>
+  prefabOf(guid: string): Promise<string | undefined>
 }
 
 const CLASS_MONOBEHAVIOUR = 114

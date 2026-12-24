@@ -14,7 +14,7 @@ import { poseMesh, poseOf } from './unity/posed-mesh'
 import { extractHierarchy, sceneRoots, type TemplateData } from './unity/scene-extract'
 import { findParts, type PrefabParts } from './parts'
 import { readZones, type Zone } from './zones'
-import { type GrowthRule, readGrowth, readSpawnRules, type SpawnRule } from './spawn-rules'
+import { type GrowthRule, readGrowth, readSpawnRules, readSpread, type SpawnRule } from './spawn-rules'
 import { type PlacedPrefab, type PrefabStamp, readPlaced, readStamp, readWorldRules, type RuleSource, type WorldRules } from './world-rules'
 import { mipByteSize, type TextureData } from './unity/texture'
 
@@ -177,6 +177,8 @@ export abstract class AssetLibrary {
   protected abstract levelFile(name: string): Promise<AssetFile | null>
   /** The prefab a GameObjectRef leads to. `from` is the prefab that has it. */
   protected abstract prefabOfGuid(guid: string, from: string): Promise<string | undefined>
+  /** The same for any prefab of the game, also those without looks. */
+  protected abstract prefabNamed(guid: string): Promise<string | undefined>
   /** A picture by its GUID, whole. */
   protected abstract pictureOfGuid(guid: string): Promise<TextureData | null>
   /** The files with the procedural map's mesh generators and with its FoliageSpawn components. */
@@ -480,6 +482,11 @@ export abstract class AssetLibrary {
     return readSpawnRules(await this.forRules())
   }
 
+  /** Ore, barrels, junk piles and whatever else a server spreads over the land. */
+  async spread(): Promise<GrowthRule[]> {
+    return readSpread(await this.forRules())
+  }
+
   async growth(): Promise<GrowthRule[]> {
     return readGrowth(await this.forRules())
   }
@@ -490,6 +497,7 @@ export abstract class AssetLibrary {
       paths: (await this.catalog()).paths.prefab.map((x) => x.toLowerCase()),
       prefabRoot: (path: string) => this.prefabRoot(path),
       pictureOf: (guid: string) => this.pictureOfGuid(guid),
+      prefabOf: (guid: string) => this.prefabNamed(guid),
     }))()
     return this.ruleSource
   }
