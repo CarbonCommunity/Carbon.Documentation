@@ -35,3 +35,31 @@ const marks = computed(() => {
     <line class="here" y1="20" y2="32" />
   </svg>
 </template>
+
+<style scoped>
+.heading {
+  position: absolute;
+  z-index: 1;
+  top: 6px;
+  width: 480px;
+  max-width: 60vw;
+  pointer-events: none;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.7));
+}
+
+.heading text {
+  fill: #fff;
+  font: 700 12px 'Roboto Condensed', sans-serif;
+  text-anchor: middle;
+}
+
+.heading .point {
+  font-size: 15px;
+}
+
+.heading line {
+  stroke: #fff;
+  stroke-width: 1.5;
+}
+</style>

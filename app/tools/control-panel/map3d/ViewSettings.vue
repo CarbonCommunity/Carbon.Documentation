@@ -5,7 +5,7 @@ import { soundSettings } from '../../sound'
 import type { FrameStats } from './render/map-scene'
 import { isQuality, QUALITY, type MapSettings } from './settings'
 
-const props = defineProps<{ settings: MapSettings; stats: FrameStats | null; history: FrameStats[] }>()
+const props = defineProps<{ settings: MapSettings; stats: FrameStats | null; history: FrameStats[]; hasModels: boolean }>()
 
 const hasCopied = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -36,6 +36,14 @@ const megabytes = (bytes: number) => Math.round(bytes / 1024 / 1024).toLocaleStr
 
     <div class="group">
       <label class="check"><input v-model="settings.labels" type="checkbox" /> Monument names</label>
+      <label class="check"><input v-model="settings.grid" type="checkbox" /> Map squares</label>
+      <label class="check"><input v-model="settings.contours" type="checkbox" /> Height lines</label>
+      <label class="check"><input v-model="settings.zones" type="checkbox" :disabled="!hasModels" /> Volumes and triggers</label>
+      <p v-if="!hasModels">Safe zones, radiation and other volumes are in Rust’s files. Open its folder under Monuments to see them.</p>
+      <p v-else-if="settings.zones">Green is a safe zone, yellow is radiation, and nobody can build in pink. They show up to 600 m away, but not while you walk.</p>
+    </div>
+
+    <div class="group">
       <label class="check"><input v-model="settings.shadows" type="checkbox" /> Shadows</label>
       <label class="check"><input v-model="settings.grass" type="checkbox" /> Grass</label>
       <label class="check"><input v-model="settings.postProcessing" type="checkbox" /> Glow and color grading</label>

@@ -139,6 +139,8 @@ export class MapScene {
   readonly keys = new Set<string>()
   /** Moves the camera instead of the keys here, and then the camera doesn't have to look at the ground. */
   pilot: ((dt: number) => void) | null = null
+  /** With a pilot: the camera still doesn't go through the ground. */
+  staysAbove = false
   private readonly resizeObserver: ResizeObserver
   private readonly cameraUnity = new THREE.Vector3()
   private readonly viewProjection = new THREE.Matrix4()
@@ -393,7 +395,10 @@ export class MapScene {
   private hour = 12
   private collisionLoaded = -1
   private collisionCheck = 0
-  private client: AssetClient | null = null
+  /** Reads the game's files, once there are any. */
+  client: AssetClient | null = null
+  /** What was placed on the map so far, in the order it came. Without what grows. */
+  placed: PrefabSet[] = []
   private ambience: Ambience | null = null
   private readonly placeOf = (): Place => {
     const { x, y, z } = this.cameraUnity
@@ -843,6 +848,7 @@ export class MapScene {
       return
     }
     this.client = client
+    this.placed = []
     this.loader?.dispose()
     this.collision?.dispose()
     const loader = new PropLoader(client, this.props, field, this.caps, this.shared, this.settings.textureSize, this.memoryBudget, this.renderer, this.budget, this.warmup, onProgress)
@@ -884,8 +890,9 @@ export class MapScene {
 
     // Hand-built levels keep their content in a scene of their own; procedural / custom maps place prefabs.
     const level = !info.procedural && !info.custom && info.level ? info.level : null
-    const addSet = async (set: PrefabSet | null) => {
+    const addSet = async (set: PrefabSet | null, grows = false) => {
       if (set && set.count > 0 && this.loader === loader) {
+        if (!grows) this.placed.push(set)
         await loader.addPlacements(set)
       }
     }
@@ -908,7 +915,7 @@ export class MapScene {
       }
     })
     const world = level ? null : prefabs().catch(() => null)
-    const placed = Promise.all([level ? loader.loadLevel(level).catch(() => false) : world!.then(addSet).catch(() => null), resources().then(addSet).catch(() => null)])
+    const placed = Promise.all([level ? loader.loadLevel(level).catch(() => false) : world!.then((x) => addSet(x)).catch(() => null), resources().then((x) => addSet(x, true)).catch(() => null)])
     await Promise.all([
       placed.then(() => (loader.isListed = true)),
       extras.catch(() => {
@@ -949,6 +956,7 @@ export class MapScene {
     }
     this.loader?.dispose()
     this.loader = null
+    this.placed = []
     this.collision?.dispose()
     this.collision = null
     this.props.dispose()
@@ -978,8 +986,8 @@ export class MapScene {
     this.field = null
   }
 
-  /** Turns the camera around what it looks at, until it's on this side of it. */
-  swing(side: THREE.Vector3) {
+  /** Turns the camera around what it looks at, until it's on this side of it. With a place it goes there, and as far away as `side` is long. */
+  swing(side: THREE.Vector3, toTarget?: THREE.Vector3) {
     this.setWalking(false)
     const fromOffset = this.camera.position.clone().sub(this.controls.target)
     this.zoomPending = 0
@@ -987,9 +995,9 @@ export class MapScene {
       t: 0,
       duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.001 : 0.5,
       fromTarget: this.controls.target.clone(),
-      toTarget: this.controls.target.clone(),
+      toTarget: toTarget?.clone() ?? this.controls.target.clone(),
       fromOffset,
-      toOffset: side.clone().normalize().multiplyScalar(fromOffset.length()),
+      toOffset: toTarget ? side.clone() : side.clone().normalize().multiplyScalar(fromOffset.length()),
     }
   }
 
@@ -1046,20 +1054,21 @@ export class MapScene {
   /**
    * Keeps the orbit pivot on the ground and the camera above it. The pivot follows the ground by
    * moving the whole rig up or down, so following hills never tilts the view. A pilot flies anywhere,
-   * through the ground and under water too.
+   * through the ground and under water too, unless it wants to stay above.
    */
   private clampToTerrain() {
     const field = this.field
-    if (!field || (this.pilot && !this.flight)) return
+    if (!field || (this.pilot && !this.flight && !this.staysAbove)) return
     const target = this.controls.target
     const targetGround = Math.max(field.heightAt(target.x, -target.z), field.oceanLevel)
-    if (!this.flight) {
+    if (!this.flight && !this.pilot) {
       const lift = (targetGround - target.y) * 0.15
       target.y += lift
       this.camera.position.y += lift
     }
     const cameraGround = Math.max(field.heightAt(this.camera.position.x, -this.camera.position.z), field.oceanLevel) + 1.6
     if (this.camera.position.y < cameraGround) {
+      if (this.pilot && !this.flight) target.y += cameraGround - this.camera.position.y
       this.camera.position.y = cameraGround
     }
   }

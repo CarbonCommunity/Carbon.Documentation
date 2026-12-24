@@ -1,4 +1,5 @@
 import type { Editor, ToolId } from '../editor'
+import type { Pose } from '../../control-panel/map3d/render/navigation'
 import type { MapDocument } from './document'
 
 /** How the editor was left: the camera, what is selected and how the tools are set. The map itself is in the draft. */
@@ -15,12 +16,6 @@ export interface Session {
   route: { kind: string; index: number } | null
   wired: number
   nodes: number[]
-}
-
-/** Where the camera is and what it goes around, in three.js space. */
-export interface Pose {
-  position: [number, number, number]
-  target: [number, number, number]
 }
 
 const KEY = 'map-editor-session'

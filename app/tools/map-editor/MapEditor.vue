@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { Brush, Cable, CircleCheck, FolderOpen, Footprints, Magnet, Maximize, MousePointer2, Move3d, Package, SlidersHorizontal, Redo2, Rotate3d, Route, Save, Scale3d, Shovel, Undo2, X } from '@lucide/vue'
 import { type Component, computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import '../layout-designer/fonts/fonts.css'
 import { Thumbnails } from '../asset-explorer/thumbnails'
 import { giveKeysBack, takeKeys } from '../control-panel/map3d/browser-keys'
+import Compass from '../control-panel/map3d/Compass.vue'
+import HeadingStrip from '../control-panel/map3d/HeadingStrip.vue'
+import WalkSight from '../control-panel/map3d/WalkSight.vue'
 import { gridSquare } from '../control-panel/map3d/world/places'
 import FolderPicker from '../rust-files/FolderPicker.vue'
 import { needsPlainPicker, setPlainPicker } from '../rust-files/plain-picker'
@@ -20,9 +22,7 @@ import { type Draft, keepDraft, openDraft } from './model/draft'
 import { loadSession, restoreSession, saveSession, sessionOf } from './model/session'
 import type { EditorView } from './render/view'
 import type { LandOptions } from './terrain/landscape'
-import Compass from './ui/Compass.vue'
 import GraphicsPanel from './ui/GraphicsPanel.vue'
-import HeadingStrip from './ui/HeadingStrip.vue'
 import DockWindow from './ui/DockWindow.vue'
 import LogicPanel from './ui/LogicPanel.vue'
 import MapPanel from './ui/MapPanel.vue'
@@ -401,7 +401,7 @@ function onFullscreen() {
   else giveKeysBack()
 }
 
-const seeAll = () => (editor.focus([0, 0, 0], document.value!.size * 0.95), view?.lookTo('top'))
+const seeAll = () => view?.seeAll()
 
 function breakApart() {
   tool.value = 'select'
@@ -652,7 +652,7 @@ const KEYS: [string, string][] = [
         <Compass v-if="!isWalking" ref="compass" :style="{ left: `${center.x + center.width - 90}px` }" @look="(side) => view?.lookTo(side)" />
         <button v-if="!editor.prefabs.isKnown.value" type="button" class="rust" :style="{ left: `${center.x + 10}px` }" :disabled="!!step" @click="showsFiles = !showsFiles"><FolderOpen :size="14" /> {{ step || library ? 'Opening Rust’s folder' : 'Show Rust’s models' }}</button>
         <p v-if="center.width > 420" class="hints" :style="{ left: `${center.x}px`, width: `${center.width}px`, top: `${center.height - 34}px` }"><span><template v-for="[key, what] in hints" :key="key"><kbd>{{ key }}</kbd>{{ what }}</template></span></p>
-        <div v-if="isWalking" class="sight" :style="{ left: `${center.x + center.width / 2}px`, top: `${center.height / 2}px` }"><Transition name="look"><p v-if="prompt" role="status"><svg viewBox="0 0 26 38" aria-hidden="true"><path d="M2 2h21v33H2z" /><path class="leaf" d="M23 1v35l-9 2V7z" /><circle cx="17" cy="21" r="1.4" /></svg><span><kbd>[E]</kbd> {{ prompt }}</span></p></Transition></div>
+        <WalkSight v-if="isWalking" :prompt="prompt" :style="{ left: `${center.x + center.width / 2}px`, top: `${center.height / 2}px` }" />
         <HeadingStrip v-if="isWalking" ref="strip" :style="{ left: `${center.x + center.width / 2}px` }" />
         <DockWindow id="objects" title="Hierarchy" :workspace="workspace"><ObjectsPanel /></DockWindow>
         <DockWindow id="prefabs" title="Prefabs" :workspace="workspace"><PrefabsPanel :thumbnails="thumbnails" :files="files" @open="showsFiles = true" /></DockWindow>

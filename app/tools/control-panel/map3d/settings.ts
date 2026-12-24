@@ -6,6 +6,11 @@ const KEY = 'carbon-map-viewer-settings'
 export interface MapSettings extends ViewerSettings {
   /** Monument names on the map. */
   labels: boolean
+  /** The squares of the map, and height lines. */
+  grid: boolean
+  contours: boolean
+  /** Triggers, invisible walls and volumes. */
+  zones: boolean
   followServerTime: boolean
   hour: number
 }
@@ -24,7 +29,7 @@ export const isQuality = (settings: MapSettings, values: Quality) => (Object.key
 /** The saved settings, or defaults that fit the device. Phones start on Low. */
 export function loadSettings(): MapSettings {
   const quality = QUALITY[matchMedia('(pointer: coarse)').matches ? 0 : 2].values
-  const settings: MapSettings = { ...quality, environmentVolumes: true, fog: 0.5, labels: true, followServerTime: true, hour: 12 }
+  const settings: MapSettings = { ...quality, environmentVolumes: true, fog: 0.5, labels: true, grid: false, contours: false, zones: false, followServerTime: true, hour: 12 }
   let saved: Record<string, unknown> = {}
   try {
     saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}

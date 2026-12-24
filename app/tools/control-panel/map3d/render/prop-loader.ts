@@ -809,6 +809,8 @@ export class PropLoader implements PathResources {
         if (!group) {
           group = this.createGroup(path)
           groups.set(pathIndex, group)
+          const before = this.byPath.get(path)
+          if (before) this.twins.set(path, [...(this.twins.get(path) ?? []), before])
           this.byPath.set(path, group)
         }
         const home = cellKey(position.x, position.z)
@@ -841,6 +843,8 @@ export class PropLoader implements PathResources {
   // --- editing ---------------------------------------------------------------------------------
 
   private readonly byPath = new Map<string, StreamGroup>()
+  /** Earlier groups of a prefab that came in several parts. */
+  private readonly twins = new Map<string, StreamGroup[]>()
 
   /** The stream cell a place is in. */
   cellOf(x: number, z: number) {
@@ -893,8 +897,10 @@ export class PropLoader implements PathResources {
     const seeds: Chunk[] = []
     const position = new THREE.Vector3()
     for (const [home, placements] of cells) {
-      old.push(...(group.homes.get(home) ?? []))
-      group.homes.delete(home)
+      for (const one of [group, ...(this.twins.get(path) ?? [])]) {
+        old.push(...(one.homes.get(home) ?? []))
+        one.homes.delete(home)
+      }
       if (placements.length === 0) {
         continue
       }

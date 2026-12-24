@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import type { AssetClient } from '../../rust-files/client'
-import type { Zone, ZoneKind } from '../../rust-files/zones'
+import type { AssetClient } from '../../../rust-files/client'
+import type { Zone, ZoneKind } from '../../../rust-files/zones'
 
 const COLORS: Record<ZoneKind, string> = {
   radiation: '#c6e03a',
