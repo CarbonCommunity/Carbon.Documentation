@@ -2,7 +2,7 @@ import { computed, onScopeDispose, ref, shallowRef } from 'vue'
 import { AssetClient } from './client'
 import { folderFromFileList, forgetFolder, pickWithDirectoryPicker, rememberedFolder, supportsDirectoryPicker, validate, type PickedFolder, type RememberedFolder } from './folder'
 import type { LibraryInfo } from './library'
-import { needsPlainPicker, setPlainPicker } from './plain-picker'
+import { isWindows, needsPlainPicker, setPlainPicker } from './plain-picker'
 
 /**
  * The Rust client's folder, picked once for the whole site: every page that draws something out
@@ -18,7 +18,7 @@ const library = shallowRef<LibraryInfo | null>(null)
 const error = ref('')
 /** The folder picker closed without a folder. Chrome won't open anything in Program Files with it, and reports that as a cancel. */
 const refused = ref(false)
-/** The browser's own picker refused the folder before, so the <input> is asked right away. */
+/** The <input> opens the folder, because the browser's own picker would refuse it. Taken for granted on Windows until the other one worked. */
 const isPlain = ref(false)
 /** A folder from an earlier visit that the browser wants a click for. */
 const remembered = shallowRef<RememberedFolder | null>(null)
@@ -132,7 +132,7 @@ async function forget() {
 async function wake(isOpening: boolean) {
   const current = opening
   const value = await rememberedFolder()
-  isPlain.value = supportsDirectoryPicker && needsPlainPicker('folder')
+  isPlain.value = supportsDirectoryPicker && (needsPlainPicker('folder') ?? (!value && isWindows()))
   if (current !== opening || users === 0 || client.value || step.value) return
   if (value) {
     remembered.value = value
