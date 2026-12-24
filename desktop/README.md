@@ -7,7 +7,7 @@ npm install                 # in the root of the repository, for the editor
 cd desktop && npm install   # for the app
 npm start                   # builds it and opens it, F12 for the developer tools
 npm run check               # types
-npm run pack                # release/Carbon-Map-Editor-Setup.exe
+npm run pack                # release/Carbon-Map-Editor.zip and the installer
 ```
 
 ## Make a release
@@ -21,9 +21,15 @@ The Desktop app workflow builds that version and publishes it on the releases pa
 
 Installed apps look at the newest release when they start, every four hours, and when the internet comes back. They download it in the background and offer a restart. Whoever says "Later" gets it when they close the app.
 
+There are two kinds of apps, and each release has the files for both:
+
+- **The zip** is what the site offers. It updates itself in its own folder (`src/portable.ts`, `src/swap.ts`): the new version is downloaded, checked and unpacked into `.update` beside the app. After the app closed, the new version renames its files into place, and undoes that if one of them can't be moved. Other files in the folder stay. It reads the version from `latest-portable.json`, which `portable.mjs` writes.
+- **The installer** is for those who have the app installed. That one updates with electron-updater.
+
 - The app reads the release GitHub calls "Latest". A release of anything else in this repository must not be marked as that, or the apps find no update.
-- `latest.yml` has to stay in each release. The apps read the version from it.
-- The installer isn't signed, so Windows warns about it when it is downloaded.
+- `latest-portable.json` and `latest.yml` have to stay in each release. The apps read the version from them.
+- The tag has to look like `map-editor-v1.2.3`, with three numbers.
+- The app isn't signed, so Windows warns about it when it is opened for the first time after the download.
 
 ## Without internet
 

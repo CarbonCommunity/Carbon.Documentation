@@ -7,7 +7,9 @@ files:
   - dist/**
   - package.json
 win:
-  target: nsis
+  # The zip is what people download. The installer is for those who have it installed: their app updates with it.
+  target: [nsis, zip]
+  artifactName: Carbon-Map-Editor.${ext}
   icon: assets/icon.png
 nsis:
   # Installs for this user only, so neither installing nor updating asks for an administrator.

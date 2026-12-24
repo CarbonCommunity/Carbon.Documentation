@@ -31,7 +31,12 @@ Your maps stay on your computer. Nothing is uploaded.
 
 ## Use it without internet
 
-The editor is also an app for Windows. It works without internet, remembers Rust's folder even in Program Files, and keeps itself up to date. [Download the app](https://github.com/CarbonCommunity/Carbon.Documentation/releases/latest/download/Carbon-Map-Editor-Setup.exe) and run it. If Windows says it doesn't know the app, pick **More info**, then **Run anyway**.
+The editor is also an app for Windows. It works without internet, remembers Rust's folder even in Program Files, and keeps itself up to date.
+
+1. [Download the app](https://github.com/CarbonCommunity/Carbon.Documentation/releases/latest/download/Carbon-Map-Editor.zip) and unzip it into a folder of its own, like one in your documents. In Program Files it can't update itself.
+2. Open **Carbon Map Editor** in that folder. If Windows says it doesn't know the app, pick **More info**, then **Run anyway**.
+
+There is nothing to install. To remove the app, delete the folder.
 
 <noscript>
 

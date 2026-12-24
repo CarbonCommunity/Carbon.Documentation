@@ -19,7 +19,7 @@ await build({
 })
 
 // A preload script has to be CommonJS while the page is sandboxed.
-for (const [name, format, file] of [['main', 'es', 'main.js'], ['preload', 'cjs', 'preload.cjs']]) {
+for (const [name, format, file] of [['main', 'es', 'main.js'], ['preload', 'cjs', 'preload.cjs'], ['swap', 'cjs', 'swap.cjs']]) {
   await build({
     configFile: false,
     root: at('.'),
@@ -29,7 +29,7 @@ for (const [name, format, file] of [['main', 'es', 'main.js'], ['preload', 'cjs'
       outDir: at('dist'),
       emptyOutDir: false,
       target: 'esnext',
-      rollupOptions: { external: ['electron', 'electron-updater'], output: { format, entryFileNames: file } },
+      rollupOptions: { external: ['electron', 'electron-updater', 'original-fs'], output: { format, entryFileNames: file } },
     },
   })
 }

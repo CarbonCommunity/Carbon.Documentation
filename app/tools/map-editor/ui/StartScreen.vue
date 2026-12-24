@@ -147,8 +147,8 @@ const when = (time: number) => new Date(time).toLocaleString('en-GB', { day: 'nu
         <aside v-if="hasApp" class="offer" aria-label="The Map Editor as an app">
           <!-- Bound, so the build of the app doesn't look for a file only the site has. -->
           <img :src="'/icon.svg'" alt="" width="34" height="34" />
-          <p v-if="isDownloaded" role="status"><b>It’s downloading</b>If Windows says it doesn’t know the app, pick More info, then Run anyway.</p>
-          <p v-else><b>Also an app for Windows</b>Works without internet and keeps itself up to date.</p>
+          <p v-if="isDownloaded" role="status"><b>It’s downloading</b>Unzip it and open Carbon Map Editor. If Windows doesn’t know it, pick More info, then Run anyway.</p>
+          <p v-else><b>Also an app for Windows</b>Nothing to install. Works without internet and updates itself.</p>
           <a class="button small" :href="DOWNLOAD" @click="isDownloaded = true"><Download :size="15" /> Download</a>
         </aside>
       </header>

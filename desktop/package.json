@@ -7,6 +7,7 @@
   "private": true,
   "type": "module",
   "main": "dist/main.js",
+  "releases": "https://github.com/CarbonCommunity/Carbon.Documentation/releases",
   "scripts": {
     "build": "node build.mjs",
     "check": "vue-tsc --noEmit -p tsconfig.json",
