@@ -1,6 +1,7 @@
 import type { PrefabParts } from './parts'
 import type { Zone } from './zones'
 import type { AmbientLayer } from './ambience'
+import type { Footsteps } from './footsteps'
 import type { AnimationInfo } from './animations'
 import type { DoorData } from './door'
 import type { Catalog, Picture, PrefabFacts, Sound } from './catalog'
@@ -49,6 +50,7 @@ export type AssetRequest =
   | { type: 'prefabFacts'; path: string }
   | { type: 'fixedSize'; paths: string[] }
   | { type: 'ambience' }
+  | { type: 'footsteps'; shoes: string }
   | { type: 'zones'; path: string; isWhole?: boolean }
   | { type: 'parts'; path: string }
   | { type: 'worldRules' }
@@ -81,6 +83,7 @@ export interface AssetResults {
   prefabFacts: PrefabFacts | null
   fixedSize: string[]
   ambience: AmbientLayer[]
+  footsteps: Footsteps
   zones: Zone[]
   parts: PrefabParts
   worldRules: WorldRules

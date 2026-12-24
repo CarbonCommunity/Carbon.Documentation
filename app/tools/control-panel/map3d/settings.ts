@@ -1,9 +1,9 @@
 import { reactive } from 'vue'
-import type { ViewerSettings } from './render/map-scene'
+import type { ViewerSettings, WalkSettings } from './render/map-scene'
 
 const KEY = 'carbon-map-viewer-settings'
 
-export interface MapSettings extends ViewerSettings {
+export interface MapSettings extends ViewerSettings, WalkSettings {
   /** Monument names on the map. */
   labels: boolean
   /** The squares of the map, and height lines. */
@@ -26,10 +26,13 @@ export const QUALITY: { name: string; values: Quality }[] = [
 
 export const isQuality = (settings: MapSettings, values: Quality) => (Object.keys(values) as (keyof Quality)[]).every((key) => settings[key] === values[key])
 
+/** People can tell their system that things moving on the screen bother them. */
+export const asksForCalm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+
 /** The saved settings, or defaults that fit the device. Phones start on Low. */
 export function loadSettings(): MapSettings {
   const quality = QUALITY[matchMedia('(pointer: coarse)').matches ? 0 : 2].values
-  const settings: MapSettings = { ...quality, environmentVolumes: true, fog: 0.5, labels: true, grid: false, contours: false, zones: false, followServerTime: true, hour: 12 }
+  const settings: MapSettings = { ...quality, environmentVolumes: true, fog: 0.5, labels: true, grid: false, contours: false, zones: false, followServerTime: true, hour: 12, headMotion: asksForCalm() ? 0 : 1, walkFov: 70, lookSpeed: 1 }
   let saved: Record<string, unknown> = {}
   try {
     saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}
@@ -52,6 +55,8 @@ export function saveSettings(settings: MapSettings) {
     // Private windows can refuse storage. The settings then last until the page closes.
   }
 }
+
+export const walkSettings = ({ headMotion, walkFov, lookSpeed }: MapSettings): WalkSettings => ({ headMotion, walkFov, lookSpeed })
 
 export const viewerSettings = ({ shadows, grass, detail, textureSize, viewDistance, postProcessing, volumetricFog, temporalSmoothing, clouds, environmentVolumes, fog }: MapSettings): ViewerSettings => ({
   shadows,

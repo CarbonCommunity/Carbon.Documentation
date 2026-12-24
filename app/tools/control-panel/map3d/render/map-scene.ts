@@ -15,8 +15,12 @@ import { PostProcessing } from './post-processing'
 import { CollisionWorld } from './collision-world'
 import { Ambience, type Place } from './ambience'
 import { FLASHLIGHT, isSunless } from './environment-volumes'
+import { Footsteps, groundOf, shoesOf } from './footsteps'
+import { HeadMotion } from './head-motion'
 import { EYES, Walker, type WalkInput, type WalkGround } from './walker'
+import { lockMouse, MouseLook } from './mouse-look'
 import { Player } from './player'
+import type { Movement } from './player-motion'
 import { type LoadProgress, type MemoryUse, PropLoader } from './prop-loader'
 import { PropRenderer } from './prop-renderer'
 import { ShaderWarmup } from './shader-warmup'
@@ -44,6 +48,16 @@ export interface ViewerSettings {
   clouds: boolean
   /** Strength of all fog (ground fog and distance / valley haze): 0 = none, 1 = default, 2 = double. */
   fog: number
+}
+
+/** How it feels to be on foot. */
+export interface WalkSettings {
+  /** How much the view moves with the steps, 0 to 1. */
+  headMotion: number
+  /** Degrees from the bottom of the view to its top, as Unity and the game count them. */
+  walkFov: number
+  /** Of the mouse, 1 is as fast as in the game. */
+  lookSpeed: number
 }
 
 export interface FrameStats {
@@ -87,6 +101,12 @@ const DEEP = 15
 /** What is closer to the camera isn't drawn (m). On foot their own body is close. */
 const NEAR = 0.3
 const NEAR_ON_FOOT = 0.03
+/** Degrees of the view from bottom to top when looking from above. */
+const FOV = 60
+/** With the wheel at rest for this long (ms), zooming starts anew. */
+const ZOOM_PAUSE = 400
+/** Nothing to zoom to or hold on to is closer than this (m). */
+const CLOSE = 6
 /** The camera ends up this far behind the body when walking ends (m). */
 const BACK = 3.6
 /** Radians per pixel of mouse movement. */
@@ -124,6 +144,9 @@ export class MapScene {
   /** Pending wheel zoom (log scale) and the point it zooms towards (three.js space). */
   private zoomPending = 0
   private readonly zoomPoint = new THREE.Vector3()
+  /** Where the pointer was and when the wheel turned last. */
+  private readonly zoomFrom = new THREE.Vector2()
+  private zoomTime = -Infinity
   /** Camera flight towards a focused point. */
   private flight: { t: number; duration: number; fromTarget: THREE.Vector3; toTarget: THREE.Vector3; fromOffset: THREE.Vector3; toOffset: THREE.Vector3 } | null = null
   private readonly raycaster = new THREE.Raycaster()
@@ -213,7 +236,7 @@ export class MapScene {
       this.renderer.setOpaqueSort((a, b) => b.groupOrder - a.groupOrder || b.renderOrder - a.renderOrder || program(b) - program(a) || kind(b) - kind(a) || b.material.id - a.material.id || a.z - b.z || b.id - a.id)
       this.renderer.setTransparentSort((a, b) => b.groupOrder - a.groupOrder || b.renderOrder - a.renderOrder || b.z - a.z || b.id - a.id)
     }
-    this.camera = new THREE.PerspectiveCamera(60, 1, reversed ? NEAR : 1, 60000)
+    this.camera = new THREE.PerspectiveCamera(FOV, 1, reversed ? NEAR : 1, 60000)
     this.camera.position.set(0, 400, 400)
 
     // A press while the mouse is still locked, or on its way out of that, can't be captured. Controls would fail over it.
@@ -269,6 +292,8 @@ export class MapScene {
     this.resizeObserver.observe(container)
     this.resize()
 
+    this.head.onStep = (isLeft, move) => this.footsteps?.step(isLeft, move)
+    this.head.onLand = (move) => this.footsteps?.land(move)
     this.renderer.domElement.addEventListener('keydown', this.onKeyDown)
     this.renderer.domElement.addEventListener('keyup', this.onKeyUp)
     this.renderer.domElement.addEventListener('blur', this.onBlur)
@@ -384,6 +409,8 @@ export class MapScene {
   /** Where the camera went when walking ended. Going on from right there gets back into the body. */
   private leftFrom: { camera: THREE.Vector3; yaw: number; pitch: number; isNew: boolean } | null = null
   private readonly eye = { x: 0, y: 0, z: 0 }
+  private walkSettings: WalkSettings = { headMotion: 1, walkFov: 70, lookSpeed: 1 }
+  private readonly head = new HeadMotion()
   /** Prefab colliders around the walker; built from the loaded props. */
   private collision: CollisionWorld | null = null
   private isShut: CollisionWorld['isShut'] = null
@@ -410,6 +437,17 @@ export class MapScene {
   /** What was placed on the map so far, in the order it came. Without what grows. */
   placed: PrefabSet[] = []
   private ambience: Ambience | null = null
+  private footsteps: Footsteps | null = null
+  /** What the feet stand on: the land, or something solid on it. */
+  private readonly underFeet = ({ x, y, z }: Movement) => {
+    const { field } = this
+    const land = this.ground.heightAt(x, z)
+    const hit = this.collision?.raycast(x, y + 0.5, z, 0, -1, 0, 1)
+    const isOnThing = !!hit && y + 0.5 - hit.distance > (Math.abs(land - y) < 1 ? land - 0.02 : -Infinity)
+    // In tunnels the sea is overhead.
+    const depth = land > y + 1.5 ? 0 : this.ground.waterAt(x, z) - y
+    return { ground: groundOf(isOnThing ? hit.material : null, (layer) => field?.splatAt(x, z, layer) ?? 0), depth }
+  }
   private readonly placeOf = (): Place => {
     const { x, y, z } = this.cameraUnity
     const biome = this.field?.dominantBiome(x, z) ?? -1
@@ -439,13 +477,10 @@ export class MapScene {
   /** Called when walking starts or stops (also when focus() ends it). */
   onWalkChange: ((walking: boolean) => void) | null = null
 
+  private readonly mouse = new MouseLook()
+
   private lockPointer() {
-    try {
-      const request = this.renderer.domElement.requestPointerLock() as unknown as Promise<void> | undefined
-      request?.catch?.(() => {})
-    } catch {
-      // Not allowed here (no user gesture, iframe policy): dragging still looks around.
-    }
+    lockMouse(this.renderer.domElement, true)
   }
 
   private onMouseMove = (e: MouseEvent) => {
@@ -453,8 +488,10 @@ export class MapScene {
     const locked = document.pointerLockElement === this.renderer.domElement
     // Without pointer lock (refused), dragging looks around.
     if (!locked && (e.buttons === 0 || e.target !== this.renderer.domElement)) return
-    this.walkYaw -= e.movementX * LOOK_SENSITIVITY
-    this.walkPitch = THREE.MathUtils.clamp(this.walkPitch - e.movementY * LOOK_SENSITIVITY, -1.5, 1.5)
+    this.mouse.read(e)
+    const speed = LOOK_SENSITIVITY * this.walkSettings.lookSpeed
+    this.walkYaw -= this.mouse.x * speed
+    this.walkPitch = THREE.MathUtils.clamp(this.walkPitch - this.mouse.y * speed, -1.5, 1.5)
   }
 
   /** The ground, or the water over it (three.js space). */
@@ -477,8 +514,10 @@ export class MapScene {
     this.controls.enabled = !on
     if (this.renderer.capabilities.reversedDepthBuffer) {
       this.camera.near = on ? NEAR_ON_FOOT : NEAR
-      this.camera.updateProjectionMatrix()
     }
+    this.camera.fov = on ? this.walkSettings.walkFov : FOV
+    this.camera.updateProjectionMatrix()
+    this.head.reset()
     const forward = this.camera.getWorldDirection(new THREE.Vector3())
     forward.y = 0
     if (forward.lengthSq() < 1e-6) forward.set(0, 0, -1)
@@ -530,6 +569,8 @@ export class MapScene {
     }
     this.ambience?.dispose()
     this.ambience = on && this.client ? new Ambience(this.client, this.placeOf) : null
+    this.footsteps?.dispose()
+    this.footsteps = on && this.client ? new Footsteps(this.client, () => shoesOf(this.player.wears), this.underFeet) : null
     this.onWalkChange?.(on)
   }
 
@@ -596,10 +637,31 @@ export class MapScene {
     this.controls.target.set(eye.x, this.walker.y, -eye.z)
   }
 
+  setWalkSettings(settings: WalkSettings) {
+    this.walkSettings = settings
+    if (!this.walking || this.camera.fov === settings.walkFov) return
+    this.camera.fov = settings.walkFov
+    this.camera.updateProjectionMatrix()
+  }
+
+  /** The view goes along with the steps of the body, which has taken them already. */
+  private moveHead(dt: number, move: Movement) {
+    const { head, camera } = this
+    head.update(dt, this.isNoclip ? null : move, this.player.step, this.walker.dip, this.walkSettings.headMotion)
+    camera.position.x += Math.cos(this.walkYaw) * head.side
+    camera.position.y += head.up
+    camera.position.z -= Math.sin(this.walkYaw) * head.side
+    camera.rotation.set(this.walkPitch + head.nod, this.walkYaw, head.roll, 'YXZ')
+    camera.updateMatrixWorld()
+    this.footsteps?.listen(camera)
+  }
+
   private onWheel = (e: WheelEvent) => {
     e.preventDefault()
     if (this.walking) return
-    const lines = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1
+    // Two fingers on a touchpad come as a wheel with Ctrl that hardly moves.
+    const isPinch = e.ctrlKey && Math.abs(e.deltaY) < 50
+    const lines = isPinch ? 6 : e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1
     this.zoomAt(e.clientX, e.clientY, Math.max(-400, Math.min(400, e.deltaY * lines)) * 0.0016)
   }
 
@@ -628,7 +690,13 @@ export class MapScene {
     this.flight = null
     const rect = this.renderer.domElement.getBoundingClientRect()
     const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1)
-    const hit = this.pickTerrain(ndc)
+    // What is under the pointer stays there while it zooms, so it's only looked for once.
+    const now = performance.now()
+    const isSame = now - this.zoomTime < ZOOM_PAUSE && this.zoomFrom.distanceToSquared(ndc) < 1e-5
+    this.zoomTime = now
+    if (isSame) return this.zoomBy(amount)
+    this.zoomFrom.copy(ndc)
+    const hit = this.pickSurface(ndc)
     if (hit) {
       this.zoomPoint.copy(hit)
     } else {
@@ -637,6 +705,23 @@ export class MapScene {
       this.zoomPoint.copy(this.raycaster.ray.origin).addScaledVector(this.raycaster.ray.direction, this.camera.position.distanceTo(this.controls.target))
     }
     this.zoomBy(amount)
+  }
+
+  /** Finds what is drawn under a screen position, objects too. Without it there is only the land. */
+  surfaceAt: ((ndc: THREE.Vector2) => THREE.Vector3 | null) | null = null
+
+  /** The object, the land or the sea under a screen position. What is right in front of the camera doesn't count, like leaves: it would hold everything up. */
+  pickSurface(ndc: THREE.Vector2): THREE.Vector3 | null {
+    const ground = this.pickTerrain(ndc)
+    const surface = this.surfaceAt?.(ndc)
+    if (!surface) return ground
+    const far = surface.distanceTo(this.camera.position)
+    return far < CLOSE || (ground && ground.distanceTo(this.camera.position) < far) ? ground : surface
+  }
+
+  /** A flight or a zoom hasn't got there yet. */
+  get isOnItsWay() {
+    return this.flight !== null || this.zoomPending !== 0
   }
 
   /** Zooms towards a place. The amount is a log scale: negative comes closer. */
@@ -1039,7 +1124,7 @@ export class MapScene {
     this.zoomPending = 0
     this.flight = {
       t: 0,
-      duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.001 : 0.5,
+      duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.001 : Math.min(1.2, 0.5 + (toTarget?.distanceTo(this.controls.target) ?? 0) / 4000),
       fromTarget: this.controls.target.clone(),
       toTarget: toTarget?.clone() ?? this.controls.target.clone(),
       fromOffset,
@@ -1150,7 +1235,9 @@ export class MapScene {
       }
     }
     this.camera.updateMatrixWorld()
-    this.player.update(dt, this.walking ? this.walker.movement(this.walkInput, this.eye) : null, this.isNoclip, this.camera.position)
+    const move = this.walking ? this.walker.movement(this.walkInput, this.eye) : null
+    this.player.update(dt, move, this.isNoclip, this.camera.position)
+    if (move) this.moveHead(dt, move)
     this.ambience?.update(dt)
     this.onFrame?.(dt)
     profiler.lap('camera')
@@ -1268,6 +1355,7 @@ export class MapScene {
     this.clearWorld()
     this.player.dispose()
     this.ambience?.dispose()
+    this.footsteps?.dispose()
     this.budget.dispose()
     this.gpuTimer.dispose()
     this.warmup.dispose()

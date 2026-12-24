@@ -1,4 +1,5 @@
 import { readAmbience } from './ambience'
+import { readFootsteps } from './footsteps'
 import type { AssetFile, AssetObject, AssetSource } from './asset-source'
 import { type AnimationInfo, fitClip, movesAny, pathsOfRig, pointsAlike, readAnimators } from './animations'
 import type { Catalog, Picture, PrefabFacts, Socket, Sound } from './catalog'
@@ -406,6 +407,10 @@ export abstract class AssetLibrary {
 
   ambience() {
     return readAmbience(this.db, (path) => this.prefabRoot(path))
+  }
+
+  footsteps(shoes: string) {
+    return readFootsteps(this.db, (path) => this.prefabRoot(path), shoes)
   }
 
   /** The server tells players where its entities are, but only of a few how large they are. */

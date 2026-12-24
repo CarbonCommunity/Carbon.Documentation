@@ -80,7 +80,9 @@ export class MovingShadows {
   }
 
   /** `draw` gives an object's shadow to one of the two sizes. */
-  draw({ map, mapSize }: THREE.DirectionalLightShadow, cameras: [fine: THREE.OrthographicCamera, wide: THREE.OrthographicCamera], draw: (object: THREE.Object3D, tile: number) => void) {
+  draw(shadow: THREE.DirectionalLightShadow, cameras: [fine: THREE.OrthographicCamera, wide: THREE.OrthographicCamera], draw: (object: THREE.Object3D, tile: number) => void) {
+    const { mapSize } = shadow
+    const map = shadow.map as THREE.WebGLRenderTarget | null
     // One that isn't twice as wide as high stands in for shadows that are off.
     if (!this.isDue || !this.hasNews || !map || map.width !== map.height * 2) return
     this.isDue = this.hasNews = false

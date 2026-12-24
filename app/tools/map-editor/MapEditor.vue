@@ -6,6 +6,7 @@ import { giveKeysBack, takeKeys } from '../control-panel/map3d/browser-keys'
 import ClothingPanel from '../control-panel/map3d/ClothingPanel.vue'
 import Compass from '../control-panel/map3d/Compass.vue'
 import HeadingStrip from '../control-panel/map3d/HeadingStrip.vue'
+import MapNote from '../control-panel/map3d/MapNote.vue'
 import WalkSight from '../control-panel/map3d/WalkSight.vue'
 import type { PlayerState } from '../control-panel/map3d/render/player'
 import { gridSquare } from '../control-panel/map3d/world/places'
@@ -22,6 +23,7 @@ import { canDownload, DOWNLOAD } from './model/desktop'
 import { MapDocument, type MapPathItem } from './model/document'
 import { GRID_NAMES } from './model/grids'
 import { type Draft, keepDraft, openDraft } from './model/draft'
+import { useKeptViews } from './model/kept-views'
 import { loadSession, restoreSession, saveSession, sessionOf } from './model/session'
 import type { EditorView } from './render/view'
 import type { LandOptions } from './terrain/landscape'
@@ -143,6 +145,7 @@ async function draw() {
     onNoclip: (isOn) => (isNoclip.value = isOn),
     onPlayer: (state) => (player.value = state),
     onAim: (text) => (prompt.value = text),
+    onPace: (pace) => mapNote.value?.show(`Flying speed ${Math.round(pace * 100)}%`),
   })
   return true
 }
@@ -418,11 +421,26 @@ function breakApart() {
 /** Tunnels and rooms as dark as in the game, or bright to work in. */
 const toggleDark = () => (editor.graphics.environmentVolumes = !editor.graphics.environmentVolumes)
 
+const mapNote = useTemplateRef('mapNote')
+const { kept, free, keep: keepAs } = useKeptViews(document)
+
+function keepView(number: number) {
+  if (!view) return
+  keepAs(number, view.pose)
+  mapNote.value?.show(`View ${number} is kept. Shift ${number} goes back to it`, 2600)
+}
+
+function goToView(number: number) {
+  if (kept.value[number]) view?.goTo(kept.value[number])
+  else mapNote.value?.show(`No view ${number} yet. Ctrl Shift ${number} keeps this one`, 2600)
+}
+
 /** Shift and a letter, for what is shown. Gives whether it was one of them. */
 function onShifted(code: string) {
   const found = VIEWS.find((x) => code === `Key${x.key}`)
   if (found) editor.view[found.id] = !editor.view[found.id]
   else if (code === 'KeyD') toggleDark()
+  else if (/^Digit[1-9]$/.test(code)) goToView(Number(code.at(-1)))
   else if (code === 'KeyA' && editor.selected.value.length) editor.selectSame()
   else return false
   return true
@@ -445,7 +463,7 @@ function onKey(event: KeyboardEvent) {
   if (!map || isStarting.value || isField(event.target)) return
   // Else the browser goes to its menu when Alt comes up again.
   if (event.key === 'Alt') return event.preventDefault()
-  if (view?.isFlying) return
+  if (view?.isFlying || (event.repeat && view?.isHeld(event.code))) return
   if (isWalking.value) {
     // Everything else moves who walks. With Ctrl held to crouch, letters would be shortcuts of the browser.
     if (event.ctrlKey || event.metaKey) event.preventDefault()
@@ -474,6 +492,7 @@ function onKey(event: KeyboardEvent) {
     else if (event.code === 'KeyD') editor.duplicate()
     else if (event.code === 'KeyB') editor.selected.value.length ? breakApart() : (isDone = false)
     else if (event.code === 'KeyO') isStarting.value = true
+    else if (event.shiftKey && /^Digit[1-9]$/.test(event.code)) keepView(Number(event.code.at(-1)))
     else if (event.code === 'KeyG') event.shiftKey ? editor.ungroup() : editor.group()
     else if (event.code === 'KeyA' && tool.value === 'select') editor.select(map.objects.keys())
     else if (event.code === 'KeyA' && (route.key !== null || logic.key !== null)) editor.pickAllNodes()
@@ -586,7 +605,9 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
       { name: 'Look at the selection', key: 'F', isOff: !has, run: () => editor.focusSelection() },
       { name: 'Walk around', key: 'G', isOff: isWalking.value, run: () => walk(true) },
       { name: 'Whole map from above', key: 'Home', run: seeAll },
-      { name: 'Fullscreen', key: 'F11', isOn: isFull.value, run: () => void toggleFull() },
+      { name: 'Keep this view', key: `Ctrl Shift ${free.value}`, starts: true, run: () => keepView(free.value) },
+      ...Object.keys(kept.value).map((x) => ({ name: `Go to view ${x}`, key: `Shift ${x}`, run: () => goToView(Number(x)) })),
+      { name: 'Fullscreen', key: 'F11', isOn: isFull.value, starts: true, run: () => void toggleFull() },
       ...VIEWS.map((x, i) => ({ name: x.name, key: `Shift ${x.key}`, isOn: editor.view[x.id], starts: !i, run: () => (editor.view[x.id] = !editor.view[x.id]) })),
       { name: 'Dark tunnels and rooms', key: 'Shift D', isOn: editor.graphics.environmentVolumes, run: toggleDark },
       { name: 'Graphics and sound', key: ',', starts: true, run: () => workspace.open('graphics') },
@@ -629,7 +650,7 @@ const hints = computed<[string, string][]>(() => {
 
 const KEYS: [string, string][] = [
   ['Alt + left button', 'Go around the selection'], ['Right button', 'Look around'], ['… and W A S D, Q E', 'Fly, down and up. Shift is faster, the wheel sets the speed'], ['Middle button, or Ctrl + Alt + left button', 'Move the view'], ['Wheel, Alt + right button', 'Zoom'], ['Arrow keys', 'Move over the map'],
-  ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S, Ctrl Shift S', 'Save, save as'], ['Ctrl O', 'New or open'], ['W E R', 'Move, turn, scale'], ['Ctrl + drag the middle', 'Put it on the surface under the pointer'], ['N', 'Snap'], ['F11', 'Fullscreen. Ctrl W can’t close the page then, and holding Esc leaves'], ['F, Home', 'Look at the selection, at the whole map'], ['G', 'Walk around. E opens doors, L is a light, Tab changes clothes. Afterwards the body stays there, to compare heights with'],
+  ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S, Ctrl Shift S', 'Save, save as'], ['Ctrl O', 'New or open'], ['W E R', 'Move, turn, scale'], ['Ctrl + drag the middle', 'Put it on the surface under the pointer'], ['N', 'Snap'], ['F11', 'Fullscreen. Ctrl W can’t close the page then, and holding Esc leaves'], ['F, Home', 'Look at the selection, at the whole map'], ['Ctrl Shift 1 to 9, Shift 1 to 9', 'Keep this view under a number, go back to it'], ['G', 'Walk around. E opens doors, L is a light, Tab changes clothes. Afterwards the body stays there, to compare heights with'],
   ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl A, Shift A', 'Select all, select all like it'], ['Ctrl G, Ctrl Shift G', 'Group, ungroup'], ['Ctrl B', 'Break a monument into its prefabs'], ['Del', 'Delete'], ['End', 'Drop to the ground'], ['[ ]', 'Brush size'], ['Shift, Ctrl', 'Smooth, reverse the brush'], ['Esc', 'Stop or deselect'], ['V P T B L I', 'Tools'], ['H O K U M , C', 'Hierarchy, prefabs, tool settings, properties, map settings, settings, clothes'],
   ...VIEWS.map((x): [string, string] => [`Shift ${x.key}`, x.name]), ['Shift D', 'Dark tunnels and rooms, or bright ones to work in'],
 ]
@@ -664,6 +685,7 @@ const KEYS: [string, string][] = [
         <button v-if="!editor.prefabs.isKnown.value" type="button" class="rust" :style="{ left: `${center.x + 10}px` }" :disabled="!!step" @click="showsFiles = !showsFiles"><FolderOpen :size="14" /> {{ step || library ? 'Opening Rust’s folder' : 'Show Rust’s models' }}</button>
         <p v-if="center.width > 420" class="hints" :style="{ left: `${center.x}px`, width: `${center.width}px`, top: `${center.height - 34}px` }"><span><template v-for="[key, what] in hints" :key="key"><kbd>{{ key }}</kbd>{{ what }}</template></span></p>
         <WalkSight v-if="isWalking" :prompt="prompt" :style="{ left: `${center.x + center.width / 2}px`, top: `${center.height / 2}px` }" />
+        <MapNote ref="mapNote" :style="{ left: `${center.x + center.width / 2}px` }" />
         <HeadingStrip v-if="isWalking" ref="strip" :style="{ left: `${center.x + center.width / 2}px` }" />
         <DockWindow id="objects" title="Hierarchy" :workspace="workspace"><ObjectsPanel /></DockWindow>
         <DockWindow id="prefabs" title="Prefabs" :workspace="workspace"><PrefabsPanel :thumbnails="thumbnails" :files="files" @open="showsFiles = true" /></DockWindow>

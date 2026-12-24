@@ -94,10 +94,19 @@ export class Player {
     if (this.mode !== 'none') void this.load()
   }
 
+  get wears(): readonly string[] {
+    return this.clothing
+  }
+
   /** Whether the body stays on the map after walking. */
   keep(isKept: boolean) {
     this.isKept = isKept
     this.show()
+  }
+
+  /** Where the body of who walks is in its two steps, if there is one that takes any. */
+  get step() {
+    return this.mode === 'own' && !this.isFlying && this.body ? (this.motion?.step ?? null) : null
   }
 
   /** There is a body, and it stays when walking ends. */

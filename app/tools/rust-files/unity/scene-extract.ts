@@ -80,6 +80,22 @@ export interface ColliderData {
   length?: number
   /** Part of a door: only solid where something can open it. */
   isDoor?: boolean
+  /** What it's made of, for the sound of steps. */
+  material?: string
+}
+
+/** The names of what colliders are made of. There are a few dozen, for tens of thousands of colliders. */
+const materialNames = new WeakMap<AssetSource, Map<string, Promise<string | undefined>>>()
+
+async function materialName(db: AssetSource, file: AssetFile, pointer: PPtr | null | undefined) {
+  const found = pointer && (await db.resolve(file, pointer))
+  if (!found) return undefined
+  let names = materialNames.get(db)
+  if (!names) materialNames.set(db, (names = new Map()))
+  const key = assetKey(found.file, found.info.pathID)
+  let name = names.get(key)
+  if (!name) names.set(key, (name = found.file.read(found.info).then((x) => x.m_Name || undefined, () => undefined)))
+  return name
 }
 
 /** An EnvironmentVolume: where less of the sky's light comes in. */
@@ -407,23 +423,24 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
             trigger = info.classID === CLASS_MESHCOLLIDER ? null : colliderBox(matrix, info.classID, c)
             break
           }
+          const material = await materialName(db, file, c.m_Material)
           if (info.classID === CLASS_MESHCOLLIDER) {
             const resolved = await db.resolve(file, c.m_Mesh)
             if (resolved) {
-              colliders.push({ kind: 'mesh', matrix: Array.from(matrix), mesh: assetKey(resolved.file, resolved.info.pathID) })
+              colliders.push({ kind: 'mesh', matrix: Array.from(matrix), mesh: assetKey(resolved.file, resolved.info.pathID), material })
             }
             break
           }
           if (info.classID !== CLASS_BOXCOLLIDER) {
             const round = colliderRound(matrix, info.classID, c)
             if (round) {
-              colliders.push(round)
+              colliders.push({ ...round, material })
             }
             break
           }
           const box = colliderBox(matrix, info.classID, c)
           if (box) {
-            colliders.push({ kind: 'box', matrix: box })
+            colliders.push({ kind: 'box', matrix: box, material })
           }
           break
         }
