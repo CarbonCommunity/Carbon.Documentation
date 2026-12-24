@@ -12,9 +12,13 @@ npm run pack                # release/Carbon-Map-Editor.zip and the installer
 
 ## Make a release
 
+On GitHub, open Actions, Desktop app, "Run workflow", type a version like `1.2.3` and run it. It releases what is on `main`, and the version has to be newer than the last one. Without a version it only builds the app, to try it.
+
+Pushing a tag does the same:
+
 ```bash
-git tag map-editor-v1.0.0
-git push origin map-editor-v1.0.0
+git tag -m "Map Editor 1.2.3" map-editor-v1.2.3
+git push origin map-editor-v1.2.3
 ```
 
 The Desktop app workflow builds that version and publishes it on the releases page of this repository. The version is only in the tag.
