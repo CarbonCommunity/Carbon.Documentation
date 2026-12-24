@@ -38,6 +38,7 @@ import { keepLastPicture, type MapHandle, rememberMap } from './model/recent'
 import { nextMapName } from './model/next-name'
 import { loadSession, restoreSession } from './model/session'
 import type { EditorView } from './render/view'
+import { colorOf } from './share/colors'
 import { tokenIn } from './share/invite'
 import { SharedMap } from './share/shared-map'
 import { type LandPicture, pictureOf } from './terrain/land-picture'
@@ -191,6 +192,7 @@ async function draw() {
     onPace: (pace) => mapNote.value?.show(`Flying speed ${Math.round(pace * 100)}%`),
   })
   view.scene.aimAt(room.value, workspace.area)
+  view.scene.player.be(shared.steamId.value || undefined)
   return true
 }
 
@@ -401,6 +403,23 @@ const resume = () => mayLeave() && attempt('Reading the map', async () => {
 // ---------- Together with others ----------
 
 const share = () => document.value && void shared.start(document.value)
+
+shared.whereAmI = () => view?.scene.place ?? null
+shared.onPlace = (id, place) => view?.scene.others.move(id, place)
+
+/** Everyone else on the map, with the player the game gives them. */
+function showPeople() {
+  view?.scene.others.set(shared.people.value.filter((x) => x.id !== shared.me.value).map((x) => ({ ...x, color: colorOf(x.id) })))
+}
+watch([shared.people, shared.me], showPeople)
+watch(shared.steamId, (id) => view?.scene.player.be(id || undefined))
+
+function findPerson(id: number) {
+  const place = view?.scene.others.placeOf(id)
+  if (!place) return
+  walk(false)
+  editor.focus([place.x, place.y, place.z], 14)
+}
 
 /** Says why sharing ended, as its panel may be closed. */
 watch(shared.problem, (text) => text && workspace.open('share'))
@@ -796,6 +815,7 @@ onBeforeUnmount(() => {
   guide.dispose()
   check.dispose()
   shared.leave()
+  shared.stopWatching()
   removeEventListener('beforeunload', onLeave)
   removeEventListener('pagehide', onHide)
   removeEventListener('hashchange', takeInvite)
@@ -856,7 +876,7 @@ function toggleMenu() {
         <DockWindow id="clothes" title="Clothes" hotkey="C" :workspace="workspace"><ClothingPanel :client="editor.client.value" :state="player" /></DockWindow>
         <DockWindow id="keys" title="Keys" hotkey="?" :workspace="workspace"><KeysPanel /></DockWindow>
         <DockWindow id="check" title="Map check" :workspace="workspace"><CheckPanel :check="check" /></DockWindow>
-        <DockWindow id="share" title="Share" :workspace="workspace"><SharePanel :shared="shared" @start="share" @join="join" /></DockWindow>
+        <DockWindow id="share" title="Share" :workspace="workspace"><SharePanel :shared="shared" @start="share" @join="join" @find="findPerson" /></DockWindow>
         <WorldMap v-if="isMapOpen && !isStarting" ref="worldMap" :whereabouts="whereabouts" :is-sea="isSea" @close="toggleMap(false)" @go="goFromMap" />
         <GuideLayer v-if="!isStarting" :guide="guide" :room="room" :height="workspace.area.height" />
         <span v-for="x in splits" :key="x.key" class="split" :class="{ flat: x.isFlat }" :style="{ left: `${x.box.x}px`, top: `${x.box.y}px`, width: `${x.box.width}px`, height: `${x.box.height}px` }" @pointerdown="split($event, x)" />

@@ -10,7 +10,7 @@ import { toGeometry } from './shapes'
 import type { WalkGround } from './walker'
 
 /** Whose face, skin and hair it is: the game picks them by Steam ID, and this is nobody's. */
-const NOBODY = '76561197960265728'
+export const NOBODY = '76561197960265728'
 /** Degrees the upper body leans back, out of the way of someone looking down at their own legs. */
 const LEAN = 42
 /** Farther than this the body stands still, and farther than that it can't be seen at all (m). */
@@ -20,8 +20,8 @@ const SEEN = 1500
 const EYES = 1.5
 const AFLOAT = 1.46
 /** The body with all its limbs is within a ball around this height above its feet (m). */
-const MIDDLE = 0.9
-const REACH = 1.6
+export const MIDDLE = 0.9
+export const REACH = 1.6
 /** Textures that take longer than this (ms) come in later. */
 const TEXTURE_WAIT = 4000
 
@@ -29,7 +29,7 @@ const NOTHING = new THREE.MeshBasicMaterial({ visible: false })
 
 export type PlayerState = 'none' | 'loading' | 'ready' | 'failed'
 
-interface Body {
+export interface Body {
   bones: THREE.Bone[]
   /** The same bones again, leaning back. */
   ownBones: THREE.Bone[]
@@ -61,6 +61,7 @@ export class Player {
   private client: AssetClient | null = null
   private loader: PropLoader | null = null
   private clothing: string[] = []
+  private steamId = NOBODY
   private worn = ''
   private motion: PlayerMotion | null = null
   private body: Body | null = null
@@ -91,6 +92,12 @@ export class Player {
   /** Short names of what they wear. */
   wear(clothing: string[]) {
     this.clothing = [...clothing]
+    if (this.mode !== 'none') void this.load()
+  }
+
+  /** Whose body it is. */
+  be(steamId = NOBODY) {
+    this.steamId = steamId
     if (this.mode !== 'none') void this.load()
   }
 
@@ -220,7 +227,7 @@ export class Player {
   // ---------- What it stands on ----------
 
   /** The highest thing a foot could stand on there, for someone standing at y. */
-  private readonly groundAt = (x: number, y: number, z: number) => {
+  readonly groundAt = (x: number, y: number, z: number) => {
     const { ground, collision } = this.around
     const height = ground.heightAt(x, z)
     const world = collision()
@@ -250,15 +257,15 @@ export class Player {
   }
 
   private async load() {
-    const { client, loader, clothing } = this
-    const wanted = clothing.join()
+    const { client, loader, clothing, steamId } = this
+    const wanted = [steamId, ...clothing].join()
     if (!client || !loader || (this.worn === wanted && this.state !== 'none' && this.state !== 'failed')) return
     this.worn = wanted
     const current = ++this.asked
     const isStale = () => current !== this.asked || loader !== this.loader
     this.setState('loading')
     try {
-      const [data, clips] = await Promise.all([client.figure({ steamId: NOBODY, clothing }), this.motion ? null : client.moves()])
+      const [data, clips] = await Promise.all([client.figure({ steamId, clothing }), this.motion ? null : client.moves()])
       if (isStale()) return
       if (clips) this.motion = new PlayerMotion(data.bones, clips)
       const body = await build(data, loader)
@@ -301,7 +308,7 @@ export class Player {
 }
 
 /** Only the first ones: clothes can bring bones of their own, which no clip moves. */
-function pose(bones: THREE.Bone[], rotations: Float32Array, positions: Float32Array) {
+export function pose(bones: THREE.Bone[], rotations: Float32Array, positions: Float32Array) {
   const count = Math.min(bones.length, rotations.length / 4)
   for (let i = 0; i < count; i++) {
     bones[i].quaternion.fromArray(rotations, i * 4)
@@ -309,7 +316,7 @@ function pose(bones: THREE.Bone[], rotations: Float32Array, positions: Float32Ar
   }
 }
 
-async function build(data: FigureData, loader: PropLoader): Promise<Body> {
+export async function build(data: FigureData, loader: PropLoader): Promise<Body> {
   const meshKeys = [...new Set(data.parts.map((x) => x.mesh))]
   const materialKeys = new Set<string>()
   for (const { id, data: material } of data.parts.flatMap((x) => x.materials).filter((x) => x !== null)) {

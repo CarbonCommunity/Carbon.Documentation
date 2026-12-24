@@ -63,6 +63,13 @@ export class Peer {
       .catch(() => this.close())
   }
 
+  /** Whether something is still on its way out. */
+  get isBusy() {
+    return this.queued > 0
+  }
+
+  private queued = 0
+
   /** In the order of the calls, even when a message takes a while to make. */
   send(message: Message | Promise<Message>) {
     this.pass(Promise.resolve(message).then(encode))
@@ -72,6 +79,7 @@ export class Peer {
   pass(made: Promise<Uint8Array<ArrayBuffer>>) {
     // It may fail while the ones before are still on their way.
     made.catch(() => {})
+    this.queued++
     this.sending = this.sending
       .then(async () => {
         const data = await made
@@ -82,6 +90,7 @@ export class Peer {
         }
       })
       .catch(() => this.close())
+      .finally(() => this.queued--)
   }
 
   private drain() {

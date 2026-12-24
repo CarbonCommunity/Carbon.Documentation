@@ -615,6 +615,29 @@
   border-radius: 0;
 }
 
+/* The name over someone else who edits the same map. */
+.map-other-player {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  padding: 1px 7px;
+  border-bottom: 2px solid var(--who);
+  background: rgb(20 21 17 / 0.82);
+  color: #fff;
+  font-size: 12px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.map-other-player small {
+  color: var(--muted);
+}
+
+.map-other-player small:not(:empty) {
+  margin-left: 6px;
+}
+
 .map-editor-readout {
   position: absolute;
   top: 0;

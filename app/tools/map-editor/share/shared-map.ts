@@ -1,10 +1,12 @@
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { RELAY } from '../../server/relay-address'
+import { outfit } from '../../control-panel/map3d/outfit'
+import type { PlayerPlace } from '../../control-panel/map3d/render/other-players'
 import type { MapDocument, Op, SharedLists } from '../model/document'
 import type { LogicItem } from '../model/logic'
 import { fits } from '../model/tiles'
 import { createToken, linkOf, type Lock, lockOf, roomOf } from './invite'
-import { encode, type Message, type Person, VERSION } from './messages'
+import { type About, encode, type Message, type Person, VERSION } from './messages'
 import { Peer, type Signal } from './peer'
 
 /** With more, the host's upload is what everyone waits for. */
@@ -21,6 +23,9 @@ const DATA = 2
 const HEADER = 5
 
 const NAME_KEY = 'map-editor-name'
+const STEAM_KEY = 'map-editor-steam-id'
+/** How often the others hear where someone is (ms). */
+const EVERY = 100
 const REASONS: Record<number, string> = {
   4004: 'Nobody is sharing this map right now. Ask for a new link.',
   4029: 'Too many people are joining at once. Try again in a minute.',
@@ -42,6 +47,16 @@ export interface Joined {
 }
 
 const cleanName = (name: unknown, id: number) => (typeof name === 'string' && name.trim().slice(0, 32)) || (id === HOST ? 'Host' : `Guest ${id}`)
+
+/** The 17 digits, also out of the address of a profile. */
+export const steamIdIn = (text: string) => text.match(/(?<!\d)7656119\d{10}(?!\d)/)?.[0] ?? null
+
+const cleanAbout = (about: Partial<About> | undefined, id: number): Person => ({
+  id,
+  name: cleanName(about?.name, id),
+  steamId: typeof about?.steamId === 'string' ? steamIdIn(about.steamId) ?? undefined : undefined,
+  worn: Array.isArray(about?.worn) ? about.worn.filter((x) => typeof x === 'string' && x.length < 64).slice(0, 8) : [],
+})
 
 /** What there can only be one of. */
 function slotOf(item: LogicItem) {
@@ -65,7 +80,14 @@ export class SharedMap {
   readonly link = ref('')
   /** Why it ended, or didn't start. */
   readonly problem = ref('')
-  readonly name = ref(loadName())
+  readonly name = ref(load(NAME_KEY))
+  readonly steamId = ref(steamIdIn(load(STEAM_KEY)) ?? '')
+  /** Tells where people are, and hears where the others are. */
+  whereAmI: (() => PlayerPlace | null) | null = null
+  onPlace: ((id: number, place: PlayerPlace) => void) | null = null
+  private readonly places = new Map<number, PlayerPlace>()
+  private sent = ''
+  private pacing: ReturnType<typeof setInterval> | undefined
   readonly hasGuests = computed(() => this.role.value === 'host' && this.people.value.length > 1)
 
   private document: MapDocument | null = null
@@ -81,15 +103,43 @@ export class SharedMap {
   /** Goes up with every start and end, so what belongs to an earlier one can tell. */
   private round = 0
 
-  setName(name: string) {
-    this.name.value = name
-    try {
-      localStorage.setItem(NAME_KEY, name)
-    } catch {
-      // Then it's asked for again next time.
-    }
+  /** Until the page goes. */
+  readonly stopWatching = watch([this.name, this.steamId, () => outfit.worn], () => {
+    keep(NAME_KEY, this.name.value)
+    keep(STEAM_KEY, this.steamId.value)
     if (this.role.value === 'host') this.tellPeople()
-    else this.host?.send({ type: 'name', name })
+    else if (this.role.value === 'guest') this.host?.send({ type: 'about', about: this.about })
+  })
+
+  private get about(): About {
+    return { name: this.name.value, steamId: this.steamId.value || undefined, worn: [...outfit.worn] }
+  }
+
+  // ---------- Where everyone is ----------
+
+  private startPacing() {
+    clearInterval(this.pacing)
+    this.sent = ''
+    this.pacing = setInterval(() => {
+      const place = this.whereAmI?.()
+      if (!place) return
+      const now = JSON.stringify(place, (_, x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x))
+      if (now === this.sent) return
+      // While a map or a large change goes out, only the newest place matters.
+      if (this.host?.isBusy) return
+      this.sent = now
+      const known: PlayerPlace = JSON.parse(now)
+      if (this.role.value === 'host') this.tellPlace(HOST, known)
+      else this.host?.send({ type: 'place', id: this.me.value, place: known })
+    }, EVERY)
+  }
+
+  private tellPlace(id: number, place: PlayerPlace, from?: Guest) {
+    this.places.set(id, place)
+    const others = [...this.guests.values()].filter((x) => x.hasMap && x !== from)
+    if (!others.length) return
+    const made = encode({ type: 'place', id, place })
+    for (const { peer } of others) if (!peer.isBusy) peer.pass(made)
   }
 
   // ---------- Hosting ----------
@@ -116,6 +166,7 @@ export class SharedMap {
         this.tidy(op)
       }
       this.tellPeople()
+      this.startPacing()
     } catch (ex) {
       if (round !== this.round) return
       this.leave()
@@ -173,7 +224,7 @@ export class SharedMap {
   }
 
   private welcome(number: number, socket: WebSocket) {
-    const person = { id: ++this.lastGuest, name: '' }
+    const person: Person = cleanAbout(undefined, ++this.lastGuest)
     let sealing: Promise<void> = Promise.resolve()
     const lock = this.lock!
     const peer = new Peer(
@@ -194,6 +245,7 @@ export class SharedMap {
           clearTimeout(patience)
           if (this.guests.get(number) !== guest) return
           this.guests.delete(number)
+          this.places.delete(guest.person.id)
           if (guest.hasMap) this.tellPeople()
         },
       },
@@ -215,7 +267,7 @@ export class SharedMap {
         guest.peer.send({ type: 'refused', reason: isFull ? 'full' : 'version' })
         return guest.peer.finish()
       }
-      guest.person.name = cleanName(message.name, guest.person.id)
+      guest.person = cleanAbout(message.about, guest.person.id)
       guest.hasAsked = true
       const file = document.beside!.keeper.snapshot(document, () => {
         if (this.document !== document) return
@@ -225,11 +277,15 @@ export class SharedMap {
         guest.peer.send(file.then(async (x) => ({ type: 'map', name, you: guest.person.id, lists, file: new Uint8Array(await x.arrayBuffer()) })))
         guest.hasMap = true
         this.tellPeople()
+        for (const [id, place] of this.places) guest.peer.send({ type: 'place', id, place })
       })
       file.catch(() => guest.peer.close())
-    } else if (message.type === 'name') {
-      guest.person.name = cleanName(message.name, guest.person.id)
-      this.tellPeople()
+    } else if (message.type === 'about') {
+      guest.person = cleanAbout(message.about, guest.person.id)
+      if (guest.hasMap) this.tellPeople()
+    } else if (message.type === 'place' && guest.hasMap) {
+      this.tellPlace(guest.person.id, message.place, guest)
+      this.onPlace?.(guest.person.id, message.place)
     } else if (message.type === 'op' && guest.hasMap) {
       const { op } = message
       if (!op.cells.every((x) => fits(document.grids, x))) return guest.peer.close()
@@ -271,7 +327,7 @@ export class SharedMap {
   }
 
   private tellPeople() {
-    const people = [{ id: HOST, name: cleanName(this.name.value, HOST) }, ...[...this.guests.values()].filter((x) => x.hasMap).map((x) => ({ ...x.person }))]
+    const people = [cleanAbout(this.about, HOST), ...[...this.guests.values()].filter((x) => x.hasMap).map((x) => ({ ...x.person }))]
     this.people.value = people
     const made = encode({ type: 'people', people })
     for (const { hasMap, peer } of this.guests.values()) if (hasMap) peer.pass(made)
@@ -312,7 +368,7 @@ export class SharedMap {
               // The relay has done its part.
               socket.close()
               onProgress('Getting the map', 0)
-              peer.send({ type: 'hello', version: VERSION, name: this.name.value })
+              peer.send({ type: 'hello', version: VERSION, about: this.about })
             },
             onProgress: (part) => !isReady && onProgress('Getting the map', part),
             onMessage: async (message) => {
@@ -332,6 +388,7 @@ export class SharedMap {
                 this.pending.push(op)
                 peer.send({ type: 'op', op })
               }
+              this.startPacing()
               resolve()
             },
             onClose: () => {
@@ -364,6 +421,7 @@ export class SharedMap {
   private fromHost(message: Message) {
     const { document } = this
     if (message.type === 'people') this.people.value = message.people
+    else if (message.type === 'place') this.onPlace?.(message.id, message.place)
     if (!document) return
     // Both wait for an open step, so they stay in order: what is confirmed says which changes came before it.
     if (message.type === 'ack') document.whenFree(() => void (this.document === document && this.pending.shift()))
@@ -379,6 +437,8 @@ export class SharedMap {
   leave() {
     this.round++
     clearInterval(this.timer)
+    clearInterval(this.pacing)
+    this.places.clear()
     if (this.document) this.document.onOp = null
     this.document = this.lock = null
     this.role.value = 'none'
@@ -397,11 +457,19 @@ export class SharedMap {
   }
 }
 
-function loadName() {
+function load(key: string) {
   try {
-    return localStorage.getItem(NAME_KEY) ?? ''
+    return localStorage.getItem(key) ?? ''
   } catch {
     return ''
+  }
+}
+
+function keep(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // Then it's asked for again next time.
   }
 }
 

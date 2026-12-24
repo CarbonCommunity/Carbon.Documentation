@@ -35,6 +35,8 @@ Your maps stay on your computer. Nothing is uploaded.
 2. Pick **Make an invite link** and send the link to up to eight people.
 3. Keep the page open. The others are connected to your computer, and the link works until you stop sharing.
 
+You see each other as players on the map, where each of you is looking from or walking, with your names above. Enter your Steam ID in **Share** to look the way you do in the game. The others need Rust's folder open to see it, and see a plain figure without it. Pick a name in the list to go there.
+
 Everyone can change everything, and Ctrl Z only takes back what you did yourself. When two people change the same thing at once, the last change stays. If the connection ends, everyone keeps a copy of the map.
 
 The map goes directly from your computer to theirs, so the people you share with can see your IP address, and you theirs. A small relay run by Carbon helps the computers find each other and never sees the map. To learn its own address, your browser asks a public server of Cloudflare or Google. Some company and mobile networks don't allow direct connections. Joining doesn't work there.

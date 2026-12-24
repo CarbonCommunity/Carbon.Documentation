@@ -21,6 +21,7 @@ import { Footsteps, groundOf, shoesOf } from './footsteps'
 import { HeadMotion } from './head-motion'
 import { EYES, Walker, type WalkInput, type WalkGround } from './walker'
 import { lockMouse, MouseLook } from './mouse-look'
+import { OtherPlayers, type PlayerPlace } from './other-players'
 import { Player } from './player'
 import type { Movement } from './player-motion'
 import { type LoadProgress, type MemoryUse, PropLoader } from './prop-loader'
@@ -120,6 +121,8 @@ const ZOOM_PAUSE = 400
 const CLOSE = 6
 /** The camera ends up this far behind the body when walking ends (m). */
 const BACK = 3.6
+/** How high the eyes of someone standing are (m). */
+const STANDING_EYES = 1.5
 /** Radians per pixel of mouse movement. */
 const LOOK_SENSITIVITY = 0.0022
 
@@ -437,6 +440,8 @@ export class MapScene {
   private readonly walker = new Walker(this.ground)
   /** Their body. Only there once the game's files are open. */
   readonly player = new Player({ root: this.root, ground: this.ground, collision: () => this.collision, shadows: () => this.environment.movingShadows })
+  readonly others = new OtherPlayers(this.root, () => this.container, () => this.environment.movingShadows)
+  private movement: Movement | null = null
   /** Where the camera went when walking ended. Going on from right there gets back into the body. */
   private leftFrom: { camera: THREE.Vector3; yaw: number; pitch: number; isNew: boolean } | null = null
   private readonly eye = { x: 0, y: 0, z: 0 }
@@ -1049,6 +1054,7 @@ export class MapScene {
     this.client = client
     this.placed = []
     this.player.clear()
+    this.others.clear()
     this.loader?.dispose()
     this.collision?.dispose()
     const loader = new PropLoader(client, this.props, field, this.caps, this.shared, this.settings.textureSize, this.memoryBudget, this.renderer, this.budget, this.warmup, onProgress)
@@ -1056,6 +1062,7 @@ export class MapScene {
     this.collision = new CollisionWorld(loader, (x, z, radius) => this.paths?.solidsNear(x, z, radius) ?? [])
     this.collision.isShut = this.isShut
     this.player.setFiles(client, loader)
+    this.others.setFiles(client, loader)
 
     const config = info.config
     if (config && this.terrain) {
@@ -1158,6 +1165,7 @@ export class MapScene {
       this.paths = null
     }
     this.player.clear()
+    this.others.clear()
     this.loader?.dispose()
     this.loader = null
     this.placed = []
@@ -1280,13 +1288,21 @@ export class MapScene {
     }
   }
 
+  /** Where people are, for the others on the same map: on foot, or where the camera is. */
+  get place(): PlayerPlace {
+    if (this.movement && !this.isNoclip) return { ...this.movement, isFlying: false }
+    const { x, y, z } = this.camera.position
+    const ahead = this.camera.getWorldDirection(new THREE.Vector3())
+    return { x, y: y - STANDING_EYES, z: -z, eyes: STANDING_EYES, bump: 0, yaw: Math.atan2(ahead.x, -ahead.z), pitch: Math.asin(Math.max(-1, Math.min(1, ahead.y))), vx: 0, vy: 0, vz: 0, isDucking: false, isJumping: false, airTime: 0, isOnLadder: false, isSwimming: false, isFlying: true }
+  }
+
   /** Draws nothing while something else covers all of it. */
   isResting = false
 
   /** Something changes that people should see at once, so no frame may be left out. */
   private isBusy(now: number) {
     const { loader } = this
-    return this.walking || !!this.flight || this.zoomPending !== 0 || this.keys.size > 0 || now - this.movedAt < MOVING || this.budget.queued > 0 || !!loader?.isLoading || this.props.version !== this.lastVersion
+    return this.walking || this.others.isMoving || !!this.flight || this.zoomPending !== 0 || this.keys.size > 0 || now - this.movedAt < MOVING || this.budget.queued > 0 || !!loader?.isLoading || this.props.version !== this.lastVersion
   }
 
   /** Goes by when the screen shows it, not by when it's this one's turn: that is a bit later each time, and would make everything that moves tremble. */
@@ -1323,7 +1339,9 @@ export class MapScene {
     }
     this.camera.updateMatrixWorld()
     const move = this.walking ? this.walker.movement(this.walkInput, this.eye) : null
+    this.movement = move
     this.player.update(dt, move, this.isNoclip, this.camera.position)
+    this.others.update(dt, this.camera, this.player.groundAt)
     if (move) this.moveHead(dt, move)
     this.ambience?.update(dt)
     this.onFrame?.(dt)
@@ -1456,6 +1474,7 @@ export class MapScene {
     this.resizeObserver.disconnect()
     this.clearWorld()
     this.player.dispose()
+    this.others.dispose()
     this.ambience?.dispose()
     this.footsteps?.dispose()
     this.budget.dispose()

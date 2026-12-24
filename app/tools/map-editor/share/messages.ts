@@ -1,3 +1,4 @@
+import type { PlayerPlace } from '../../control-panel/map3d/render/other-players'
 import type { CellChange } from '../model/tiles'
 import type { GridName } from '../model/grids'
 import type { Kind, Op, SharedLists } from '../model/document'
@@ -5,26 +6,36 @@ import type { Kind, Op, SharedLists } from '../model/document'
 /** Goes up when editors before it wouldn't understand the messages anymore. */
 export const VERSION = 1
 
-export interface Person {
-  id: number
+/** What people say of themselves. */
+export interface About {
   name: string
+  steamId?: string
+  /** Short names of what their player wears. */
+  worn: string[]
+}
+
+export interface Person extends About {
+  id: number
 }
 
 /** What the editors tell each other. The map file and the cells of the ground follow as bytes. */
 export type Message =
-  | { type: 'hello'; version: number; name: string }
+  | { type: 'hello'; version: number; about: About }
   | { type: 'refused'; reason: 'version' | 'full' }
   | { type: 'map'; name: string; you: number; lists: SharedLists; file: Uint8Array<ArrayBuffer> }
   | { type: 'op'; op: Op }
   /** The host has put in the oldest change of this guest that wasn't confirmed yet. */
   | { type: 'ack' }
   | { type: 'people'; people: Person[] }
-  | { type: 'name'; name: string }
+  | { type: 'about'; about: About }
+  /** Where someone is. From a guest it is always their own. */
+  | { type: 'place'; id: number; place: PlayerPlace }
 
 const HEAD = 5
 const PACKED = 1
 /** Below this it isn't worth it. */
 const WORTH_PACKING = 1024
+const NUMBERS = ['x', 'y', 'z', 'eyes', 'bump', 'yaw', 'pitch', 'vx', 'vy', 'vz', 'airTime']
 const KINDS: Kind[] = ['objects', 'paths', 'logic', 'old']
 const ARRAYS = { height: Int16Array, water: Int16Array, splat: Uint8Array, biome: Uint8Array, topology: Int32Array, alpha: Uint8Array } satisfies Record<GridName, unknown>
 
@@ -74,6 +85,11 @@ export async function decode(whole: Uint8Array<ArrayBuffer>): Promise<Message> {
     return body.slice(at, (at += bytes))
   }
   if (head.type === 'map') return { ...head, file: take(body.length - at) }
+  if (head.type === 'place') {
+    const { id, place } = head
+    if (!Number.isInteger(id) || !place || NUMBERS.some((x) => !Number.isFinite(place[x]))) throw new Error('A message is about a place that doesn’t exist.')
+    return head
+  }
   if (head.type !== 'op') return head
   const cells = (head.cells as [GridName, number, number, number, number][]).map(([grid, x, z, maskLength, count]): CellChange => {
     if (!Object.hasOwn(ARRAYS, grid)) throw new Error('A message is about a grid that doesn’t exist.')

@@ -1,12 +1,22 @@
 <script setup lang="ts">
 import { Check, Copy } from '@lucide/vue'
 import { onBeforeUnmount, ref } from 'vue'
-import type { SharedMap } from '../share/shared-map'
+import { type SharedMap, steamIdIn } from '../share/shared-map'
+import { colorOf } from '../share/colors'
 import JoinField from './JoinField.vue'
 
 const { shared } = defineProps<{ shared: SharedMap }>()
-const emit = defineEmits<{ start: []; join: [token: string] }>()
-const { role, isReachable, isStarting, people, me, link, problem, name } = shared
+const emit = defineEmits<{ start: []; join: [token: string]; find: [id: number] }>()
+const { role, isReachable, isStarting, people, me, link, problem, name, steamId } = shared
+
+const isWrong = ref(false)
+function setSteamId(event: Event) {
+  const field = event.target as HTMLInputElement
+  const found = steamIdIn(field.value)
+  isWrong.value = !!field.value.trim() && !found
+  if (isWrong.value) return
+  steamId.value = field.value = found ?? ''
+}
 
 const isCopied = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -28,7 +38,9 @@ onBeforeUnmount(() => clearTimeout(timer))
 <template>
   <div class="panel-body">
     <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
-    <label class="named">Your name <input :value="name" class="field" type="text" maxlength="32" placeholder="Shown to the others" autocomplete="off" @change="shared.setName(($event.target as HTMLInputElement).value.trim())" /></label>
+    <label class="named">Your name <input :value="name" class="field" type="text" maxlength="32" placeholder="Shown to the others" autocomplete="off" @change="name = ($event.target as HTMLInputElement).value.trim()" /></label>
+    <label class="named">Steam ID <input :value="steamId" class="field" type="text" placeholder="7656119…" autocomplete="off" spellcheck="false" title="17 digits, or the address of your Steam profile. The others see your player with the face the game gives you" @change="setSteamId" /></label>
+    <p v-if="isWrong" class="problem" role="alert">A Steam ID has 17 digits and starts with 7656119. It’s in Steam under Account details.</p>
     <template v-if="role === 'none'">
       <section>
         <h3>Share this map</h3>
@@ -50,7 +62,7 @@ onBeforeUnmount(() => clearTimeout(timer))
       <section>
         <h3>Here now</h3>
         <ul>
-          <li v-for="x in people" :key="x.id">{{ x.name }} <small v-if="x.id === me">you</small><small v-if="x.id === 0 && me !== 0">host</small></li>
+          <li v-for="x in people" :key="x.id" :style="{ '--who': colorOf(x.id) }"><button v-if="x.id !== me" type="button" class="go" :title="`Go to ${x.name}`" @click="emit('find', x.id)">{{ x.name }}</button><template v-else>{{ x.name }}</template> <small v-if="x.id === me">you</small><small v-if="x.id === 0 && me !== 0">host</small></li>
         </ul>
         <p v-if="role === 'host' && people.length < 2" class="note">Nobody has joined yet.</p>
         <p v-if="role === 'guest'" class="note">Save the map whenever you want a file of your own. You keep a copy when you leave.</p>
@@ -73,6 +85,19 @@ ul {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+li::before {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  background: var(--who);
+  content: '';
+}
+
+li .go {
+  text-decoration: underline;
 }
 
 li small {
