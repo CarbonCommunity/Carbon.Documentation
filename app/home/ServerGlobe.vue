@@ -47,6 +47,18 @@ function countryName(code: string) {
 const RADIANS = Math.PI / 180
 /** Degrees in a second */
 const SPIN = 4
+/** Radius of the globe as a part of the canvas. The rest is room for the satellites. */
+const BALL = 0.41
+/** How far a satellite's trail reaches back, in degrees */
+const TRAIL = 42
+
+/** Height is from the middle of the globe, in its radius. Angles are in degrees, speed in degrees in a second. */
+const SATELLITES = [
+  { height: 1.1, tilt: 52, node: 20, start: 40, speed: 9 },
+  { height: 1.18, tilt: -28, node: 110, start: 200, speed: 6.5 },
+  { height: 1.14, tilt: 82, node: 65, start: 300, speed: 7.5 },
+  { height: 1.18, tilt: 14, node: 0, start: 120, speed: -5.5 },
+]
 
 let land = new Float32Array()
 let spots: { place: Place; point: [number, number, number]; x: number; y: number; isFront: boolean }[] = []
@@ -56,6 +68,8 @@ let goal: [number, number] | null = null
 let size = 0
 let request = 0
 let last = 0
+/** Seconds the satellites have been flying */
+let flown = 0
 let isOnScreen = false
 let isCalm = false
 let colors = { land: '', ember: '', text: '' }
@@ -70,22 +84,20 @@ function frame(time: number) {
   const seconds = Math.min((time - last) / 1000, 0.05)
   last = time
 
-  let isMoving = false
+  flown += isCalm ? 0 : seconds
   if (goal) {
     const east = ((goal[0] - lon + 540) % 360) - 180
     const north = goal[1] - lat
     const step = isCalm ? 1 : 1 - Math.exp(-seconds * 5)
     lon += east * step
     lat += north * step
-    isMoving = Math.abs(east) + Math.abs(north) > 0.05 && !isCalm
-    if (!isMoving) goal = null
+    if (isCalm || Math.abs(east) + Math.abs(north) < 0.05) goal = null
   } else if (!isCalm && !region.value && !pointed.value && !isDragging.value) {
     lon += SPIN * seconds
-    isMoving = true
   }
   lon = ((lon + 540) % 360) - 180
   draw()
-  if (isMoving) wake()
+  if (!isCalm) wake()
 }
 
 function draw() {
@@ -93,7 +105,7 @@ function draw() {
   if (!context || !size) return
   const scale = canvas.value!.width / size
   const middle = size / 2
-  const radius = size * 0.44
+  const radius = size * BALL
   const [sinLon, cosLon, sinLat, cosLat] = [Math.sin(lon * RADIANS), Math.cos(lon * RADIANS), Math.sin(lat * RADIANS), Math.cos(lat * RADIANS)]
   /** To the right, up and towards the reader */
   const turn = (x: number, y: number, z: number) => {
@@ -145,7 +157,57 @@ function draw() {
     context.arc(spot.x, spot.y, own, 0, Math.PI * 2)
     context.fill()
   }
+
+  for (const satellite of SATELLITES) drawSatellite(context, satellite, middle, radius, turn)
   context.globalAlpha = 1
+}
+
+function drawSatellite(
+  context: CanvasRenderingContext2D,
+  { height, tilt, node, start, speed }: (typeof SATELLITES)[number],
+  middle: number,
+  radius: number,
+  turn: (x: number, y: number, z: number) => number[]
+) {
+  const [sinTilt, cosTilt, sinNode, cosNode] = [Math.sin(tilt * RADIANS), Math.cos(tilt * RADIANS), Math.sin(node * RADIANS), Math.cos(node * RADIANS)]
+  const at = (degrees: number) => {
+    const [along, across] = [Math.cos(degrees * RADIANS) * height, Math.sin(degrees * RADIANS) * height]
+    const [x, y, z] = turn(along * cosNode - across * cosTilt * sinNode, across * sinTilt, along * sinNode + across * cosTilt * cosNode)
+    return { x: middle + x * radius, y: middle - y * radius, isHidden: z < 0 && Math.hypot(x, y) < 1, light: z < 0 ? 0.45 : 1 }
+  }
+
+  const angle = start + flown * speed
+  const step = -Math.sign(speed) * 2
+  const here = at(angle)
+  context.strokeStyle = context.fillStyle = colors.text
+  context.lineWidth = Math.max(1, size / 480)
+  let before = here
+  for (let back = 2; back <= TRAIL; back += 2) {
+    const next = at(angle + (step * back) / 2)
+    if (!before.isHidden && !next.isHidden) {
+      context.globalAlpha = 0.4 * (1 - back / TRAIL) * next.light
+      context.beginPath()
+      context.moveTo(before.x, before.y)
+      context.lineTo(next.x, next.y)
+      context.stroke()
+    }
+    before = next
+  }
+  if (here.isHidden) return
+
+  // A body with a solar panel on each side, across the way it flies.
+  const ahead = at(angle - step)
+  const unit = Math.max(0.85, size / 480)
+  context.save()
+  context.translate(here.x, here.y)
+  context.rotate(Math.atan2(ahead.y - here.y, ahead.x - here.x))
+  context.globalAlpha = here.light
+  context.fillRect(-2 * unit, -1.5 * unit, 4 * unit, 3 * unit)
+  context.fillRect(-0.4 * unit, -3 * unit, 0.8 * unit, 6 * unit)
+  context.fillStyle = colors.land
+  context.fillRect(-1.5 * unit, -7.5 * unit, 3 * unit, 5 * unit)
+  context.fillRect(-1.5 * unit, 2.5 * unit, 3 * unit, 5 * unit)
+  context.restore()
 }
 
 /* ---------- Pointer ---------- */
@@ -166,7 +228,7 @@ function move(event: PointerEvent) {
   if (!isDragging.value && Math.hypot(x, y) < 5) return
   isDragging.value = true
   pointed.value = null
-  const degrees = 1 / (size * 0.44 * RADIANS)
+  const degrees = 1 / (size * BALL * RADIANS)
   lon = from.lon - x * degrees
   lat = Math.max(-70, Math.min(70, from.lat + y * degrees))
   wake()
