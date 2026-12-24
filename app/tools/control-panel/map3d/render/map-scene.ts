@@ -56,7 +56,7 @@ export interface WalkSettings {
   headMotion: number
   /** Degrees from the bottom of the view to its top, as Unity and the game count them. */
   walkFov: number
-  /** Of the mouse, 1 is as fast as in the game. */
+  /** Of the mouse, 1 is as usual. */
   lookSpeed: number
 }
 
@@ -1292,8 +1292,8 @@ export class MapScene {
     this.renderer.info.reset()
     const shadowView = this.environment.updateShadow(this.walking ? this.camera.position : this.controls.target, this.camera.position, this.props.version)
     this.environment.movingShadows.prepare()
-    if (shadowView) {
-      this.props.updateCasters(shadowView)
+    if (shadowView && (this.props.updateCasters(shadowView) || !shadowView.isKept)) {
+      this.environment.drawShadows()
       this.terrain?.caster.place(shadowView.center.x, shadowView.center.z, shadowView.radius)
     }
     const { sceneTarget } = this.post

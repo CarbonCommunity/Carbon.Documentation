@@ -94,6 +94,8 @@ export interface ShadowView {
   radius: number
   /** Detail levels are the ones the camera sees. */
   camera: THREE.Vector3
+  /** The shadows there are still right, unless something else casts them now. */
+  isKept: boolean
 }
 
 /**
@@ -251,9 +253,12 @@ class InstancedBatch {
     this.uploaded = this.hash
   }
 
+  /** Gives whether something else casts shadows now. */
   endCaster() {
-    this.finish(this.caster!, this.hash !== this.uploadedCaster || this.caster!.count !== this.written)
+    const isOther = this.hash !== this.uploadedCaster || this.caster!.count !== this.written
+    this.finish(this.caster!, isOther)
     this.uploadedCaster = this.hash
+    return isOther
   }
 
   dispose() {
@@ -369,6 +374,8 @@ export class PropRenderer {
   private casting = new Set<InstancedBatch>()
   private drawnStatics: StaticGroup[] = []
   private castingStatics: StaticGroup[] = []
+  private lastStatics: StaticGroup[] = []
+  private lastCasting = 0
   /** Merged groups waiting for their buffers to be uploaded. */
   private uploadQueue: StaticGroup[] = []
   private readonly draws = new Map<string, PooledDraw>()
@@ -1200,6 +1207,9 @@ export class PropRenderer {
     this.frame++
     const casting = this.casting
     casting.clear()
+    const before = this.castingStatics
+    this.castingStatics = this.lastStatics
+    this.lastStatics = before
     this.castingStatics.length = 0
     const { center, direction, radius } = view
     const { x: cx, y: cy, z: cz } = view.camera
@@ -1256,9 +1266,15 @@ export class PropRenderer {
         }
       }
     }
+    let count = 0
+    let isOther = false
     for (const batch of casting) {
-      batch.endCaster()
+      if (batch.written) count++
+      if (batch.endCaster()) isOther = true
     }
+    isOther ||= count !== this.lastCasting || before.length !== this.castingStatics.length || this.castingStatics.some((s, i) => s !== before[i])
+    this.lastCasting = count
+    return isOther
   }
 
   /** Swaps what draws for what casts shadows, around the shadow pass. */
@@ -1303,6 +1319,7 @@ export class PropRenderer {
     this.casting.clear()
     this.drawnStatics = []
     this.castingStatics = []
+    this.lastStatics = []
     this.uploadQueue = []
     this.draws.clear()
     this.pool.dispose()

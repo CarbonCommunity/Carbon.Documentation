@@ -26,6 +26,8 @@ const SHADOW_REACH = 6000
 const SHADOW_SLACK = 0.06
 /** While content comes in, its shadows follow this often (ms). */
 const SHADOW_NEWS = 300
+/** But all of them are drawn again after this long, also when the same things cast them: leaves get their holes with their textures. */
+const SHADOW_LATE = 2500
 const SKY_RADIUS = 40000
 const ORIGIN = new THREE.Vector3()
 const UP = new THREE.Vector3(0, 1, 0)
@@ -702,7 +704,7 @@ void main() {
 
   private readonly shadowCenter = new THREE.Vector3(Infinity, 0, 0)
   private readonly shadowSun = new THREE.Vector3()
-  private readonly shadowView: ShadowView = { center: new THREE.Vector3(), direction: new THREE.Vector3(), radius: SHADOW_RADII[0], camera: new THREE.Vector3() }
+  private readonly shadowView: ShadowView = { center: new THREE.Vector3(), direction: new THREE.Vector3(), radius: SHADOW_RADII[0], camera: new THREE.Vector3(), isKept: false }
   private readonly lightView = new THREE.Matrix4()
   private readonly lightViewInverse = new THREE.Matrix4()
   private shadowVersion = -1
@@ -712,13 +714,14 @@ void main() {
   /** A metre towards the light, as depth. */
   private readonly shadowLift: number
   private shadowTime = -Infinity
+  private shadowDrawn = -Infinity
   /** Those of what walks and swings, drawn on top of the ones that stay. */
   readonly movingShadows: MovingShadows
 
   /** Something came or went right in front of people: its shadow can't wait. */
   redrawShadows() {
     this.shadowVersion = -1
-    this.shadowTime = -Infinity
+    this.shadowTime = this.shadowDrawn = -Infinity
   }
 
   /**
@@ -739,11 +742,17 @@ void main() {
     const now = performance.now()
     const isOff = this.shadowCenter.distanceTo(focus) > radius * SHADOW_SLACK
     const hasNews = version !== this.shadowVersion && now - this.shadowTime > SHADOW_NEWS
-    if (radius === this.shadowRadiusDrawn && !isOff && !hasNews && this.shadowSun.dot(direction) > 0.999998) {
+    const isRight = radius === this.shadowRadiusDrawn && !isOff && this.shadowSun.dot(direction) > 0.999998
+    if (isRight && !hasNews) {
       return null
     }
     this.shadowVersion = version
     this.shadowTime = now
+    view.isKept = isRight && now - this.shadowDrawn < SHADOW_LATE
+    if (view.isKept) {
+      view.camera.set(camera.x, camera.y, -camera.z)
+      return view
+    }
     this.shadowSun.copy(direction)
     this.shadowCenter.copy(focus)
 
@@ -769,13 +778,19 @@ void main() {
     this.sun.target.position.copy(center)
     this.sun.position.copy(center).addScaledVector(direction, SHADOW_REACH)
     this.sun.target.updateMatrixWorld()
-    shadow.needsUpdate = true
+    this.drawShadows()
 
     view.radius = this.shadowRadiusDrawn = radius
     view.direction.copy(this.lighting.sunDirection)
     view.center.z *= -1
     view.camera.set(camera.x, camera.y, -camera.z)
     return view
+  }
+
+  /** For a view that is kept: something else casts them now. */
+  drawShadows() {
+    this.shadowDrawn = performance.now()
+    this.sun.shadow.needsUpdate = true
   }
 
   dispose() {
