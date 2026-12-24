@@ -1,4 +1,5 @@
 import type { Movement } from './player-motion'
+import { ScreenShake } from './screen-shake'
 
 /** What the game moves the things in someone's hands by (its ViewmodelBob, m). Its speeds, 9 and 13 a second, are two steps of its walk and its run. */
 const WALK = 0.005
@@ -29,13 +30,16 @@ const wrap = (part: number) => part - Math.round(part)
 
 /**
  * How the head moves with the steps of someone on foot: the way it goes in the game's own walk, run and crouch, as far
- * as the game moves things in their hands. It never tilts. It only moves the picture: where they stand, what they bump
+ * as the game moves things in their hands, and what it does when they jump and land. It never tilts. It only moves the picture: where they stand, what they bump
  * into and where the feet of their body are stays the same.
  */
 export class HeadMotion {
   /** To the right and up (m). */
   side = 0
   up = 0
+  /** Looks down by this (radians), and sees this much more (degrees). */
+  nod = 0
+  fov = 0
   /** A foot came down: the left one or the right one. */
   onStep: ((isLeft: boolean, move: Movement) => void) | null = null
   onLand: ((move: Movement) => void) | null = null
@@ -44,9 +48,13 @@ export class HeadMotion {
   private far = 0
   private readonly way = PLAIN.slice()
   private airTime = 0
+  private wasJumping = false
+  private readonly shake = new ScreenShake()
 
   reset() {
-    this.phase = this.airTime = this.side = this.up = this.far = 0
+    this.phase = this.airTime = this.side = this.up = this.far = this.nod = this.fov = 0
+    this.wasJumping = false
+    this.shake.stop()
   }
 
   /** `step` is where the body is in its two steps and `way` how its head goes, or null without one. `amount` is how much of it all this person wants. */
@@ -80,8 +88,14 @@ export class HeadMotion {
     if (isOnFeet && speed > LEAST && Math.floor(this.phase * 2) !== Math.floor(before * 2) && (!isStill || step === null)) this.onStep?.(Math.floor(this.phase * 2) % 2 === 0, move)
     this.phase -= Math.floor(this.phase)
 
-    if (move && this.airTime > LANDED && move.airTime === 0 && !move.isSwimming && !move.isOnLadder) this.onLand?.(move)
+    if (move && this.airTime > LANDED && move.airTime === 0 && !move.isSwimming && !move.isOnLadder) {
+      this.onLand?.(move)
+      this.shake.land()
+    }
     this.airTime = move?.airTime ?? 0
+    if (move?.isJumping && !this.wasJumping) this.shake.jump()
+    this.wasJumping = !!move?.isJumping
+    this.shake.update(dt)
 
     this.up = this.side = 0
     for (let wave = 1; wave <= HEAD_WAVES; wave++) {
@@ -89,7 +103,9 @@ export class HeadMotion {
       this.up += this.way[i] * cos + this.way[i + 1] * sin
       this.side += this.way[HEAD_WAVES * 2 + i] * cos + this.way[HEAD_WAVES * 2 + i + 1] * sin
     }
-    this.up *= this.far * amount
-    this.side *= this.far * amount
+    this.up = (this.up * this.far + this.shake.up) * amount
+    this.side = (this.side * this.far + this.shake.side) * amount
+    this.nod = this.shake.nod * amount * (Math.PI / 180)
+    this.fov = this.shake.fov * amount
   }
 }
