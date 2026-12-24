@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ChevronRight, Crosshair, Route, Search, Waypoints } from '@lucide/vue'
+import { ChevronRight, Crosshair, Route, Search, SquareDashed, Waypoints } from '@lucide/vue'
 import { type Component, computed, inject, reactive, ref } from 'vue'
 import { editorKey } from '../editor'
 import type { MapPathItem } from '../model/document'
 import { KINDS, kindOf, OTHER } from '../model/kinds'
 import { readableName } from '../model/prefabs'
 import { lengthOf, routeColor, routeKind, routeLabel } from '../model/routes'
+import { zonesIn, zoneText } from '../model/zones'
 
 /** Everything on the map in folders: objects by what they are, then roads and rivers, then what Carbon adds. */
 const editor = inject(editorKey)!
@@ -71,6 +72,15 @@ const folders = computed<Folder[]>(() => {
       id: `l${x.key}`, name: x.kind === 'cargo' ? 'Cargo ship' : x.name, note: x.kind === 'cargo' ? 'Route' : 'Patrol', title: GO, isPicked: editor.tool.value === 'logic' && editor.logic.key === x.key, pick: () => {
         editor.tool.value = 'logic'
         Object.assign(editor.logic, { tab: x.kind, key: x.key })
+      },
+    })) })
+  }
+  const zones = zonesIn(document.logic.values())
+  if (zones.length) {
+    out.push({ name: 'Zones', icon: SquareDashed, count: zones.length, rows: zones.map((x) => ({
+      id: `z${x.key}`, name: x.name, note: zoneText(x), title: GO, color: x.color, isPicked: editor.tool.value === 'logic' && editor.logic.key === x.key, pick: () => {
+        editor.tool.value = 'logic'
+        Object.assign(editor.logic, { tab: 'zones', key: x.key })
       },
     })) })
   }

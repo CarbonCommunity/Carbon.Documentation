@@ -14,12 +14,13 @@ import type { LogicItem, ObjectOptions, WireColor } from './model/logic'
 import type { MapObject } from './model/objects'
 import { Prefabs, readableName } from './model/prefabs'
 import type { RouteKind } from './model/routes'
+import { areaOf, outlineOf, type ZoneShape } from './model/zones'
 import { leaning, matrixOf, placeOfMatrix } from './model/transform'
 import { sample } from './terrain/brush'
 import type { Brush, Limits, PaintLayer, SculptMode } from './terrain/brush'
 
 export type ToolId = 'select' | 'place' | 'sculpt' | 'paint' | 'paths' | 'logic'
-export type LogicTab = 'cargo' | 'bradley' | 'wires' | 'loot' | 'shops' | 'rules'
+export type LogicTab = 'cargo' | 'bradley' | 'wires' | 'loot' | 'shops' | 'zones' | 'rules'
 
 export interface Spot {
   position: Vec3
@@ -69,6 +70,8 @@ export class Editor {
   readonly place = reactive({ path: '', custom: null as CustomPrefab | null, category: 'Decor', isScatter: false, randomTurn: true, leans: false, minScale: 1, maxScale: 1, offset: 0, turn: 0, spacing: 8, density: 0.5 })
   readonly route = reactive({ kind: 'road' as Exclude<RouteKind, 'other' | 'powerline'>, key: null as number | null, isDrawing: false, points: 0, reach: 0, shape: true, ground: true, topology: true })
   readonly logic = reactive({ tab: 'cargo' as LogicTab, key: null as number | null, isDrawing: false, points: 0, object: null as number | null, from: null as { object: number; output: number } | null, color: 'Yellow' as WireColor })
+  /** The shape zones are drawn in, and what they start with. */
+  readonly zones = reactive({ shape: 'sphere' as ZoneShape, preset: 'safe' })
   readonly view = reactive({ grid: false, contours: false, wireless: false, labels: true, zones: true, zoneRange: 600, hour: 11, fog: 0 })
   /** Shared with the 3D map, but for the fog: that is in the way of work. */
   readonly graphics = loadSettings()
@@ -196,6 +199,7 @@ export class Editor {
     }
     if (path) return this.focus(path.nodes[path.nodes.length >> 1], 200)
     if (route?.kind === 'cargo' || route?.kind === 'bradley') return this.focus(route.nodes[0], route.kind === 'cargo' ? 600 : 120)
+    if (route?.kind === 'zone') return this.focus(route.position, Math.max(45, Math.sqrt(areaOf(outlineOf(route))) * 1.8, route.shape === 'sphere' ? 0 : (route.top - route.position[1]) * 1.6))
     const { value: selected } = this.selected
     if (!selected.length) return
     const middle = middleOf(selected)

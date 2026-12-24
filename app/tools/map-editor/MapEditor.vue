@@ -22,6 +22,7 @@ import { canDownload, DOWNLOAD } from './model/desktop'
 import { MapDocument, type MapPathItem } from './model/document'
 import { GRID_NAMES } from './model/grids'
 import { type Draft, keepDraft, openDraft } from './model/draft'
+import { isOnZones, onZoneKey } from './model/zone-actions'
 import { loadSession, restoreSession, saveSession, sessionOf } from './model/session'
 import type { EditorView } from './render/view'
 import type { LandOptions } from './terrain/landscape'
@@ -74,7 +75,7 @@ const TOOLS: { id: ToolId; name: string; key: string; about: string; icon: Compo
   { id: 'sculpt', name: 'Shape', key: 'T', about: 'Raise, lower and smooth the land', icon: Shovel, panel: SculptPanel },
   { id: 'paint', name: 'Paint', key: 'B', about: 'Paint ground, biomes, topology and water', icon: Brush, panel: PaintPanel },
   { id: 'paths', name: 'Roads', key: 'L', about: 'Draw roads, rivers and train tracks', icon: Route, panel: PathsPanel },
-  { id: 'logic', name: 'Logic', key: 'I', about: 'Ship and Bradley routes, wires, loot, shops and rules', icon: Cable, panel: LogicPanel },
+  { id: 'logic', name: 'Logic', key: 'I', about: 'Ship and Bradley routes, wires, loot, shops, zones and rules', icon: Cable, panel: LogicPanel },
 ]
 const current = computed(() => TOOLS.find((x) => x.id === tool.value)!)
 
@@ -464,7 +465,8 @@ function onKey(event: KeyboardEvent) {
   const { route, logic, brush } = editor
   const isDrawing = route.isDrawing || logic.isDrawing
   let isDone = true
-  if (event.ctrlKey || event.metaKey) {
+  if (onZoneKey(editor, event)) isDone = true
+  else if (event.ctrlKey || event.metaKey) {
     if (event.code === 'KeyZ') event.shiftKey ? map.redo() : (isDrawing && view?.undoPoint()) || map.undo()
     else if (event.code === 'KeyY') map.redo()
     else if (event.code === 'KeyS') void save(event.shiftKey)
@@ -608,6 +610,7 @@ const hints = computed<[string, string][]>(() => {
   const { route, logic, sculpt, paint } = editor
   if (isNoclip.value) return [['W A S D', 'fly through anything'], ['Shift', 'faster'], ['Space', 'up'], ['C', 'slower'], ['L', 'light'], ['O', 'walk again'], ['Esc', 'stop walking']]
   if (isWalking.value) return [['W A S D', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['C', 'crouch'], ['L', 'light'], ['E', 'open doors'], ['Tab', 'clothes'], ['O', 'noclip'], ['G', 'step out of the body']]
+  if (logic.isDrawing && logic.tab === 'zones' && editor.zones.shape !== 'outline') return [['Drag', editor.zones.shape === 'sphere' ? 'from the middle outward' : 'from one corner to the other'], ['Esc', 'cancel']]
   if (route.isDrawing || logic.isDrawing) return [['Click', 'next point'], ['Backspace', 'one back'], ['Enter', 'finish'], ['Esc', 'cancel']]
   const look: [string, string] = ['Right button', 'look and fly with W A S D']
   if (tool.value === 'place') {
@@ -621,6 +624,7 @@ const hints = computed<[string, string][]>(() => {
     : [['Click', 'a point'], ['Drag', 'a box around several'], ['Double click', 'the line for a new point'], ['Esc', 'done'], look]
   if (tool.value === 'paths') return route.key === null ? [['Click', 'a road to change it'], look] : points
   if (tool.value === 'logic' && logic.tab === 'wires') return logic.from ? [['Click', 'what the wire goes to'], ['Esc', 'cancel']] : [['Click', 'a thing with sockets'], look]
+  if (isOnZones(editor) && !editor.nodes.value.size) return logic.key === null ? [['Click', 'a zone to change it'], look] : [['Drag', 'a handle'], ['F', 'look at it'], ['Ctrl D', 'duplicate'], ['Del', 'delete'], ['Esc', 'done'], look]
   if (tool.value === 'logic' && logic.key !== null) return points
   if (tool.value === 'logic') return [look, ['Middle button', 'move the view'], ['Wheel', 'zoom']]
   if (editor.selected.value.length) return [['W E R', 'move, turn, scale'], ...(gizmo.value === 'move' ? [['Ctrl drag', 'onto a surface'] as [string, string]] : []), ['Alt drag', 'go around it'], ['F', 'look at it'], ['Ctrl D', 'duplicate'], look]

@@ -1,4 +1,5 @@
 import type { Vec3 } from '../format/world-file'
+import { type MapZone, type ZoneFile, zoneFile, zoneItem } from './zones'
 
 /**
  * What a map can hold besides what the game reads. It goes into the map file as a grid named `carbon`: the
@@ -6,6 +7,8 @@ import type { Vec3 } from '../format/world-file'
  */
 export const LOGIC_MAP = 'carbon'
 export const LOGIC_VERSION = 1
+/** Carbon from before there were zones says so when it reads a map with some. */
+const ZONES_VERSION = 2
 
 export const WIRE_COLORS = ['Gray', 'Red', 'Green', 'Blue', 'Yellow', 'Pink', 'Purple', 'Orange', 'White', 'LightBlue', 'Invisible'] as const
 export type WireColor = (typeof WIRE_COLORS)[number]
@@ -117,7 +120,7 @@ export interface Shop {
   orders: ShopOrder[]
 }
 
-export type LogicItem = CargoPath | BradleyPath | Connection | ObjectOptions | LootProfile | Shop | ({ key: number; kind: 'rules' } & MapRules)
+export type LogicItem = CargoPath | BradleyPath | Connection | ObjectOptions | LootProfile | Shop | MapZone | ({ key: number; kind: 'rules' } & MapRules)
 
 interface ObjectRef {
   /** Its place in the file's list. */
@@ -136,6 +139,7 @@ export interface LogicFile {
   rules?: MapRules
   loot?: Omit<LootProfile, 'key' | 'kind'>[]
   shops?: Omit<Shop, 'key' | 'kind'>[]
+  zones?: ZoneFile[]
   /** Only for the editor: which objects belong together. */
   groups?: number[][]
   /** The objects whose scale someone chose. Carbon tells players the size of those the server spawns. */
@@ -179,6 +183,9 @@ export function logicFile(items: Iterable<LogicItem>, objects: Placed[]): LogicF
     } else if (item.kind === 'shop') {
       const { key: _, kind: __, ...shop } = item
       ;(file.shops ??= []).push({ ...shop, orders: shop.orders.filter((x) => x.item && x.currency) })
+    } else if (item.kind === 'zone') {
+      file.version = ZONES_VERSION
+      ;(file.zones ??= []).push(zoneFile(item))
     } else {
       const entity = ref(item.object)
       const { isInvincible, isLocked, isOn, isPowered, code, skin, respawnMinutes, loot, shop } = item
@@ -215,5 +222,6 @@ export function logicItems(file: LogicFile, keys: number[], nextKey: () => numbe
   if (file.rules) items.push({ ...RULES, ...file.rules, key: nextKey(), kind: 'rules' })
   for (const x of file.loot ?? []) items.push({ ...x, key: nextKey(), kind: 'loot' })
   for (const x of file.shops ?? []) items.push({ ...x, key: nextKey(), kind: 'shop' })
+  for (const x of file.zones ?? []) items.push(zoneItem(x, nextKey()))
   return items
 }
