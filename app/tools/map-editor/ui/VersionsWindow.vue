@@ -152,10 +152,17 @@ h3 {
   padding-top: 12px;
 }
 
+ul {
+  margin: 0;
+  padding: 0 0 5px;
+  list-style: none;
+}
+
 li {
   display: flex;
   align-items: center;
   gap: 9px;
+  margin: 0;
   padding: 4px 9px 4px 12px;
 }
 

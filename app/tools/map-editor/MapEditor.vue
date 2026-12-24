@@ -19,6 +19,7 @@ import { type FileHandle, mayWrite, readHandle, timeOf } from './format/file-han
 import type { Version } from './format/kept-maps'
 import type { MakingProgress } from './format/worker'
 import type { WorldFile } from './format/world-file'
+import { stampsAhead } from './generate/stamps'
 import type { WorldParts } from './generate/world'
 import { canDownload, desktopApp, DOWNLOAD } from './model/desktop'
 import { MapDocument, type MapPathItem } from './model/document'
@@ -168,6 +169,10 @@ watch(library, async (value) => {
     editor.client.value = from
     showsFiles.value = false
     void view?.loadAssets()
+    // A new world needs the game's rules, and they take seconds to read. Whoever is still on the start screen may want one next.
+    setTimeout(() => {
+      if (from === client.value && isStarting.value && !document.value && !busy.value) from.worldRules().catch(() => {})
+    }, 1500)
   } catch (ex) {
     problem.value = `Rust’s prefabs couldn’t be listed. ${(ex as Error).message}`
   }
@@ -240,8 +245,9 @@ const create = (options: LandOptions, parts: WorldParts | null) => mayLeave() &&
     let world: WorldSource | undefined
     if (parts && from) {
       busy.value = { text: 'Reading the game’s rules for its worlds', part: 0 }
-      world = { parts, rules: await from.worldRules(), stampOf: (path) => from.stamp(path) }
+      const rules = await from.worldRules()
       stop.signal.throwIfAborted()
+      world = { parts, rules, stampOf: stampsAhead(parts, rules, options.size, (path) => from.stamp(path), stop.signal) }
       busy.value = { text: 'Making the land', part: 0 }
     }
     await showNew(await createFile(options, onMaking, world, stop.signal))

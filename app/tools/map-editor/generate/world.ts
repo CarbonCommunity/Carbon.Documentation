@@ -58,6 +58,20 @@ const NATURE = /^(mountain|unique_environment)/
 
 type Flat = [x: number, z: number]
 
+/** The game's rules for the parts that are wanted, in the order it does them. */
+export const wantedOf = (rules: WorldRule[], parts: WorldParts) => rules.filter((rule) => {
+  if (UNDERGROUND.test(Object.keys(rule.folders).join())) return false
+  if (/^PlaceMonuments/.test(rule.script)) return parts.monuments
+  if (rule.script === 'PlaceRiverObjects') return parts.rivers
+  if (/^Generate(Road)/.test(rule.script) || rule.script === 'PlaceRoadObjects') return parts.roads
+  if (/^GenerateRail/.test(rule.script)) return parts.rails
+  if (rule.script === 'PlacePowerlineObjects') return parts.power
+  return parts.rocks
+})
+
+/** What there is in some folders of a rule. */
+export const prefabsIn = (folders: string, rule: WorldRule, prefabs: WorldRules['prefabs']) => folders.split(',').flatMap((x) => rule.folders[x.trim()] ?? []).map((x) => prefabs[x]).filter((x): x is PlacedPrefab => !!x)
+
 /** Puts a world on some land by the rules of the game's own generator. The placing itself is this editor's. */
 export async function buildWorld(grids: Grids, size: number, seed: number, parts: WorldParts, { rules, prefabs }: WorldRules, stampOf: (path: string) => Promise<PrefabStamp | null>, onProgress: (progress: WorldProgress) => void): Promise<World> {
   const ground = new Ground(grids, size)
@@ -67,7 +81,7 @@ export async function buildWorld(grids: Grids, size: number, seed: number, parts
   const travel = new Travel(ground, seed + 9)
   let done = 0
 
-  const prefabsOf = (folders: string, rule: WorldRule) => folders.split(',').flatMap((x) => rule.folders[x.trim()] ?? []).map((x) => prefabs[x]).filter((x): x is PlacedPrefab => !!x)
+  const prefabsOf = (folders: string, rule: WorldRule) => prefabsIn(folders, rule, prefabs)
   const say = (text: string, isNewLand = false) => onProgress({
     text,
     part: Math.min(0.99, done),
@@ -77,15 +91,7 @@ export async function buildWorld(grids: Grids, size: number, seed: number, parts
   })
   const put = (prefab: PlacedPrefab, { position, stance, scale }: Spot, category: string) => objects.add(prefab.path, category, position, anglesOf(stance), scale)
 
-  const wanted = rules.filter((rule) => {
-    if (UNDERGROUND.test(Object.keys(rule.folders).join())) return false
-    if (/^PlaceMonuments/.test(rule.script)) return parts.monuments
-    if (rule.script === 'PlaceRiverObjects') return parts.rivers
-    if (/^Generate(Road)/.test(rule.script) || rule.script === 'PlaceRoadObjects') return parts.roads
-    if (/^GenerateRail/.test(rule.script)) return parts.rails
-    if (rule.script === 'PlacePowerlineObjects') return parts.power
-    return parts.rocks
-  })
+  const wanted = wantedOf(rules, parts)
   const random = (rule: WorldRule) => randomFrom(seed ^ prefabId(`${rule.script}${rule.name}`))
   const total = wanted.length + 1
   /** Roads that have a line but no place in the land yet. */
