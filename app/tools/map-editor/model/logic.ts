@@ -7,7 +7,7 @@ import { type MapZone, type ZoneFile, zoneFile, zoneItem } from './zones'
  */
 export const LOGIC_MAP = 'carbon'
 export const LOGIC_VERSION = 1
-/** Carbon from before there were zones and settings of devices says so when it reads a map with some. */
+/** Carbon from before there were zones, settings of devices and pictures says so when it reads a map with some. */
 const ZONES_VERSION = 2
 
 export const WIRE_COLORS = ['Gray', 'Red', 'Green', 'Blue', 'Yellow', 'Pink', 'Purple', 'Orange', 'White', 'LightBlue', 'Invisible'] as const
@@ -86,6 +86,8 @@ export interface ObjectOptions {
   isPowered?: boolean
   code?: string
   skin?: string
+  /** What is painted on a sign or a frame: PNG files as base64, one for each of its pictures. */
+  pictures?: (string | null)[]
   /** Minutes until it's back after it's gone, 0 is never. Left out, the rules of the map say it. */
   respawnMinutes?: number
   /** The name of a loot profile. */
@@ -164,7 +166,9 @@ export interface LogicFile {
   cargo?: Vec3[]
   bradley?: { name: string; loop: boolean; respawnMinutes: number; nodes: Vec3[] }[]
   connections?: { from: ObjectRef; output: number; to: ObjectRef; input: number; color: string; points: Vec3[] }[]
-  entities?: { entity: ObjectRef; invincible?: boolean; locked?: boolean; on?: boolean; powered?: boolean; code?: string; skin?: string; respawnMinutes?: number; loot?: string; shop?: string; device?: DeviceSettings }[]
+  entities?: { entity: ObjectRef; invincible?: boolean; locked?: boolean; on?: boolean; powered?: boolean; code?: string; skin?: string; pictures?: number[]; respawnMinutes?: number; loot?: string; shop?: string; device?: DeviceSettings }[]
+  /** Each only once, however many signs have it. Entities have their places in here, -1 where they have none. */
+  pictures?: string[]
   rules?: MapRules
   loot?: Omit<LootProfile, 'key' | 'kind'>[]
   shops?: Omit<Shop, 'key' | 'kind'>[]
@@ -187,6 +191,41 @@ export interface Placed {
 const round = (value: number) => Math.round(value * 1000) / 1000
 const roundAll = (nodes: Vec3[]) => nodes.map((x) => x.map(round) as Vec3)
 
+/** For files somebody made: a picture that can be shown and sent to players. */
+export const isPicture = (x: unknown): x is string => typeof x === 'string' && /^iVBORw0KGgo[\w+/]+=*$/.test(x)
+
+/** Puts each picture in a list once, and gives their places in it. */
+function pictureList() {
+  const list: string[] = []
+  const places = new Map<string, number>()
+  const placeOf = (picture: string | null) => {
+    if (!picture) return -1
+    let place = places.get(picture)
+    if (place === undefined) places.set(picture, (place = list.push(picture) - 1))
+    return place
+  }
+  return { list, placesOf: (pictures: (string | null)[]) => pictures.map(placeOf) }
+}
+
+function picturesAt(places: unknown, list: unknown): (string | null)[] | undefined {
+  if (!Array.isArray(places) || !Array.isArray(list)) return undefined
+  const pictures = places.map((x) => (isPicture(list[x]) ? list[x] : null))
+  return pictures.some(Boolean) ? pictures : undefined
+}
+
+/** All of the logic as text, for where it's kept while someone works. */
+export function packLogic(items: Iterable<LogicItem>): string {
+  const { list, placesOf } = pictureList()
+  const packed = Array.from(items, (x) => (x.kind === 'options' && x.pictures ? { ...x, pictures: placesOf(x.pictures) } : x))
+  return JSON.stringify(list.length ? { items: packed, pictures: list } : packed)
+}
+
+export function unpackLogic(text: string): LogicItem[] {
+  const packed = JSON.parse(text)
+  if (Array.isArray(packed)) return packed
+  return packed.items.map((x: any) => (x.pictures ? { ...x, pictures: picturesAt(x.pictures, packed.pictures) } : x))
+}
+
 export function logicFile(items: Iterable<LogicItem>, objects: Placed[]): LogicFile {
   const index = new Map(objects.map((x, i) => [x.key, i]))
   const ref = (key: number): ObjectRef | null => {
@@ -194,6 +233,7 @@ export function logicFile(items: Iterable<LogicItem>, objects: Placed[]): LogicF
     return at === undefined ? null : { index: at, prefab: objects[at].prefab, position: objects[at].position }
   }
   const file: LogicFile = { version: LOGIC_VERSION, rules: { ...RULES } }
+  const { list, placesOf } = pictureList()
   for (const item of items) {
     if (item.kind === 'cargo') {
       if (item.nodes.length > 2) file.cargo = roundAll(item.nodes)
@@ -217,12 +257,13 @@ export function logicFile(items: Iterable<LogicItem>, objects: Placed[]): LogicF
       ;(file.zones ??= []).push(zoneFile(item))
     } else {
       const entity = ref(item.object)
-      const { isInvincible, isLocked, isOn, isPowered, code, skin, respawnMinutes, loot, shop, device } = item
-      const options = { invincible: isInvincible, locked: isLocked, on: isOn, powered: isPowered, code: code || undefined, skin: skin || undefined, respawnMinutes, loot, shop, device }
-      if (entity && device) file.version = ZONES_VERSION
+      const { isInvincible, isLocked, isOn, isPowered, code, skin, pictures, respawnMinutes, loot, shop, device } = item
+      const options = { invincible: isInvincible, locked: isLocked, on: isOn, powered: isPowered, code: code || undefined, skin: skin || undefined, pictures: entity && pictures?.some(Boolean) ? placesOf(pictures) : undefined, respawnMinutes, loot, shop, device }
+      if (entity && (device || options.pictures)) file.version = ZONES_VERSION
       if (entity && Object.values(options).some((x) => x !== undefined)) (file.entities ??= []).push({ entity, ...options })
     }
   }
+  if (list.length) file.pictures = list
   const groups = new Map<number, number[]>()
   objects.forEach((x, i) => {
     if (x.group === undefined) return
@@ -250,7 +291,7 @@ export function logicItems(file: LogicFile, keys: number[], nextKey: () => numbe
   }
   for (const x of file.entities ?? []) {
     const object = keys[x.entity.index]
-    if (object !== undefined) items.push({ key: nextKey(), kind: 'options', object, isInvincible: x.invincible, isLocked: x.locked, isOn: x.on, isPowered: x.powered, code: x.code, skin: x.skin, respawnMinutes: x.respawnMinutes, loot: x.loot, shop: x.shop, device: x.device })
+    if (object !== undefined) items.push({ key: nextKey(), kind: 'options', object, isInvincible: x.invincible, isLocked: x.locked, isOn: x.on, isPowered: x.powered, code: x.code, skin: x.skin, pictures: picturesAt(x.pictures, file.pictures), respawnMinutes: x.respawnMinutes, loot: x.loot, shop: x.shop, device: x.device })
   }
   if (file.rules) items.push({ ...RULES, ...file.rules, key: nextKey(), kind: 'rules' })
   for (const x of file.loot ?? []) items.push({ ...x, key: nextKey(), kind: 'loot' })

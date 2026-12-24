@@ -2,9 +2,10 @@ import { computed, ref, shallowReactive, shallowRef } from 'vue'
 import type { AssetClient } from '../../rust-files/client'
 import { loadHandle, storeHandle, supportsDirectoryPicker } from '../../rust-files/folder'
 import { isWindows, needsPlainPicker, setPlainPicker } from '../../rust-files/plain-picker'
-import { filesOf, readSkinList, type Skin, withSkin } from '../../rust-files/skin'
+import { filesOf, pictureSkin, readSkinList, type Skin, withSkin } from '../../rust-files/skin'
 import { desktopApp } from './desktop'
 import type { LogicItem } from './logic'
+import { blobOf, pictureId } from './pictures'
 
 /** Rust's number at Steam, which its skins are in a folder of. */
 const RUST = '252490'
@@ -70,7 +71,13 @@ async function skinsIn(picked: Handle): Promise<Handle | null> {
   return null
 }
 
-/** The skins of what is placed, out of Steam's folder on this computer. */
+/** A picture of someone's own hides what the skin would show. */
+const lookIn = (item: LogicItem | null) => {
+  if (item?.kind !== 'options') return undefined
+  return item.pictures?.[0] ? pictureId(item.pictures[0]) : item.skin || undefined
+}
+
+/** The skins of what is placed, out of Steam's folder on this computer, and people's own pictures on signs. */
 export class Skins {
   private readonly read = shallowRef<Read | null>(null)
   /** The folder from last time, which the browser wants a click for. */
@@ -97,7 +104,7 @@ export class Skins {
   readonly refused = shallowReactive(new Map<string, string>())
   private readonly wanted = new Set<string>()
   private readonly asked = new Set<string>()
-  /** The skin of each object that has one. */
+  /** The skin of each object that has one, or the picture on it. */
   private readonly worn = new Map<number, string>()
   private client: AssetClient | null = null
   /** Set by the view: these look different now. */
@@ -129,7 +136,7 @@ export class Skins {
       this.known.delete(id)
       this.asked.delete(id)
     }
-    for (const id of new Set(this.worn.values())) void this.look(id)
+    for (const id of new Set(this.worn.values())) if (!this.known.get(id)) void this.look(id)
   }
 
   async pick() {
@@ -171,7 +178,7 @@ export class Skins {
   /** Starts over with another map. */
   follow(items: Iterable<LogicItem>) {
     this.worn.clear()
-    for (const item of items) if (item.kind === 'options' && item.skin) this.wear(item.object, item.skin)
+    for (const item of items) this.wear(item)
   }
 
   /** Behavior changed. Gives the objects that have another skin now. */
@@ -180,22 +187,32 @@ export class Skins {
     for (const { before, after } of items as { before: LogicItem | null; after: LogicItem | null }[]) {
       const old = before?.kind === 'options' ? before : null
       const next = after?.kind === 'options' ? after : null
-      if (old?.skin === next?.skin && old?.object === next?.object) continue
-      if (old?.skin) {
+      const [was, is] = [lookIn(old), lookIn(next)]
+      if (was === is && old?.object === next?.object) continue
+      if (old && was) {
         this.worn.delete(old.object)
         keys.push(old.object)
       }
-      if (next?.skin) {
-        this.wear(next.object, next.skin)
+      if (next && is) {
+        this.wear(next)
         keys.push(next.object)
       }
     }
     return [...new Set(keys)]
   }
 
-  private wear(object: number, id: string) {
-    this.worn.set(object, id)
-    void this.look(id)
+  private wear(item: LogicItem) {
+    const id = lookIn(item)
+    if (!id || item.kind !== 'options') return
+    this.worn.set(item.object, id)
+    const picture = item.pictures?.[0]
+    if (!picture) void this.look(id)
+    // Its file is in the map, so there is nothing to look for.
+    else if (!this.known.has(id)) {
+      const skin = pictureSkin(id, blobOf(picture))
+      this.known.set(id, skin)
+      void this.client?.addSkin(skin).catch(() => {})
+    }
   }
 
   /** The skins of these objects count as loading until `work` is done. */

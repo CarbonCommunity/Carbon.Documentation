@@ -7,6 +7,7 @@ import type { FileObjects, WorldFile } from '../format/world-file'
 import { blockRect, copyCells } from './cells'
 import type { MapDocument } from './document'
 import { GRID_NAMES } from './grids'
+import { packLogic } from './logic'
 import type { MapObject } from './objects'
 import { followed } from './rustedit-data'
 
@@ -103,7 +104,7 @@ export class MapKeeper {
 async function flatten(document: MapDocument, breathe: () => Promise<void>): Promise<MapLists> {
   const list: MapObject[] = [...document.objects.values()]
   const paths = [...document.paths.values()].map(({ key: _, ...path }) => path)
-  const logic = JSON.stringify([...document.logic.values()])
+  const logic = packLogic(document.logic.values())
   const old = [...document.old.values()].sort((a, b) => a.key - b.key).map((x) => followed(x, list))
   const { isTouched } = document
   const count = list.length
