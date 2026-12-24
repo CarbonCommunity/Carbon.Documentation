@@ -65,6 +65,7 @@ async function sift() {
   const { value: id } = filter
   const document = editor.document.value
   if (id === 'all' || !document) return void (passed.value = null)
+  if (id === 'near') return void (passed.value = editor.nearCamera())
   const picked = { selected: editor.selection, hidden: editor.hidden, locked: editor.locked }[id as string]
   if (picked) return void (passed.value = [...picked.value].flatMap((key) => document.objects.get(key) ?? []))
   const look = () => find(id, document, editor.prefabs, (x) => editor.knownBoundsOf(x))
@@ -78,6 +79,16 @@ async function sift() {
   passed.value = look()
 }
 watch(filter, () => (isReading.value = false), { flush: 'sync' })
+// The camera moves all the time, and nobody reads a list while flying.
+watch(filter, (id, _, onCleanup) => {
+  if (id !== 'near') return
+  const timer = setInterval(() => {
+    const near = editor.document.value ? editor.nearCamera() : []
+    const before = passed.value
+    if (near.length !== before?.length || near.some((x, i) => x !== before[i])) passed.value = near
+  }, 700)
+  onCleanup(() => clearInterval(timer))
+})
 
 /** Counting takes a while on big maps, so it's apart from what is picked. */
 const kinds = computed(() => {

@@ -44,6 +44,8 @@ import { Scatter } from './scatter'
 import { Tape } from './tape'
 import { ZoneTool } from './zone-tool'
 
+/** Metres around the camera that the list can show on its own. */
+const NEAR_CAMERA = 60
 /** Pixels the pointer may move and still count as a click. */
 const CLICK = 4
 /** Pixels around a point or line that count as on it. */
@@ -207,6 +209,13 @@ export class EditorView {
     this.editor.setNode = (axis, value) => this.setNode(axis, value)
     this.editor.dragOver = (event) => this.dragOver(event)
     this.editor.dropPrefab = (event) => this.drop(event)
+    this.editor.nearCamera = () => {
+      const { position: { x, y, z } } = this.scene.camera
+      const far = ({ position }: MapObject) => Math.hypot(position[0] - x, position[1] - y, position[2] + z)
+      // Seen from high up, what is close is what is below.
+      const reach = Math.max(NEAR_CAMERA, (y - this.document!.heightAt(x, -z)) * 0.7)
+      return this.near?.around(x, -z, reach).sort((a, b) => far(a) - far(b)) ?? []
+    }
     this.editor.boxOf = (path) => this.shapes?.peek(path)?.box ?? null
     this.editor.placeHere = (spot) => this.placeAt(spot)
     this.editor.readShapes = (paths) => Promise.all([...paths].map((x) => this.shapes?.of(x)))

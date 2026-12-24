@@ -3,13 +3,14 @@ import type { MapDocument } from './document'
 import type { MapObject } from './objects'
 import type { Prefabs } from './prefabs'
 
-export type FilterId = 'all' | 'selected' | 'hidden' | 'locked' | 'sea' | 'air' | 'buried' | 'double' | 'unknown'
+export type FilterId = 'all' | 'selected' | 'hidden' | 'locked' | 'near' | 'sea' | 'air' | 'buried' | 'double' | 'unknown'
 
 export const FILTERS: { id: FilterId; name: string }[] = [
   { id: 'all', name: 'Everything' },
   { id: 'selected', name: 'Selected' },
   { id: 'hidden', name: 'Hidden' },
   { id: 'locked', name: 'Locked' },
+  { id: 'near', name: 'Near the camera' },
   { id: 'sea', name: 'Under water' },
   { id: 'air', name: 'Not touching the ground' },
   { id: 'buried', name: 'Under the ground' },

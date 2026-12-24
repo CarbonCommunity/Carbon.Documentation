@@ -91,6 +91,8 @@ export class Editor {
   boxOf: (path: string) => Box3 | null = () => null
   /** Puts what is in the hand down here. Gives the keys of what is new. */
   placeHere: (spot: Vec3) => number[] = () => []
+  /** What is around the camera, the closest first. */
+  nearCamera: () => MapObject[] = () => []
   /** Reads the shapes of prefabs, for `boxOf` to know them. */
   readShapes: (paths: Iterable<string>) => Promise<unknown> = async () => {}
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleAlert, CircleCheck, Crosshair, Info, ListChecks, TriangleAlert, Wrench } from '@lucide/vue'
+import { CircleAlert, CircleCheck, Crosshair, Info, ListChecks, Replace, TriangleAlert, Wrench } from '@lucide/vue'
 import { computed, inject, onMounted, ref } from 'vue'
 import { editorKey } from '../editor'
 import { KINDS } from '../model/kinds'
@@ -41,6 +41,31 @@ function selectAll(x: Finding) {
   editor.select(x.keys!)
 }
 
+/** What the game doesn't have any more, the commonest kind first. Each kind was something else, so each gets its own replacement. */
+function goneOf(x: Finding) {
+  const kinds = new Map<number, number[]>()
+  for (const key of x.keys ?? []) {
+    const object = editor.document.value?.objects.get(key)
+    if (!object || editor.prefabs.pathOf(object.prefab)) continue
+    const keys = kinds.get(object.prefab)
+    if (keys) keys.push(key)
+    else kinds.set(object.prefab, [key])
+  }
+  return [...kinds.values()].sort((a, b) => b.length - a.length)
+}
+const gone = computed(() => {
+  void editor.document.value?.revision.value
+  const unknown = findings.value?.find((x) => x.id === 'unknown')
+  return unknown ? goneOf(unknown) : []
+})
+
+function replaceGone() {
+  editor.tool.value = 'select'
+  editor.select(gone.value[0])
+  editor.focusSelection()
+  editor.quick.value = { use: 'replace', at: null }
+}
+
 async function fix(x: Finding) {
   isFixing.value = x.id
   await props.check.fix(x)
@@ -67,6 +92,7 @@ async function fix(x: Finding) {
           <div v-if="x.fix || placesOf(x)" class="row">
             <button v-if="placesOf(x)" type="button" class="button small" :title="placesOf(x) > 1 ? 'Each click goes to the next one' : 'Go to where it is'" @click="go(x)"><Crosshair :size="13" /> Go there<small v-if="placesOf(x) > 1">{{ shown[x.id] === undefined ? '' : `${shown[x.id] + 1} of ` }}{{ placesOf(x).toLocaleString('en-US') }}</small></button>
             <button v-if="x.keys && placesOf(x) > 1" type="button" class="button small" @click="selectAll(x)">Select all</button>
+            <button v-if="x.id === 'unknown' && gone.length" type="button" class="button small" title="Goes there and asks what to put in their place" @click="replaceGone"><Replace :size="13" /> {{ gone.length > 1 && gone[0].length > 1 ? `Replace ${gone[0].length.toLocaleString('en-US')} alike` : 'Replace' }}</button>
             <button v-if="x.fix" type="button" class="button small primary" title="Ctrl Z takes it back" :disabled="!!progress || !!isFixing" @click="fix(x)"><Wrench :size="13" /> {{ isFixing === x.id ? 'Working on it' : x.fix.name }}</button>
           </div>
         </div>
