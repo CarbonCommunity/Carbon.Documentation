@@ -308,7 +308,9 @@ export class SculptStroke {
         const uneven = top + (noise[b + p] + (noise[b + q] - noise[b + p]) * (nx - x0) - top) * tz
         const column = Math.min(x & 63, 62)
         const here = tile[row0 + column]
-        const steep = Math.hypot(tile[row0 + column + 1] - here, tile[row0 + 64 + column] - here)
+        const dx = tile[row0 + column + 1] - here
+        const dz = tile[row0 + 64 + column] - here
+        const steep = Math.sqrt(dx * dx + dz * dz)
         const at = tile[line + (x & 63)] / step + uneven * 0.3
         const floor = Math.floor(at)
         // Flat for most of a step, then up to the next one. On steep land the way up takes several points of the grid, or its edge looks like a saw.
