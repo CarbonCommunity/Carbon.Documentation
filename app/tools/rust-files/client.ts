@@ -185,6 +185,11 @@ export class AssetClient {
     return this.request(this.textures, { type: 'spawnRules' })
   }
 
+  /** The trees, bushes and wood a server grows by itself. */
+  growth() {
+    return this.request(this.textures, { type: 'growth' })
+  }
+
   /** The particles and sounds a prefab starts by itself. */
   effect(path: string) {
     return this.request(this.geometry, { type: 'effect', path })

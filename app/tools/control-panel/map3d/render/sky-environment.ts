@@ -48,6 +48,8 @@ interface FogProfile {
   /** Multipliers on the distance fog and on the valley (height) fog. */
   distance: number
   height: number
+  /** Mist between the trees: how thick it is on the ground (per metre). Seen from low down only. */
+  mist: number
 }
 
 /** Mild per-biome haze: dusty in the desert, clean in temperate, cold and murky up north, humid in the jungle. */
@@ -65,11 +67,11 @@ const GROUND_BOUNCE: [number, number, number][] = [
 ]
 
 const FOG_PROFILES: FogProfile[] = [
-  { tint: new THREE.Color(1.0, 0.82, 0.62), tintAmount: 0.38, distance: 1.15, height: 0.8 }, // arid
-  { tint: new THREE.Color(0.8, 0.88, 1.0), tintAmount: 0.0, distance: 1.0, height: 1.0 }, // temperate
-  { tint: new THREE.Color(0.78, 0.84, 0.9), tintAmount: 0.3, distance: 1.3, height: 1.4 }, // tundra
-  { tint: new THREE.Color(0.9, 0.95, 1.05), tintAmount: 0.5, distance: 1.65, height: 1.9 }, // arctic
-  { tint: new THREE.Color(0.72, 0.86, 0.76), tintAmount: 0.32, distance: 1.45, height: 2.1 }, // jungle
+  { tint: new THREE.Color(1.0, 0.82, 0.62), tintAmount: 0.38, distance: 1.15, height: 0.8, mist: 0 }, // arid
+  { tint: new THREE.Color(0.8, 0.88, 1.0), tintAmount: 0.0, distance: 1.0, height: 1.0, mist: 0 }, // temperate
+  { tint: new THREE.Color(0.78, 0.84, 0.9), tintAmount: 0.3, distance: 1.3, height: 1.4, mist: 0 }, // tundra
+  { tint: new THREE.Color(0.9, 0.95, 1.05), tintAmount: 0.5, distance: 1.65, height: 1.9, mist: 0 }, // arctic
+  { tint: new THREE.Color(0.72, 0.86, 0.76), tintAmount: 0.32, distance: 1.45, height: 2.1, mist: 0.005 }, // jungle
 ]
 
 const BASE_HEIGHT_FOG = 0.00008
@@ -296,8 +298,8 @@ void main() {
   private readonly zenith = new THREE.Color()
   private readonly horizon = new THREE.Color()
   /** Smoothed biome fog state around the camera. */
-  private readonly fogState = { tint: new THREE.Color(1, 1, 1), tintAmount: 0, distance: 1, height: 1, ground: new THREE.Color(...GROUND_BOUNCE[1]) }
-  private readonly fogTarget = { tint: new THREE.Color(1, 1, 1), tintAmount: 0, distance: 1, height: 1, ground: new THREE.Color(...GROUND_BOUNCE[1]) }
+  private readonly fogState = { tint: new THREE.Color(1, 1, 1), tintAmount: 0, distance: 1, height: 1, mist: 0, ground: new THREE.Color(...GROUND_BOUNCE[1]) }
+  private readonly fogTarget = { tint: new THREE.Color(1, 1, 1), tintAmount: 0, distance: 1, height: 1, mist: 0, ground: new THREE.Color(...GROUND_BOUNCE[1]) }
   /** Ground bounce scale from the sun's height and the time of day (see apply). */
   private groundScale = 1
   private readonly weights = [0, 1, 0, 0, 0]
@@ -581,6 +583,7 @@ void main() {
     target.tintAmount = 0
     target.distance = 0
     target.height = 0
+    target.mist = 0
     for (let i = 0; i < FOG_PROFILES.length; i++) {
       const k = (w[i] ?? 0) / total
       if (k <= 0) {
@@ -597,6 +600,7 @@ void main() {
       target.tintAmount += p.tintAmount * k
       target.distance += p.distance * k
       target.height += p.height * k
+      target.mist += p.mist * k
     }
   }
 
@@ -606,6 +610,7 @@ void main() {
     ambient: new THREE.Color(),
     distanceFactor: 1,
     heightFactor: 1,
+    mist: 0,
     shadow: null,
     grading: this.grading,
   }
@@ -619,6 +624,7 @@ void main() {
     const left = this.under > 0 ? 0 : 1 - this.inside.depth
     v.distanceFactor = this.fogState.distance * left
     v.heightFactor = this.fogState.height * left
+    v.mist = this.fogState.mist * left
     v.shadow = this.hasShadows ? this.sun.shadow : null
     return v
   }
@@ -689,6 +695,7 @@ void main() {
     s.tintAmount += (t.tintAmount - s.tintAmount) * k
     s.distance += (t.distance - s.distance) * k
     s.height += (t.height - s.height) * k
+    s.mist += (t.mist - s.mist) * k
     s.ground.lerp(t.ground, k)
     const total = this.weights.reduce((sum, weight) => sum + weight, 0)
     this.gradingWeights.forEach((weight, i) => (this.gradingWeights[i] = weight + (this.weights[i] / total - weight) * k))

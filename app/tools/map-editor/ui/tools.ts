@@ -43,9 +43,10 @@ export const PANELS: { id: WindowId; name: string; key?: string }[] = [
 ]
 
 /** What the map shows, with Shift. */
-export const VIEWS: { id: 'grid' | 'contours' | 'labels' | 'zones'; name: string; key: string; about: string }[] = [
+export const VIEWS: { id: 'grid' | 'contours' | 'labels' | 'growth' | 'zones'; name: string; key: string; about: string }[] = [
   { id: 'grid', name: 'Map squares', key: 'S', about: 'The squares of the map in the game, A0 and so on' },
   { id: 'contours', name: 'Height lines', key: 'H', about: 'Lines along places of the same height' },
   { id: 'labels', name: 'Monument names', key: 'N', about: 'The names of monuments, over the map' },
+  { id: 'growth', name: 'Trees and bushes', key: 'T', about: 'What a server grows by itself, by the game’s own rules. It isn’t saved in the map' },
   { id: 'zones', name: 'Volumes and triggers', key: 'V', about: 'What nobody sees in the game, such as radiation and no building. Those of what is selected always show' },
 ]

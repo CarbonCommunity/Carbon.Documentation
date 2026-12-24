@@ -205,6 +205,8 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
       return { result: await library.placed(message.path), transfer }
     case 'spawnRules':
       return { result: await library.spawnRules(), transfer }
+    case 'growth':
+      return { result: await library.growth(), transfer }
     case 'stamp': {
       const stamp = await library.stamp(message.path)
       for (const x of stamp ? Object.values(stamp) : []) if (x?.pixels) transfer.push(x.pixels.buffer as ArrayBuffer)

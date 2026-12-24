@@ -14,7 +14,7 @@ import { poseMesh, poseOf } from './unity/posed-mesh'
 import { extractHierarchy, sceneRoots, type TemplateData } from './unity/scene-extract'
 import { findParts, type PrefabParts } from './parts'
 import { readZones, type Zone } from './zones'
-import { readSpawnRules, type SpawnRule } from './spawn-rules'
+import { type GrowthRule, readGrowth, readSpawnRules, type SpawnRule } from './spawn-rules'
 import { type PlacedPrefab, type PrefabStamp, readPlaced, readStamp, readWorldRules, type RuleSource, type WorldRules } from './world-rules'
 import { mipByteSize, type TextureData } from './unity/texture'
 
@@ -478,6 +478,10 @@ export abstract class AssetLibrary {
 
   async spawnRules(): Promise<SpawnRule[]> {
     return readSpawnRules(await this.forRules())
+  }
+
+  async growth(): Promise<GrowthRule[]> {
+    return readGrowth(await this.forRules())
   }
 
   private forRules() {

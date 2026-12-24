@@ -4,6 +4,7 @@ import type { MapScene } from '../../control-panel/map3d/render/map-scene'
 import type { Placement } from '../../control-panel/map3d/render/prop-renderer'
 import type { PrefabSet } from '../../control-panel/map3d/world/map-data'
 import type { MapDocument } from '../model/document'
+import type { GrowthLayer } from './growth-layer'
 import type { Vec3 } from '../format/world-file'
 import type { MapObject } from '../model/objects'
 import { matrixOf, quaternionOf } from '../model/transform'
@@ -43,6 +44,8 @@ export class ObjectLayer {
   readonly markers = new THREE.Group()
   /** Once the game's files are open. */
   zones: ZoneLayer | null = null
+  /** What grows by itself. The scene gets it together with the placed ones of the same prefab. */
+  growth: GrowthLayer | null = null
   /** All of them, or only those of what is selected. */
   private showsZones = false
   private picked: ReadonlySet<number> = new Set<number>()
@@ -155,7 +158,8 @@ export class ObjectLayer {
     else cells.set(cell, new Set([object.key]))
   }
 
-  private spoil(path: string, cell: number) {
+  /** Has the scene fetch a prefab in a cell again. */
+  spoil(path: string, cell: number) {
     const cells = this.dirty.get(path)
     if (cells) cells.add(cell)
     else this.dirty.set(path, new Set([cell]))
@@ -235,10 +239,11 @@ export class ObjectLayer {
       const all = new Map<number, Placement[]>()
       for (const cell of cells) {
         const keys = [...(this.cells.get(path)?.get(cell) ?? [])]
-        all.set(cell, keys.map((key) => {
+        const placed: Placement[] = keys.map((key) => {
           const object = this.document.objects.get(key)!
           return { matrix: matrixOf(this.prefabs.shown(object)).toArray(new Float32Array(16)), biome: this.scene.field!.dominantBiome(object.position[0], object.position[2]) }
-        }))
+        })
+        all.set(cell, placed.concat(this.growth?.at(path, cell) ?? []))
       }
       this.dirty.delete(path)
       this.busy.set(path, loader.setPlacements(path, all).catch(() => {}).finally(() => this.busy.delete(path)))
