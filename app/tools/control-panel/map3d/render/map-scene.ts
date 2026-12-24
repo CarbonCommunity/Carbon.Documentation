@@ -1341,7 +1341,7 @@ export class MapScene {
       this.terrain?.caster.place(shadowView.center.x, shadowView.center.z, shadowView.radius)
     }
     const { sceneTarget } = this.post
-    this.environment.updateClouds(this.settings.clouds, this.camera, time, this.canvasSize.x, this.canvasSize.y, sceneTarget.depthTexture)
+    this.environment.updateClouds(this.settings.clouds, this.camera, time, this.canvasSize.x, this.canvasSize.y, sceneTarget)
     this.water?.beforeDraw(sceneTarget)
     this.renderer.setRenderTarget(this.post.sceneTarget)
     this.post.begin(this.camera)

@@ -627,7 +627,7 @@ void main() {
   private readonly cloudLight: CloudLight = { direction: new THREE.Vector3(), color: new THREE.Color(), sky: new THREE.Color(), ground: new THREE.Color(), haze: new THREE.Color() }
 
   /** Clouds with a body instead of a layer painted on the sky, and their shadows. Before the scene is drawn. */
-  updateClouds(isOn: boolean, camera: THREE.PerspectiveCamera, time: number, width: number, height: number, depth: THREE.Texture | null) {
+  updateClouds(isOn: boolean, camera: THREE.PerspectiveCamera, time: number, width: number, height: number, scene: THREE.WebGLRenderTarget) {
     const u = this.sky.material.uniforms
     const { direction, color, sky, ground, haze } = this.cloudLight
     direction.set(FOG_VALUES.sun.x, FOG_VALUES.sun.y, FOG_VALUES.sun.z)
@@ -649,9 +649,13 @@ void main() {
     sky.copy(this.horizon).lerp(this.zenith, 0.4).multiplyScalar(0.8)
     ground.copy(this.horizon).multiplyScalar(0.5).lerp(this.hemisphere.groundColor, 0.3)
     haze.copy(this.horizon).lerp(this.fog.color, 0.6)
-    this.volume.update(camera, this.cloudLight, time, width, height, depth)
+    // The first time at a new size the depth is still empty.
+    const { cloudViewSize } = u
+    const isDrawn = cloudViewSize.value.x === scene.width && cloudViewSize.value.y === scene.height
+    this.volume.update(camera, this.cloudLight, time, width, height, isDrawn ? scene.depthTexture : null)
     u.tCloudView.value = this.volume.texture
-    u.cloudViewSize.value.set(width, height)
+    // The scene may be drawn smaller than the canvas, and the sky looks its clouds up by its own pixels.
+    cloudViewSize.value.set(scene.width, scene.height)
   }
 
   /** What the sky's shader has of its clouds. */
