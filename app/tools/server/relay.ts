@@ -1,12 +1,7 @@
 import { BridgeConnection, NEEDS_STEAM } from './bridge'
 import { BROKEN, EncryptedSocket, NO_CRYPTO, NOT_CARBON, WRONG_SERVER } from './encrypted'
 import type { Target } from './link'
-
-/**
- * Reaches a server through the relay (relay/ in this repository) instead of its own address.
- * The other end is Carbon's BridgeRelay.cs. The relay only passes on what encrypted.ts makes, and can't read it.
- */
-const RELAY: string = import.meta.env.VITE_RELAY || 'wss://panel.carbon-relay.workers.dev'
+import { RELAY } from './relay-address'
 
 const REASONS: Record<number, string> = {
   4000: 'The server ended the connection. Its Carbon may be a different version than this page expects.',
@@ -28,7 +23,11 @@ const FINAL = new Set([4003, WRONG_SERVER, NOT_CARBON, NO_CRYPTO])
 
 export const isServerId = (text: string) => /^[a-z2-7]{32}$/.test(text)
 
-/** Bridge through the relay: the same messages, without an open port on the server. */
+/**
+ * Reaches a server through the relay (relay/ in this repository) instead of its own address.
+ * The other end is Carbon's BridgeRelay.cs. The relay only passes on what encrypted.ts makes, and can't read it.
+ * The messages are the same, without an open port on the server.
+ */
 export class RelayConnection extends BridgeConnection {
   constructor(private readonly server: Omit<Target, 'secure'>) {
     // The ID is the address, so it's known before anything connects.

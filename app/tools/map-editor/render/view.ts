@@ -1121,7 +1121,9 @@ export class EditorView {
     this.moving = null
     const names = { move: 'Move', turn: 'Turn', scale: 'Scale' }
     const { value: mode } = this.editor.gizmo
-    const changed = moving.now === moving.matrices ? [] : moving.objects.map((object, i) => {
+    // Someone else may have deleted some of them meanwhile.
+    const changed = moving.now === moving.matrices ? [] : moving.objects.flatMap((object, i) => {
+      if (!document!.objects.has(object.key)) return []
       if (mode === 'scale') return { ...object, ...this.grown(object, moving.start, moving.objects.length === 1) }
       const { position, rotation } = placeOfMatrix(moving.now[i])
       // Only what was meant to change, so nothing drifts from being worked out again and again.

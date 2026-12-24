@@ -29,6 +29,16 @@ On a Carbon server, a map can also bring its own route for the cargo ship, place
 
 Your maps stay on your computer. Nothing is uploaded.
 
+## Edit a map with others
+
+1. Open your map and pick **Share** at the top.
+2. Pick **Make an invite link** and send the link to up to eight people.
+3. Keep the page open. The others are connected to your computer, and the link works until you stop sharing.
+
+Everyone can change everything, and Ctrl Z only takes back what you did yourself. When two people change the same thing at once, the last change stays. If the connection ends, everyone keeps a copy of the map.
+
+The map goes directly from your computer to theirs, so the people you share with can see your IP address, and you theirs. A small relay run by Carbon helps the computers find each other and never sees the map. To learn its own address, your browser asks a public server of Cloudflare or Google. Some company and mobile networks don't allow direct connections. Joining doesn't work there.
+
 ## Use it without internet
 
 The editor is also an app for Windows. It works without internet, remembers Rust's folder even in Program Files, and keeps itself up to date.

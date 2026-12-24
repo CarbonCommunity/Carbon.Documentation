@@ -12,11 +12,12 @@ import { BIOMES } from '../model/layers'
 import type { LandModel } from '../render/land-model'
 import type { LandPicture } from '../terrain/land-picture'
 import type { LandOptions, LandShape } from '../terrain/landscape'
+import JoinField from './JoinField.vue'
 import RangeField from './RangeField.vue'
 
 /** What there is before a map is open. */
 const props = defineProps<{ files: RustFiles; busy: { text: string; part: number } | null; making: MakingProgress | null; canBuild: boolean; problem: string; isRefused: boolean; isPlain: boolean; canGoBack: boolean }>()
-const emit = defineEmits<{ create: [options: LandOptions, parts: WorldParts | null]; stop: []; open: [file: File | null, isFromInput?: boolean]; draft: []; back: [] }>()
+const emit = defineEmits<{ create: [options: LandOptions, parts: WorldParts | null]; stop: []; open: [file: File | null, isFromInput?: boolean]; draft: []; back: []; join: [token: string] }>()
 
 const options = reactive<LandOptions>({ size: 3000, seed: Math.floor(Math.random() * 100000), shape: 'island', mountains: 0.5, land: 0.6, biome: 'bands' })
 const SHAPES: { id: LandShape; name: string; about: string }[] = [
@@ -207,6 +208,11 @@ const when = (time: number) => new Date(time).toLocaleString('en-GB', { day: 'nu
             <button type="button" class="button small" @click="emit('draft')"><History :size="15" /> Open it</button>
             <button type="button" class="button small quiet" @click="forget"><Trash2 :size="15" /> Delete</button>
           </div>
+        </section>
+        <section>
+          <h2>Join someone</h2>
+          <p>With an invite link you edit a map together with whoever shares it. They get it under Share in their editor.</p>
+          <JoinField @join="(token) => emit('join', token)" />
         </section>
         <section>
           <h2>Rust’s own models</h2>

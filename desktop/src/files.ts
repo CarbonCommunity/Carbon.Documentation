@@ -26,7 +26,7 @@ const POLICY = [
   "font-src 'self' data: blob:",
   "img-src 'self' data: blob: https://cdn.carbonmod.gg",
   "media-src 'self' data: blob:",
-  "connect-src 'self' data: blob: https://api.carbonmod.gg https://cdn.carbonmod.gg",
+  "connect-src 'self' data: blob: https://api.carbonmod.gg https://cdn.carbonmod.gg wss://panel.carbon-relay.workers.dev",
   "object-src 'none'",
   "base-uri 'none'",
   "frame-src 'none'",

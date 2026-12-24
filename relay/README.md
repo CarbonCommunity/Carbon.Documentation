@@ -2,6 +2,8 @@
 
 Connects the [Control Panel](https://carbonmod.gg/tools/control-panel/) to a server that has no open port and no certificate. The server and the browser both connect out to it, and it passes on what they send. It is a Cloudflare Worker at `panel.carbon-relay.workers.dev` with one Durable Object per server.
 
+It also introduces people who edit a map together in the [Map Editor](https://carbonmod.gg/tools/map-editor/). See [Shared maps](#shared-maps).
+
 ## Who holds what
 
 - **The server** has a key in `carbon/config.webpanel.json`. Its ID is the first 20 bytes of the SHA-256 of the public half, in base32. To connect it signs random bytes from the relay, so nobody can take somebody else’s ID.
@@ -21,6 +23,16 @@ It doesn’t protect against a changed panel page. Whoever controls carbonmod.gg
 | Panel | `app/tools/server/relay.ts` |
 
 All three have to agree. A change that breaks older servers needs a new version byte at the start of the panel’s first message.
+
+## Shared maps
+
+The editors connect to each other directly with WebRTC. To do that they first have to swap a few messages, and those go through here: `/host/<room>` for whoever shares, `/guest/<room>` for whoever joins, one Durable Object per room. Once a guest is connected it leaves, and the map and all changes go from browser to browser.
+
+- The invite link holds a random token. The room is made from its SHA-256, and what goes through here is encrypted with AES-256-GCM and a key made from the token. The relay can't read it or join.
+- Whoever has the link can also take the host's place in the room. That keeps new guests from reaching the real host, and changes nothing for those who are connected.
+- It is a Durable Object class of its own with its own limit on connections, so it can't get in the way of servers and panels. The daily requests of the account are the one thing they share.
+
+The code is in `src/meeting.ts` here and in `app/tools/map-editor/share` for the editor.
 
 ## Run it here
 
@@ -49,6 +61,10 @@ A deploy disconnects everyone for a moment. Servers and panels come back by them
 | Messages from a server | 5,000 at once, then 100 a second |
 | Size of a message | 300 KB. Longer ones are cut into parts. |
 | New connections | 60 a minute per address |
+| Shared maps: guests that are still connecting | 16 per room, for a minute at most |
+| Shared maps: messages | 40 in all from a guest, 400 at once and then 10 a second from the host |
+| Shared maps: size of a message | 16 KB |
+| Shared maps: new connections | 30 a minute per address, counted apart |
 
 An IPv6 address counts as its whole /64.
 

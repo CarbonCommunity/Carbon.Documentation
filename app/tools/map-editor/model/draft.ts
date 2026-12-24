@@ -47,7 +47,7 @@ export interface Draft extends Pick<Head, 'id' | 'revision' | 'isChanged' | 'han
   file: WorldFile
 }
 
-export type DraftInfo = Pick<Head, 'name' | 'time' | 'size' | 'objects'>
+export type DraftInfo = Pick<Head, 'name' | 'time' | 'size' | 'objects' | 'isChanged'>
 
 export const draftInfo = (): Promise<DraftInfo | null> => kept<Head>(HEAD).catch(() => null)
 

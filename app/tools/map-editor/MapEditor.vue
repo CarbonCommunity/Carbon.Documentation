@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Brush, Cable, CircleCheck, FolderOpen, Footprints, Magnet, Maximize, MousePointer2, Move3d, Package, SlidersHorizontal, Redo2, Rotate3d, Route, Save, Scale3d, Shovel, Undo2, X } from '@lucide/vue'
+import { Brush, Cable, CircleCheck, FolderOpen, Footprints, Magnet, Maximize, MousePointer2, Move3d, Package, SlidersHorizontal, Redo2, Rotate3d, Route, Save, Scale3d, Shovel, Undo2, Users, X } from '@lucide/vue'
 import { type Component, computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { Thumbnails } from '../asset-explorer/thumbnails'
 import { giveKeysBack, takeKeys } from '../control-panel/map3d/browser-keys'
@@ -19,11 +19,13 @@ import type { MakingProgress } from './format/worker'
 import type { WorldFile } from './format/world-file'
 import type { WorldParts } from './generate/world'
 import { canDownload, DOWNLOAD } from './model/desktop'
-import { MapDocument, type MapPathItem } from './model/document'
+import { MapDocument, type MapPathItem, type SharedLists } from './model/document'
 import { GRID_NAMES } from './model/grids'
-import { type Draft, keepDraft, openDraft } from './model/draft'
+import { type Draft, draftInfo, keepDraft, openDraft } from './model/draft'
 import { loadSession, restoreSession, saveSession, sessionOf } from './model/session'
 import type { EditorView } from './render/view'
+import { tokenIn } from './share/invite'
+import { SharedMap } from './share/shared-map'
 import type { LandOptions } from './terrain/landscape'
 import GraphicsPanel from './ui/GraphicsPanel.vue'
 import DockWindow from './ui/DockWindow.vue'
@@ -38,6 +40,7 @@ import PrefabsPanel from './ui/PrefabsPanel.vue'
 import PropertiesPanel from './ui/PropertiesPanel.vue'
 import SculptPanel from './ui/SculptPanel.vue'
 import SelectPanel from './ui/SelectPanel.vue'
+import SharePanel from './ui/SharePanel.vue'
 import StartScreen from './ui/StartScreen.vue'
 import { type WindowId, Workspace } from './ui/workspace'
 
@@ -91,6 +94,7 @@ const WINDOWS: { id: WindowId; name: string; key?: string }[] = [
   { id: 'map', name: 'Map settings', key: 'M' },
   { id: 'graphics', name: 'Settings', key: ',' },
   { id: 'clothes', name: 'Clothes', key: 'C' },
+  { id: 'share', name: 'Share', key: 'J' },
   { id: 'keys', name: 'Keys', key: '?' },
 ]
 /** With Shift, what is shown. */
@@ -179,11 +183,14 @@ let handle: SaveHandle | null = null
 const isSaving = ref(false)
 const savedNote = ref('')
 
-const mayLeave = () => !document.value?.isChanged.value || confirm('The open map has changes that aren’t in its file yet. Go on without them?')
+const mayLeave = () => (!shared.hasGuests.value || confirm('Others are editing this map with you. Opening another one ends that. Go on?')) && isSafeToLeave()
+const isSafeToLeave = () => !document.value?.isChanged.value || confirm('The open map has changes that aren’t in its file yet. Go on without them?')
 
-async function show(file: WorldFile, name: string, draft?: Draft) {
+async function show(file: WorldFile, name: string, draft?: Draft, lists?: SharedLists) {
   if (!(await draw())) return null
-  const next = new MapDocument(file, name)
+  // Whoever joins is only connected to the map that comes in now.
+  if (!lists) shared.leave()
+  const next = new MapDocument(file, name, lists)
   if (draft?.id) {
     next.id = draft.id
     next.revision.value = draft.revision ?? 0
@@ -191,7 +198,7 @@ async function show(file: WorldFile, name: string, draft?: Draft) {
     next.unsaved.lists = true
     for (const x of GRID_NAMES) next.unsaved.grids.add(x)
   }
-  if (draft && draft.isChanged !== false) next.markUnsaved()
+  if (lists || (draft && draft.isChanged !== false)) next.markUnsaved()
   next.listen({ onItems: note, onGrid: note })
   watch(next.name, () => {
     next.unsaved.lists = true
@@ -290,10 +297,61 @@ const resume = (isAsked = true) => mayLeave() && attempt('Reading the map', asyn
   if (view && session.camera) view.pose = session.camera
 })
 
+// ---------- Together with others ----------
+
+const shared = new SharedMap()
+const share = () => document.value && void shared.start(document.value)
+
+/** Watches why sharing ended, as the window that says it can be closed. */
+watch(shared.problem, (text) => text && workspace.open('share'))
+
+/** False when whoever is asked would rather keep the map they have. */
+async function join(token: string) {
+  if (document.value ? !mayLeave() : !(await mayReplaceDraft())) return false
+  // How far it is shows there.
+  isStarting.value = true
+  void attempt('Looking for the host', () => enter(token))
+  return true
+}
+
+async function enter(token: string) {
+  try {
+    await shared.join(token, async ({ name, file, lists }) => {
+      const next = await show(await readFile(file, onMaking), name, undefined, lists)
+      if (!next) return null
+      handle = null
+      workspace.open('share')
+      return next
+    }, (text, part) => (busy.value = { text, part }))
+  } finally {
+    making.value = null
+  }
+}
+
+/** The token of the invite link this page was opened with. It's taken out of the address, so a reload goes on with the copy. */
+function takeInvite() {
+  const token = location.hash.startsWith('#join=') ? tokenIn(location.hash) : null
+  if (token) history.replaceState(history.state, '', location.pathname + location.search)
+  return token
+}
+
+/** Whether the map kept in this browser may make room for the one of someone else. */
+async function mayReplaceDraft() {
+  const draft = await draftInfo()
+  return !draft || draft.isChanged === false || confirm(`This browser still has your map “${draft.name}”, with changes that aren’t in a file. Joining puts the shared map in its place. Join anyway?`)
+}
+
+function onHash() {
+  const token = takeInvite()
+  if (token) void join(token)
+}
+
 /** Until it's known whether there is a map to go on with. */
 const isReopening = ref(true)
 const TRIES = 'map-editor-tries'
 async function reopen() {
+  const token = takeInvite()
+  if (token && (await join(token).catch(() => false))) return void (isReopening.value = false)
   try {
     // A map that takes the page down with it is only opened again when asked for.
     const tries = Number(sessionStorage.getItem(TRIES) ?? 0)
@@ -373,6 +431,12 @@ async function keep() {
 const isKept = () => !!document.value && loadSession()?.id === document.value.id
 const keepSession = () => isKept() && saveSession(sessionOf(editor, document.value!, view?.pose ?? null))
 
+function onHide() {
+  keepSession()
+  // Else the others only notice after half a minute.
+  shared.leave()
+}
+
 let ticks = 0
 const timer = setInterval(() => {
   const now = performance.now()
@@ -383,6 +447,8 @@ const timer = setInterval(() => {
 
 function onLeave(event: BeforeUnloadEvent) {
   const map = document.value
+  // The app asks about unsaved changes only.
+  if (shared.hasGuests.value && !('desktop' in window)) event.preventDefault()
   if (map?.isChanged.value && (map.hasUnsaved || isKeeping || !isKept())) event.preventDefault()
 }
 
@@ -537,7 +603,8 @@ onMounted(() => {
   addEventListener('keydown', onKey, true)
   window.document.addEventListener('fullscreenchange', onFullscreen)
   addEventListener('beforeunload', onLeave)
-  addEventListener('pagehide', keepSession)
+  addEventListener('pagehide', onHide)
+  addEventListener('hashchange', onHash)
   void reopen()
   observer?.observe(layer.value!)
 })
@@ -547,7 +614,9 @@ onBeforeUnmount(() => {
   observer?.disconnect()
   keepSession()
   void keep()
-  removeEventListener('pagehide', keepSession)
+  shared.leave()
+  removeEventListener('pagehide', onHide)
+  removeEventListener('hashchange', onHash)
   removeEventListener('keydown', onKey, true)
   window.document.removeEventListener('fullscreenchange', onFullscreen)
   if (isFull.value) void window.document.exitFullscreen()
@@ -565,6 +634,7 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
       { name: 'New or open', key: 'Ctrl O', run: () => (isStarting.value = true) },
       { name: 'Save', key: 'Ctrl S', isOff: isSaving.value, starts: true, run: () => void save() },
       { name: 'Save as', key: 'Ctrl Shift S', isOff: isSaving.value, run: () => void save(true) },
+      { name: 'Share or join', key: 'J', starts: true, run: () => workspace.open('share') },
       { name: library.value ? 'Change Rust’s folder' : 'Open Rust’s folder', starts: true, run: () => (showsFiles.value = true) },
     ] },
     { name: 'Edit', items: [
@@ -630,7 +700,7 @@ const hints = computed<[string, string][]>(() => {
 const KEYS: [string, string][] = [
   ['Alt + left button', 'Go around the selection'], ['Right button', 'Look around'], ['… and W A S D, Q E', 'Fly, down and up. Shift is faster, the wheel sets the speed'], ['Middle button, or Ctrl + Alt + left button', 'Move the view'], ['Wheel, Alt + right button', 'Zoom'], ['Arrow keys', 'Move over the map'],
   ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S, Ctrl Shift S', 'Save, save as'], ['Ctrl O', 'New or open'], ['W E R', 'Move, turn, scale'], ['Ctrl + drag the middle', 'Put it on the surface under the pointer'], ['N', 'Snap'], ['F11', 'Fullscreen. Ctrl W can’t close the page then, and holding Esc leaves'], ['F, Home', 'Look at the selection, at the whole map'], ['G', 'Walk around. E opens doors, L is a light, Tab changes clothes. Afterwards the body stays there, to compare heights with'],
-  ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl A, Shift A', 'Select all, select all like it'], ['Ctrl G, Ctrl Shift G', 'Group, ungroup'], ['Ctrl B', 'Break a monument into its prefabs'], ['Del', 'Delete'], ['End', 'Drop to the ground'], ['[ ]', 'Brush size'], ['Shift, Ctrl', 'Smooth, reverse the brush'], ['Esc', 'Stop or deselect'], ['V P T B L I', 'Tools'], ['H O K U M , C', 'Hierarchy, prefabs, tool settings, properties, map settings, settings, clothes'],
+  ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl A, Shift A', 'Select all, select all like it'], ['Ctrl G, Ctrl Shift G', 'Group, ungroup'], ['Ctrl B', 'Break a monument into its prefabs'], ['Del', 'Delete'], ['End', 'Drop to the ground'], ['[ ]', 'Brush size'], ['Shift, Ctrl', 'Smooth, reverse the brush'], ['Esc', 'Stop or deselect'], ['V P T B L I', 'Tools'], ['H O K U M , C J', 'Hierarchy, prefabs, tool settings, properties, map settings, settings, clothes, share'],
   ...VIEWS.map((x): [string, string] => [`Shift ${x.key}`, x.name]), ['Shift D', 'Dark tunnels and rooms, or bright ones to work in'],
 ]
 </script>
@@ -652,6 +722,7 @@ const KEYS: [string, string][] = [
         <button type="button" title="Move and turn in even steps (N)" :aria-pressed="snap.isOn" @click="snap.isOn = !snap.isOn"><Magnet :size="14" /> <span>Snap</span> <small v-if="snap.isOn">{{ snap.move }} m, {{ snap.turn }}°</small></button>
         <button type="button" class="walk" title="Walk around the map on foot (G)" :aria-pressed="isWalking" @click="walk(!isWalking)"><Footprints :size="14" /> <span>Walk</span></button>
         <button type="button" title="Fill the screen (F11). Ctrl W can’t close the page then" :aria-pressed="isFull" @click="toggleFull"><Maximize :size="14" /> <span>Fullscreen</span></button>
+        <button type="button" title="Edit this map together with others (J)" :aria-pressed="workspace.get('share').isOpen" @click="workspace.toggle('share')"><Users :size="14" /> <span>Share</span> <small v-if="shared.role.value !== 'none'">{{ shared.people.value.length }}</small></button>
         <button type="button" title="Graphics and sound (,)" :aria-pressed="workspace.get('graphics').isOpen" @click="workspace.toggle('graphics')"><SlidersHorizontal :size="14" /> <span>Settings</span></button>
       </div>
     </header>
@@ -672,6 +743,7 @@ const KEYS: [string, string][] = [
         <DockWindow id="properties" title="Properties" :workspace="workspace"><PropertiesPanel :thumbnails="thumbnails" /></DockWindow>
         <DockWindow id="graphics" title="Settings" :workspace="workspace"><GraphicsPanel /></DockWindow>
         <DockWindow id="clothes" title="Clothes" :workspace="workspace"><ClothingPanel :client="editor.client.value" :state="player" /></DockWindow>
+        <DockWindow id="share" title="Share" :workspace="workspace"><SharePanel :shared="shared" @start="share" @join="join" /></DockWindow>
         <DockWindow id="keys" title="Keys" :workspace="workspace">
           <div class="panel-body"><dl class="keys"><div v-for="[key, what] in KEYS" :key="key"><dt>{{ key }}</dt><dd>{{ what }}</dd></div></dl></div>
         </DockWindow>
@@ -699,7 +771,7 @@ const KEYS: [string, string][] = [
     </footer>
 
     <p v-if="isStarting && isReopening" class="reopening" role="status">{{ busy ? 'Opening your map' : '' }}</p>
-    <StartScreen v-else-if="isStarting" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :is-refused="isRefused" :is-plain="isPlain" :can-go-back="!!document" @create="create" @stop="stop?.abort()" @open="open" @draft="resume()" @back="isStarting = false" />
+    <StartScreen v-else-if="isStarting" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :is-refused="isRefused" :is-plain="isPlain" :can-go-back="!!document" @create="create" @stop="stop?.abort()" @open="open" @draft="resume()" @join="join" @back="isStarting = false" />
   </div>
 </template>
 
