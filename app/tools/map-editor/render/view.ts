@@ -13,6 +13,7 @@ import type { MapWorldInfo, Monument, SplatType } from '../../control-panel/map3
 import { gridOf, skyAt } from '../../control-panel/map3d/world/places'
 import type { AssetClient } from '../../rust-files/client'
 import type { ProceduralAssets } from '../../rust-files/library'
+import { splitSkin } from '../../rust-files/skin'
 import { type Editor, FAR_ZONES, middleOf } from '../editor'
 import { prefabId } from '../../server/protocol'
 import type { Vec3 } from '../format/world-file'
@@ -238,6 +239,7 @@ export class EditorView {
       this.scene.player.wear(worn)
       this.scene.player.keep(isKept)
     }, { immediate: true })
+    editor.skins.onChange = this.showSkins
     watch(editor.document, (value) => this.open(value), { immediate: true })
     // Before what goes by them.
     watch([() => editor.route.key, () => editor.logic.key, () => editor.logic.tab, editor.tool], () => (editor.nodes.value = NONE), { flush: 'sync' })
@@ -308,6 +310,7 @@ export class EditorView {
     this.forget()
     if (!document) return
     this.near = new Near(document)
+    this.editor.skins.follow(document.logic.values())
     const { beside } = document
     const field = fieldOf(document, beside?.pictures ?? undefined)
     if (beside) beside.pictures = null
@@ -316,7 +319,7 @@ export class EditorView {
     this.overlay.setField(field)
     this.ground = new GroundLayer(document, this.scene)
     this.land = new LandMemory()
-    this.objects = new ObjectLayer(document, this.scene, this.editor.prefabs, () => this.shapes)
+    this.objects = new ObjectLayer(document, this.scene, this.editor.prefabs, this.editor.skins, () => this.shapes)
     this.objects.showZonesOf(this.editor.selection.value)
     this.showZones()
     this.stopListening = document.listen({ onItems: (change) => this.onItems(change), onGrid: (name, rect) => {
@@ -336,6 +339,7 @@ export class EditorView {
     if (!client || !this.editor.prefabs.isKnown.value) return
     const isCurrent = () => !this.isDisposed && this.document === document && this.editor.client.value === client
     this.isMonumentsDirty = true
+    this.editor.skins.use(client)
     // Doors belong to the files that were open.
     this.walk(false)
     try {
@@ -446,6 +450,7 @@ export class EditorView {
   }
 
   private onItems({ objects, paths, logic }: Change) {
+    const skinned = this.editor.skins.change(logic)
     if (objects.length) {
       this.near?.change(objects)
       this.forget()
@@ -455,6 +460,7 @@ export class EditorView {
       this.isWiresDirty = true
       if (objects.some((x) => isLabelled(x.before as MapObject) || isLabelled(x.after as MapObject))) this.isMonumentsDirty = true
     }
+    if (skinned.length) void this.showSkins(skinned)
     for (const { key, after } of paths) this.scene.paths?.setPath(key, after ? drawnPath(after as MapPathItem) : null)
     if (paths.length) {
       this.isRoutesDirty = true
@@ -468,6 +474,13 @@ export class EditorView {
     const count = (x: object | null) => (x && 'nodes' in x ? (x.nodes as Vec3[]).length : 0)
     if (count(change.before) !== count(change.after)) nodes.value = NONE
     this.showSelection()
+  }
+
+  private readonly showSkins = async (keys: number[]) => {
+    const { objects, editor: { skins } } = this
+    if (!objects) return
+    objects.change(keys.map((key) => ({ key })))
+    await skins.during(keys, objects.whenDrawn(keys))
   }
 
   private showMonuments() {
@@ -576,7 +589,7 @@ export class EditorView {
     const doors: PlacedDoor[] = []
     for (const object of this.document!.objects.values()) {
       const path = prefabs.pathOf(object.prefab)
-      if (path && isDoorPath(path)) doors.push({ key: object.key, path, position: object.position, matrix: () => matrixOf(prefabs.shown(object)) })
+      if (path && isDoorPath(path)) doors.push({ key: object.key, path, look: () => this.editor.skins.lookOf(object.key, path), position: object.position, matrix: () => matrixOf(prefabs.shown(object)) })
     }
     this.doors = new Doors(doors, scene, client, (keys) => objects.lift(keys), shapes, this.events.onAim)
   }
@@ -1200,8 +1213,9 @@ export class EditorView {
   }
 
   /** Without a place, it looks the way it would where the camera looks. */
-  private async hold(path: string, showsZones = this.editor.view.zones, biome = this.biomeAt([this.scene.controls.target.x, 0, -this.scene.controls.target.z])): Promise<HeldShape | null> {
-    const shape = await this.shapes?.hold(path, 1, biome).catch(() => undefined)
+  private async hold(look: string, showsZones = this.editor.view.zones, biome = this.biomeAt([this.scene.controls.target.x, 0, -this.scene.controls.target.z])): Promise<HeldShape | null> {
+    const shape = await this.shapes?.hold(look, 1, biome).catch(() => undefined)
+    const path = splitSkin(look).name
     // The rest is for what can't be seen anyway, not for what couldn't be read.
     const zones = this.objects?.zones
     if (shape === null) {
@@ -1354,7 +1368,7 @@ export class EditorView {
     this.setHovered(null)
     if (isRough || !this.shapes) return
     const { shapes } = this
-    void Crowd.of(objects.map((x) => this.editor.prefabs.pathOf(x.prefab)), (path, count, first) => {
+    void Crowd.of(objects.map((x) => this.editor.skins.lookOf(x.key, this.editor.prefabs.pathOf(x.prefab))), (path, count, first) => {
       const biome = this.biomeAt(objects[first].position)
       return count > 1 ? shapes.hold(path, count, biome) : this.hold(path, true, biome)
     }).then(async (crowd) => {

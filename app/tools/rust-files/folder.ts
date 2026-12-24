@@ -10,7 +10,7 @@ import type { BundleFile, ContentFolder } from './protocol'
 
 const DB_NAME = 'carbon-map-viewer'
 const STORE = 'handles'
-const HANDLE_KEY = 'bundles'
+type HandleKey = 'bundles' | 'skins'
 
 export interface PickedFolder {
   name: string
@@ -124,15 +124,15 @@ function openDb(): Promise<IDBDatabase> {
   })
 }
 
-async function storeHandle(handle: any | null) {
+export async function storeHandle(handle: any | null, key: HandleKey = 'bundles') {
   try {
     const db = await openDb()
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite')
       if (handle) {
-        tx.objectStore(STORE).put(handle, HANDLE_KEY)
+        tx.objectStore(STORE).put(handle, key)
       } else {
-        tx.objectStore(STORE).delete(HANDLE_KEY)
+        tx.objectStore(STORE).delete(key)
       }
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error)
@@ -143,11 +143,11 @@ async function storeHandle(handle: any | null) {
   }
 }
 
-async function loadHandle(): Promise<any | null> {
+export async function loadHandle(key: HandleKey = 'bundles'): Promise<any | null> {
   try {
     const db = await openDb()
     const handle = await new Promise<any>((resolve, reject) => {
-      const request = db.transaction(STORE, 'readonly').objectStore(STORE).get(HANDLE_KEY)
+      const request = db.transaction(STORE, 'readonly').objectStore(STORE).get(key)
       request.onsuccess = () => resolve(request.result ?? null)
       request.onerror = () => reject(request.error)
     })

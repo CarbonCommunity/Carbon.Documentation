@@ -17,6 +17,7 @@ import type { MapObject } from './model/objects'
 import { categoryOf, isUseful } from './model/kinds'
 import { Prefabs, readableName } from './model/prefabs'
 import type { RouteKind } from './model/routes'
+import { Skins } from './model/skins'
 import { areaOf, outlineOf, type ZoneShape } from './model/zones'
 import { noteUsed } from './model/favourites'
 import { leaning, matrixOf, placeOfMatrix } from './model/transform'
@@ -67,6 +68,7 @@ export const FAR_ZONES = 5000
 export class Editor {
   readonly document = shallowRef<MapDocument | null>(null)
   readonly prefabs = new Prefabs()
+  readonly skins = new Skins()
   readonly client = shallowRef<AssetClient | null>(null)
   readonly tool = ref<ToolId>('select')
   /** For menus, keys and the search. Any part of the editor can add its own. */

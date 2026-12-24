@@ -8,6 +8,8 @@ import { readableName } from '../model/prefabs'
 import { MONUMENT, type MonumentSeat, seatOf } from '../terrain/monument-seat'
 import { shapeLand } from '../check/footing'
 import ArrangeFields from './ArrangeFields.vue'
+import SkinNote from './SkinNote.vue'
+import SkinsWindow from './SkinsWindow.vue'
 import VectorField from './VectorField.vue'
 
 defineProps<{ /** Its name is above it already. */ hasName?: boolean }>()
@@ -65,6 +67,19 @@ watch(path, async (value) => {
   const found = value ? await editor.factsOf(value) : null
   if (path.value === value) facts.value = found
 }, { immediate: true })
+/** The skins it can have, by the name Steam has for the item. */
+const skinTypes = ref<string[] | null>(null)
+watch([path, editor.client], async ([value, client]) => {
+  skinTypes.value = null
+  const found = value ? await client?.skinTypes(value).catch(() => null) : null
+  if (path.value === value && found) skinTypes.value = found
+}, { immediate: true })
+const { isBrowsing, canGet } = editor.skins
+function chooseSkin(id: string) {
+  isBrowsing.value = false
+  editor.skins.want(id)
+  option({ skin: id })
+}
 const options = computed(() => {
   void editor.document.value?.revision.value
   return one.value ? editor.optionsOf(one.value.key) : null
@@ -210,8 +225,13 @@ function saveAs() {
           <input class="field" :value="options?.code ?? ''" inputmode="numeric" maxlength="4" placeholder="No lock" pattern="[0-9]{4}" @change="option({ code: /^\d{4}$/.test(($event.target as HTMLInputElement).value) ? ($event.target as HTMLInputElement).value : undefined })" />
         </label>
         <label class="named">Skin ID
-          <input class="field" :value="options?.skin ?? ''" inputmode="numeric" maxlength="20" placeholder="None" @change="option({ skin: ($event.target as HTMLInputElement).value.replace(/\D/g, '') || undefined })" />
+          <span class="pick">
+            <input class="field" :value="options?.skin ?? ''" inputmode="numeric" maxlength="20" placeholder="None" @change="option({ skin: ($event.target as HTMLInputElement).value.replace(/\D/g, '') || undefined })" />
+            <button v-if="canGet && skinTypes?.length" type="button" class="button small" title="Choose one from Steam’s Workshop" @click="isBrowsing = true">Browse</button>
+          </span>
         </label>
+        <SkinNote v-if="options?.skin && path" :id="options.skin" :types="skinTypes" />
+        <SkinsWindow v-if="isBrowsing && skinTypes?.length" :types="skinTypes" :chosen="options?.skin" @choose="chooseSkin" @close="isBrowsing = false" />
       </section>
     </template>
     <section v-else>

@@ -2,6 +2,9 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, extname, join, normalize, sep } from 'node:path'
 import { app, net, type Session } from 'electron'
 import { serveMap } from './maps'
+import { readSkin } from './skins'
+import { getSkin, hasTool } from './steamcmd'
+import { browse } from './workshop'
 
 export const ORIGIN = 'app://editor'
 const ITEMS = 'https://api.carbonmod.gg/meta/rust/items.json'
@@ -25,7 +28,7 @@ const POLICY = [
   "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data: blob:",
-  "img-src 'self' data: blob: https://cdn.carbonmod.gg",
+  "img-src 'self' data: blob: https://cdn.carbonmod.gg https://images.steamusercontent.com",
   "media-src 'self' data: blob:",
   "connect-src 'self' data: blob: https://api.carbonmod.gg https://cdn.carbonmod.gg",
   "object-src 'none'",
@@ -39,8 +42,13 @@ const reply = (body: Uint8Array, type: string) => new Response(body as BodyInit,
 export function serveFiles(session: Session, dist: string) {
   const page = join(dist, 'page')
   session.protocol.handle('app', async (request) => {
-    const { host, pathname } = new URL(request.url)
+    const { host, pathname, searchParams } = new URL(request.url)
     if (host === 'editor' && pathname.startsWith('/files/')) return serveMap(pathname.slice('/files/'.length), request)
+    if (host === 'editor' && pathname.startsWith('/skins/')) {
+      const file = await readSkin(pathname.slice('/skins/'.length))
+      return file ? reply(file, TYPES[extname(pathname)] ?? 'text/plain; charset=utf-8') : new Response(null, { status: 404 })
+    }
+    if (host === 'editor' && pathname.startsWith('/workshop/')) return serveWorkshop(request.method, pathname.slice('/workshop/'.length), searchParams)
     const path = normalize(join(page, pathname === '/' ? 'index.html' : decodeURIComponent(pathname)))
     if (host !== 'editor' || !path.startsWith(page + sep)) return new Response(null, { status: 404 })
     try {
@@ -66,6 +74,22 @@ export function serveFiles(session: Session, dist: string) {
     }
     return net.fetch(request, { bypassCustomProtocolHandlers: true })
   })
+}
+
+/** What the page can have from Steam's Workshop: the list of skins, and a skin put on this computer. */
+async function serveWorkshop(method: string, what: string, asked: URLSearchParams) {
+  if (what === 'tool') return new Response(null, { status: (await hasTool()) ? 204 : 404 })
+  const [, id] = /^skins\/(\d{1,20})$/.exec(what) ?? []
+  if (id && method === 'POST') {
+    const problem = await getSkin(id)
+    return new Response(problem, { status: problem ? 502 : 204 })
+  }
+  if (what !== 'list') return new Response(null, { status: 404 })
+  try {
+    return Response.json(await browse(asked))
+  } catch (ex) {
+    return new Response(ex instanceof Error ? ex.message : String(ex), { status: 502 })
+  }
 }
 
 /** Null when there is no internet, or no answer worth keeping. */
