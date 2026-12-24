@@ -37,9 +37,8 @@ export class HeadMotion {
   /** To the right and up (m). */
   side = 0
   up = 0
-  /** Looks down by this (radians), and sees this much more (degrees). */
+  /** Looks down by this (radians). */
   nod = 0
-  fov = 0
   /** A foot came down: the left one or the right one. */
   onStep: ((isLeft: boolean, move: Movement) => void) | null = null
   onLand: ((move: Movement) => void) | null = null
@@ -52,7 +51,7 @@ export class HeadMotion {
   private readonly shake = new ScreenShake()
 
   reset() {
-    this.phase = this.airTime = this.side = this.up = this.far = this.nod = this.fov = 0
+    this.phase = this.airTime = this.side = this.up = this.far = this.nod = 0
     this.wasJumping = false
     this.shake.stop()
   }
@@ -106,6 +105,5 @@ export class HeadMotion {
     this.up = (this.up * this.far + this.shake.up) * amount
     this.side = (this.side * this.far + this.shake.side) * amount
     this.nod = this.shake.nod * amount * (Math.PI / 180)
-    this.fov = this.shake.fov * amount
   }
 }

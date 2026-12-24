@@ -669,11 +669,6 @@ export class MapScene {
     camera.position.y += head.up
     camera.position.z -= Math.sin(this.walkYaw) * head.side
     camera.rotation.set(this.walkPitch - head.nod, this.walkYaw, 0, 'YXZ')
-    const fov = this.walkSettings.walkFov + head.fov
-    if (camera.fov !== fov) {
-      camera.fov = fov
-      camera.updateProjectionMatrix()
-    }
     camera.updateMatrixWorld()
     this.footsteps?.listen(camera)
   }

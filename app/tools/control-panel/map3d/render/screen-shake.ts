@@ -8,8 +8,6 @@ const LAND_NOD: Curve = [[-0.004, -0.058, 48.772], [0.558, 0.227, -1.238], [0.99
 const BOUNCE_TIME = 0.3
 const BOUNCE: Curve = [[-0.004, 0.335, 0], [0.997, -0.006, 0]]
 const BOUNCE_SPEED: Curve = [[-0.214, 2.167, -0.679], [1.004, 0.575, -0.727]]
-const FOV_TIME = 0.3
-const FOV: Curve = [[0, 0, -40.207], [0.899, 0.004, -4.546]]
 
 function at(curve: Curve, time: number) {
   const next = curve.findIndex((x) => x[0] > time)
@@ -21,13 +19,12 @@ function at(curve: Curve, time: number) {
   return (2 * t3 - 3 * t2 + 1) * v0 + (t3 - 2 * t2 + t) * long * s0 + (3 * t2 - 2 * t3) * v1 + (t3 - t2) * long * s1
 }
 
-/** What the game does with the view when someone jumps, and when they land. */
+/** What the game does with the view when someone jumps, and when they land. Its change of the field of view is left out: it feels like a jolt. */
 export class ScreenShake {
-  /** To the right and up (m), down (degrees), and on top of the field of view (degrees). */
+  /** To the right and up (m), and down (degrees). */
   side = 0
   up = 0
   nod = 0
-  fov = 0
   private playing: { nod: Curve; time: number; bounce: number }[] = []
 
   jump() {
@@ -40,7 +37,7 @@ export class ScreenShake {
 
   stop() {
     this.playing = []
-    this.side = this.up = this.nod = this.fov = 0
+    this.side = this.up = this.nod = 0
   }
 
   private play(nod: Curve) {
@@ -49,12 +46,11 @@ export class ScreenShake {
   }
 
   update(dt: number) {
-    this.side = this.up = this.nod = this.fov = 0
+    this.side = this.up = this.nod = 0
     if (!this.playing.length) return
     for (const x of this.playing) {
       x.time += dt
       if (x.time <= NOD_TIME) this.nod += at(x.nod, x.time / NOD_TIME)
-      if (x.time <= FOV_TIME) this.fov += at(FOV, x.time / FOV_TIME)
       if (x.time > BOUNCE_TIME) continue
       x.bounce += dt * at(BOUNCE_SPEED, x.time / BOUNCE_TIME)
       const far = at(BOUNCE, x.time / BOUNCE_TIME) * 0.1
