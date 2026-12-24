@@ -15,7 +15,8 @@ export interface WalkInput {
 
 export interface WalkGround {
   heightAt(x: number, z: number): number
-  waterAt(x: number, z: number): number
+  /** At a height, it also knows of rooms that are kept dry. */
+  waterAt(x: number, z: number, y?: number): number
 }
 
 // All of these are the game's own: metres, seconds, degrees.
@@ -177,7 +178,7 @@ export class Walker {
 
     // In tunnels the sea is overhead, not around the walker.
     const terrain = this.ground.heightAt(this.x, this.z)
-    const depth = terrain > this.y + 1.5 ? 0 : this.ground.waterAt(this.x, this.z) - this.y
+    const depth = terrain > this.y + 1.5 ? 0 : this.ground.waterAt(this.x, this.z, this.y) - this.y
     const wasSwimming = this.isSwimming
     this.isSwimming = depth > (wasSwimming ? SWIM_LEAVE : SWIM_ENTER)
     if (this.isSwimming && !wasSwimming) {

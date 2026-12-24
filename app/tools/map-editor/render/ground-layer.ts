@@ -147,6 +147,7 @@ export class GroundLayer {
     const area = { x0: world(x0 - 1), z0: world(z0 - 1), x1: world(x1 + 2), z1: world(z1 + 2) }
     const all = this.changed
     if (name === 'height' || name === 'water') this.scene.water?.changed(area.x0, area.z0, area.x1, area.z1)
+    if (name === 'topology') this.scene.water?.seaChanged()
     // Grass and shadows don't go by the water.
     if (name === 'water') return
     this.changed = all ? { x0: Math.min(all.x0, area.x0), z0: Math.min(all.z0, area.z0), x1: Math.max(all.x1, area.x1), z1: Math.max(all.z1, area.z1) } : area

@@ -16,7 +16,7 @@ import { PostProcessing } from './post-processing'
 import { CollisionWorld } from './collision-world'
 import { Ambience, type Place } from './ambience'
 import { FramePacer } from './frame-pacer'
-import { FLASHLIGHT, isSunless } from './environment-volumes'
+import { FLASHLIGHT, isSunless, VolumeType } from './environment-volumes'
 import { Footsteps, groundOf, shoesOf } from './footsteps'
 import { HeadMotion } from './head-motion'
 import { EYES, Walker, type WalkInput, type WalkGround } from './walker'
@@ -28,7 +28,7 @@ import { PropRenderer } from './prop-renderer'
 import { ProgramTuning } from './program-tuning'
 import { ShaderWarmup } from './shader-warmup'
 import { SkyEnvironment } from './sky-environment'
-import type { TerrainField } from './terrain-field'
+import { NO_WATER, type TerrainField } from './terrain-field'
 import { type TerrainOverlay, TerrainRenderer } from './terrain-renderer'
 import { WaterRenderer } from './water-renderer'
 
@@ -429,7 +429,10 @@ export class MapScene {
   private readonly walkInput: WalkInput = { forward: 0, right: 0, yaw: 0, pitch: 0, run: false, duck: false, jump: false }
   private readonly ground: WalkGround = {
     heightAt: (x, z) => this.field?.heightAt(x, z) ?? 0,
-    waterAt: (x, z) => Math.max(this.field?.waterHeightAt(x, z) ?? 0, this.field?.oceanLevel ?? 0),
+    waterAt: (x, z, y) => {
+      if (y !== undefined && ((this.loader?.volumes.typeAt(x, y + 0.5, z) ?? 0) & VolumeType.Dry)) return NO_WATER
+      return this.field?.waterLevelAt(x, z) ?? 0
+    },
   }
   private readonly walker = new Walker(this.ground)
   /** Their body. Only there once the game's files are open. */
@@ -473,14 +476,14 @@ export class MapScene {
     const hit = this.collision?.raycast(x, y + 0.5, z, 0, -1, 0, 1)
     const isOnThing = !!hit && y + 0.5 - hit.distance > (Math.abs(land - y) < 1 ? land - 0.02 : -Infinity)
     // In tunnels the sea is overhead.
-    const depth = land > y + 1.5 ? 0 : this.ground.waterAt(x, z) - y
+    const depth = land > y + 1.5 ? 0 : this.ground.waterAt(x, z, y) - y
     return { ground: groundOf(isOnThing ? hit.material : null, (layer) => field?.splatAt(x, z, layer) ?? 0), depth }
   }
   private readonly placeOf = (): Place => {
     const { x, y, z } = this.cameraUnity
     const biome = this.field?.dominantBiome(x, z) ?? -1
     const environment = this.loader?.volumes.typeAt(x, y, z) ?? 0
-    return { biome, topology: this.field?.topologyAt(x, z) ?? 0, environment, isUnderWater: environment === 0 && y > this.ground.heightAt(x, z) && y < this.ground.waterAt(x, z), hour: this.hour }
+    return { biome, topology: this.field?.topologyAt(x, z) ?? 0, environment: environment & ~VolumeType.Dry, isUnderWater: environment === 0 && y > this.ground.heightAt(x, z) && y < this.ground.waterAt(x, z), hour: this.hour }
   }
 
   /** Flying through everything while walking. */
@@ -490,7 +493,7 @@ export class MapScene {
   private placeWalker(x: number, y: number, z: number) {
     const ground = this.ground.heightAt(x, z)
     // Inside the ground there is nothing to stand on, but in a tunnel or cave there is.
-    const isBuried = y < ground - 1 && !this.loader?.volumes.typeAt(x, y + 1, z)
+    const isBuried = y < ground - 1 && !((this.loader?.volumes.typeAt(x, y + 1, z) ?? 0) & ~VolumeType.Dry)
     this.walker.place(x, isBuried ? ground : y, z)
   }
 
@@ -526,7 +529,8 @@ export class MapScene {
   private walkGround(x: number, z: number) {
     const field = this.field
     if (!field) return 0
-    return Math.max(field.heightAt(x, -z), field.oceanLevel - 1.1)
+    const ground = field.heightAt(x, -z)
+    return field.sea.has(x, -z) ? Math.max(ground, field.oceanLevel - 1.1) : ground
   }
 
   /**
@@ -816,8 +820,8 @@ export class MapScene {
     const { origin, direction } = this.raycaster.ray
     const top = field.position[1] + field.size[1]
     if (origin.y <= field.heightAt(origin.x, -origin.z)) return null
-    const sea = origin.y > field.oceanLevel ? field.oceanLevel : -Infinity
-    const ground = (x: number, z: number) => Math.max(field.heightAt(x, -z), sea)
+    const isAbove = origin.y > field.oceanLevel
+    const ground = (x: number, z: number) => (isAbove ? field.surfaceAt(x, -z) : field.heightAt(x, -z))
     const p = new THREE.Vector3()
     let t = 0
     let previous = 0
@@ -1205,7 +1209,7 @@ export class MapScene {
   focus(position: [number, number, number], distance = 180) {
     this.setWalking(false)
     const field = this.field
-    const ground = field ? Math.max(field.heightAt(position[0], position[2]), field.oceanLevel) : position[1]
+    const ground = field ? field.surfaceAt(position[0], position[2]) : position[1]
     const target = new THREE.Vector3(position[0], Math.max(position[1], ground), -position[2])
     const fromOffset = this.camera.position.clone().sub(this.controls.target)
     // Keep the heading, but look down at a comfortable angle.
@@ -1262,13 +1266,13 @@ export class MapScene {
     const field = this.field
     if (!field || (this.pilot && !this.flight && !this.staysAbove)) return
     const target = this.controls.target
-    const targetGround = Math.max(field.heightAt(target.x, -target.z), field.oceanLevel)
+    const targetGround = field.surfaceAt(target.x, -target.z)
     if (!this.flight && !this.pilot) {
       const lift = (targetGround - target.y) * 0.15
       target.y += lift
       this.camera.position.y += lift
     }
-    const cameraGround = Math.max(field.heightAt(this.camera.position.x, -this.camera.position.z), field.oceanLevel) + 1.6
+    const cameraGround = field.surfaceAt(this.camera.position.x, -this.camera.position.z) + 1.6
     if (this.camera.position.y < cameraGround) {
       if (this.pilot && !this.flight) target.y += cameraGround - this.camera.position.y
       this.camera.position.y = cameraGround
@@ -1354,7 +1358,7 @@ export class MapScene {
     const isInWater = this.field && type === 0 && y > this.ground.heightAt(x, z)
     this.environment.setCamera(hasVolumes ? type : 0, dt, isInWater ? Math.max(0, this.ground.waterAt(x, z) - y) : 0)
     this.environment.update(this.camera, this.controls.target, time, dt)
-    this.water?.update(time, this.environment.waterLighting, this.frustum)
+    this.water?.update(time, this.environment.waterLighting, this.frustum, volumes?.dry ?? [], this.cameraUnity)
     this.shared.rustWind.value.z = 1
     this.shared.rustWind.value.w = time
     profiler.lap('sky')
@@ -1405,7 +1409,7 @@ export class MapScene {
     const sceneCalls = this.renderer.info.render.calls
     const sceneTriangles = this.renderer.info.render.triangles
     const field = this.field
-    const groundUnderCamera = field ? Math.max(field.heightAt(this.camera.position.x, -this.camera.position.z), field.oceanLevel) : this.controls.target.y
+    const groundUnderCamera = field ? field.surfaceAt(this.camera.position.x, -this.camera.position.z) : this.controls.target.y
     this.post.render(this.camera, groundUnderCamera, this.environment.volumetricInput)
     this.gpuTimer.end()
     if (programList.length > programs) {

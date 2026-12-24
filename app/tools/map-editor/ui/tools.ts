@@ -37,7 +37,7 @@ export const PANELS: { id: WindowId; name: string; key?: string }[] = [
   { id: 'tool', name: 'Tool and selection', key: 'K' },
   { id: 'clothes', name: 'Clothes', key: 'C' },
   { id: 'check', name: 'Map check' },
-  { id: 'map', name: 'Map settings', key: 'M' },
+  { id: 'map', name: 'Map settings', key: 'Shift M' },
   { id: 'graphics', name: 'Settings', key: ',' },
   { id: 'keys', name: 'Keys', key: '?' },
 ]

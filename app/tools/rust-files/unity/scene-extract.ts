@@ -112,7 +112,7 @@ export interface LightData {
 }
 
 export interface VolumeData {
-  /** Rust's EnvironmentType bits. */
+  /** Rust's EnvironmentType bits, and one more for where there is no water. */
   type: number
   /** 0 a cube, 1 a sphere, 2 a capsule: one unit large, under `matrix`. */
   shape: number
@@ -160,6 +160,8 @@ const CLASS_LIGHT = 108
 const CLASS_SKINNEDMESHRENDERER = 137
 const CLASS_RECTTRANSFORM = 224
 
+/** VolumeType.Dry of the 3D map. */
+const DRY = 1 << 30
 const SHADOWS_ONLY = 3
 // Unity derives LOD switch distances from screen height; this is the vertical FOV we assume (Rust's default).
 const ASSUMED_FOV_DEGREES = 75
@@ -381,6 +383,8 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     let trigger: number[] | null = null
     let volume: any = null
     let opening: any = null
+    /** What keeps water out of it. */
+    let drain: any = null
     let isLadder = false
     let lamp: any = null
     let flicker: any = null
@@ -512,6 +516,14 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
             case 'EnvironmentVolume':
               volume = await file.read(info)
               break
+            case 'WaterCullingVolume':
+              drain ??= {}
+              break
+            case 'WaterVisibilityTrigger': {
+              const mb = await file.read(info)
+              if (Number(mb.toggleVisuals ?? 1)) drain = mb
+              break
+            }
             case 'TerrainCollisionTrigger':
               opening = await file.read(info)
               break
@@ -561,12 +573,13 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     }
     if (!dormant) {
       const unit = (of: any) => Array.from(mat4Multiply(matrix, mat4FromTRS(of.Center ?? { x: 0, y: 0, z: 0 }, NO_ROTATION, of.Size ?? { x: 1, y: 1, z: 1 })))
-      if (volume?.Type) {
+      if (volume?.Type || drain) {
         const vector = (name: string): [number, number, number] => {
-          const v = field(volume, name)
+          const v = volume && field(volume, name)
           return [v?.x ?? 0, v?.y ?? 0, v?.z ?? 0]
         }
-        volumes.push({ type: volume.Type, shape: field(volume, 'SpatialVolumeShape') ?? 0, matrix: unit(volume), falloffPositive: vector('FalloffPositive'), falloffNegative: vector('FalloffNegative') })
+        const type = (volume?.Type ?? 0) | (drain ? DRY : 0)
+        volumes.push({ type, shape: (volume && field(volume, 'SpatialVolumeShape')) ?? 0, matrix: unit(volume ?? drain), falloffPositive: vector('FalloffPositive'), falloffNegative: vector('FalloffNegative') })
       }
       if (opening) {
         colliders.push({ kind: 'opening', matrix: unit(volume ?? opening) })

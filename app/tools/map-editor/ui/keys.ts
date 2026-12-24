@@ -19,9 +19,9 @@ export const KEY_GROUPS: KeyGroup[] = [
   ] },
   { name: 'The map file', keys: [['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S', 'Save'], ['Ctrl Shift S', 'Save as'], ['Ctrl O', 'New or open']] },
   { name: 'Walking', keys: [
-    ['G', 'Start and stop. The body stays there, to compare heights with'], ['W A S D', 'Walk. Shift runs, Space jumps, C crouches'], ['E', 'Open doors'], ['L', 'Light'], ['O', 'Fly through anything'], ['Tab', 'Change clothes'],
+    ['G', 'Start and stop. The body stays there, to compare heights with'], ['W A S D', 'Walk. Shift runs, Space jumps, C crouches'], ['E', 'Open doors'], ['M', 'The map'], ['L', 'Light'], ['O', 'Fly through anything'], ['Tab', 'Change clothes'],
   ] },
   { name: 'Showing things', keys: [
-    ['Tab', 'Hide the panels and bring them back, with the pointer on the map'], ['F6', 'Go on to the next panel with the keyboard'], ['F11', 'Fullscreen. Ctrl W can’t close the page then, and holding Esc leaves'], ['Ctrl K, F1', 'Search everything'], ['Shift S', 'Map squares'], ['Shift H', 'Height lines'], ['Shift N', 'Monument names'], ['Shift V', 'Volumes and triggers'], ['Shift D', 'Dark tunnels and rooms, or bright ones to work in'], ['H O M , C', 'Hierarchy, prefabs, map settings, settings, clothes'], ['K', 'The tool’s panel'], ['U', 'What is selected, below the tool’s settings'],
+    ['Tab', 'Hide the panels and bring them back, with the pointer on the map'], ['F6', 'Go on to the next panel with the keyboard'], ['F11', 'Fullscreen. Ctrl W can’t close the page then, and holding Esc leaves'], ['Ctrl K, F1', 'Search everything'], ['M', 'The whole map, as in the game. Click a place to go there'], ['Shift S', 'Map squares'], ['Shift H', 'Height lines'], ['Shift N', 'Monument names'], ['Shift V', 'Volumes and triggers'], ['Shift D', 'Dark tunnels and rooms, or bright ones to work in'], ['H O , C', 'Hierarchy, prefabs, settings, clothes'], ['Shift M', 'Map settings'], ['K', 'The tool’s panel'], ['U', 'What is selected, below the tool’s settings'],
   ] },
 ]

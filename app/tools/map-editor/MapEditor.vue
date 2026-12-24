@@ -21,7 +21,7 @@ import { createFile, readFile, reopenVersion, withKeeper, type OpenedMap, type W
 import { type FileHandle, mayWrite, readHandle, timeOf } from './format/file-handle'
 import type { Version } from './format/kept-maps'
 import type { MakingProgress } from './format/worker'
-import type { WorldFile } from './format/world-file'
+import type { Vec3, WorldFile } from './format/world-file'
 import { stampsAhead } from './generate/stamps'
 import type { WorldParts } from './generate/world'
 import { Guide } from './guide/guide'
@@ -65,6 +65,7 @@ import TopBar from './ui/TopBar.vue'
 import ViewPanel from './ui/ViewPanel.vue'
 import { useKeeping } from './ui/use-keeping'
 import { useWindow } from './ui/use-window'
+import WorldMap from './ui/WorldMap.vue'
 import VersionsWindow from './ui/VersionsWindow.vue'
 import { Workspace } from './ui/workspace'
 
@@ -494,6 +495,27 @@ function onFullscreen() {
 
 const seeAll = () => view?.seeAll()
 
+/** The whole map from above, over everything else. */
+const isMapOpen = ref(false)
+const worldMap = useTemplateRef('worldMap')
+const whereabouts = () => view?.whereabouts ?? null
+const isSea = (x: number, z: number) => view?.isSea(x, z) ?? true
+
+function toggleMap(isOpen = !isMapOpen.value) {
+  if (isOpen) {
+    view?.freeMouse()
+    isMenuOpen.value = isViewOpen.value = false
+    editor.menu.value = null
+  }
+  isMapOpen.value = isOpen
+}
+
+function goFromMap(at: Vec3) {
+  toggleMap(false)
+  walk(false)
+  editor.focus(at, 220)
+}
+
 function breakApart() {
   tool.value = 'select'
   workspace.open('tool')
@@ -532,6 +554,7 @@ function onShifted(code: string) {
   const found = VIEWS.find((x) => code === `Key${x.key}`)
   if (found) editor.view[found.id] = !editor.view[found.id]
   else if (code === 'KeyD') toggleDark()
+  else if (code === 'KeyM') workspace.toggle('map')
   else if (/^Digit[1-9]$/.test(code)) goToView(Number(code.at(-1)))
   else if (code === 'KeyP') findPrefab()
   else if (code === 'KeyA' && editor.selected.value.length) editor.selectSame()
@@ -599,6 +622,17 @@ function onKey(event: KeyboardEvent) {
     if (/^(Arrow.*|Home|End|Enter|Escape|Tab| |Shift|Control|Alt|Meta)$/.test(event.key)) return
     isMenuOpen.value = false
   }
+  if (isMapOpen.value) {
+    if (event.key === 'Escape' || (event.code === 'KeyM' && !event.ctrlKey && !event.metaKey && !event.altKey)) {
+      if (!event.repeat) toggleMap(false)
+      event.preventDefault()
+      return event.stopImmediatePropagation()
+    }
+    // From one of its buttons to the next. Who walks goes on walking, and sees it on the map.
+    if (/^(Tab|Enter| |Shift)$/.test(event.key) || isWalking.value) return
+    worldMap.value?.press(event)
+    return event.stopImmediatePropagation()
+  }
   if (event.key === 'Escape' && (event.target as Element).closest?.('[role="menu"], .view')) return
   if (isField(event.target)) return
   // Else the browser goes to its menu when Alt comes up again.
@@ -614,6 +648,7 @@ function onKey(event: KeyboardEvent) {
       workspace.toggle('clothes')
       if (workspace.get('clothes').isOpen) view?.freeMouse()
     }
+    else if (event.code === 'KeyM') toggleMap()
     else if (event.key === 'Escape' || event.code === 'KeyG') walk(false)
     else return
     event.preventDefault()
@@ -677,6 +712,7 @@ function onOwnKey(event: KeyboardEvent, map: MapDocument) {
   else if (event.key === ']') brush.radius = Math.min(400, Math.ceil(brush.radius * 1.15))
   else if (event.code === 'KeyF') editor.focusSelection()
   else if (event.code === 'KeyG') walk(true)
+  else if (event.code === 'KeyM' && !event.shiftKey) toggleMap()
   else if (event.code === 'KeyU') toggleSelected()
   else if (event.code === 'KeyN') editor.snap.isOn = !editor.snap.isOn
   else if (event.code === 'KeyJ') snap.toObjects = !snap.toObjects
@@ -731,7 +767,7 @@ onBeforeUnmount(() => {
 })
 
 const { menus, searchable } = useMenus(editor, workspace, guide, {
-  isSaving, isWalking, isFull, kept, free, seeAll, breakApart, findPrefab, keepView, goToView, toggleDark,
+  isSaving, isWalking, isFull, kept, free, seeAll, breakApart, findPrefab, keepView, goToView, toggleDark, openMap: () => toggleMap(true),
   hasFiles: computed(() => !!library.value),
   start: () => (isStarting.value = true),
   save: (isNew) => void save(isNew),
@@ -757,7 +793,7 @@ function toggleMenu() {
       <p v-if="graphics !== 'fine'" class="lost" role="alert">{{ graphics === 'missing' ? 'This browser can’t draw in 3D. Turn on hardware acceleration in its settings, or try another one.' : 'The graphics card stopped drawing. Your map is still here: save it, then reload the page.' }}</p>
       <template v-if="document">
         <template v-if="!workspace.isHidden.value">
-          <TopBar :workspace="workspace" :is-menu-open="isMenuOpen" :is-view-open="isViewOpen" :is-walking="isWalking" :is-full="isFull" :is-saving="isSaving" :saved-part="savedPart" :keep-problem="keepProblem" :saved-note="savedNote" @menu="toggleMenu" @view="isViewOpen = !isViewOpen" @save="save" @search="isSearching = true" @walk="walk(!isWalking)" @full="toggleFull" />
+          <TopBar :workspace="workspace" :is-menu-open="isMenuOpen" :is-view-open="isViewOpen" :is-walking="isWalking" :is-full="isFull" :is-saving="isSaving" :saved-part="savedPart" :keep-problem="keepProblem" :saved-note="savedNote" @menu="toggleMenu" @view="isViewOpen = !isViewOpen" @save="save" @search="isSearching = true" @map="toggleMap(true)" @walk="walk(!isWalking)" @full="toggleFull" />
           <ToolStrip :workspace="workspace" :bad="check.bad.value" :warnings="check.warnings.value" @pick="pickTool" />
           <StatusLine :hints="hints" :loading="loading" :is-across="workspace.hasDrawer.value" />
           <MainMenu v-if="isMenuOpen" :menus="menus" @close="isMenuOpen = false" />
@@ -772,12 +808,13 @@ function toggleMenu() {
         <QuickPrefab :thumbnails="thumbnails" :style="{ left: `${room.x + room.width / 2}px` }" />
         <DockWindow id="objects" title="Hierarchy" hotkey="H" :workspace="workspace"><ObjectsPanel /></DockWindow>
         <DockWindow id="prefabs" title="Prefabs" hotkey="O" :workspace="workspace"><PrefabsPanel :thumbnails="thumbnails" :files="files" @open="showsFiles = true" /></DockWindow>
-        <DockWindow id="map" title="Map settings" hotkey="M" :workspace="workspace"><MapPanel @check="(workspace.open('check'), check.start())" /></DockWindow>
+        <DockWindow id="map" title="Map settings" hotkey="Shift M" :workspace="workspace"><MapPanel @check="(workspace.open('check'), check.start())" /></DockWindow>
         <DockWindow id="tool" :title="current.name" :hotkey="current.key" :workspace="workspace"><template #actions><button type="button" class="show-me" :title="lessonFor(tool) ? 'Show me how, step by step' : 'First steps'" @pointerdown.stop @dblclick.stop @click="guide.start(lessonFor(tool)?.id ?? 'first')"><GraduationCap :size="15" /> Show me</button></template><ContextPanel :tool="current" :thumbnails="thumbnails" @fit="fit" /></DockWindow>
         <DockWindow id="graphics" title="Settings" hotkey="," :workspace="workspace"><GraphicsPanel /></DockWindow>
         <DockWindow id="clothes" title="Clothes" hotkey="C" :workspace="workspace"><ClothingPanel :client="editor.client.value" :state="player" /></DockWindow>
         <DockWindow id="keys" title="Keys" hotkey="?" :workspace="workspace"><KeysPanel /></DockWindow>
         <DockWindow id="check" title="Map check" :workspace="workspace"><CheckPanel :check="check" /></DockWindow>
+        <WorldMap v-if="isMapOpen && !isStarting" ref="worldMap" :whereabouts="whereabouts" :is-sea="isSea" @close="toggleMap(false)" @go="goFromMap" />
         <GuideLayer v-if="!isStarting" :guide="guide" :room="room" :height="workspace.area.height" />
         <span v-for="x in splits" :key="x.key" class="split" :class="{ flat: x.isFlat }" :style="{ left: `${x.box.x}px`, top: `${x.box.y}px`, width: `${x.box.width}px`, height: `${x.box.height}px` }" @pointerdown="split($event, x)" />
         <span v-if="target" class="target" :style="{ left: `${target.x}px`, top: `${target.y}px`, width: `${target.width}px`, height: `${target.height}px` }" />
