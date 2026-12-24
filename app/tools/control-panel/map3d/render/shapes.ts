@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { PropLoader } from './prop-loader'
 import type { AssetClient } from '../../../rust-files/client'
-import { type MeshData, packColors } from '../../../rust-files/unity/mesh'
+import { isMirrored, type MeshData, packColors, turnAround } from '../../../rust-files/unity/mesh'
 import { Rig } from '../../../rust-files/render/rig'
 import type { RenderItem } from '../../../rust-files/unity/scene-extract'
 
@@ -133,10 +133,12 @@ export class Shapes {
     return parts.length ? { box, parts } : null
   }
 
-  private geometry(key: string, mesh: MeshData) {
+  private geometry(key: string, mesh: MeshData, isTurned = false) {
+    if (isTurned) key += '|turned'
     let geometry = this.geometries.get(key)
     if (geometry) return geometry
     geometry = toGeometry(mesh)
+    if (isTurned) geometry.setIndex(new THREE.BufferAttribute(turnAround(mesh.indices.slice()), 1))
     this.geometries.set(key, geometry)
     return geometry
   }
@@ -150,7 +152,7 @@ export class Shapes {
     if (!loader) return null
     const items = inBiome(await this.items(path, count > FINE_COPIES), biome)
     if (!items.length) return null
-    const { parts, drop } = items.length > MOST_PARTS ? await this.holdMerged(loader, path, biome) : await this.holdParts(loader, items)
+    const { parts, drop } = items.length > MOST_PARTS ? await this.holdMerged(loader, path, biome) : await this.holdParts(loader, items, true)
     const object = new THREE.Group()
     const casters: THREE.Object3D[] = []
     const copies: { part: THREE.InstancedMesh; matrix: THREE.Matrix4 }[] = []
@@ -224,7 +226,8 @@ export class Shapes {
     }
   }
 
-  private async holdParts(loader: PropLoader, items: RenderItem[]) {
+  /** three.js sees by itself which meshes are mirrored, but not which copies of an instanced one are (`isInstanced`). */
+  private async holdParts(loader: PropLoader, items: RenderItem[], isInstanced = false) {
     const meshKeys = [...new Set(items.map((x) => x.mesh))]
     const materialKeys = [...new Set(items.flatMap((x) => x.materials).filter((x): x is string => !!x))]
     const [meshes, materials] = await Promise.all([loader.holdMeshes(meshKeys), loader.holdMaterials(materialKeys)])
@@ -232,7 +235,7 @@ export class Shapes {
       const mesh = meshes.get(item.mesh)
       if (!mesh) return []
       const list = mesh.submeshes.map((_, i) => materials.get(item.materials[Math.min(i, item.materials.length - 1)] ?? '')?.material)
-      return list.some(Boolean) ? [{ item, mesh, geometry: this.geometry(item.mesh, mesh), materials: list.map((x) => x ?? NOTHING) }] : []
+      return list.some(Boolean) ? [{ item, mesh, geometry: this.geometry(item.mesh, mesh, isInstanced && isMirrored(item.matrix)), materials: list.map((x) => x ?? NOTHING) }] : []
     })
     let isHeld = true
     const drop = () => {
