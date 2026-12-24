@@ -83,7 +83,7 @@ const thumbnails = shallowRef<Thumbnails | null>(null)
 const isStarting = ref(true)
 const busy = ref<{ text: string; part: number } | null>(null)
 const problem = ref('')
-const loading = ref({ text: '', part: 0 })
+const loading = ref({ text: '', done: 0, total: 0 })
 const graphics = ref<'fine' | 'missing' | 'lost'>('fine')
 const showsFiles = ref(false)
 const isWalking = ref(false)
@@ -174,7 +174,7 @@ async function draw() {
   const { EditorView } = await import('./render/view')
   if (isGone) return false
   view = new EditorView(canvas.value!, editor, {
-    onLoad: (text, part) => (loading.value = { text, part }),
+    onLoad: (text, done, total) => (loading.value = { text, done, total }),
     onProblem: (text) => (problem.value = text),
     onLost: () => (graphics.value = 'lost'),
     onTurn: (heading, pitch) => {

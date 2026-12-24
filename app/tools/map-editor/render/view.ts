@@ -151,7 +151,7 @@ export class EditorView {
   constructor(
     container: HTMLElement,
     private readonly editor: Editor,
-    readonly events: { onLoad: (text: string, part: number) => void; onProblem: (text: string) => void; onLost: () => void; onTurn: (heading: number, pitch: number) => void; onWalk: (isOn: boolean) => void; onAim: (text: string) => void; onPace: (pace: number) => void; onNoclip: (isOn: boolean) => void; onPlayer: (state: PlayerState) => void }
+    readonly events: { onLoad: (text: string, done: number, total: number) => void; onProblem: (text: string) => void; onLost: () => void; onTurn: (heading: number, pitch: number) => void; onWalk: (isOn: boolean) => void; onAim: (text: string) => void; onPace: (pace: number) => void; onNoclip: (isOn: boolean) => void; onPlayer: (state: PlayerState) => void }
   ) {
     const graphics = () => viewerSettings({ ...editor.graphics, fog: editor.view.fog })
     this.scene = new MapScene(container, graphics(), openMemory())
@@ -343,7 +343,7 @@ export class EditorView {
     // Doors belong to the files that were open.
     this.walk(false)
     try {
-      this.events.onLoad('Reading what the ground looks like', 0)
+      this.events.onLoad('Reading what the ground looks like', 0, 0)
       this.procedural = await client.procedural()
       if (!isCurrent()) return
       info.config = this.procedural.terrain
@@ -377,13 +377,13 @@ export class EditorView {
         async () => objects.start(),
         async () => null,
         async () => [],
-        ({ label, done, total }) => this.events.onLoad(total && done >= total * 0.97 ? '' : label, total ? done / total : 0),
+        ({ label, done, total }) => this.events.onLoad(total && done >= total * 0.97 ? '' : label, done, total),
         (text) => this.events.onProblem(text)
       )
     } catch (ex) {
       if (isCurrent()) this.events.onProblem(ex instanceof Error ? ex.message : String(ex))
     }
-    if (isCurrent()) this.events.onLoad('', 0)
+    if (isCurrent()) this.events.onLoad('', 0, 0)
   }
 
   private growth: GrowthLayer | null = null
