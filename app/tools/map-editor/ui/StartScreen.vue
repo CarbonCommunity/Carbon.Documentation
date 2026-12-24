@@ -145,7 +145,8 @@ const when = (time: number) => new Date(time).toLocaleString('en-GB', { day: 'nu
           <button v-if="canGoBack" type="button" class="button small quiet" @click="emit('back')">Back to the open map</button>
         </div>
         <aside v-if="hasApp" class="offer" aria-label="The Map Editor as an app">
-          <img src="/icon.svg" alt="" width="34" height="34" />
+          <!-- Bound, so the build of the app doesn't look for a file only the site has. -->
+          <img :src="'/icon.svg'" alt="" width="34" height="34" />
           <p v-if="isDownloaded" role="status"><b>It’s downloading</b>If Windows says it doesn’t know the app, pick More info, then Run anyway.</p>
           <p v-else><b>Also an app for Windows</b>Works without internet and keeps itself up to date.</p>
           <a class="button small" :href="DOWNLOAD" @click="isDownloaded = true"><Download :size="15" /> Download</a>
