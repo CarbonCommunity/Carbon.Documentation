@@ -14,6 +14,7 @@ import { writeSitemap } from './sitemap'
 export const hostname = 'https://carbonmod.gg'
 
 const SEARCH_INDEX = '#search-index'
+const NO_PAGE_META = '\0carbon:no-page-meta'
 
 /** Turns the Markdown files in site/ into pages, and writes what else belongs to the site. */
 export default defineNuxtModule({
@@ -113,13 +114,17 @@ function markdownPages(isDev: boolean, restart: () => void): Plugin {
   return {
     name: 'carbon:markdown',
     enforce: 'pre',
-    // Nuxt also asks for the settings of each page this way. Ours are in the frontmatter.
+    // Nuxt also asks for the settings of each page. Ours are in the frontmatter. The answer can't have the name of the page:
+    // the Vue plugin remembers one component for each file, and would forget the styles of the page.
+    resolveId(id) {
+      if (id.endsWith('.md?macro=true')) return NO_PAGE_META
+    },
     async load(id) {
+      if (id === NO_PAGE_META) return 'export default {}'
       const [path, query = ''] = id.split('?')
       if (!fileOf(path)) return
-      if (query === 'macro=true') return '<template><div /></template>'
-      // A tab that was open through a restart asks for the styles first. The Vue plugin would then read them from the Markdown.
-      if (isDev && /^vue&/.test(query)) await (this.environment as DevEnvironment).transformRequest(path)
+      // A tab that was open through a restart, or a <link> in the page, asks for the styles first. The Vue plugin would then read them from the Markdown.
+      if (isDev && /^(direct&)?vue&/.test(query)) await (this.environment as DevEnvironment).transformRequest(path)
     },
     async transform(source, id) {
       const file = fileOf(id)
