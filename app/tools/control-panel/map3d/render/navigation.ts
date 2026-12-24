@@ -116,7 +116,7 @@ export class Navigation {
     this.settle()
     const { target } = this.scene.controls
     if (mode === 'pan') this.pivot.copy(this.scene.pickSurface(this.pointOf(event)) ?? target)
-    else this.pivot.copy(this.seenMiddle() ?? target)
+    else this.pivot.copy(this.seenMiddle() ?? (mode === 'orbit' ? this.scene.pickTerrain(this.scene.aim) : null) ?? target)
   }
 
   /** The scene's own controls move the map as far as what they look at is away. */
@@ -308,17 +308,22 @@ export class Navigation {
     const { camera, controls } = this.scene
     this.settle()
     const from = camera.position.clone().sub(controls.target).normalize()
-    if (side === 'top') return this.scene.swing(this.above(from))
+    const far = camera.position.distanceTo(controls.target)
+    const place = this.scene.pickTerrain(this.scene.aim) ?? controls.target
+    const swing = (way: THREE.Vector3) => this.scene.swing(way.setLength(far), this.scene.targetFor(place, way))
+    if (side === 'top') return swing(this.above(from))
     const height = Math.min(0.85, Math.max(0.35, from.y))
     const angle = { N: 0, E: 90, S: 180, W: 270 }[side] * THREE.MathUtils.DEG2RAD
-    this.scene.swing(new THREE.Vector3(-Math.sin(angle), height / Math.sqrt(1 - height * height), Math.cos(angle)))
+    swing(new THREE.Vector3(-Math.sin(angle), height / Math.sqrt(1 - height * height), Math.cos(angle)))
   }
 
   /** The whole map from above, with north up. */
   seeAll(size: number) {
     const { aspect, fov } = this.scene.camera
-    const far = (size * 0.55) / Math.tan((fov * THREE.MathUtils.DEG2RAD) / 2) / Math.min(1, aspect)
-    this.scene.swing(this.above(new THREE.Vector3(0, 0, 1)).setLength(far), new THREE.Vector3())
+    const { wide, high } = this.scene.freePart
+    const far = (size * 0.55) / Math.tan((fov * THREE.MathUtils.DEG2RAD) / 2) / Math.min(high, aspect * wide)
+    const side = this.above(new THREE.Vector3(0, 0, 1)).setLength(far)
+    this.scene.swing(side, this.scene.targetFor(new THREE.Vector3(), side))
   }
 
   /** Not all the way up: straight above, there would be no telling which way is up. */

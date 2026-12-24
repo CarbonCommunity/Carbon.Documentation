@@ -43,7 +43,10 @@ export class ObjectLayer {
   readonly markers = new THREE.Group()
   /** Once the game's files are open. */
   zones: ZoneLayer | null = null
-  private showsZones = true
+  /** All of them, or only those of what is selected. */
+  private showsZones = false
+  private picked: ReadonlySet<number> = new Set<number>()
+  private isPickDirty = false
   private zoneRange = Infinity
   private marks: THREE.InstancedMesh | null = null
   private markKeys: number[] = []
@@ -83,16 +86,26 @@ export class ObjectLayer {
   useZones(client: AssetClient) {
     this.zones?.dispose()
     this.zones = new ZoneLayer(client, () => (this.hasNews = true))
-    this.zones.group.visible = this.showsZones
+    this.zones.group.visible = this.isEditing
     this.zones.setRange(this.zoneRange)
     this.scene.root.add(this.zones.group)
   }
 
-  setZonesShown(isShown: boolean, range: number) {
+  /** All zones up to `range`, or only those of what is selected. On foot there are none. */
+  setZonesShown(isShown: boolean, range: number, isEditing: boolean) {
+    if (isShown !== this.showsZones) this.isMarksDirty = true
     this.showsZones = isShown
-    this.zoneRange = range
-    this.zones?.setRange(range)
-    if (this.zones) this.zones.group.visible = isShown
+    this.isEditing = isEditing
+    this.zoneRange = isShown ? range : Infinity
+    this.zones?.setRange(this.zoneRange)
+    if (this.zones) this.zones.group.visible = isEditing
+  }
+
+  private isEditing = true
+
+  showZonesOf(keys: ReadonlySet<number>) {
+    this.picked = keys
+    this.isPickDirty = true
   }
 
   private get loader() {
@@ -252,8 +265,11 @@ export class ObjectLayer {
     const now = performance.now()
     // Never over again halfway: with changes every frame it wouldn't get to the end.
     if (!this.marking && (this.isMarksDirty || (this.hasNews && now - this.marked > MARKS_NEWS))) {
-      this.isMarksDirty = this.hasNews = false
+      this.isMarksDirty = this.hasNews = this.isPickDirty = false
       this.marking = this.drawMarks()
+    } else if (!this.marking && this.isPickDirty) {
+      this.isPickDirty = false
+      if (!this.showsZones && this.zones) this.marking = this.showPicked(this.zones)
     }
     while (this.marking && performance.now() - now < MARKS_TIME) {
       if (this.marking.next().done) {
@@ -275,12 +291,25 @@ export class ObjectLayer {
     }
     yield* this.unknown
     for (const [path, cells] of this.cells) {
-      if (this.zones?.has(path) || !this.scene.loader?.isEmpty(path)) continue
+      if ((this.showsZones && this.zones?.has(path)) || !this.scene.loader?.isEmpty(path)) continue
       for (const keys of cells.values()) yield* keys
     }
   }
 
+  private *showPicked(zones: ZoneLayer): Generator<void, void> {
+    yield* zones.set(this.zonedObjects())
+    this.scene.props.version++
+  }
+
   private *zonedObjects() {
+    if (!this.showsZones) {
+      for (const key of this.picked) {
+        const object = this.lifted.has(key) || this.hidden.has(key) ? undefined : this.document.objects.get(key)
+        const path = object && this.prefabs.pathOf(object.prefab)
+        if (path && this.zones?.has(path)) yield { key, path, matrix: matrixOf(this.prefabs.shown(object)) }
+      }
+      return
+    }
     for (const [path, cells] of this.cells) {
       if (!this.zones?.has(path)) continue
       for (const keys of cells.values()) {
@@ -348,7 +377,7 @@ export class ObjectLayer {
     const reach = point ? ray.origin.distanceTo(point) : 1e9
     const mark = this.pickMark(ray, reach + 1, hidden)
     if (mark !== null) return mark
-    const zone = this.zones?.pick(ray, reach, hidden) ?? null
+    const zone = (this.showsZones && this.zones?.pick(ray, reach, hidden)) || null
     const { loader } = this
     const shapes = this.shapes()
     if (!loader || !shapes || !point) return zone

@@ -238,6 +238,7 @@ export class EditorView {
       this.forget()
     })
     watch([editor.selection, editor.tool, editor.locked], () => this.forget())
+    watch(editor.selection, (keys) => this.objects?.showZonesOf(keys))
     watch(editor.preview, (objects) => this.outline(this.copyBoxes, objects))
     // How much room each needs, before the brush asks.
     watch([() => editor.place.mix.map((x) => x.path), () => editor.place.isScatter, editor.client], ([paths, isScatter]) => isScatter && void editor.readShapes(paths.filter(Boolean)))
@@ -295,6 +296,7 @@ export class EditorView {
     this.ground = new GroundLayer(document, this.scene)
     this.land = new LandMemory()
     this.objects = new ObjectLayer(document, this.scene, this.editor.prefabs, () => this.shapes)
+    this.objects.showZonesOf(this.editor.selection.value)
     this.showZones()
     this.stopListening = document.listen({ onItems: (change) => this.onItems(change), onGrid: (name, rect) => this.ground?.change(name, rect) })
     this.isRoutesDirty = this.isWiresDirty = this.isMonumentsDirty = this.zones.isDirty = true
@@ -489,7 +491,7 @@ export class EditorView {
 
   private showZones() {
     const { zones, zoneRange } = this.editor.view
-    this.objects?.setZonesShown(zones && !this.isWalking, zoneRange >= FAR_ZONES ? Infinity : zoneRange)
+    this.objects?.setZonesShown(zones, zoneRange >= FAR_ZONES ? Infinity : zoneRange, !this.isWalking)
   }
 
   private readonly onWalk = (isOn: boolean) => {
@@ -1086,7 +1088,7 @@ export class EditorView {
     return [x, this.isOnGround(spot) ? this.document!.heightAt(x, z) : spot[1], z]
   }
 
-  private async hold(path: string): Promise<HeldShape | null> {
+  private async hold(path: string, showsZones = this.editor.view.zones): Promise<HeldShape | null> {
     const shape = await this.shapes?.hold(path).catch(() => undefined)
     // The rest is for what can't be seen anyway, not for what couldn't be read.
     const zones = this.objects?.zones
@@ -1095,7 +1097,7 @@ export class EditorView {
       return only ? { ...only, place: () => {} } : null
     }
     // Its volumes go along.
-    const own = shape && this.editor.view.zones && zones?.has(path) ? await zones.hold(path) : null
+    const own = shape && showsZones && zones?.has(path) ? await zones.hold(path) : null
     if (!shape || !own) return shape ?? null
     shape.object.add(own.object)
     return { ...shape, release: () => (own.release(), shape.release()) }
@@ -1239,7 +1241,7 @@ export class EditorView {
     this.setHovered(null)
     if (isRough || !this.shapes) return
     const { shapes } = this
-    void Crowd.of(objects.map((x) => this.editor.prefabs.pathOf(x.prefab)), (path, count) => (count > 1 ? shapes.hold(path, count) : this.hold(path))).then((crowd) => {
+    void Crowd.of(objects.map((x) => this.editor.prefabs.pathOf(x.prefab)), (path, count) => (count > 1 ? shapes.hold(path, count) : this.hold(path, true))).then((crowd) => {
       if (this.moving !== moving) return crowd.release()
       moving.crowd = crowd
       crowd.add(this.scene.root)
