@@ -1,5 +1,5 @@
 import { SIDE_STEP } from '../unity/builtin-meshes'
-import type { MeshData } from '../unity/mesh'
+import { isMirrored, type MeshData, turnAround } from '../unity/mesh'
 
 /**
  * Bakes one-off content (monuments, hand-built level cells) into world-space buffers, merged per
@@ -206,6 +206,7 @@ export function mergeStatic(input: MergeInput): MergedGroup[] {
       }
       multiply(placement, item.matrix, world)
       normalMatrix(world, nm)
+      const isTurned = isMirrored(world)
       const lc = item.lodCenter
       const cx = placement[0] * lc[0] + placement[4] * lc[1] + placement[8] * lc[2] + placement[12]
       const cy = placement[1] * lc[0] + placement[5] * lc[1] + placement[9] * lc[2] + placement[13]
@@ -246,6 +247,7 @@ export function mergeStatic(input: MergeInput): MergedGroup[] {
         const isTiled = tiled.has(materialKey)
         stamp++
         b.indices.reserve(sub.count)
+        const firstIndex = b.indices.length
         // Only the vertices this submesh uses are baked.
         for (let k = 0; k < sub.count; k++) {
           const v = mesh.indices[sub.start + k]
@@ -312,6 +314,9 @@ export function mergeStatic(input: MergeInput): MergedGroup[] {
             }
           }
           b.indices.array[b.indices.length++] = mapped
+        }
+        if (isTurned) {
+          turnAround(b.indices.array, firstIndex, b.indices.length)
         }
       }
     }

@@ -21,6 +21,21 @@ export interface MeshData {
   skin?: MeshSkin
 }
 
+/** Whether a column-major 4x4 mirrors what it places. That turns its triangles around, so their backs would show. */
+export function isMirrored(m: ArrayLike<number>) {
+  return m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5]) < 0
+}
+
+/** Turns every triangle from `start` on around, in place: what a mirrored copy needs to look right. */
+export function turnAround<T extends Uint16Array | Uint32Array>(indices: T, start = 0, end = indices.length): T {
+  for (let i = start; i + 2 < end; i += 3) {
+    const second = indices[i + 1]
+    indices[i + 1] = indices[i + 2]
+    indices[i + 2] = second
+  }
+  return indices
+}
+
 export interface MeshSkin {
   /** A third UV set. Heads have one for beards. */
   uv2: Float32Array | null

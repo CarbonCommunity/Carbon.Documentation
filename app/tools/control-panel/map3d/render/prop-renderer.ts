@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { type MeshData, packColors } from '../../../rust-files/unity/mesh'
+import { isMirrored, type MeshData, packColors, turnAround } from '../../../rust-files/unity/mesh'
 import type { RenderItem, TemplateData } from '../../../rust-files/unity/scene-extract'
 import type { MaterialEntry } from '../../../rust-files/render/material-factory'
 import { type MergedGroup, STATIC_CELL } from '../../../rust-files/render/static-merge'
@@ -553,7 +553,8 @@ export class PropRenderer {
     this.version++
   }
 
-  private geometry(key: string, mesh: MeshData): GeometrySet {
+  /** Mirrored copies have their own, as all copies in one draw have to face the same way. */
+  private geometry(key: string, mesh: MeshData, isTurned = false): GeometrySet {
     let set = this.geometries.get(key)
     if (set) {
       return set
@@ -578,6 +579,9 @@ export class PropRenderer {
       geometry.setIndex(new THREE.BufferAttribute(indices instanceof Uint16Array ? indices.slice() : (indices as Uint32Array).slice(), 1))
       if (!mesh.normals) {
         geometry.computeVertexNormals()
+      }
+      if (isTurned) {
+        turnAround(geometry.index!.array as Uint16Array | Uint32Array)
       }
       geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(...mesh.boundsCenter), Math.hypot(...mesh.boundsExtent))
       return geometry
@@ -693,17 +697,25 @@ export class PropRenderer {
     const itemMatrix = new THREE.Matrix4()
     const created: InstancedBatch[] = []
     const cards = this.addCards(record, template, meshes, materials, placements)
-    for (const item of template.items) {
+    const isTurnedAt = placements.map((placement) => isMirrored(placement.matrix))
+    const hasTurned = isTurnedAt.includes(true)
+    const passes = template.items.flatMap((item) => {
+      const isTurned = isMirrored(item.matrix)
+      return hasTurned ? [{ item, isTurned: false }, { item, isTurned: true }] : [{ item, isTurned }]
+    })
+    for (const { item, isTurned } of passes) {
       const mesh = meshes.get(item.mesh)
       const band = lodBand(item)
       if (!mesh || !band) {
         continue
       }
-      const shown = placements.filter((placement) => this.itemVisibleIn(item, placement.biome, instanceMatrix.fromArray(placement.matrix as number[])))
+      const isItemTurned = isMirrored(item.matrix)
+      const shown = placements.filter((placement, i) => (isTurnedAt[i] !== isItemTurned) === isTurned && this.itemVisibleIn(item, placement.biome, instanceMatrix.fromArray(placement.matrix as number[])))
       if (shown.length === 0) {
         continue
       }
-      const set = this.geometry(item.mesh, mesh)
+      const geometryKey = isTurned ? `${item.mesh}|turned` : item.mesh
+      const set = this.geometry(geometryKey, mesh, isTurned)
       const hasWhole = band.standIn > 0
       const matrices = new Float32Array(shown.length * 16)
       const spheres = new Float32Array(shown.length * 4)
@@ -748,22 +760,24 @@ export class PropRenderer {
         if (!entry) {
           continue
         }
-        const key = `${item.mesh}|${s}|${materialKey}|${item.castShadows}|${!!item.isShadowOnly}`
+        const key = `${geometryKey}|${s}|${materialKey}|${item.castShadows}|${!!item.isShadowOnly}`
         let batch = this.batches.get(key)
         if (!batch) {
-          batch = new InstancedBatch(key, item.mesh, item.castShadows && entry.castsShadow && !isDecal(entry.material), !!item.isShadowOnly, set.submeshes[s], entry.material)
+          batch = new InstancedBatch(key, geometryKey, item.castShadows && entry.castsShadow && !isDecal(entry.material), !!item.isShadowOnly, set.submeshes[s], entry.material)
           this.batches.set(key, batch)
           created.push(batch)
           this.batchGroup.put(batch.object)
-          this.geometryUsers.set(item.mesh, (this.geometryUsers.get(item.mesh) ?? 0) + 1)
+          this.geometryUsers.set(geometryKey, (this.geometryUsers.get(geometryKey) ?? 0) + 1)
         }
         batch.segments++
         batch.instances += shown.length
         record.segments.push({ id: nextSegment++, batch, band, isStandIn: isStandIn(item), lod: owner.lod, count: shown.length, matrices, spheres, centers, wholes, seen: new Int32Array(shown.length), minRadius, maxRadius, isBuried, impostor: band.max === Infinity ? cards : null })
       }
       // A mesh none of whose submeshes had a material draws nothing: don't keep its buffers.
-      if (!this.geometryUsers.has(item.mesh)) {
-        this.disposeGeometry(item.mesh)
+      for (const key of [geometryKey, item.mesh]) {
+        if (!this.geometryUsers.has(key)) {
+          this.disposeGeometry(key)
+        }
       }
     }
     this.updateStats()
