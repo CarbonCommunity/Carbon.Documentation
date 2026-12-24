@@ -2,6 +2,7 @@
 import { ListChecks } from '@lucide/vue'
 import { computed, inject } from 'vue'
 import { editorKey, FAR_ZONES } from '../editor'
+import HeightFiles from './HeightFiles.vue'
 import RangeField from './RangeField.vue'
 
 const emit = defineEmits<{ check: [] }>()
@@ -35,6 +36,7 @@ const facts = computed(() => {
       <RangeField v-if="editor.view.zones" v-model="editor.view.zoneRange" label="Volumes up to" :min="50" :max="FAR_ZONES" :step="50" unit="m" title="How far away they are drawn. All the way up shows all of them" />
       <RangeField v-model="editor.view.hour" label="Time of day" :min="6.5" :max="17.5" :step="0.25" unit="h" />
     </section>
+    <HeightFiles />
     <section>
       <h3>Check the map</h3>
       <p class="note">Looks for what keeps players from spawning, breaks loot, or can’t load.</p>

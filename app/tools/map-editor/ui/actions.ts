@@ -6,15 +6,16 @@ import type { Guide } from '../guide/guide'
 import { LESSONS } from '../guide/lessons'
 import { BIOMES, GROUNDS, TOPOLOGIES } from '../model/layers'
 import { ROUTES } from '../model/routes'
-import type { PaintLayer } from '../terrain/brush'
+import { LANDFORMS } from '../terrain/landforms'
+import { LOOKS } from '../terrain/looks'
 import type { Command } from './commands'
 
 const SHAPING: [mode: Editor['sculpt']['mode'], name: string, words: string][] = [
   ['raise', 'Raise land', 'up hill mountain'], ['lower', 'Lower land', 'down dig hole valley'], ['smooth', 'Smooth land', 'soften even'], ['flatten', 'Flatten land', 'flat plateau level'],
-  ['height', 'Set land to a height', 'level exact'], ['noise', 'Roughen land', 'noise bumps'], ['erode', 'Erode land', 'erosion slope'], ['ramp', 'Build a ramp', 'slope between'],
+  ['height', 'Set land to a height', 'level exact'], ['noise', 'Roughen land', 'noise bumps'], ['sharpen', 'Sharpen land', 'ridges pinch'], ['terrace', 'Cut terraces', 'steps layers'], ['shore', 'Lay a beach along the coast', 'shore sand'], ['rain', 'Let rain wash land out', 'erosion hydraulic water gullies'], ['erode', 'Let loose ground slide', 'erosion thermal slope'], ['ramp', 'Build a ramp', 'slope between'],
 ]
 const TABS: [tab: LogicTab, name: string, words: string][] = [
-  ['cargo', 'Cargo ship route', 'boat'], ['bradley', 'Bradley patrols', 'tank apc'], ['wires', 'Wires', 'electricity connect power'], ['loot', 'Loot of crates', 'items barrels'], ['shops', 'Shops', 'vending machine sell'], ['rules', 'Rules', 'respawn damage'],
+  ['cargo', 'Cargo ship route', 'boat'], ['bradley', 'Bradley patrols', 'tank apc'], ['wires', 'Wires', 'electricity connect power'], ['loot', 'Loot of crates', 'items barrels'], ['shops', 'Shops', 'vending machine sell'], ['zones', 'Zones', 'area no building pvp radiation'], ['rules', 'Rules', 'respawn damage'],
 ]
 const SWITCHES = [
   ['shadows', 'Shadows'], ['grass', 'Grass'], ['postProcessing', 'Glow and color grading'], ['temporalSmoothing', 'Extra smooth edges'], ['clouds', 'Volumetric clouds'], ['volumetricFog', 'Light through fog'],
@@ -25,12 +26,18 @@ const PAGES: [name: string, link: string, words: string][] = [
 
 /** What the search knows besides the menus. */
 export function addActions(editor: Editor, guide: Guide) {
-  const paint = (layer: PaintLayer, value?: Partial<Editor['paint']>) => {
+  const paint = (layer: Editor['paint']['layer'], value?: Partial<Editor['paint']>) => {
     Object.assign(editor.paint, { layer }, value)
     editor.tool.value = 'paint'
   }
   const list: Command[] = [
     ...SHAPING.map(([mode, name, words]): Command => ({ id: `shape-${mode}`, name, kind: 'Brush', words, icon: Mountain, run: () => ((editor.sculpt.mode = mode), (editor.tool.value = 'sculpt')) })),
+    ...LANDFORMS.map((x): Command => ({ id: `stamp-${x.id}`, name: `Stamp a ${x.name.toLowerCase()}`.replace(/ a (?=[aeiou])/, ' an '), kind: 'Brush', words: 'landform terrain shape', icon: Mountain, run: () => {
+      editor.tool.value = 'sculpt'
+      editor.sculpt.mode = 'stamp'
+      void editor.stamp.pick(x)
+    } })),
+    ...LOOKS.map((x): Command => ({ id: `look-${x.id}`, name: `Paint ${x.name.toLowerCase()}`, kind: 'Place', about: x.about, words: 'ground biome topology look', icon: Brush, run: () => paint('look', { look: x.id }) })),
     ...GROUNDS.map((x): Command => ({ id: `ground-${x.name}`, name: `Paint ${x.name.toLowerCase()}`, kind: 'Ground', words: 'splat texture', icon: Brush, run: () => paint('splat', { splat: x.index }) })),
     ...BIOMES.map((x): Command => ({ id: `biome-${x.name}`, name: `Paint ${x.name.toLowerCase()} biome`, kind: 'Biome', words: 'climate', icon: Brush, run: () => paint('biome', { biome: x.index }) })),
     ...TOPOLOGIES.map((x): Command => ({ id: `topology-${x.name}`, name: `Paint ${x.name} topology`, kind: 'Topology', about: x.about, icon: Brush, run: () => paint('topology', { topology: 1 << x.index }) })),

@@ -3,7 +3,8 @@ import { PaintBucket } from '@lucide/vue'
 import { computed, inject, reactive } from 'vue'
 import { editorKey } from '../editor'
 import { BIOMES, GROUNDS, TOPOLOGIES } from '../model/layers'
-import { type PaintLayer, paintAll } from '../terrain/brush'
+import { LOOKS } from '../terrain/looks'
+import { type PaintLayer, paintAll } from '../terrain/paint'
 import { applyRules } from '../terrain/landscape'
 import { GRID_NAMES, wholeOf } from '../model/grids'
 import BrushFields from './BrushFields.vue'
@@ -12,7 +13,8 @@ import RangeField from './RangeField.vue'
 const editor = inject(editorKey)!
 const { paint, limits } = editor
 
-const LAYERS: { id: PaintLayer; name: string; about: string }[] = [
+const LAYERS: { id: PaintLayer | 'look'; name: string; about: string }[] = [
+  { id: 'look', name: 'Place', about: 'A whole kind of place at once: its ground, its climate and what the game takes it for.' },
   { id: 'splat', name: 'Ground', about: 'What the ground is made of. Grass and small plants grow by it.' },
   { id: 'biome', name: 'Biome', about: 'The climate. It colors the ground and decides which trees, animals and weather there are.' },
   { id: 'topology', name: 'Topology', about: 'Tells the game what a place is. What spawns there and where players can build goes by it.' },
@@ -20,7 +22,10 @@ const LAYERS: { id: PaintLayer; name: string; about: string }[] = [
   { id: 'water', name: 'Water', about: 'The height of lakes and rivers. It only shows where it is above the ground. Ctrl takes it away.' },
 ]
 const layer = computed(() => LAYERS.find((x) => x.id === paint.layer)!)
+const look = computed(() => LOOKS.find((x) => x.id === paint.look))
 const choices = computed(() => (paint.layer === 'splat' ? GROUNDS : paint.layer === 'biome' ? BIOMES : []))
+/** It's there or it isn't, with nothing in between. */
+const isHard = computed(() => !['look', 'splat', 'biome'].includes(paint.layer))
 const auto = reactive({ ground: true, topology: true, tiers: false })
 const topology = computed(() => TOPOLOGIES.find((x) => 1 << x.index === paint.topology))
 
@@ -32,7 +37,8 @@ function pickTopology(index: number, event: MouseEvent) {
 function fill(isErasing: boolean) {
   const document = editor.document.value!
   const { layer, splat, biome, topology, waterLevel } = paint
-  document.edit(isErasing ? 'Clear layer' : 'Fill layer', () => paintAll(document, { layer, value: layer === 'splat' ? splat : layer === 'biome' ? biome : topology, isErasing, level: waterLevel }, limits))
+  if (layer === 'look') return
+  document.edit(isErasing ? 'Clear layer' : 'Fill layer', () => paintAll(document, { layer, value: layer === 'splat' ? splat : layer === 'biome' ? biome : topology, isErasing, level: waterLevel }, { ...limits }))
 }
 
 /** Works out ground and topologies of all of the map from its shape. */
@@ -54,7 +60,19 @@ function runRules() {
     </div>
     <p class="note">{{ layer.about }}</p>
 
-    <div v-if="choices.length" class="swatches" role="group" :aria-label="layer.name">
+    <template v-if="paint.layer === 'look'">
+      <div class="swatches" role="group" aria-label="Kind of place">
+        <button v-for="x in LOOKS" :key="x.id" type="button" :aria-pressed="paint.look === x.id" :title="x.about" @click="paint.look = x.id"><i :style="{ background: x.color }" />{{ x.name }}</button>
+      </div>
+      <p class="note">{{ look?.about }}</p>
+      <div class="named"><span>Sets</span><div class="segments" role="group" aria-label="What it sets">
+        <button type="button" :aria-pressed="paint.looksGround" title="What the ground is made of" @click="paint.looksGround = !paint.looksGround">Ground</button>
+        <button type="button" :aria-pressed="paint.looksBiome && look?.biome !== undefined" :disabled="look?.biome === undefined" :title="look?.biome === undefined ? 'It fits every climate' : 'The climate'" @click="paint.looksBiome = !paint.looksBiome">Biome</button>
+        <button type="button" :aria-pressed="paint.looksTopology" title="What the game takes it for" @click="paint.looksTopology = !paint.looksTopology">Topology</button>
+      </div></div>
+      <label class="check" title="Only at heights and slopes where such a place is found. The rest of the map gets darker"><input v-model="paint.looksFit" type="checkbox" /> Only where it fits</label>
+    </template>
+    <div v-else-if="choices.length" class="swatches" role="group" :aria-label="layer.name">
       <button v-for="x in choices" :key="x.index" type="button" :aria-pressed="paint[paint.layer as 'splat' | 'biome'] === x.index" @click="paint[paint.layer as 'splat' | 'biome'] = x.index"><i :style="{ background: x.color }" />{{ x.name }}</button>
     </div>
     <template v-else-if="paint.layer === 'topology'">
@@ -65,16 +83,16 @@ function runRules() {
     </template>
     <RangeField v-else-if="paint.layer === 'water'" v-model="paint.waterLevel" label="Water height" :min="-10" :max="300" :step="0.1" unit="m" />
 
-    <label v-if="paint.layer !== 'biome'" class="check"><input v-model="paint.isErasing" type="checkbox" /> Take away (Ctrl)</label>
-    <BrushFields :is-hard="!['splat', 'biome'].includes(paint.layer)" />
+    <label v-if="paint.layer !== 'look'" class="check"><input v-model="paint.isErasing" type="checkbox" /> Take away (Ctrl)</label>
+    <BrushFields :is-hard="isHard" :is-full="isHard" :has-own-limits="paint.layer === 'look' && paint.looksFit" />
     <RangeField v-if="['splat', 'biome', 'topology'].includes(paint.layer)" v-model="paint.opacity" label="Show the layer" :min="0" :max="1" :step="0.05" :scale="100" unit="%" />
-    <p class="note">Alt and click picks up what is under the pointer.</p>
+    <p v-if="paint.layer !== 'look'" class="note">Alt and click picks up what is under the pointer.{{ isHard ? '' : ' Shift lets neighbours run into each other.' }}</p>
 
-    <div class="row">
+    <div v-if="paint.layer !== 'look'" class="row">
       <button type="button" class="button small" @click="fill(false)"><PaintBucket :size="15" /> Fill the map</button>
-      <button v-if="!['splat', 'biome'].includes(paint.layer)" type="button" class="button small quiet" @click="fill(true)">Clear</button>
+      <button v-if="isHard" type="button" class="button small quiet" @click="fill(true)">Clear</button>
     </div>
-    <p v-if="limits.isOn" class="note">Only at the heights and slopes set above.</p>
+    <p v-if="limits.isOn && paint.layer !== 'look'" class="note">Only at the heights and slopes set above.</p>
 
     <section v-if="paint.layer === 'splat' || paint.layer === 'topology'">
       <h3>Paint by rules</h3>
@@ -86,3 +104,9 @@ function runRules() {
     </section>
   </div>
 </template>
+
+<style scoped>
+.panel-body .swatches {
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+}
+</style>

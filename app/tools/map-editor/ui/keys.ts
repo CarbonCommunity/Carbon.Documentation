@@ -15,7 +15,7 @@ export const KEY_GROUPS: KeyGroup[] = [
     ['W E R', 'Move, turn, scale'], ['Shift, Ctrl and click', 'Add to the selection, or take out of it'], ['Ctrl + drag the middle', 'Put it on the surface under the pointer'], ['N', 'Snap'], ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl A', 'Select all'], ['Shift A', 'Select all like it'], ['Ctrl G, Ctrl Shift G', 'Group, ungroup'], ['Ctrl B', 'Break a monument into its prefabs'], ['Del', 'Delete'], ['End', 'Drop to the ground'], ['Esc', 'Stop, or deselect'],
   ] },
   { name: 'Brushes and lines', keys: [
-    ['[ ]', 'Smaller and larger brush'], ['Ctrl', 'The brush does the opposite'], ['Shift', 'Smooth, with every brush for the land'], ['Alt + click', 'Pick up the ground under the pointer'], ['R', 'Turn what is about to be placed'], ['Enter, double click', 'Finish a road or route'], ['Backspace', 'Take its last point back'],
+    ['[ ], Shift + wheel', 'Smaller and larger brush'], ['Ctrl + wheel', 'Strength of the brush, or height of a stamp'], ['S and move', 'Size to the sides, strength up and down'], ['Alt + wheel, R', 'Turn a stamp'], ['Ctrl', 'The brush does the opposite'], ['Shift', 'Smooth, with every brush for the land'], ['Alt + click', 'Pick up the ground under the pointer'], ['R', 'Turn what is about to be placed'], ['Enter, double click', 'Finish a road or route'], ['Backspace', 'Take its last point back'],
   ] },
   { name: 'The map file', keys: [['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S', 'Save'], ['Ctrl Shift S', 'Save as'], ['Ctrl O', 'New or open']] },
   { name: 'Walking', keys: [

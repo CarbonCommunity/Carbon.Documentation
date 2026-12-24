@@ -17,8 +17,11 @@ import type { RouteKind } from './model/routes'
 import { areaOf, outlineOf, type ZoneShape } from './model/zones'
 import { leaning, matrixOf, placeOfMatrix } from './model/transform'
 import { sample } from './terrain/brush'
+import type { Brush, Limits } from './terrain/brush'
+import type { PaintLayer } from './terrain/paint'
+import type { Fill, SculptMode } from './terrain/sculpt'
+import { Stamps } from './model/stamps'
 import { Commands } from './ui/commands'
-import type { Brush, Limits, PaintLayer, SculptMode } from './terrain/brush'
 
 export type ToolId = 'select' | 'place' | 'sculpt' | 'paint' | 'paths' | 'logic'
 export type LogicTab = 'cargo' | 'bradley' | 'wires' | 'loot' | 'shops' | 'zones' | 'rules'
@@ -66,10 +69,11 @@ export class Editor {
 
   readonly gizmo = ref<'move' | 'turn' | 'scale'>('move')
   readonly snap = reactive({ isOn: false, move: 1, turn: 15, scale: 0.1, isLocal: false, followsGround: true })
-  readonly brush = reactive<Brush>({ radius: 50, strength: 0.4, hardness: 0.2, isSquare: false })
-  readonly limits = reactive<Limits>({ isOn: false, minHeight: 0, maxHeight: 200, minSlope: 0, maxSlope: 90 })
-  readonly sculpt = reactive({ mode: 'raise' as SculptMode | 'ramp', height: 10, movesObjects: true })
-  readonly paint = reactive({ layer: 'splat' as PaintLayer, splat: 4, biome: 1, topology: 1 << 5, isErasing: false, waterLevel: 5, opacity: 0.55 })
+  readonly brush = reactive<Brush & { steadiness: number; pressure: 'strength' | 'size' | 'off'; hasPen: boolean }>({ radius: 50, strength: 0.4, hardness: 0.1, isSquare: false, falloff: 'smooth', roughness: 0, steadiness: 0, pressure: 'strength', hasPen: false })
+  readonly limits = reactive<Limits & { isShown: boolean }>({ isOn: false, minHeight: 0, maxHeight: 200, minSlope: 0, maxSlope: 90, fade: 0.2, isShown: true })
+  readonly sculpt = reactive({ mode: 'raise' as SculptMode | 'ramp' | 'stamp', height: 10, movesObjects: true, followsSlope: false, fill: 'both' as Fill, step: 8, beach: 40 })
+  readonly stamp = reactive(new Stamps())
+  readonly paint = reactive({ layer: 'splat' as PaintLayer | 'look', look: 'meadow', looksGround: true, looksBiome: true, looksTopology: true, looksFit: false, splat: 4, biome: 1, topology: 1 << 5, isErasing: false, waterLevel: 5, opacity: 0.55 })
   readonly place = reactive({ path: '', custom: null as CustomPrefab | null, category: 'Decor', isScatter: false, randomTurn: true, leans: false, minScale: 1, maxScale: 1, offset: 0, turn: 0, spacing: 8, density: 0.5 })
   readonly route = reactive({ kind: 'road' as Exclude<RouteKind, 'other' | 'powerline'>, key: null as number | null, isDrawing: false, points: 0, reach: 0, shape: true, ground: true, topology: true })
   readonly logic = reactive({ tab: 'cargo' as LogicTab, key: null as number | null, isDrawing: false, points: 0, object: null as number | null, from: null as { object: number; output: number } | null, color: 'Yellow' as WireColor })

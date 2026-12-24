@@ -580,7 +580,8 @@ function onOwnKey(event: KeyboardEvent, map: MapDocument) {
   } else if (event.altKey) isDone = false
   else if (event.shiftKey && onShifted(event.code)) isDone = true
   else if (event.key === 'Escape') {
-    if (isDrawing) editor.cancelDrawing()
+    if (view?.cancelBrush()) isDone = true
+    else if (isDrawing) editor.cancelDrawing()
     else if (logic.from) logic.from = null
     else if (tool.value === 'place') (place.path = ''), (place.custom = null)
     else if (editor.nodes.value.size) editor.nodes.value = new Set()
@@ -601,6 +602,7 @@ function onOwnKey(event: KeyboardEvent, map: MapDocument) {
   else if (event.code === 'KeyG') walk(true)
   else if (event.code === 'KeyN') editor.snap.isOn = !editor.snap.isOn
   else if (event.code === 'KeyR' && tool.value === 'place') place.turn = (place.turn + (event.shiftKey ? 345 : 15)) % 360
+  else if (event.code === 'KeyR' && tool.value === 'sculpt' && editor.sculpt.mode === 'stamp') editor.stamp.turn = (editor.stamp.turn + (event.shiftKey ? 345 : 15)) % 360
   else if (HANDLE_KEYS[event.code]) setHandle(HANDLE_KEYS[event.code]!)
   else if (event.key === '?') workspace.toggle('keys')
   else {
@@ -666,7 +668,8 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
       { name: 'New or open', key: 'Ctrl O', words: 'load import start screen', run: () => (isStarting.value = true) },
       { name: 'Save', key: 'Ctrl S', isOff: isSaving.value, starts: true, words: 'export download write file', run: () => void save() },
       { name: 'Save as', key: 'Ctrl Shift S', isOff: isSaving.value, run: () => void save(true) },
-      { name: library.value ? 'Change Rust’s folder' : 'Open Rust’s folder', starts: true, words: 'bundles models game files', run: () => (showsFiles.value = true) },
+      { name: 'Import or export heights', starts: true, words: 'height map heightmap png raw terrain', run: () => workspace.open('map') },
+      { name: library.value ? 'Change Rust’s folder' : 'Open Rust’s folder', words: 'bundles models game files', run: () => (showsFiles.value = true) },
     ] },
     { name: 'Edit', items: [
       { name: map.undoName.value ? `Undo ${map.undoName.value.toLowerCase()}` : 'Undo', key: 'Ctrl Z', isOff: !map.undoName.value, run: () => map.undo() },
@@ -740,8 +743,11 @@ const hints = computed<[string, string][]>(() => {
     if (!place.path && !place.custom) return [['Drag', 'a prefab from below onto the map'], look]
     return place.isScatter ? [['Drag', 'to scatter'], ['[ ]', 'size'], ['Esc', 'stop']] : [['Click', 'to place'], ['R', 'turn'], ['Esc', 'stop'], look]
   }
-  if (tool.value === 'sculpt') return sculpt.mode === 'ramp' ? [['Drag', 'from one end of the slope to the other'], look] : [['Drag', 'to shape'], ['Ctrl', 'the other way'], ['Shift', 'smooth'], ['[ ]', 'size'], look]
-  if (tool.value === 'paint') return [['Drag', 'to paint'], ...(paint.layer === 'splat' || paint.layer === 'biome' ? [] : [['Ctrl', 'take away'] as [string, string]]), ['Alt click', 'pick up'], ['[ ]', 'size'], look]
+  const sizes: [string, string][] = [['S and move', 'size and strength'], ['Shift wheel', 'size'], look]
+  if (tool.value === 'sculpt' && sculpt.mode === 'ramp') return [['Drag', 'from one end of the slope to the other'], ['Shift wheel', 'width'], look]
+  if (tool.value === 'sculpt' && sculpt.mode === 'stamp') return editor.stamp.isCopying ? [['Drag', 'a circle around the land to copy'], ['Esc', 'cancel']] : [['Click', 'to stamp'], ['Drag', 'to size and turn it, with Ctrl the height'], ['S and move', 'size and height'], ['R', 'turn'], look]
+  if (tool.value === 'sculpt') return [['Drag', 'to shape'], ...(/^(raise|lower|smooth|sharpen)$/.test(sculpt.mode) ? [['Ctrl', 'the other way'] as [string, string]] : []), ...(sculpt.mode === 'height' ? [['Alt click', 'take a height'] as [string, string]] : []), ['Shift', 'smooth'], ...sizes]
+  if (tool.value === 'paint') return [['Drag', 'to paint'], ...(paint.layer === 'look' ? [] : [['Ctrl', 'take away'] as [string, string]]), ...(paint.layer === 'splat' || paint.layer === 'biome' ? [['Shift', 'soften'] as [string, string]] : []), ...(paint.layer === 'look' ? [] : [['Alt click', 'pick up'] as [string, string]]), ...sizes]
   const points: [string, string][] = editor.nodes.value.size
     ? [['Drag', 'the arrows or a point'], ['Ctrl click', 'one more'], ...(editor.nodes.value.size > 1 ? [['W E R', 'move, turn, scale'] as [string, string]] : []), ['Del', 'delete'], ['Esc', 'let go'], look]
     : [['Click', 'a point'], ['Drag', 'a box around several'], ['Double click', 'the line for a new point'], ['Esc', 'done'], look]
