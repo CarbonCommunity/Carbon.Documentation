@@ -34,6 +34,8 @@ export const BIOME_JUNGLE = 16
 
 /** The height the game gives water that isn't there (m). */
 export const NO_WATER = -1000
+/** Water that is this much above the sea is a river's or a lake's (m). The sea covers what is lower. */
+export const FRESH = 0.03
 
 const srgbToLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))
 const linearToSrgb = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055)
@@ -378,13 +380,27 @@ export class TerrainField {
 
   /** How high the water is, whether or not the ground is above it. Far below everything where there is none. */
   waterLevelAt(x: number, z: number): number {
-    const water = this.waterHeightAt(x, z)
-    // The water map is at the level of the sea wherever it has no water of its own.
-    return water > this.oceanLevel + 0.1 ? water : this.sea.has(x, z) ? this.oceanLevel : NO_WATER
+    return this.freshAt(x, z) ?? (this.sea.has(x, z) ? this.oceanLevel : NO_WATER)
   }
 
-  waterHeightAt(x: number, z: number): number {
-    return this.water ? this.sample(this.water, this.waterRes, x, z) : this.oceanLevel
+  /** How high a river or lake is. The water map has some height far below the ground where there is none, which doesn't count. */
+  private freshAt(x: number, z: number) {
+    const { water, waterRes: res, position, size } = this
+    if (!water) return null
+    const nx = Math.min(1, Math.max(0, (x - position[0]) / size[0])) * (res - 1)
+    const nz = Math.min(1, Math.max(0, (z - position[2]) / size[2])) * (res - 1)
+    const [x0, z0] = [Math.floor(nx), Math.floor(nz)]
+    const [fx, fz] = [nx - x0, nz - z0]
+    let sum = 0
+    let total = 0
+    for (let k = 0; k < 4; k++) {
+      const height = water[Math.min(res - 1, z0 + (k >> 1)) * res + Math.min(res - 1, x0 + (k & 1))]
+      if (height <= this.oceanLevel + FRESH) continue
+      const weight = (k & 1 ? fx : 1 - fx) * (k >> 1 ? fz : 1 - fz) + 1e-6
+      sum += height * weight
+      total += weight
+    }
+    return total ? sum / total : null
   }
 
   private sample(data: Float32Array, res: number, x: number, z: number) {

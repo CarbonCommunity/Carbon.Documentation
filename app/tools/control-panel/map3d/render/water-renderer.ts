@@ -5,7 +5,7 @@ import { CLOUD_GLSL } from './sky-environment'
 import { drawNoise, RIPPLE_NOISE } from './noise-texture'
 import type { WorldVolume } from './environment-volumes'
 import { TERRAIN_GLSL, terrainUniforms } from './terrain-renderer'
-import type { TerrainField } from './terrain-field'
+import { FRESH, type TerrainField } from './terrain-field'
 
 export interface WaterLighting {
   sunDirection: THREE.Vector3 // Unity space, towards the sun
@@ -276,7 +276,25 @@ bool isInDryRoom(vec3 p) {
 `
 
 /** Rivers and lakes are drawn in this many tiles a side, and only those that have some. */
-const TILES = 32
+const TILES = 64
+/** A corner of their surface at every so many cells of the water map. */
+const STEP = 2
+
+/**
+ * The surface of rivers and lakes. The game only fills in the water map where there is water, and has it far below the
+ * ground everywhere else. So the surface goes on level under the banks, and the ground is what ends it, as in the game.
+ */
+const FRESH_WATER = /* glsl */ `
+uniform sampler2D tWaterHeight;
+uniform float waterRes;
+uniform float oceanLevel;
+bool isFresh(float height) {
+  return height > oceanLevel + ${FRESH.toFixed(2)};
+}
+float waterTexel(ivec2 i) {
+  return texelFetch(tWaterHeight, clamp(i, ivec2(0), ivec2(int(waterRes) - 1)), 0).r;
+}
+`
 
 /**
  * The ocean (rings around the camera, at the server's ocean level reaching past the map) and rivers / lakes (a grid
@@ -403,30 +421,15 @@ void main() {
     }
     this.uniforms.tWaterHeight.value = f.waterTexture
     this.uniforms.waterRes.value = f.waterRes
-    const segments = Math.max(128, Math.min(768, Math.round((f.waterRes - 1) / 2)))
+    const segments = Math.max(4, Math.ceil((f.waterRes - 1) / TILES / STEP))
     // One tile, 1 by 1, drawn once for each place with water.
-    const tile = new THREE.PlaneGeometry(1, 1, Math.ceil(segments / TILES), Math.ceil(segments / TILES)).rotateX(-Math.PI / 2).translate(0.5, 0, 0.5)
+    const tile = new THREE.PlaneGeometry(1, 1, segments, segments).rotateX(-Math.PI / 2).translate(0.5, 0, 0.5)
     const geometry = new THREE.InstancedBufferGeometry()
     geometry.setAttribute('position', tile.getAttribute('position'))
     geometry.setIndex(tile.getIndex())
     geometry.setAttribute('tile', new THREE.InstancedBufferAttribute(new Float32Array(TILES * TILES * 2), 2).setUsage(THREE.DynamicDrawUsage))
     geometry.instanceCount = 0
     this.changed(f.position[0], f.position[2], f.position[0] + f.size[0], f.position[2] + f.size[2])
-    const sampleWater = /* glsl */ `
-uniform sampler2D tWaterHeight;
-uniform float waterRes;
-uniform float oceanLevel;
-float waterHeight(vec2 xz) {
-  vec2 n = terrainUv(xz) * (waterRes - 1.0);
-  ivec2 i0 = ivec2(floor(n));
-  ivec2 i1 = min(i0 + 1, ivec2(int(waterRes) - 1));
-  vec2 f = n - vec2(i0);
-  float h00 = texelFetch(tWaterHeight, i0, 0).r;
-  float h10 = texelFetch(tWaterHeight, ivec2(i1.x, i0.y), 0).r;
-  float h01 = texelFetch(tWaterHeight, ivec2(i0.x, i1.y), 0).r;
-  float h11 = texelFetch(tWaterHeight, i1, 0).r;
-  return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
-}`
     this.rivers = new THREE.Mesh(
       geometry,
       waterMaterial(
@@ -435,14 +438,35 @@ float waterHeight(vec2 xz) {
 #include <common>
 #include <fog_pars_vertex>
 ${TERRAIN_GLSL}
-${sampleWater}
+${FRESH_WATER}
 attribute vec2 tile;
 varying vec3 vUnity;
 varying float vAhead;
+// Next to the water: as high as the closest of it.
+float surfaceAt(ivec2 at) {
+  float here = waterTexel(at);
+  if (isFresh(here)) return here;
+  for (int ring = 1; ring <= ${STEP + 1}; ring++) {
+    float sum = 0.0;
+    float count = 0.0;
+    for (int z = -ring; z <= ring; z++) {
+      for (int x = -ring; x <= ring; x++) {
+        if (max(abs(x), abs(z)) != ring) continue;
+        float near = waterTexel(at + ivec2(x, z));
+        if (!isFresh(near)) continue;
+        sum += near;
+        count++;
+      }
+    }
+    if (count > 0.0) return sum / count;
+  }
+  return oceanLevel;
+}
 void main() {
-  // In Unity space (the parent mirrors Z).
-  vec2 xz = terrainRect.xy + (tile + position.xz) / ${TILES}.0 * terrainRect.zw;
-  float y = waterHeight(xz);
+  // On the points of the water map, so none of the water is missed. In Unity space (the parent mirrors Z).
+  vec2 at = floor((tile + position.xz) / ${TILES}.0 * (waterRes - 1.0) + 0.5);
+  vec2 xz = terrainRect.xy + at / (waterRes - 1.0) * terrainRect.zw;
+  float y = surfaceAt(ivec2(at));
   vec4 world = modelMatrix * vec4(xz.x, y, xz.y, 1.0);
   vUnity = vec3(xz.x, y, xz.y);
   vec4 mvPosition = viewMatrix * world;
@@ -454,17 +478,20 @@ void main() {
 #include <common>
 #include <fog_pars_fragment>
 ${WATER_COMMON}
-${sampleWater}
+${FRESH_WATER}
 ${DRY}
 varying vec3 vUnity;
 void main() {
-  float surface = waterHeight(vUnity.xz);
-  float depth = surface - terrainHeight(vUnity.xz);
-  // The ocean plane covers everything at sea level.
-  if (depth < 0.03 || surface < oceanLevel + 0.15 || isInDryRoom(vUnity)) discard;
+  // There is only water between points that have some. Without this it would run on over low land.
+  ivec2 at = ivec2(floor(terrainUv(vUnity.xz) * (waterRes - 1.0)));
+  if (!isFresh(max(max(waterTexel(at), waterTexel(at + ivec2(1, 0))), max(waterTexel(at + ivec2(0, 1)), waterTexel(at + 1))))) discard;
+  float depth = vUnity.y - terrainHeight(vUnity.xz);
+  if (depth < 0.01 || isInDryRoom(vUnity)) discard;
   vec3 camUnity = vec3(cameraPosition.x, cameraPosition.y, -cameraPosition.z);
   vec3 viewDir = normalize(camUnity - vUnity);
   vec4 color = shadeWater(vUnity, depth, vec3(0.0), viewDir, distance(camUnity, vUnity), 0.6);
+  // At its mouth a river turns into the sea, which is below it there.
+  if (texture2D(tSea, terrainUv(vUnity.xz)).r > 0.5 && terrainHeight(vUnity.xz) < oceanLevel) color.a *= smoothstep(${FRESH.toFixed(2)}, 1.0, vUnity.y - oceanLevel);
   gl_FragColor = color;
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -474,7 +501,8 @@ void main() {
     )
     this.rivers.frustumCulled = false
     this.rivers.onBeforeRender = this.takeCopy
-    this.rivers.renderOrder = 1
+    // After the sea, to show it through where they end in it.
+    this.rivers.renderOrder = 2
     this.group.add(this.rivers)
   }
 
@@ -543,10 +571,11 @@ void main() {
           const ground = Math.round(z * scale) * heightRes
           for (let x = Math.floor(tx * cells); x <= Math.min(res - 1, Math.ceil((tx + 1) * cells)); x++) {
             const surface = water[z * res + x]
+            if (surface <= oceanLevel + FRESH) continue
             if (surface < low) low = surface
             if (surface > high) high = surface
             // With some room, as the ground can be lower between the places looked at.
-            isWet ||= surface > oceanLevel + 0.1 && surface > heights[ground + Math.round(x * scale)] - 3
+            isWet ||= surface > heights[ground + Math.round(x * scale)] - 3
           }
         }
         this.wet[(tz * TILES + tx) * 2] = low
