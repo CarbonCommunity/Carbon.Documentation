@@ -4,7 +4,7 @@ import { prefabId } from '../../server/protocol'
 import type { FileObjects, FilePath, Vec3 } from '../format/world-file'
 import type { Grids } from '../model/grids'
 import { T } from '../model/layers'
-import { evenly, flatDistance, lengthOf, NODE_GAP, ROUTES, settle, smoothLine } from '../model/routes'
+import { evenly, flatDistance, lengthOf, NODE_GAP, radiusAt, ROUTES, settle, smoothLine } from '../model/routes'
 import { distances } from '../terrain/landscape'
 import { Noise, randomFrom } from '../terrain/noise'
 import { applyRoadbed } from '../terrain/roadbed'
@@ -321,7 +321,11 @@ export async function buildWorld(grids: Grids, size: number, seed: number, parts
       nodes = settle(nodes, (x, z) => ground.heightAt(x, z), 'river')
       // Not through a mountain.
       if (nodes.some(([x, y, z]) => ground.heightAt(x, z) - y > 26) || lengthOf(nodes) < 350) continue
-      const path: FilePath = { ...ROUTES.river.settings, name: `River ${count++}`, nodes }
+      const path: FilePath = { ...ROUTES.river.settings, name: `River ${count}`, nodes }
+      // Nor through what stands or lies next to where it gets wide.
+      const total = lengthOf(nodes)
+      if (nodes.some(([x, , z], k) => k % 4 === 0 && ground.topologiesNear(x, z, radiusAt(path, k * NODE_GAP, total) + 8) & (T.Monument | T.Lake))) continue
+      count++
       applyRoadbed(ground, path, EVERY)
       paths.push(path)
       taken.push(...points.filter((_, k) => k % 6 === 0))

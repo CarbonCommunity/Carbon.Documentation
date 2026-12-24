@@ -1,6 +1,5 @@
 import { type MapPath, PathKind } from '../../control-panel/map3d/world/map-data'
 import type { FilePath, Vec3 } from '../format/world-file'
-import { Noise } from '../terrain/noise'
 import type { MapPathItem } from './document'
 import { S, T } from './layers'
 
@@ -149,18 +148,40 @@ export function without(nodes: Vec3[], picked: ReadonlySet<number>, isClosed: bo
   return count < nodes.length ? [...left, [...left[0]] as Vec3] : left
 }
 
-const noise = new Noise(5)
+/** Which way the game's noise goes at each whole number, four to a digit. It repeats after these 256. */
+const SLOPES = '2141b6ae6b3884b69a6895ab0665bbbad9da26d4eb042ecdb6f40264f4e333dc'
 
-/** How far a path reaches to each side, the way the game varies it. */
+/** How much of its random size a path has somewhere, 0 to 1. The game's own noise, so its water fits the bed. */
+function variety(along: number) {
+  const x = along * 0.005
+  const from = Math.floor(x)
+  const part = (at: number) => {
+    const far = x - at
+    const isUp = (parseInt(SLOPES[(at & 255) >> 2], 16) >> (at & 3)) & 1
+    return (isUp ? far : -far) * (1 - far * far) ** 3
+  }
+  return Math.min(1, 1 + (part(from) + part(from + 1)) * (65 / 54))
+}
+
+const isWidening = (path: Pick<Settings, 'topology'>) => !!(path.topology & T.River)
+/** How far along the first kilometre, where rivers grow. */
+const grown = (along: number) => Math.min(1, along / 1000)
+
+/** How far a path reaches to each side, like PathList.GetRadius. Rivers get 8 times as wide in a kilometre, and 3 times that where they end. */
 export function radiusAt(path: Settings, along: number, total: number) {
   let radius = path.width * 0.5
-  if (path.topology & T.River) {
-    // Rivers get wider the longer they are, and where they end.
-    radius *= 1 + Math.min(1, total / 1000) * (along / Math.max(1, total)) * 3
-  }
-  const part = noise.at(along * 0.005, 0.5) * 0.5 + 0.5
-  return radius + (radius * path.randomScale - radius) * Math.min(1, Math.max(0, part))
+  if (isWidening(path)) radius *= (1 + 7 * grown(along)) * (3 - 2 * Math.min(1, Math.sqrt(Math.max(0, total - along) / 100)))
+  return radius * (1 + (path.randomScale - 1) * variety(along))
 }
+
+/** How far the ground is below a path in its middle, like PathList.GetDepth. Negative is lower. */
+export const depthAt = (path: Settings, along: number) => path.terrainOffset * (isWidening(path) ? 1 + 2 * grown(along) : 1) * (1 + (path.randomScale - 1) * variety(along))
+
+/** How much of its padding and its banks a river has already. */
+export const bankAt = (along: number) => 0.3 + 0.7 * grown(along)
+
+/** No part of a path reaches further to the side than this. */
+export const widestOf = (path: FilePath) => path.width * 0.5 * (isWidening(path) ? 3 * (1 + 7 * grown(lengthOf(path.nodes))) : 1)
 
 const RADIUS_STEP = 5
 
