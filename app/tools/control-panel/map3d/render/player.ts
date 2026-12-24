@@ -3,6 +3,7 @@ import type { AssetClient } from '../../../rust-files/client'
 import type { FigureBone, FigureData } from '../../../rust-files/figure'
 import type { MeshData } from '../../../rust-files/unity/mesh'
 import type { CollisionWorld } from './collision-world'
+import type { MovingShadows } from './moving-shadows'
 import { type Movement, PlayerMotion } from './player-motion'
 import type { PropLoader } from './prop-loader'
 import { toGeometry } from './shapes'
@@ -18,8 +19,9 @@ const SEEN = 1500
 /** Eyes above the feet of someone standing at ease, and how far below the surface the feet of someone afloat are (m). */
 const EYES = 1.5
 const AFLOAT = 1.46
-/** Seconds between two drawings of the shadow while it moves. */
-const SHADOW_TIME = 0.03
+/** The body with all its limbs is within a ball around this height above its feet (m). */
+const MIDDLE = 0.9
+const REACH = 1.6
 /** Textures that take longer than this (ms) come in later. */
 const TEXTURE_WAIT = 4000
 
@@ -45,6 +47,7 @@ interface Surroundings {
   root: THREE.Object3D
   ground: WalkGround
   collision: () => CollisionWorld | null
+  shadows: () => MovingShadows
 }
 
 /**
@@ -54,8 +57,6 @@ interface Surroundings {
 export class Player {
   onState: ((state: PlayerState) => void) | null = null
   state: PlayerState = 'none'
-  /** Goes up when its shadow has to be drawn again. */
-  version = 0
   private readonly group = new THREE.Group()
   private client: AssetClient | null = null
   private loader: PropLoader | null = null
@@ -72,7 +73,6 @@ export class Player {
   private last: Movement | null = null
   /** How far above the land it was left, if it stands on that. */
   private above: number | null = null
-  private shadowTime = 0
 
   constructor(private readonly around: Surroundings) {
     this.group.name = 'Player'
@@ -180,27 +180,16 @@ export class Player {
       body.own.position.set(...motion.leanBack(this.leaning, LEAN + body.leanBack))
       pose(body.ownBones, this.leaning, motion.positions)
     }
-    this.shadowTime += dt
-    if (motion.isMoving && this.shadowTime > SHADOW_TIME) this.redrawShadow()
+    this.castShadow()
   }
 
-  /** Its shadow is out of date, and nothing should wait to draw it. */
-  isShadowMoving = false
   private leaning = new Float32Array(0)
+  private readonly middle = new THREE.Vector3()
 
-  private redrawShadow() {
-    this.shadowTime = 0
-    this.isShadowMoving = true
-  }
-
-  /** The shadow is the whole body's, though people only see their legs. */
-  beginShadows() {
-    this.isShadowMoving = false
-    if (this.body) this.body.whole.visible = true
-  }
-
-  endShadows() {
-    if (this.body) this.body.whole.visible = this.mode === 'left'
+  /** That of the whole body, though people only see their legs. */
+  private castShadow() {
+    const { x, y, z } = this.group.position
+    this.around.shadows().move(this.body!.whole, this.middle.set(x, y + MIDDLE, -z), REACH)
   }
 
   private show() {
@@ -209,8 +198,9 @@ export class Player {
     if (body) {
       body.whole.visible = this.mode === 'left'
       body.own.visible = this.mode === 'own'
+      if (group.visible && body.isPosed) this.castShadow()
+      else this.around.shadows().remove(body.whole)
     }
-    this.version++
   }
 
   // ---------- What it stands on ----------
@@ -259,7 +249,7 @@ export class Player {
       if (clips) this.motion = new PlayerMotion(data.bones, clips)
       const body = await build(data, loader)
       if (isStale()) return body.release()
-      this.body?.release()
+      this.letGo()
       this.body = body
       this.leaning = new Float32Array(this.motion!.rotations.length)
       // Not where the last one stopped: people may have turned meanwhile.
@@ -272,11 +262,18 @@ export class Player {
     }
   }
 
+  private letGo() {
+    if (!this.body) return
+    this.around.shadows().remove(this.body.whole)
+    this.body.release()
+    this.body = null
+  }
+
   /** Lets go of everything that came from the game's files. */
   clear() {
     this.asked++
-    this.body?.release()
-    this.body = this.motion = this.client = this.loader = null
+    this.letGo()
+    this.motion = this.client = this.loader = null
     this.worn = ''
     if (this.mode === 'left') this.mode = 'none'
     this.show()

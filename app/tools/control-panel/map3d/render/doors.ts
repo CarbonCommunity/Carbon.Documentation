@@ -40,6 +40,8 @@ interface Moving {
   /** How many of the move's sounds were started. */
   heard: number
   middle: THREE.Vector3
+  /** Nothing of it gets farther from there. */
+  radius: number
 }
 
 const placeKey = (x: number, y: number, z: number) => `${x.toFixed(1)}|${y.toFixed(1)}|${z.toFixed(1)}`
@@ -94,20 +96,18 @@ export class Doors {
     const { camera } = this.scene
     this.sounds.listen(camera)
     this.aim()
-    let isMoving = false
     for (const door of this.moving.values()) {
       const { move } = door
       if (!move) continue
-      isMoving = true
       door.time += seconds
       door.model.rig.pose(door.time)
+      this.castShadow(door)
       while (door.heard < move.sounds.length && move.sounds[door.heard].time <= door.time) this.sounds.play(move.sounds[door.heard++].sounds, door.middle)
       if (door.time < move.clip.duration) continue
       door.move = null
       // Shut for good: the map draws it again, and it's solid.
       if (!door.isOpen) void this.settle(door)
     }
-    this.scene.isShadowMoving = isMoving
   }
 
   private aim() {
@@ -167,15 +167,17 @@ export class Doors {
       if (this.isGone) return model.release()
       model.group.matrix.copy(matrix)
       this.scene.root.add(model.group)
-      const middle = (this.shapes.peek(path)?.box.getCenter(new THREE.Vector3()) ?? new THREE.Vector3()).applyMatrix4(matrix)
-      const door: Moving = { door: placed, data, model, isOpen: false, move: null, time: 0, heard: 0, middle }
+      const sphere = (this.shapes.peek(path)?.box ?? new THREE.Box3()).getBoundingSphere(new THREE.Sphere()).applyMatrix4(matrix)
+      const door: Moving = { door: placed, data, model, isOpen: false, move: null, time: 0, heard: 0, middle: sphere.center, radius: sphere.radius * 2 }
       this.moving.set(key, door)
       model.rig.use(data.open.clip, data.below)
       model.rig.pose(0)
       // Both stand in the same place until the map has taken its own away. Else a shut one would stay behind.
       await Promise.race([this.lift(this.moving.keys()), new Promise((resolve) => setTimeout(resolve, LIFT_TIME))])
       if (this.isGone) return
+      this.scene.environment.redrawShadows()
       this.start(door, true)
+      this.castShadow(door)
       this.scene.refreshCollision()
     } finally {
       this.loading.delete(key)
@@ -192,26 +194,35 @@ export class Doors {
     door.model.rig.pose(0)
   }
 
+  /** From wherever it can swing to. */
+  private castShadow({ model, middle, radius }: Moving) {
+    this.scene.environment.movingShadows.move(model.group, this.hit.copy(middle).setZ(-middle.z), radius)
+  }
+
   private async settle(door: Moving) {
     const { key } = door.door
     this.moving.delete(key)
     this.loading.add(key)
     // The copy goes once the map has drawn its own, so there is no gap.
     await this.lift(this.moving.keys())
+    this.scene.environment.movingShadows.remove(door.model.group)
     door.model.release()
     this.scene.props.version++
+    this.scene.environment.redrawShadows()
     this.scene.refreshCollision()
     this.loading.delete(key)
   }
 
   dispose() {
     this.isGone = true
-    this.scene.isShadowMoving = false
     this.scene.setDoors(null)
     this.onAim('')
     const all = [...this.moving.values()]
     this.moving.clear()
-    if (all.length) void this.lift([]).finally(() => all.forEach((x) => x.model.release()))
+    if (all.length) void this.lift([]).finally(() => all.forEach(({ model }) => {
+      this.scene.environment.movingShadows.remove(model.group)
+      model.release()
+    }))
     this.sounds.dispose()
   }
 }

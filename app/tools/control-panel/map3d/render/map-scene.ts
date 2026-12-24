@@ -257,7 +257,6 @@ export class MapScene {
     shadow.updateMatrices = (light) => {
       if (!this.isInShadowPass) {
         this.props.beginShadows()
-        this.player.beginShadows()
       }
       this.isInShadowPass = true
       if (this.terrain?.canCast) {
@@ -381,15 +380,13 @@ export class MapScene {
   }
   private readonly walker = new Walker(this.ground)
   /** Their body. Only there once the game's files are open. */
-  readonly player = new Player({ root: this.root, ground: this.ground, collision: () => this.collision })
+  readonly player = new Player({ root: this.root, ground: this.ground, collision: () => this.collision, shadows: () => this.environment.movingShadows })
   /** Where the camera went when walking ended. Going on from right there gets back into the body. */
   private leftFrom: { camera: THREE.Vector3; yaw: number; pitch: number; isNew: boolean } | null = null
   private readonly eye = { x: 0, y: 0, z: 0 }
   /** Prefab colliders around the walker; built from the loaded props. */
   private collision: CollisionWorld | null = null
   private isShut: CollisionWorld['isShut'] = null
-  /** Something that casts a shadow moves: shadows follow every frame. */
-  isShadowMoving = false
 
   /** Says which placed prefabs have a door that is shut. With null people walk through all of them. */
   setDoors(isShut: CollisionWorld['isShut']) {
@@ -1122,7 +1119,8 @@ export class MapScene {
     }
   }
 
-  private frame = () => {
+  /** Goes by when the screen shows it, not by when it's this one's turn: that is a bit later each time, and would make everything that moves tremble. */
+  private frame = (now: number) => {
     if (this.disposed) return
     this.frameHandle = requestAnimationFrame(this.frame)
     const frameStart = performance.now()
@@ -1132,7 +1130,7 @@ export class MapScene {
       this.worstFrame = Math.max(this.worstFrame, frameStart - this.lastFrame)
     }
     this.lastFrame = frameStart
-    this.timer.update()
+    this.timer.update(now)
     const dt = Math.min(0.1, this.timer.getDelta())
     const time = this.timer.getElapsed()
 
@@ -1205,7 +1203,8 @@ export class MapScene {
     const programs = programList.length
     this.gpuTimer.begin()
     this.renderer.info.reset()
-    const shadowView = this.environment.updateShadow(this.walking ? this.camera.position : this.controls.target, this.camera.position, this.isShadowMoving || this.player.isShadowMoving ? null : this.props.version + this.player.version)
+    const shadowView = this.environment.updateShadow(this.walking ? this.camera.position : this.controls.target, this.camera.position, this.props.version)
+    this.environment.movingShadows.prepare()
     if (shadowView) {
       this.props.updateCasters(shadowView)
       this.terrain?.caster.place(shadowView.center.x, shadowView.center.z, shadowView.radius)
@@ -1222,7 +1221,6 @@ export class MapScene {
         this.terrain.caster.mesh.visible = false
       }
       this.props.endShadows()
-      this.player.endShadows()
     }
     const sceneCalls = this.renderer.info.render.calls
     const sceneTriangles = this.renderer.info.render.triangles

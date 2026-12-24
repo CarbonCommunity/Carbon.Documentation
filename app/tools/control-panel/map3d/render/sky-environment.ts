@@ -6,6 +6,7 @@ import { BiomeGrading } from './grading'
 import { CLOUD_NOISE, drawNoise } from './noise-texture'
 import type { VolumetricInput } from './post-processing'
 import type { ShadowView } from './prop-renderer'
+import type { MovingShadows } from './moving-shadows'
 import { SHADOW_RATIO, useShadowTiles } from './shadow-tiles'
 import type { WaterLighting } from './water-renderer'
 
@@ -354,7 +355,7 @@ void main() {
     // Drawn only when something about it changed (see updateShadow), and otherwise kept.
     this.sun.shadow.autoUpdate = false
     this.sun.castShadow = true
-    useShadowTiles(renderer, this.sun)
+    this.movingShadows = useShadowTiles(renderer, this.sun)
     // With depth reversed, up is towards the light.
     this.shadowLift = (renderer.capabilities.reversedDepthBuffer ? 1 : -1) / cam.far
     this.apply()
@@ -711,13 +712,21 @@ void main() {
   /** A metre towards the light, as depth. */
   private readonly shadowLift: number
   private shadowTime = -Infinity
+  /** Those of what walks and swings, drawn on top of the ones that stay. */
+  readonly movingShadows: MovingShadows
+
+  /** Something came or went right in front of people: its shadow can't wait. */
+  redrawShadows() {
+    this.shadowVersion = -1
+    this.shadowTime = -Infinity
+  }
 
   /**
    * Shadows of a world that stands still only change when the sun does, when content comes in, or when the
    * box they are drawn in moves along with the camera. Returns that box when they have to be drawn again,
-   * and null when the ones there are still right. Without a version something moves all the time.
+   * and null when the ones there are still right.
    */
-  updateShadow(focus: THREE.Vector3, camera: THREE.Vector3, version: number | null): ShadowView | null {
+  updateShadow(focus: THREE.Vector3, camera: THREE.Vector3, version: number): ShadowView | null {
     if (!this.hasShadows) {
       return null
     }
@@ -729,11 +738,11 @@ void main() {
     const direction = unityToThree(this.lighting.sunDirection, this.tmp).normalize()
     const now = performance.now()
     const isOff = this.shadowCenter.distanceTo(focus) > radius * SHADOW_SLACK
-    const hasNews = version === null || (version !== this.shadowVersion && now - this.shadowTime > SHADOW_NEWS)
+    const hasNews = version !== this.shadowVersion && now - this.shadowTime > SHADOW_NEWS
     if (radius === this.shadowRadiusDrawn && !isOff && !hasNews && this.shadowSun.dot(direction) > 0.999998) {
       return null
     }
-    this.shadowVersion = version ?? -1
+    this.shadowVersion = version
     this.shadowTime = now
     this.shadowSun.copy(direction)
     this.shadowCenter.copy(focus)
@@ -770,6 +779,7 @@ void main() {
   }
 
   dispose() {
+    this.movingShadows.dispose()
     this.envTarget?.dispose()
     this.envCube.dispose()
     this.pmrem.dispose()
