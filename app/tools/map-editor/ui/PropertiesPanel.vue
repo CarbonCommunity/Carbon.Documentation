@@ -8,6 +8,7 @@ import { readableName } from '../model/prefabs'
 import { MONUMENT, type MonumentSeat, seatOf } from '../terrain/monument-seat'
 import { shapeLand } from '../check/footing'
 import ArrangeFields from './ArrangeFields.vue'
+import SkinNote from './SkinNote.vue'
 import VectorField from './VectorField.vue'
 
 defineProps<{ /** Its name is above it already. */ hasName?: boolean }>()
@@ -212,6 +213,7 @@ function saveAs() {
         <label class="named">Skin ID
           <input class="field" :value="options?.skin ?? ''" inputmode="numeric" maxlength="20" placeholder="None" @change="option({ skin: ($event.target as HTMLInputElement).value.replace(/\D/g, '') || undefined })" />
         </label>
+        <SkinNote v-if="options?.skin && path" :id="options.skin" :path="path" />
       </section>
     </template>
     <section v-else>

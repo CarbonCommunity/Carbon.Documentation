@@ -113,6 +113,8 @@ const MATERIAL_GRACE = 5000
 
 /** What was replaced goes after this long (ms), even when the new content isn't there yet. */
 const REPLACE_TIME = 4000
+/** Nobody waits longer than this for a prefab to get its materials (ms). */
+const TEXTURED_TIME = 20_000
 
 export interface LoadProgress {
   label: string
@@ -904,6 +906,17 @@ export class PropLoader implements PathResources {
   extentOf(path: string) {
     const template = this.byPath.get(path)?.template
     return template ? templateExtent(template) : null
+  }
+
+  /** Resolves once the textures of what is loaded of a prefab are there. */
+  async whenTextured(path: string) {
+    const keys = () => (this.byPath.get(path)?.template?.items ?? []).flatMap((x) => x.materials.filter((key) => key !== null))
+    const until = performance.now() + TEXTURED_TIME
+    // It may still be its turn, among everything around the camera.
+    while (!this.cancelled && this.isLoading && performance.now() < until && !keys().some((key) => this.materials.has(key))) {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    await Promise.all(keys().map((key) => this.materials.whenLoaded(key)))
   }
 
   /** Whether a prefab turned out to have nothing to draw. */

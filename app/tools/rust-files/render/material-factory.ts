@@ -1500,6 +1500,15 @@ export class MaterialFactory {
     }
   }
 
+  has(key: string) {
+    return this.cache.has(key)
+  }
+
+  /** Resolves once a material has its textures, or right away without one. */
+  async whenLoaded(key: string) {
+    await this.cache.get(key)?.loaded
+  }
+
   /** Keys of the materials there are now. */
   keys() {
     return [...this.cache.keys()]

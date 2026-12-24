@@ -1,5 +1,6 @@
 import type { FigureRequest } from './figure'
 import type { AssetReply, AssetRequest, AssetResults, BundleFile, ContentFolder } from './protocol'
+import type { Skin } from './skin'
 import type { MergeRequest } from './render/static-merge'
 import { frameProfiler } from './render/frame-profiler'
 
@@ -110,6 +111,16 @@ export class AssetClient {
   /** `withSkinned` keeps the skeletons of what has one, to move it. Otherwise it stands still. */
   prefab(path: string, withSkinned = false) {
     return this.request(this.geometry, { type: 'prefab', path, withSkinned })
+  }
+
+  /** From here on what is asked for with this skin has it. */
+  async addSkin(skin: Skin) {
+    await Promise.all([this.request(this.geometry, { type: 'skin', skin }), this.request(this.textures, { type: 'skin', skin })])
+  }
+
+  /** The kinds of skins a prefab can have, by the names skins use. */
+  skinTypes(path: string) {
+    return this.request(this.geometry, { type: 'skinTypes', path })
   }
 
   level(name: string) {

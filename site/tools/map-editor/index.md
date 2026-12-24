@@ -29,6 +29,12 @@ On a Carbon server, a map can also bring its own route for the cargo ship, place
 
 Your maps stay on your computer. Nothing is uploaded.
 
+## Show Steam skins
+
+Select one thing you placed, such as a box or a door, and type the number of a Steam skin into **Skin ID**. The map then shows that skin.
+
+The editor reads skins that Steam already has on your computer. It doesn't download any. The app for Windows finds them by itself. In the browser, press **Choose folder** below the number once and pick `steamapps\workshop\content\252490`, in the folder Steam installs Rust to.
+
 ## Use it without internet
 
 The editor is also an app for Windows. It works without internet, remembers Rust's folder even in Program Files, and keeps itself up to date.

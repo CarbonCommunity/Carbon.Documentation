@@ -45,6 +45,10 @@ A `.map` file opens in the app by a double click once the installer has told Win
 
 The page never gets a path. `src/maps.ts` gives it a number for each of these files, and `app://editor/files/<number>` reads and writes only those. A file picked in the page itself goes through the browser's own file handles, which are faster than this.
 
+## Skins
+
+The page asks `app://editor/skins/<skin ID>/<file>` for the skins of Rust that Steam keeps on the computer. `src/skins.ts` finds Steam in the registry and looks through all of its library folders. It only gives out files of skins, and `app://editor/skins/` answers whether there are any.
+
 ## What makes it fast
 
 - The scripts keep their compiled form between starts (`codeCache`), and the graphics card's shaders are kept in `GPUCache`, both in the app's folder in AppData.

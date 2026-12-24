@@ -22,6 +22,8 @@ const LIFT_TIME = 500
 export interface PlacedDoor {
   key: number
   path: string
+  /** The path of what it is drawn with, when that is another. */
+  look?: () => string
   /** Where the map has it. */
   position: readonly [number, number, number]
   /** The way the game shows it, which may only be known later. */
@@ -162,7 +164,7 @@ export class Doors {
     this.loading.add(key)
     const matrix = placed.matrix()
     try {
-      const model = await this.shapes.holdRig(path)
+      const model = await this.shapes.holdRig(placed.look?.() ?? path)
       if (!model) return
       if (this.isGone) return model.release()
       model.group.matrix.copy(matrix)

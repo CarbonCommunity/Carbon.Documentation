@@ -28,6 +28,7 @@ const CLASS_SPRITE = 213
 const CONTENT = 'shared/content.bundle'
 const ITEMS = 'shared/items.preload.bundle'
 const SOUNDS = 'shared/audio.bundle'
+const SKINNABLES = 'shared/skinnables.preload.bundle'
 const FONT_FILE = /\.(ttf|otf)$/
 const PROCEDURAL_SCENE = 'BuildPlayer-Procedural Map'
 
@@ -351,6 +352,10 @@ export class UnityLibrary extends AssetLibrary {
 
   async itemAssets(): Promise<AssetKey[]> {
     return [...(await this.container(ITEMS)).values()].flat()
+  }
+
+  protected async skinnableAssets(): Promise<AssetKey[]> {
+    return [...(await this.container(SKINNABLES)).values()].flat()
   }
 
   async clips(path: string, names: string[]): Promise<Map<string, ClipData>> {

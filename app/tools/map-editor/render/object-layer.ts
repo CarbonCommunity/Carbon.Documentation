@@ -10,6 +10,8 @@ import type { Vec3 } from '../format/world-file'
 import type { MapObject } from '../model/objects'
 import { matrixOf, quaternionOf } from '../model/transform'
 import type { Prefabs } from '../model/prefabs'
+import type { Skins } from '../model/skins'
+import { splitSkin } from '../../rust-files/skin'
 import type { Shapes } from '../../control-panel/map3d/render/shapes'
 import { ZoneLayer } from '../../control-panel/map3d/render/zone-layer'
 
@@ -22,6 +24,8 @@ function markerColor(category: string) {
 }
 
 const PICK_TIME = 250
+/** Nobody waits longer than this for a map to be there (ms). */
+const START_TIME = 60_000
 /** Blocks and zones are worked out this long a frame (ms). */
 const MARKS_TIME = 1.5
 /** Objects worked on between looks at the time. */
@@ -58,7 +62,7 @@ export class ObjectLayer {
   private markKeys: number[] = []
   /** The keys of a prefab's objects by stream cell. */
   private readonly cells = new Map<string, Map<number, Set<number>>>()
-  /** Where each object is drawn now. */
+  /** Where each object is drawn now. With a skin, the path is one of its own (`lookOf`). */
   private readonly homes = new Map<number, { path: string; cell: number }>()
   private readonly dirty = new Map<string, Set<number>>()
   /** Prefabs whose last change the scene is still busy with. The next one has to wait, or both would stay in the picture. */
@@ -70,6 +74,7 @@ export class ObjectLayer {
   /** The largest any object of a prefab is, against the prefab itself. */
   private readonly sizes = new Map<string, number>()
   private isStreaming = false
+  private isGone = false
   private isMarksDirty = true
   /** Blocks and zones being worked out, a little every frame. */
   private marking: Generator<void, void> | null = null
@@ -82,6 +87,7 @@ export class ObjectLayer {
     private readonly document: MapDocument,
     private readonly scene: MapScene,
     private readonly prefabs: Prefabs,
+    private readonly skins: Skins,
     private readonly shapes: () => Shapes | null
   ) {
     this.markers.name = 'Markers'
@@ -137,7 +143,7 @@ export class ObjectLayer {
     const quaternion = new THREE.Quaternion()
     const loader = this.scene.loader!
     objects.forEach((object, i) => {
-      const path = this.prefabs.pathOf(object.prefab)!
+      const path = this.lookOf(object)!
       let index = known.get(path)
       if (index === undefined) known.set(path, (index = paths.push(path) - 1))
       set.pathIndex[i] = index
@@ -159,8 +165,13 @@ export class ObjectLayer {
   *all() {
     for (const [key, { path }] of this.homes) {
       const object = this.document.objects.get(key)
-      if (object) yield { key, path, matrix: matrixOf(this.prefabs.shown(object)) }
+      if (object) yield { key, path: splitSkin(path).name, matrix: matrixOf(this.prefabs.shown(object)) }
     }
+  }
+
+  /** What an object is drawn with. */
+  private lookOf({ key, prefab }: MapObject) {
+    return this.skins.lookOf(key, this.prefabs.pathOf(prefab))
   }
 
   private put(object: MapObject, path: string, cell: number) {
@@ -181,7 +192,7 @@ export class ObjectLayer {
     else this.dirty.set(path, new Set([cell]))
   }
 
-  change(items: { key: number; after: unknown }[]) {
+  change(items: { key: number }[]) {
     this.isMarksDirty = true
     const { loader } = this.scene
     if (!loader) return
@@ -197,11 +208,12 @@ export class ObjectLayer {
       this.spoil(old.path, old.cell)
     }
     const object = this.document.objects.get(key)
-    const path = object && !this.lifted.has(key) && this.prefabs.pathOf(object.prefab)
+    const own = object && !this.lifted.has(key) && this.prefabs.pathOf(object.prefab)
+    const path = own && this.lookOf(object)
     if (object && !this.lifted.has(key) && !path) this.unknown.add(key)
     else this.unknown.delete(key)
     if (!path) return this.spawns?.remove(key)
-    if (this.spawns?.has(path)) this.spawns.place(key, path, matrixOf(this.prefabs.shown(object)))
+    if (this.spawns?.has(own)) this.spawns.place(key, own, matrixOf(this.prefabs.shown(object)))
     else this.spawns?.remove(key)
     const cell = loader.cellOf(object.position[0], object.position[2])
     this.put(object, path, cell)
@@ -229,12 +241,27 @@ export class ObjectLayer {
     const place = (key: number) => {
       this.place(key)
       const object = this.document.objects.get(key)
-      const path = object && this.prefabs.pathOf(object.prefab)
+      const path = object && this.lookOf(object)
       if (path) paths.add(path)
     }
     for (const key of before) if (!this.lifted.has(key)) place(key)
     for (const key of this.lifted) if (!before.has(key)) place(key)
     return this.settle([...paths])
+  }
+
+  /** Resolves once these objects are drawn the way they are now, textures and all. */
+  async whenDrawn(keys: Iterable<number>) {
+    // Of a map that is still being opened nothing is there yet.
+    const until = performance.now() + START_TIME
+    while (!this.isGone && !this.isStreaming && this.prefabs.isKnown.value && performance.now() < until) await new Promise((resolve) => setTimeout(resolve, 50))
+    if (this.isGone) return
+    const paths = new Set<string>()
+    for (const key of keys) {
+      const home = this.homes.get(key)
+      if (home) paths.add(home.path)
+    }
+    await this.settle([...paths])
+    await Promise.all([...paths].map((x) => this.scene.loader?.whenTextured(x)))
   }
 
   /** Resolves once the scene shows the last changes of these prefabs. */
@@ -276,8 +303,9 @@ export class ObjectLayer {
       this.checked = performance.now()
       const { loader } = this.scene
       if (loader && this.zones) for (const path of this.cells.keys()) {
-        if (loader.isUnseen(path)) void this.zones.read(path)
-        else if (loader.isSeen(path)) void this.zones.read(path, true)
+        const { name } = splitSkin(path)
+        if (loader.isUnseen(path)) void this.zones.read(name)
+        else if (loader.isSeen(path)) void this.zones.read(name, true)
       }
       const { missing } = loader ?? { missing: 0 }
       if (missing !== this.missing) {
@@ -314,7 +342,7 @@ export class ObjectLayer {
     }
     yield* this.unknown
     for (const [path, cells] of this.cells) {
-      if ((this.showsZones && this.zones?.has(path)) || !this.scene.loader?.isEmpty(path)) continue
+      if ((this.showsZones && this.zones?.has(splitSkin(path).name)) || !this.scene.loader?.isEmpty(path)) continue
       for (const keys of cells.values()) yield* keys
     }
   }
@@ -333,7 +361,8 @@ export class ObjectLayer {
       }
       return
     }
-    for (const [path, cells] of this.cells) {
+    for (const [look, cells] of this.cells) {
+      const path = splitSkin(look).name
       if (!this.zones?.has(path)) continue
       for (const keys of cells.values()) {
         for (const key of keys) {
@@ -541,6 +570,7 @@ export class ObjectLayer {
   }
 
   dispose() {
+    this.isGone = true
     this.zones?.dispose()
     this.marks?.geometry.dispose()
     ;(this.marks?.material as THREE.Material | undefined)?.dispose()

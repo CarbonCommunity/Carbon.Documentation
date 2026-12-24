@@ -7,6 +7,7 @@ import { type AssetKey, assetKey } from './unity/asset-database'
 import { backwards, endsOpen, type DoorData, type DoorMove, pickDoorClips, readDoorEffects } from './door'
 import { type EffectData, type EffectSound, readEffect } from './effect'
 import type { FontData } from './font'
+import type { Skinnable } from './skin'
 import type { ClipData } from './unity/clip'
 import type { MaterialData } from './unity/material'
 import type { MeshData } from './unity/mesh'
@@ -161,6 +162,8 @@ export abstract class AssetLibrary {
   abstract containerAsset(bundleName: string, assetPath: string): Promise<AssetKey | null>
   /** The GameObjects of the game's items, and maybe other assets among them. */
   abstract itemAssets(): Promise<AssetKey[]>
+  /** The game's lists of what skins replace, one for each item that can have some. */
+  protected abstract skinnableAssets(): Promise<AssetKey[]>
   /** The clips of these names in an animation file, by name. */
   abstract clips(path: string, names: string[]): Promise<Map<string, ClipData>>
   /** The clips in a file, by their names. */
@@ -251,6 +254,21 @@ export abstract class AssetLibrary {
       }
     }
     return { name: template.name, items, shadows, refs: [], colliders, volumes, lights, nodes: template.nodes }
+  }
+
+  /** Every item that can have skins. */
+  async skinnables(): Promise<Skinnable[]> {
+    const out: Skinnable[] = []
+    for (const key of await this.skinnableAssets()) {
+      const found = await this.db.resolveKey(key)
+      const data = found?.info.classID === CLASS_MONOBEHAVIOUR && (await found.file.read(found.info).catch(() => null))
+      if (!data || !data.Name || !Array.isArray(data.Groups)) {
+        continue
+      }
+      const materials = await Promise.all(data.Groups.map((x: any) => this.db.resolve(found.file, x.Material)))
+      out.push({ itemType: data.Name, materials: materials.map((x) => x && assetKey(x.file, x.info.pathID)) })
+    }
+    return out
   }
 
   /** A picture by its path, no larger than `maxSize` where it has smaller levels. */

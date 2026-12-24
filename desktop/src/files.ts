@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, extname, join, normalize, sep } from 'node:path'
 import { app, net, type Session } from 'electron'
 import { serveMap } from './maps'
+import { readSkin } from './skins'
 
 export const ORIGIN = 'app://editor'
 const ITEMS = 'https://api.carbonmod.gg/meta/rust/items.json'
@@ -41,6 +42,10 @@ export function serveFiles(session: Session, dist: string) {
   session.protocol.handle('app', async (request) => {
     const { host, pathname } = new URL(request.url)
     if (host === 'editor' && pathname.startsWith('/files/')) return serveMap(pathname.slice('/files/'.length), request)
+    if (host === 'editor' && pathname.startsWith('/skins/')) {
+      const file = await readSkin(pathname.slice('/skins/'.length))
+      return file ? reply(file, TYPES[extname(pathname)] ?? 'text/plain; charset=utf-8') : new Response(null, { status: 404 })
+    }
     const path = normalize(join(page, pathname === '/' ? 'index.html' : decodeURIComponent(pathname)))
     if (host !== 'editor' || !path.startsWith(page + sep)) return new Response(null, { status: 404 })
     try {
