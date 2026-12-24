@@ -11,7 +11,7 @@ watch(() => [props.path, props.thumbnails] as const, ([path, thumbnails], _, onC
   // Somebody typing goes past most of them.
   let cancel = () => {}
   const timer = setTimeout(async () => {
-    const asked = thumbnails.ask('prefab', path)
+    const asked = thumbnails.ask('prefab', path, true)
     cancel = asked.cancel
     const url = await asked.url
     if (props.path === path) picture.value = url

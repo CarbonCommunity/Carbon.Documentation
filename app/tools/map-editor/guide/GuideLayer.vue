@@ -345,7 +345,7 @@ function showMe() {
 
 .tips {
   position: absolute;
-  z-index: 57;
+  z-index: 9;
   display: flex;
   justify-content: center;
   pointer-events: none;

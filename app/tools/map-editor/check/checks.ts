@@ -7,7 +7,7 @@ import { heightOf } from '../model/grids'
 import { T } from '../model/layers'
 import type { MapObject } from '../model/objects'
 import { type Prefabs, readableName } from '../model/prefabs'
-import { flatDistance, isLoop, routeKind, routeLabel } from '../model/routes'
+import { flatDistance, isLoop, lengthOf, routeKind, routeLabel } from '../model/routes'
 import { applyRoadbed } from '../terrain/roadbed'
 import { footingOf, layTopology, shapeLand } from './footing'
 import { addTopology } from './topology'
@@ -155,10 +155,14 @@ async function checkRoads({ document, breathe, onFinding }: CheckSource) {
   }
   const wet: { name: string; at: Vec3 }[] = []
   const bare: { key: number; name: string; at: Vec3 }[] = []
+  let hasRing = false
   for (const path of paths.values()) {
     await breathe()
     const kind = routeKind(path)
-    if (kind === 'ring' && !isLoop(path.nodes)) {
+    // Some maps have short pieces that only are called one.
+    const isRing = kind === 'ring' && lengthOf(path.nodes) > 400
+    if (isRing) hasRing = true
+    if (isRing && !isLoop(path.nodes)) {
       const [first, last] = [path.nodes[0], path.nodes.at(-1)!]
       const isClose = path.nodes.length > 3 && flatDistance(first, last) < 40
       onFinding({ id: `ring-${path.key}`, level: 'warn', title: `${path.name} is a ring road that isn’t closed`, text: `The travelling vendor needs a loop to drive on. Its ends are ${Math.round(flatDistance(first, last)).toLocaleString('en-US')} m apart.`, places: [first, last], fix: isClose ? { name: 'Close it', run: () => document.edit('Close the ring road', () => document.change('paths', [{ ...path, start: false, end: false, nodes: [...path.nodes, [...first] as Vec3] }])) } : undefined })
@@ -173,6 +177,7 @@ async function checkRoads({ document, breathe, onFinding }: CheckSource) {
     const missing = onLand.filter((x) => !(topologyAt(x) & bit))
     if (onLand.length > 5 && missing.length > onLand.length * 0.6) bare.push({ key: path.key, name: path.name, at: missing[missing.length >> 1] })
   }
+  if (paths.size && !hasRing) onFinding({ id: 'no-ring', level: 'info', title: 'There is no ring road', text: 'The travelling vendor only drives on one, so he doesn’t come. Draw one with Roads if you want him.' })
   if (wet.length) onFinding({ id: 'wet', level: 'warn', title: `${count(wet.length, 'road goes', 'roads go')} under water`, text: `${listed(wet.map((x) => x.name))}. Cars stop there and Bradley and the vendor get stuck. Move the points, or raise the land.`, places: wet.map((x) => x.at) })
   if (bare.length) {
     onFinding({ id: 'bare', level: 'warn', title: `The game doesn’t know of ${count(bare.length, 'road', 'roads')}`, text: `${listed(bare.map((x) => x.name))} without topology. No barrels and signs spawn along them, and trees grow on them.`, places: bare.map((x) => x.at), fix: { name: 'Mark them', run: () => document.edit('Mark roads', () => {

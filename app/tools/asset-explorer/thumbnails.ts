@@ -42,8 +42,8 @@ export class Thumbnails {
     return laneOf(section) ? this.done.get(keyOf(section, path)) : null
   }
 
-  /** Call `cancel` when the card is gone: what nobody waits for isn't made. */
-  ask(section: Section, path: string): { url: Promise<string | null>; cancel: () => void } {
+  /** Call `cancel` when the card is gone: what nobody waits for isn't made. `isNext` goes before everything that waits. */
+  ask(section: Section, path: string, isNext = false): { url: Promise<string | null>; cancel: () => void } {
     const lane = laneOf(section)
     const key = keyOf(section, path)
     const known = this.done.get(key)
@@ -56,7 +56,8 @@ export class Thumbnails {
       const url = new Promise<string | null>((resolve) => (finish = resolve))
       job = { run: () => (section === 'font' ? this.font(path) : lane === 'pictures' ? this.picture(section, path) : this.model(section, path)), lane, users: 0, url, finish }
       this.jobs.set(key, job)
-      this.waiting[lane].push(key)
+      if (isNext) this.waiting[lane].unshift(key)
+      else this.waiting[lane].push(key)
     }
     job.users++
     this.next(lane)

@@ -15,13 +15,25 @@ function loose(text: string, word: string) {
   return at - from < word.length * 2 + 1 ? 14 : 0
 }
 
+/** One letter wrong, missing, too many or two swapped: "wlak" finds Walk. */
+function almost(text: string, word: string) {
+  for (const own of text.split(/[^\p{L}\p{N}]+/u)) {
+    if (own.length < word.length - 1 || own[0] !== word[0]) continue
+    let at = 1
+    while (at < word.length && own[at] === word[at]) at++
+    const ends = [[1, 0], [0, 1], [1, 1]].some(([a, b]) => own.slice(at + a) === word.slice(at + b))
+    if (ends || (own[at] === word[at + 1] && own[at + 1] === word[at] && own.startsWith(word.slice(at + 2), at + 2))) return 30
+  }
+  return 0
+}
+
 function fitOf(text: string, word: string) {
   let best = 0
   for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
     const isWhole = !/[\p{L}\p{N}]/u.test(text[at + word.length] ?? ' ')
     best = Math.max(best, isStart(text, at) ? (at === 0 ? 100 : 80) + (isWhole ? 20 : 0) : 42)
   }
-  return best || (word.length > 2 ? loose(text, word) : 0)
+  return best || (word.length > 3 && almost(text, word)) || (word.length > 2 ? loose(text, word) : 0)
 }
 
 /** Every word has to be somewhere. What is in the name counts for more than what is in `more`. Both in small letters. */

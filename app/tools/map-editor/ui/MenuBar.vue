@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Check } from '@lucide/vue'
-import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+import { type Component, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 
 export interface MenuItem {
   name: string
@@ -11,6 +11,9 @@ export interface MenuItem {
   /** A line above it. */
   starts?: boolean
   href?: string
+  /** For the search: a picture, and what else people may call it. */
+  icon?: Component
+  words?: string
   run?: () => void
 }
 

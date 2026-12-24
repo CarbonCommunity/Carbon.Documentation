@@ -232,6 +232,7 @@
 .map-editor .hints > span {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   column-gap: 14px;
   overflow: hidden;
   max-width: calc(100% - 20px);
@@ -756,7 +757,12 @@
     padding: 0 4px;
   }
 
-  .map-editor .tools button {
+  .map-editor .tools button,
+  .map-editor .handles button {
+    padding: 0 5px;
+  }
+
+  .map-editor .menu > div > button {
     padding: 0 6px;
   }
 }

@@ -23,7 +23,7 @@ const ONCE = /^(tool-|search|walk)/
 
 const TOOLS: Record<ToolId, string> = {
   select: 'Click things to move, turn and scale them.',
-  place: 'Pick a prefab below, then click on the map. Dragging it there works too.',
+  place: 'A click on the map places what is picked in Prefabs. Dragging it from there works too.',
   sculpt: 'Draw over the land to raise it. Ctrl does the opposite, Shift smooths.',
   paint: 'Ground is what you see. Biome and topology tell the game what grows and spawns.',
   paths: 'Roads, rivers and tracks are lines of points. The land fits itself to them.',

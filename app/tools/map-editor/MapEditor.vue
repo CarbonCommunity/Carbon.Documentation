@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Brush, Cable, CircleCheck, FolderOpen, Footprints, GraduationCap, Magnet, Maximize, PanelsTopLeft, Search, MousePointer2, Move3d, Package, SlidersHorizontal, Redo2, Rotate3d, Route, Save, Scale3d, Shovel, TriangleAlert, Undo2, X } from '@lucide/vue'
+import { Brush, Cable, CircleCheck, FolderOpen, Footprints, GraduationCap, Keyboard, ListChecks, Magnet, MapIcon, Maximize, PanelsTopLeft, Search, MousePointer2, Move3d, Package, SlidersHorizontal, Redo2, Rotate3d, Route, Save, Scale3d, Shovel, TriangleAlert, Undo2, X } from '@lucide/vue'
 import { type Component, computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { Thumbnails } from '../asset-explorer/thumbnails'
 import { giveKeysBack, takeKeys } from '../control-panel/map3d/browser-keys'
@@ -136,15 +136,14 @@ const isSearching = ref(false)
 addActions(editor, guide)
 editor.commands.add(
   ...TOOLS.map((x): Command => ({ id: `tool-${x.id}`, name: x.name, kind: 'Tool', key: x.key, about: `${x.about}.`, icon: x.icon, run: () => (tool.value = x.id) })),
-  { id: 'check', name: 'Check the map', kind: 'File', menu: 'File', words: 'errors problems validate test', about: 'Finds what would go wrong on a server.', run: () => (workspace.open('check'), check.start()) },
-  { id: 'walk', name: 'Walk around on foot', kind: 'View', words: 'first person player', run: () => walk(true) },
-  { id: 'focus', name: 'Only the map', kind: 'View', menu: 'View', words: 'hide windows focus mode', isOn: () => workspace.isHidden.value, run: () => (workspace.isHidden.value = !workspace.isHidden.value) },
-  { id: 'keys', name: 'Keys and shortcuts', kind: 'Help', words: 'keyboard hotkeys', run: () => workspace.open('keys') },
+  { id: 'check', name: 'Check the map', kind: 'File', menu: 'File', icon: ListChecks, words: 'errors problems validate test', about: 'Finds what would go wrong on a server.', run: () => (workspace.open('check'), check.start()) },
   ...('desktop' in window ? [] : [{ id: 'site', name: 'Search all of the Carbon site', kind: 'Help', words: 'docs documentation', run: () => openPalette() }])
 )
 
 // There is nothing to place without the list to pick from.
 watch(tool, (value) => value === 'place' && !place.path && !place.custom && !workspace.isNarrow.value && workspace.open('prefabs'))
+// Phones show one window at a time, and that one says what the tool can do.
+watch(tool, () => workspace.isNarrow.value && !workspace.isHidden.value && workspace.get('tool').isOpen && workspace.open('tool'))
 
 // ---------- The 3D view ----------
 
@@ -470,7 +469,7 @@ function nextWindow(by: number) {
   const parts = [...root.value!.querySelectorAll<HTMLElement>('.top, .dock-window, .canvas canvas')]
   const at = parts.findIndex((x) => x.contains(window.document.activeElement))
   const next = parts[(Math.max(at, by < 0 ? 0 : -1) + by + parts.length) % parts.length]
-  const first = next.matches('canvas') ? next : next.querySelector<HTMLElement>('.content :is(button, input, select, a, [tabindex="0"]):not(:disabled)') ?? next.querySelector<HTMLElement>('button')
+  const first = next.matches('canvas') ? next : next.querySelector<HTMLElement>(':scope > .content :is(button, input, select, a, [tabindex="0"]):not(:disabled)') ?? next.querySelector<HTMLElement>('button')
   first?.focus()
 }
 
@@ -618,10 +617,10 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
   const has = editor.selected.value.length > 0
   return [
     { name: 'File', items: [
-      { name: 'New or open', key: 'Ctrl O', run: () => (isStarting.value = true) },
-      { name: 'Save', key: 'Ctrl S', isOff: isSaving.value, starts: true, run: () => void save() },
+      { name: 'New or open', key: 'Ctrl O', words: 'load import start screen', run: () => (isStarting.value = true) },
+      { name: 'Save', key: 'Ctrl S', isOff: isSaving.value, starts: true, words: 'export download write file', run: () => void save() },
       { name: 'Save as', key: 'Ctrl Shift S', isOff: isSaving.value, run: () => void save(true) },
-      { name: library.value ? 'Change Rust’s folder' : 'Open Rust’s folder', starts: true, run: () => (showsFiles.value = true) },
+      { name: library.value ? 'Change Rust’s folder' : 'Open Rust’s folder', starts: true, words: 'bundles models game files', run: () => (showsFiles.value = true) },
     ] },
     { name: 'Edit', items: [
       { name: map.undoName.value ? `Undo ${map.undoName.value.toLowerCase()}` : 'Undo', key: 'Ctrl Z', isOff: !map.undoName.value, run: () => map.undo() },
@@ -640,24 +639,25 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
     ] },
     { name: 'View', items: [
       { name: 'Look at the selection', key: 'F', isOff: !has, run: () => editor.focusSelection() },
-      { name: 'Walk around', key: 'G', isOff: isWalking.value, run: () => walk(true) },
-      { name: 'Whole map from above', key: 'Home', run: seeAll },
+      { name: 'Walk around', key: 'G', isOff: isWalking.value, icon: Footprints, words: 'on foot first person player', run: () => walk(true) },
+      { name: 'Whole map from above', key: 'Home', icon: MapIcon, words: 'zoom out overview top', run: seeAll },
+      { name: 'Only the map', key: 'Tab', isOn: workspace.isHidden.value, icon: PanelsTopLeft, words: 'hide windows focus mode', run: () => (workspace.isHidden.value = !workspace.isHidden.value) },
       { name: 'Fullscreen', key: 'F11', isOn: isFull.value, run: () => void toggleFull() },
       ...VIEWS.map((x, i) => ({ name: x.name, key: `Shift ${x.key}`, isOn: editor.view[x.id], starts: !i, run: () => (editor.view[x.id] = !editor.view[x.id]) })),
       { name: 'Dark tunnels and rooms', key: 'Shift D', isOn: editor.graphics.environmentVolumes, run: toggleDark },
-      { name: 'Graphics and sound', key: ',', starts: true, run: () => workspace.open('graphics') },
+      { name: 'Graphics and sound', key: ',', starts: true, words: 'settings options quality fps', run: () => workspace.open('graphics') },
     ] },
     { name: 'Windows', items: [
       ...WINDOWS.map((x) => ({ name: x.name, key: x.key, isOn: workspace.get(x.id).isOpen, run: () => workspace.toggle(x.id) })),
-      { name: 'Put all windows back', starts: true, run: () => workspace.reset() },
+      { name: 'Put all windows back', starts: true, words: 'reset layout default', run: () => workspace.reset() },
     ] },
     { name: 'Help', items: [
       { name: 'Search everything', key: 'Ctrl K', run: () => (isSearching.value = true) },
-      { name: 'First steps', starts: true, run: () => (guide.kept.lesson === 'first' ? guide.resume() : guide.start('first')) },
-      ...(guide.kept.lesson && guide.kept.lesson !== 'first' && !guide.lesson.value ? [{ name: 'Go on with the lesson', run: () => guide.resume() }] : []),
+      { name: 'Tutorial', starts: true, words: 'learn first steps start', run: () => guide.start('first') },
+      ...(guide.kept.lesson && !guide.lesson.value ? [{ name: 'Go on where you left it', words: 'tutorial lesson resume', run: () => guide.resume() }] : []),
       { name: `Show me: ${current.value.name.toLowerCase()}`, run: () => guide.start(lessonFor(tool.value)!.id) },
       { name: 'Tips while you work', isOn: guide.tips.kept.isOn, run: () => guide.tips.toggle() },
-      { name: 'Keys', key: '?', starts: true, run: () => workspace.open('keys') },
+      { name: 'Keys and shortcuts', key: '?', starts: true, icon: Keyboard, words: 'keyboard hotkeys', run: () => workspace.open('keys') },
       { name: 'Use a map on your server', href: '/owners/custom-maps' },
       ...(canDownload() ? [{ name: 'Get the app for Windows', href: DOWNLOAD, starts: true }] : []),
     ] },
@@ -671,10 +671,14 @@ const allMenus = computed(() => menus.value.map(({ name, items }) => ({
 })))
 
 /** For the search: everything in the menus, and what isn't in one. */
-const searchable = computed<Command[]>(() => [
-  ...menus.value.flatMap(({ name: kind, items }) => items.map((x): Command => ({ id: `menu ${kind} ${x.name.replace(/^(Undo|Redo) .*/, '$1')}`, name: kind === 'Windows' && x.key !== undefined ? `${x.name} window` : x.name, kind, key: x.key, isOff: () => !!x.isOff, isOn: x.isOn === undefined ? undefined : () => !!x.isOn, href: x.href, run: x.run }))),
-  ...editor.commands.all.value,
-])
+const searchable = computed<Command[]>(() => {
+  // Some windows are in another menu too.
+  const known = new Set(menus.value.flatMap(({ name, items }) => (name === 'Windows' ? [] : items.map((x) => x.key))))
+  return [
+    ...menus.value.flatMap(({ name: kind, items }) => items.filter((x) => kind !== 'Windows' || !x.key || !known.has(x.key)).map((x): Command => ({ id: `menu ${kind} ${x.name.replace(/^(Undo|Redo) .*/, '$1')}`, name: kind === 'Windows' && x.key !== undefined ? `${x.name} window` : x.name, kind, key: x.key, isOff: () => !!x.isOff, isOn: x.isOn === undefined ? undefined : () => !!x.isOn, icon: x.icon, words: x.words, href: x.href, run: x.run }))),
+    ...editor.commands.all.value,
+  ]
+})
 
 /** What the mouse does right now, along the bottom of the map. */
 const hints = computed<[string, string][]>(() => {

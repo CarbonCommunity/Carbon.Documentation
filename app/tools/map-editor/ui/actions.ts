@@ -44,7 +44,7 @@ export function addActions(editor: Editor, guide: Guide) {
     ...QUALITY.map(({ name, values }): Command => ({ id: `quality-${name}`, name: `${name} graphics`, kind: 'Setting', words: 'quality fps lag', icon: MonitorCog, isOn: () => isQuality(editor.graphics, values), run: () => Object.assign(editor.graphics, values) })),
     ...SWITCHES.map(([key, name]): Command => ({ id: `setting-${key}`, name, kind: 'Setting', words: 'graphics', icon: SlidersHorizontal, isOn: () => editor.graphics[key], run: () => (editor.graphics[key] = !editor.graphics[key]) })),
     { id: 'setting-sound', name: 'Sounds while you walk', kind: 'Setting', words: 'audio mute volume', icon: SlidersHorizontal, isOn: () => soundSettings.isOn, run: () => (soundSettings.isOn = !soundSettings.isOn) },
-    ...LESSONS.map((x): Command => ({ id: `lesson-${x.id}`, name: x.id === 'first' ? 'Learn the first steps' : `Show me: ${x.name.toLowerCase()}`, kind: 'Lesson', about: x.about, words: 'tutorial learn how to help tour', icon: GraduationCap, run: () => guide.start(x.id) })),
+    ...LESSONS.map((x): Command => ({ id: `lesson-${x.id}`, name: x.id === 'first' ? 'Tutorial: first steps' : `Show me: ${x.name.toLowerCase()}`, kind: 'Lesson', about: x.about, words: 'lesson learn how to help tour', icon: GraduationCap, run: () => guide.start(x.id) })),
     ...PAGES.map(([name, href, words]): Command => ({ id: `page-${href}`, name, kind: 'Guide', words, icon: BookOpen, href })),
   ]
   editor.commands.add(...list)

@@ -32,7 +32,7 @@ const list = useTemplateRef('list')
 const finder = new Finder(editor)
 const found = shallowRef<Found[]>([])
 
-const START = ['lesson-first', 'check', 'walk', 'focus', 'menu View Whole map from above', 'keys']
+const START = ['lesson-first', 'check', 'menu View Walk around', 'menu View Whole map from above', 'menu View Only the map', 'menu Help Keys and shortcuts']
 /** Before anything is typed: what was used last, then where to begin. */
 const starters = computed(() => {
   const byId = new Map(props.commands.map((x) => [x.id, x]))
@@ -59,10 +59,10 @@ onMounted(() => {
   input.value?.focus()
 })
 
-function close() {
+function close(isPicked = false) {
   emit('close')
-  // The keys go on working where they did.
-  if (before?.isConnected && before !== document.body) before.focus({ preventScroll: true })
+  // Back to where somebody was. What was picked is about the map, so then the keys are for that.
+  if (!isPicked && before?.isConnected && before !== document.body) before.focus({ preventScroll: true })
 }
 
 function pick(x: Found | undefined) {
@@ -75,7 +75,7 @@ function pick(x: Found | undefined) {
       // Private windows may not keep anything.
     }
   }
-  close()
+  close(true)
   if (x.href) window.open(x.href, '_blank', 'noopener')
   else x.run?.()
 }
@@ -103,7 +103,7 @@ function press(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="behind" @pointerdown.self="close" @keydown="press">
+  <div class="behind" @pointerdown.self="close()" @keydown="press">
     <div class="palette" role="dialog" aria-label="Search the editor">
       <label class="line"><Search :size="15" /><input ref="input" v-model="query" type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" :aria-activedescendant="found.length ? `palette-${at}` : undefined" spellcheck="false" autocomplete="off" placeholder="Search tools, settings, prefabs and places" aria-label="Search the editor" /><kbd>Esc</kbd></label>
       <ul id="palette-list" ref="list" role="listbox" aria-label="Found">

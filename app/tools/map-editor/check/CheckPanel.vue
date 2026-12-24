@@ -2,6 +2,7 @@
 import { CircleAlert, CircleCheck, Crosshair, Info, ListChecks, TriangleAlert, Wrench } from '@lucide/vue'
 import { computed, inject, onMounted, ref } from 'vue'
 import { editorKey } from '../editor'
+import { KINDS } from '../model/kinds'
 import type { MapCheck } from './checker'
 import type { Finding } from './checks'
 
@@ -30,7 +31,9 @@ function go(x: Finding) {
   const object = document.objects.get(x.keys.filter((key) => document.objects.has(key))[at])!
   editor.tool.value = 'select'
   editor.select([object.key])
-  editor.focusSelection()
+  // The middle of a monument is often inside of something.
+  if (KINDS[1].has(editor.prefabs.pathOf(object.prefab) ?? '')) editor.focus(object.position, 260)
+  else editor.focusSelection()
 }
 
 function selectAll(x: Finding) {
@@ -140,6 +143,7 @@ h4 {
   font-size: 13px;
   font-weight: 620;
   line-height: 1.35;
+  text-wrap: wrap;
 }
 
 li p {

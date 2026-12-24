@@ -1,7 +1,7 @@
 import { ListChecks, Locate, MapPin, Paintbrush, Route, Sun } from '@lucide/vue'
 import type { Component } from 'vue'
 import { search } from '../../asset-explorer/search'
-import { formatHour, gridOf } from '../../control-panel/map3d/world/places'
+import { formatHour, gridOf, gridSquare } from '../../control-panel/map3d/world/places'
 import { prefabId } from '../../server/protocol'
 import type { Editor } from '../editor'
 import type { Vec3 } from '../format/world-file'
@@ -31,6 +31,8 @@ export interface Found {
 
 const MARKER = prefabId('assets/bundled/prefabs/modding/volumes_and_triggers/monument_marker.prefab')
 const MOST = 60
+/** What the game draws from far away instead of the real thing. Hardly anybody wants to place it. */
+const FAR = /hlod|lighting|_lod\d/
 
 export const foundOf = (x: Command, score = 0): Found => ({ id: x.id, name: x.name, kind: x.kind, note: x.about, key: x.key, icon: x.icon, isOn: x.isOn?.(), isOff: x.isOff?.(), href: x.href, run: x.run, score })
 
@@ -49,6 +51,7 @@ export function prefabAgain(editor: Editor, id: string): Found[] {
 }
 
 interface Place extends Found {
+  /** What it is called, in small letters. */
   small: string
 }
 
@@ -58,15 +61,15 @@ export function placesOn(editor: Editor): Place[] {
   if (!document) return []
   const { prefabs } = editor
   const out: Place[] = []
-  const add = (x: Omit<Place, 'small' | 'score'>) => out.push({ ...x, small: x.name.toLowerCase(), score: 0 })
+  const add = (x: Omit<Place, 'small' | 'score'>) => out.push({ ...x, small: x.name.replace(/^(Go to|Select (the only|all [\d,]+)) /, '').toLowerCase(), score: 0 })
   const counts = new Map<number, number>()
   for (const { key, prefab, category, position } of document.objects.values()) {
     counts.set(prefab, (counts.get(prefab) ?? 0) + 1)
     const isMarker = prefab === MARKER
-    if (!isMarker && category !== 'Monument') continue
     const path = prefabs.pathOf(prefab)
-    if (!isMarker && !path) continue
-    add({ id: `at ${key}`, name: `Go to ${isMarker ? category : readableName(path!)}`, kind: isMarker ? 'Name on the map' : 'Monument', icon: MapPin, run: () => editor.focus(position, 220) })
+    // Not every map file calls them monuments.
+    if (!isMarker && !(path && categoryOf(path) === 'Monument')) continue
+    add({ id: `at ${key}`, name: `Go to ${isMarker ? category : readableName(path!)}`, kind: isMarker ? 'Name on the map' : 'Monument', note: gridSquare(position, document.size), icon: MapPin, run: () => editor.focus(position, 220) })
   }
   for (const path of document.paths.values()) {
     const kind = routeKind(path)
@@ -164,13 +167,13 @@ export class Finder {
       const which = go ? wordsOf(go[1]) : words
       for (const x of this.places) {
         const score = fit(which, x.small)
-        if (score) out.push({ ...x, score: score + (go ? 30 : 0) - (x.id.startsWith('all') ? 14 : 4) })
+        if (score) out.push({ ...x, score: score + (go ? 30 : 0) - (x.id.startsWith('all') ? 14 : 0) })
       }
     }
     if (!go && text.length > 1) {
       const which = place ? place[1] : text
       const list = wordsOf(which)
-      for (const path of search(this.useful, which).slice(0, 40)) out.push(placing(editor, path, Math.max(20, fit(list, readableName(path).toLowerCase())) + (place ? 40 : -8)))
+      for (const path of search(this.useful, which).slice(0, 40)) out.push(placing(editor, path, Math.max(20, fit(list, readableName(path).toLowerCase())) + (place ? 40 : -8) - (FAR.test(path) ? 25 : 0)))
     }
     for (const x of out) x.score += liking(x.id)
     return out.sort((a, b) => b.score - a.score).slice(0, MOST)

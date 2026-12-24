@@ -38,11 +38,18 @@ const NARROW = 720
 
 const window = (id: WindowId, place: WindowState['place'], order: number, isOpen: boolean, weight = 1, height = 420): WindowState => ({ id, isOpen, place, order, weight, isCollapsed: false, x: 80 + order * 28, y: 40 + order * 28, width: 310, height, z: order })
 /** Small screens start with fewer and smaller windows, so there is enough of the map. */
-const defaults = ({ innerWidth: wide = 1920, innerHeight: high = 1080 }: { innerWidth?: number; innerHeight?: number } = globalThis) => ({
-  /** The bottom one is as high as this instead. */
-  widths: wide < 1500 ? { left: 205, right: 268, bottom: high < 850 ? 196 : 240 } : { left: 250, right: 310, bottom: 254 },
-  windows: [window('tool', 'right', 0, true, 1.2), window('properties', 'right', 1, true, 1), window('map', 'bottom', 1, wide >= 1500, 0.42), window('prefabs', 'bottom', 0, true), window('objects', 'left', 0, wide >= 1150), window('graphics', 'float', 5, false, 1, 420), window('keys', 'float', 3, false, 1, 430), window('clothes', 'left', 1, false, 1.6, 460), window('check', 'float', 4, false, 1, 470)],
-})
+const defaults = ({ innerWidth: wide = 1920, innerHeight: high = 1080 }: { innerWidth?: number; innerHeight?: number } = globalThis) => {
+  const start = {
+    /** The bottom one is as high as this instead. */
+    widths: wide < 1500 ? { left: 205, right: 268, bottom: high < 850 ? 196 : 240 } : { left: 250, right: 310, bottom: 254 },
+    windows: [window('tool', 'right', 0, true, 1.2), window('properties', 'right', 1, true, 1), window('map', 'bottom', 1, wide >= 1500, 0.42), window('prefabs', 'bottom', 0, true), window('objects', 'left', 0, wide >= 1150), window('graphics', 'float', 5, false, 1, 420), window('keys', 'float', 3, false, 1, 430), window('clothes', 'left', 1, false, 1.6, 460), window('check', 'float', 4, false, 1, 470)],
+  }
+  // Next to what is on the left, not on top of it.
+  for (const x of start.windows) if (x.place === 'float') x.x = start.widths.left + 14 + (x.order - 3) * 26
+  // On top, for screens that only have room for one.
+  start.windows[0].z = start.windows.length
+  return start
+}
 
 function load() {
   const start = defaults()
