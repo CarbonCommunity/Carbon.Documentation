@@ -70,6 +70,8 @@ export interface MergedGroup {
   cell: number
   /** Its highest point. */
   top: number
+  /** Its least x, y, z and most x, y, z. */
+  box: number[]
 }
 
 /** One number per cell, from a world position. */
@@ -77,7 +79,7 @@ export function staticCellKey(x: number, z: number, size = STATIC_CELL) {
   return (Math.floor(x / size) + 1024) * 2048 + Math.floor(z / size) + 1024
 }
 
-function bounds(positions: Float32Array): { sphere: [number, number, number, number]; top: number } {
+function bounds(positions: Float32Array): { sphere: [number, number, number, number]; top: number; box: number[] } {
   let minX = Infinity, minY = Infinity, minZ = Infinity
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity
   for (let i = 0; i < positions.length; i += 3) {
@@ -95,7 +97,7 @@ function bounds(positions: Float32Array): { sphere: [number, number, number, num
     const dx = positions[i] - cx, dy = positions[i + 1] - cy, dz = positions[i + 2] - cz
     r2 = Math.max(r2, dx * dx + dy * dy + dz * dz)
   }
-  return { sphere: [cx, cy, cz, Math.sqrt(r2)], top: maxY }
+  return { sphere: [cx, cy, cz, Math.sqrt(r2)], top: maxY, box: [minX, minY, minZ, maxX, maxY, maxZ] }
 }
 
 class Grow<T extends Float32Array | Uint8Array | Uint32Array> {

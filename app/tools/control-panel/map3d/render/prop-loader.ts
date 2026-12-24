@@ -69,6 +69,8 @@ const LOAD_PAD = 30
 /** ...and unloads well after it went out of view, so moving back and forth doesn't reload it. */
 const UNLOAD_MARGIN = 1.5
 const UNLOAD_PAD = 100
+/** With less than this part of the memory in use it stays anyway: coming back is free then. */
+const KEEP_BELOW = 0.7
 /** Off-screen content waits behind on-screen content as if it were this much farther away. */
 const OFFSCREEN_WEIGHT = 2.5
 const OFFSCREEN_PAD = 150
@@ -1369,7 +1371,7 @@ export class PropLoader implements PathResources {
     for (const [group, near] of nearest) {
       group.nearest = near
     }
-    yield* this.unloadFar(camera)
+    if (this.used > this.memoryBudget * KEEP_BELOW) yield* this.unloadFar(camera)
     yield
     this.disposeUnusedMaterials(MATERIAL_GRACE, DISPOSE_MOST)
     if (now - this.resized > RESIZE_TIME) {

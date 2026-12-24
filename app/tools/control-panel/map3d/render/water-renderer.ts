@@ -267,6 +267,7 @@ export class WaterRenderer {
   private readonly uniforms: Record<string, THREE.IUniform>
   private readonly ocean: THREE.Mesh
   private readonly copy: SceneCopy
+  private copiedFrame = -1
   private frame = 0
   private readonly ripples: THREE.WebGLRenderTarget
   private rivers: THREE.Mesh<THREE.InstancedBufferGeometry> | null = null
@@ -526,6 +527,11 @@ void main() {
     this.frame++
   }
 
+  /** How far away everything solid is in this frame, where water is in front of it. Null without water in view. */
+  get depthBehind() {
+    return this.copiedFrame === this.frame ? this.copy.target.depthTexture : null
+  }
+
   /** The first water of the frame takes the copy: by then everything solid is drawn. */
   private readonly takeCopy = (_renderer: THREE.WebGLRenderer, _scene: THREE.Scene, camera: THREE.Camera) => {
     const u = this.uniforms
@@ -537,6 +543,7 @@ void main() {
     }
     u.worldToClip.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     this.copy.take(this.frame)
+    this.copiedFrame = this.frame
   }
 
   /** `frustum` is what the camera sees, in Unity space. */

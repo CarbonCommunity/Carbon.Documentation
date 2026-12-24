@@ -520,7 +520,7 @@ export class PathRenderer {
     if (!buffers) {
       return
     }
-    const range = this.pool.take(buffers, 0)
+    const range = this.pool.take(buffers, 0, chunk.material.uuid)
     this.pool.upload(range, buffers)
     chunk.ranges[lod] = range
     this.drawOf(chunk, range)
