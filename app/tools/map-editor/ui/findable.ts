@@ -130,7 +130,7 @@ function numberOf(editor: Editor, query: string): Found[] {
     return set(`Brush strength ${strength}%`, () => (editor.brush.strength = strength / 100), Paintbrush)
   }
   if (what === 'fog') return set(`Fog ${Math.min(200, value)}%`, () => (editor.view.fog = Math.min(2, value / 100)), Sun)
-  const hour = Math.min(17.5, Math.max(6.5, value))
+  const hour = Math.min(24, Math.max(0, value))
   return set(`Time of day ${formatHour(hour)}`, () => (editor.view.hour = hour), Sun)
 }
 

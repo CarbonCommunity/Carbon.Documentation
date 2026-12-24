@@ -536,7 +536,8 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
             case 'LightGroupAtTime': {
               const mb = await file.read(info)
               const root: PPtr | undefined = mb.SearchRoot
-              const hours = mb.requiresPower ? [] : curvePoints(mb.IntensityScaleOverTime, mb.IntensityOverride ?? 1)
+              // Some only shine while the power lines next to them work: here they always do.
+              const hours = curvePoints(mb.IntensityScaleOverTime, mb.IntensityOverride ?? 1)
               timers.push({ root: root && root.m_FileID === 0 && root.m_PathID !== 0n ? root.m_PathID : transformInfo.pathID, hours: hours.length > 0 ? hours : [[0, 0]] })
               break
             }
