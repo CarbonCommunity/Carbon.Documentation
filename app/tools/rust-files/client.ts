@@ -237,6 +237,11 @@ export class AssetClient {
     return this.request(this.geometry, { type: 'wardrobe' })
   }
 
+  /** What the game calls the things players put down, by the path of their prefab. */
+  placedNames() {
+    return this.request(this.geometry, { type: 'placedNames' })
+  }
+
   /** Road / rail mesh generators and grass rules from the procedural map scene. */
   procedural() {
     return this.request(this.geometry, { type: 'procedural' })

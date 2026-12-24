@@ -41,6 +41,7 @@ export type AssetRequest =
   | { type: 'figure'; request: FigureRequest }
   | { type: 'moves' }
   | { type: 'wardrobe' }
+  | { type: 'placedNames' }
   | { type: 'merge'; request: MergeRequest }
   | { type: 'catalog' }
   | { type: 'picture'; path: string; maxSize: number }
@@ -74,6 +75,7 @@ export interface AssetResults {
   figure: FigureData
   moves: Record<string, ClipData>
   wardrobe: Garment[]
+  placedNames: Record<string, string>
   merge: MergeResult
   catalog: Catalog
   picture: Picture | null

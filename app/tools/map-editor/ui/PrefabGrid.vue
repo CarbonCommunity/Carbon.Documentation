@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import type { Thumbnails } from '../../asset-explorer/thumbnails'
+import { readableName } from '../model/prefabs'
 import PrefabCard from './PrefabCard.vue'
 
 /** As many prefabs next to each other as fit. Only those on screen exist: there are tens of thousands. */
@@ -19,6 +20,12 @@ const columns = computed(() => Math.max(1, Math.floor((width.value + GAP) / (LEA
 const first = computed(() => Math.max(0, Math.floor(scroll.value / HEIGHT) - 1) * columns.value)
 const shown = computed(() => props.paths.slice(first.value, first.value + (Math.ceil(height.value / HEIGHT) + 3) * columns.value))
 
+const names = computed(() => {
+  const counts = new Map<string, number>()
+  for (const x of props.paths) counts.set(readableName(x), (counts.get(readableName(x)) ?? 0) + 1)
+  return counts
+})
+
 const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(([{ contentRect }]) => {
   width.value = contentRect.width
   height.value = contentRect.height
@@ -32,7 +39,7 @@ watch(() => props.paths, () => root.value && (root.value.scrollTop = scroll.valu
   <div ref="root" class="prefab-grid" @scroll.passive="scroll = root!.scrollTop">
     <div :style="{ height: `${Math.ceil(paths.length / columns) * HEIGHT}px` }">
       <div class="cards" :style="{ transform: `translateY(${(first / columns) * HEIGHT}px)`, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }">
-        <PrefabCard v-for="x in shown" :key="x" :path="x" :thumbnails="thumbnails" :is-chosen="chosen.has(x)" :is-marked="marked.has(x)" @choose="$emit('choose', x)" @mark="$emit('mark', x)" @grab="$emit('grab', x, $event)" />
+        <PrefabCard v-for="x in shown" :key="x" :path="x" :thumbnails="thumbnails" :is-chosen="chosen.has(x)" :is-marked="marked.has(x)" :is-double="names.get(readableName(x))! > 1" @choose="$emit('choose', x)" @mark="$emit('mark', x)" @grab="$emit('grab', x, $event)" />
       </div>
     </div>
   </div>

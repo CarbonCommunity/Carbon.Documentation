@@ -28,7 +28,9 @@ import { MapDocument, type MapPathItem } from './model/document'
 import { GRID_NAMES } from './model/grids'
 import { type Draft, keepDraft, openDraft } from './model/draft'
 import { onZoneKey } from './model/zone-actions'
+import { KINDS } from './model/kinds'
 import { useKeptViews } from './model/kept-views'
+import { itemNames } from './model/prefabs'
 import { keepLastPicture, type MapHandle, rememberMap } from './model/recent'
 import { loadSession, restoreSession, saveSession, sessionOf } from './model/session'
 import type { EditorView } from './render/view'
@@ -103,6 +105,14 @@ function split(event: PointerEvent, { side, above, below }: (typeof splits.value
   line.onpointerup = line.onpointercancel = () => (line.onpointermove = null)
 }
 
+/** On foot there is only the map, and what was open comes back after. */
+let hadView = false
+watch(isWalking, (isOn) => {
+  workspace.isOnFoot.value = isOn
+  if (isOn) hadView = isViewOpen.value
+  isViewOpen.value = !isOn && (hadView || isViewOpen.value)
+})
+
 /** Lessons and tips, the search, and what looks for mistakes in the map. */
 const guide = new Guide(editor, workspace, () => view, () => (showsFiles.value = true))
 guide.tips.onSettings = () => workspace.open('graphics')
@@ -134,6 +144,7 @@ function openAlong() {
 function pickTool(id: ToolId) {
   if (id === 'place') openAlong()
   else if (isAlong) workspace.close('prefabs')
+  walk(false)
   tool.value = id
 }
 
@@ -180,6 +191,7 @@ watch(room, (box) => view?.scene.aimAt(box, workspace.area))
 watch(library, async (value) => {
   thumbnails.value?.dispose()
   thumbnails.value = null
+  itemNames.value = {}
   editor.prefabs.clear()
   editor.client.value = null
   const from = client.value
@@ -192,10 +204,17 @@ watch(library, async (value) => {
     editor.client.value = from
     showsFiles.value = false
     void view?.loadAssets()
+    void from.placedNames().then((names) => from === client.value && (itemNames.value = names)).catch(() => {})
   } catch (ex) {
     problem.value = `Rust’s prefabs couldn’t be listed. ${(ex as Error).message}`
   }
 }, { immediate: true })
+
+// The first picture of a prefab takes a moment. That one is made while the map loads, and not when the drawer opens.
+watch([thumbnails, document], ([pictures, map]) => {
+  const path = map && editor.placeable.value.find(KINDS.find((x) => x.name === 'Deployables')!.has)
+  if (pictures && path) pictures.ask('prefab', path)
+})
 
 watch(editor.graphics, saveSettings)
 
@@ -210,6 +229,8 @@ const savedNote = ref('')
 const mayLeave = () => !document.value?.isChanged.value || confirm('The open map has changes that aren’t in its file yet. Go on without them?')
 
 const start = useTemplateRef('start')
+/** The start screen is still fading out. The bar of the site goes with it. */
+const isLeaving = ref(false)
 
 async function show(file: WorldFile, name: string, draft?: Draft) {
   await start.value?.handOver()
@@ -558,10 +579,16 @@ function onKey(event: KeyboardEvent) {
   if (!isWalking.value && !view?.isFlying && (event.key === 'F1' || (event.code === 'KeyK' && (event.ctrlKey || event.metaKey) && !event.shiftKey) || event.key === 'F6')) {
     event.preventDefault()
     event.stopImmediatePropagation()
+    isMenuOpen.value = false
+    editor.menu.value = null
     return event.key === 'F6' ? nextWindow(event.shiftKey ? -1 : 1) : void (isSearching.value = true)
   }
-  // The menu and small lists go through their lines with the keyboard, and close by themselves.
-  if (isMenuOpen.value || (event.key === 'Escape' && (event.target as Element).closest?.('.choices-list, .view'))) return
+  // The menu and small lists go through their lines with the keyboard, and close by themselves. The keys the menu shows work in it too.
+  if (isMenuOpen.value) {
+    if (/^(Arrow.*|Home|End|Enter|Escape|Tab| |Shift|Control|Alt|Meta)$/.test(event.key)) return
+    isMenuOpen.value = false
+  }
+  if (event.key === 'Escape' && (event.target as Element).closest?.('[role="menu"], .view')) return
   if (isField(event.target)) return
   // Else the browser goes to its menu when Alt comes up again.
   if (event.key === 'Alt') return event.preventDefault()
@@ -714,7 +741,7 @@ function toggleMenu() {
 </script>
 
 <template>
-  <div ref="root" class="map-editor" :class="{ whole: document && !isStarting }" @dragover.prevent @drop.prevent="onDrop">
+  <div ref="root" class="map-editor" :class="{ whole: document && !isStarting && !isLeaving }" @dragover.prevent @drop.prevent="onDrop">
     <h1 class="sr-only">Map Editor</h1>
     <div ref="layer" class="workspace">
       <div ref="canvas" class="canvas" />
@@ -722,7 +749,7 @@ function toggleMenu() {
       <template v-if="document">
         <template v-if="!workspace.isHidden.value">
           <TopBar :workspace="workspace" :is-menu-open="isMenuOpen" :is-view-open="isViewOpen" :is-walking="isWalking" :is-full="isFull" :is-saving="isSaving" :saved-note="savedNote" @menu="toggleMenu" @view="isViewOpen = !isViewOpen" @save="save" @search="isSearching = true" @walk="walk(!isWalking)" @full="toggleFull" />
-          <ToolStrip :workspace="workspace" :bad="check.bad.value" @pick="pickTool" />
+          <ToolStrip :workspace="workspace" :bad="check.bad.value" :warnings="check.warnings.value" @pick="pickTool" />
           <StatusLine :hints="hints" :loading="loading" :is-across="workspace.hasDrawer.value" />
           <MainMenu v-if="isMenuOpen" :menus="menus" @close="isMenuOpen = false" />
           <ViewPanel v-if="isViewOpen" :style="{ top: `${room.y}px`, right: `${workspace.area.width - workspace.edge.value}px`, maxHeight: `${room.height}px` }" :kept="kept" :free="free" @close="isViewOpen = false" @keep="keepView" @go="goToView" @all="seeAll" />
@@ -759,7 +786,7 @@ function toggleMenu() {
     <ContextMenu v-if="document" @break="breakApart" />
 
     <p v-if="isStarting && isReopening" class="reopening" role="status">{{ busy ? 'Opening your map' : '' }}</p>
-    <Transition name="start">
+    <Transition name="start" @before-leave="isLeaving = true" @after-leave="isLeaving = false" @leave-cancelled="isLeaving = false">
       <StartScreen v-if="isStarting && !isReopening" ref="start" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :is-refused="isRefused" :is-plain="isPlain" :current="document && { name: document.name.value, size: document.size, objects: document.objects.size }" @create="create" @stop="stop?.abort()" @open="open" @draft="resume()" @back="isStarting = false" />
     </Transition>
     <CommandPalette v-if="isSearching && document" :commands="searchable" :thumbnails="thumbnails" @close="isSearching = false" />

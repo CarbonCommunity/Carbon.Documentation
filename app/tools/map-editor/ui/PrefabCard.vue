@@ -1,11 +1,19 @@
 <script setup lang="ts">
 import { Box, Star } from '@lucide/vue'
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { Thumbnails } from '../../asset-explorer/thumbnails'
 import { readableName } from '../model/prefabs'
 
-const props = defineProps<{ path: string; thumbnails: Thumbnails | null; isChosen: boolean; isMarked: boolean }>()
+const props = defineProps<{ path: string; thumbnails: Thumbnails | null; isChosen: boolean; isMarked: boolean; /** Others in the list have the same name. */ isDouble: boolean }>()
 defineEmits<{ choose: []; mark: []; grab: [event: PointerEvent] }>()
+/** With what its folder and file say beyond that, when others have the same name. */
+const name = computed(() => {
+  const name = readableName(props.path)
+  if (!props.isDouble) return name
+  const known = `${name.toLowerCase()} deployed prefab`
+  const more = new Set(props.path.split('/').slice(-2).join(' ').split(/[^a-z0-9]+/i).filter((x) => !known.includes(x.toLowerCase())))
+  return more.size ? `${name}, ${[...more].slice(0, 3).join(' ')}` : name
+})
 const url = ref<string | null>(null)
 let cancel = () => {}
 
@@ -25,7 +33,7 @@ onBeforeUnmount(() => cancel())
   <div class="cell">
     <button type="button" class="card" :aria-pressed="isChosen" :title="`${path}\nDrag it onto the map`" @click="$emit('choose')" @pointerdown="$emit('grab', $event)">
       <img v-if="url" :src="url" alt="" /><span v-else class="none"><Box :size="20" /></span>
-      <span class="name">{{ readableName(path) }}</span>
+      <span class="name">{{ name }}</span>
     </button>
     <button type="button" class="star" :aria-pressed="isMarked" :aria-label="`${isMarked ? 'Take' : 'Keep'} ${readableName(path)} ${isMarked ? 'out of' : 'with'} the favourites`" :title="isMarked ? 'Take it out of the favourites' : 'Keep it with the favourites'" @click="$emit('mark')"><Star :size="13" /></button>
   </div>

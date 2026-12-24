@@ -16,6 +16,7 @@ export class MapCheck {
   readonly isOld = ref(false)
   readonly problem = ref('')
   readonly bad = computed(() => this.findings.value?.filter((x) => x.level === 'bad').length ?? 0)
+  readonly warnings = computed(() => this.findings.value?.filter((x) => x.level === 'warn').length ?? 0)
   private run = 0
   private stopListening = () => {}
 

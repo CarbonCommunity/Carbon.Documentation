@@ -1,12 +1,11 @@
 import { ListChecks, Locate, MapPin, Paintbrush, Route, Sun } from '@lucide/vue'
 import type { Component } from 'vue'
-import { search } from '../../asset-explorer/search'
 import { formatHour, gridOf, gridSquare } from '../../control-panel/map3d/world/places'
 import { prefabId } from '../../server/protocol'
 import type { Editor } from '../editor'
 import type { Vec3 } from '../format/world-file'
 import { categoryOf, isUseful, kindOf } from '../model/kinds'
-import { readableName } from '../model/prefabs'
+import { readableName, searchNamed } from '../model/prefabs'
 import { routeColor, routeKind, routeLabel } from '../model/routes'
 import type { Command } from './commands'
 import { fit, wordsOf } from './find'
@@ -173,7 +172,7 @@ export class Finder {
     if (!go && text.length > 1) {
       const which = place ? place[1] : text
       const list = wordsOf(which)
-      for (const path of search(this.useful, which).slice(0, 40)) out.push(placing(editor, path, Math.max(20, fit(list, readableName(path).toLowerCase())) + (place ? 40 : -8) - (FAR.test(path) ? 25 : 0)))
+      for (const path of searchNamed(this.useful, which).slice(0, 40)) out.push(placing(editor, path, Math.max(20, fit(list, readableName(path).toLowerCase())) + (place ? 40 : -8) - (FAR.test(path) ? 25 : 0)))
     }
     for (const x of out) x.score += liking(x.id)
     return out.sort((a, b) => b.score - a.score).slice(0, MOST)

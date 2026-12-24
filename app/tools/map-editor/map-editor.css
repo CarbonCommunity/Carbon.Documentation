@@ -37,6 +37,12 @@
   --radius: 0px;
 }
 
+/* The bar of the site goes together with the start screen, and the map comes up below both. */
+:root:has(.map-editor > .start-leave-active) header.bar {
+  opacity: 0;
+  transition: opacity 0.55s ease-in-out;
+}
+
 /* With a map open the logo in the corner leads back to the site, in place of its bar. */
 .map-editor.whole {
   z-index: 60;
@@ -59,6 +65,8 @@
   background: #0c1420;
 }
 
+/* Nothing in it gets above the start screen. */
+.map-editor .workspace,
 .map-editor .canvas {
   isolation: isolate;
 }
@@ -527,7 +535,12 @@
 
 .map-editor .items small {
   color: var(--faint);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+.map-editor .items button[aria-pressed='true'] small {
+  color: #c9d6b2;
 }
 
 .map-editor .toast,

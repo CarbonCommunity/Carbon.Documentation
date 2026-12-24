@@ -198,10 +198,20 @@ function look(key: number) {
 <style scoped>
 .logic-panel.panel-body.panel-body .parts {
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  background: var(--well);
 }
 
 .logic-panel.panel-body.panel-body .parts button {
-  padding: 0 6px;
+  justify-content: center;
+  padding: 0 4px;
+  color: var(--muted);
+  font-weight: 560;
+}
+
+.logic-panel.panel-body.panel-body .parts button:hover,
+.logic-panel.panel-body.panel-body .parts button[aria-pressed='true'] {
+  color: #fff;
 }
 
 h4 {

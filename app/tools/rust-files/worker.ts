@@ -148,6 +148,9 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
     case 'wardrobe':
       figures ??= new FigureReader(library)
       return { result: await figures.wardrobe(), transfer }
+    case 'placedNames':
+      figures ??= new FigureReader(library)
+      return { result: await figures.placedNames(), transfer }
     case 'catalog':
       return { result: await library.catalog(), transfer }
     case 'picture': {

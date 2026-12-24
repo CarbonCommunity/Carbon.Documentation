@@ -6,7 +6,7 @@ import { TOOLS } from './tools'
 import type { WindowId, Workspace } from './workspace'
 
 /** The tools down the left side, and what opens beside them. */
-const props = defineProps<{ workspace: Workspace; /** How many things would go wrong on a server. */ bad: number }>()
+const props = defineProps<{ workspace: Workspace; /** How many things would go wrong on a server, and how many are worth a look. */ bad: number; warnings: number }>()
 const emit = defineEmits<{ pick: [tool: ToolId] }>()
 const { tool } = inject(editorKey)!
 const isOpen = (id: WindowId) => props.workspace.isSeen(id)
@@ -27,7 +27,7 @@ function letGo(event: MouseEvent) {
       <button type="button" title="What can be placed (O)" data-guide="panel-prefabs" :aria-pressed="isOpen('prefabs')" @click="workspace.toggle('prefabs')"><Boxes :size="18" />Prefabs</button>
     </div>
     <div class="open last">
-      <button type="button" :title="bad ? `${bad === 1 ? 'Something' : `${bad} things`} would go wrong on a server` : 'Finds what would go wrong on a server'" data-guide="panel-check" :aria-pressed="isOpen('check')" @click="workspace.toggle('check')"><ListChecks :size="18" />Check<b v-if="bad">{{ bad > 99 ? '99+' : bad }}</b></button>
+      <button type="button" :title="bad ? `${bad === 1 ? 'Something' : `${bad} things`} would go wrong on a server` : warnings ? `${warnings === 1 ? 'One thing' : `${warnings} things`} on the map to look at` : 'Finds what would go wrong on a server'" data-guide="panel-check" :aria-pressed="isOpen('check')" @click="workspace.toggle('check')"><ListChecks :size="18" />Check<b v-if="bad || warnings" :class="{ mild: !bad }">{{ (bad || warnings) > 99 ? '99+' : bad || warnings }}</b></button>
       <button type="button" title="Graphics and sound (,)" data-guide="panel-graphics" :aria-pressed="isOpen('graphics')" @click="workspace.toggle('graphics')"><SlidersHorizontal :size="18" />Settings</button>
     </div>
   </nav>
@@ -107,6 +107,10 @@ b {
   line-height: 15px;
 }
 
+.mild {
+  background: #b8741a;
+}
+
 @media (max-width: 1500px) {
   .strip {
     width: 53px;
@@ -148,6 +152,19 @@ b {
   button {
     width: 55px;
     height: 46px;
+  }
+}
+
+/* Where they don't all fit, one is cut in half, which shows that there are more. */
+@media (max-width: 620px) {
+  button {
+    width: calc(100vw / 8.5);
+  }
+}
+
+@media (max-width: 480px) {
+  button {
+    width: calc(100vw / 6.5);
   }
 }
 </style>

@@ -175,7 +175,7 @@ export class FigureReader {
   private readonly models = new Map<string, Promise<Model | null>>()
   private readonly materials = new Map<AssetKey, Promise<MaterialData | null>>()
   private guids: Promise<Map<string, string>> | null = null
-  private wearables: Promise<Map<string, WearableItem>> | null = null
+  private items: Promise<{ wearables: Map<string, WearableItem>; placed: Record<string, string> }> | null = null
   private clip: Promise<ClipData | null> | null = null
   private closet: Promise<Garment[]> | null = null
 
@@ -195,7 +195,7 @@ export class FigureReader {
 
     const missing: string[] = []
     const worn: Model[] = []
-    const items = await this.wearableItems()
+    const { wearables: items } = await this.readItems()
     for (const shortName of request.clothing) {
       const paths = items.get(shortName)
       const model = paths && ((look.isFemale && paths.female && (await this.model(paths.female))) || (await this.model(paths.male)))
@@ -326,7 +326,7 @@ export class FigureReader {
 
   private async readWardrobe() {
     const out: Garment[] = []
-    for (const [shortName, { male, name, isHidden }] of await this.wearableItems()) {
+    for (const [shortName, { male, name, isHidden }] of (await this.readItems()).wearables) {
       const found = male && !isHidden ? await this.library.prefabRoot(male).catch(() => null) : null
       const owner = found && (await this.follow(found.file, (await found.file.read(found.root)).m_GameObject))
       const script = owner && (await this.scripts(owner.file, owner.data)).find((x) => x.script === 'Wearable')
@@ -480,10 +480,16 @@ export class FigureReader {
     return out
   }
 
-  /** The prefabs each piece of clothing puts on the player, by the item's short name. */
-  private wearableItems() {
-    this.wearables ??= (async () => {
-      const out = new Map<string, WearableItem>()
+  /** What the game calls the things players put down, by the path of their prefab. */
+  async placedNames() {
+    return (await this.readItems()).placed
+  }
+
+  /** The prefabs each piece of clothing puts on the player, by the item's short name, and the names of what is put down. */
+  private readItems() {
+    this.items ??= (async () => {
+      const wearables = new Map<string, WearableItem>()
+      const placed: Record<string, string> = {}
       const guids = await this.prefabGuids()
       for (const key of await this.library.itemAssets()) {
         const found = await this.db.resolveKey(key)
@@ -493,17 +499,28 @@ export class FigureReader {
         const { file } = found
         const scripts = await this.scripts(file, await file.read(found.info))
         const wearable = scripts.find((x) => x.script === 'ItemModWearable')
+        const deployable = scripts.find((x) => x.script === 'ItemModDeployable')
         const definition = scripts.find((x) => x.script === 'ItemDefinition')
-        if (!wearable || !definition) {
+        if (!definition || (!wearable && !deployable)) {
           continue
         }
-        const { entityPrefab, entityPrefabFemale } = await file.read(wearable.info)
         const { shortname, displayName, hidden } = await file.read(definition.info)
-        out.set(shortname, { male: guids.get(entityPrefab?.guid) ?? '', female: guids.get(entityPrefabFemale?.guid) ?? '', name: displayName?.legacyEnglish ?? displayName?.english ?? '', isHidden: !!hidden })
+        const name = displayName?.legacyEnglish ?? displayName?.english ?? ''
+        if (deployable) {
+          const path = guids.get((await file.read(deployable.info)).entityPrefab?.guid)?.toLowerCase()
+          // Skins and leftovers of the same thing are hidden. The plain one has the name people know.
+          if (path && name && (!hidden || !placed[path])) {
+            placed[path] = name
+          }
+        }
+        if (wearable) {
+          const { entityPrefab, entityPrefabFemale } = await file.read(wearable.info)
+          wearables.set(shortname, { male: guids.get(entityPrefab?.guid) ?? '', female: guids.get(entityPrefabFemale?.guid) ?? '', name, isHidden: !!hidden })
+        }
       }
-      return out
+      return { wearables, placed }
     })()
-    return this.wearables
+    return this.items
   }
 
   private model(path: string) {
