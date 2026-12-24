@@ -69,6 +69,9 @@ function take() {
   input.value!.value = ''
 }
 
+/** The files lie next to each other: the wheel goes along them. */
+const slide = (event: WheelEvent) => ((event.currentTarget as Element).scrollLeft += event.deltaY)
+
 async function forget() {
   await dropDraft()
   draft.value = null
@@ -125,8 +128,8 @@ async function dropFile(event: DragEvent) {
 
 /** Cells along each side: right away, once the settings rest, and in the small pictures. */
 const QUICK = 160
-const FINE = 400
-const SMALL = 64
+const FINE = 640
+const SMALL = 96
 const stage = useTemplateRef('stage')
 const page = useTemplateRef('page')
 const clear = useTemplateRef('clear')
@@ -395,22 +398,18 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
           <button type="button" class="open" :title="current ? 'Back to the open map (Esc)' : 'Go on where you stopped'" @click="current ? emit('back') : emit('draft')">
             <span class="view"><img v-if="lastPicture" :src="pictureOf(lastPicture)" alt="" /><Mountain v-else :size="30" /></span>
             <span class="about">
-              <small>{{ current ? 'Open now' : 'Go on where you stopped' }}</small>
               <strong>{{ latest.name }}</strong>
+              <small>{{ current ? 'Open now' : draft ? when(draft.time) : '' }}</small>
               <span>{{ metres(latest.size) }}, {{ things(latest.objects) }}</span>
-              <span v-if="!current && draft">{{ when(draft.time) }}</span>
-              <em>{{ current ? 'Back to it' : 'Open it' }} <ArrowRight :size="14" /></em>
+              <em class="button small">{{ current ? 'Back to it' : 'Open it' }} <ArrowRight :size="15" /></em>
             </span>
           </button>
           <button v-if="!current" type="button" class="icon remove" title="Delete the copy kept in this browser" aria-label="Delete the copy kept in this browser" @click="forget"><Trash2 :size="14" /></button>
         </section>
 
-        <section class="card files solid">
-          <div class="row">
-            <h2>Open a map</h2>
-            <button type="button" class="button small" @click="canPick && !isPlain ? emit('open', null) : input?.click()"><FileUp :size="15" /> Choose a file</button>
-          </div>
-          <ul v-if="recent.length" aria-label="Files you had open">
+        <section class="card files solid" :class="{ filled: recent.length }">
+          <h2>Open a map</h2>
+          <ul v-if="recent.length" aria-label="Files you had open" @wheel.passive="slide">
             <li v-for="x in recent" :key="x.key">
               <button type="button" class="file" :title="`${x.handle.name}, ${metres(x.size)}, ${things(x.objects)}`" @click="openRecent(x)">
                 <span class="view"><img v-if="x.picture" :src="pictureOf(x.picture)" alt="" /><Mountain v-else :size="20" /></span>
@@ -427,6 +426,7 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
           <p v-else-if="isPlain && canPick" class="fine">
             For a map outside of Program Files, <button type="button" class="link" @click="emit('open', null)">pick it so it saves into the same file</button>.
           </p>
+          <button type="button" class="button small" @click="canPick && !isPlain ? emit('open', null) : input?.click()"><FileUp :size="15" /> Choose a file</button>
           <input ref="input" type="file" accept=".map" hidden @change="take" />
         </section>
 
@@ -440,7 +440,7 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
         </section>
 
         <aside v-if="hasApp" class="card windows solid" aria-label="The Map Editor as an app">
-          <h2>Also an app for Windows</h2>
+          <h2>Windows app</h2>
           <p v-if="isDownloaded" role="status">It’s downloading. Unzip it and open Carbon Map Editor. If Windows doesn’t know it, pick More info, then Run anyway.</p>
           <p v-else>Nothing to install. Works without internet and updates itself.</p>
           <a class="button small" :href="DOWNLOAD" @click="isDownloaded = true"><Download :size="15" /> Download</a>
@@ -663,8 +663,7 @@ h2 {
 .shapes {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 3px;
-  margin: 0 -6px;
+  gap: 7px 6px;
 }
 
 .fields {
@@ -741,20 +740,28 @@ h2 {
 .shelf {
   grid-area: shelf;
   display: flex;
-  flex-wrap: wrap;
   align-items: stretch;
   gap: 12px;
 }
 
+/* A title at the top, a button at the bottom, on one line in all of them. */
 .card {
   position: relative;
   display: flex;
-  flex: 1 1 220px;
+  flex: 1 1 0;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   align-items: flex-start;
-  max-width: 420px;
-  padding: 13px 15px 14px;
+  min-width: 0;
+  min-height: 134px;
+  max-width: 350px;
+  padding: 13px 15px 15px;
+}
+
+.card > .button,
+.card :deep(.actions),
+.open .button {
+  margin-top: auto;
 }
 
 .card p {
@@ -764,23 +771,21 @@ h2 {
   line-height: 1.45;
 }
 
-.card .fine {
-  font-size: 12.5px;
+.card > p:last-of-type {
+  margin-bottom: 6px;
 }
 
 .last-map {
-  flex: 1.3 1 290px;
+  flex-grow: 1.35;
+  max-width: 430px;
   padding: 0;
-  overflow: hidden;
 }
 
 .open {
   display: flex;
   flex: 1;
-  align-items: center;
+  align-items: stretch;
   width: 100%;
-  gap: 6px;
-  padding: 8px 12px 8px 6px;
   text-align: left;
 }
 
@@ -788,41 +793,49 @@ h2 {
   display: grid;
   flex: none;
   place-items: center;
-  color: var(--faint);
+  overflow: hidden;
+  background: #46597a;
+  color: rgb(255 255 255 / 0.5);
 }
 
 .view img {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
   transition: transform 0.4s var(--ease);
 }
 
 .open .view {
-  width: 156px;
-  height: 125px;
+  position: relative;
+  width: 42%;
+  max-width: 184px;
+}
+
+/* As high as the card, whatever the picture is. */
+.open .view img {
+  position: absolute;
+  inset: 0;
 }
 
 .open:hover .view img,
 .file:hover .view img {
-  transform: scale(1.07);
+  transform: scale(1.05);
 }
 
 .about {
-  display: grid;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
   min-width: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 13.5px;
   line-height: 1.45;
 }
 
-.about small {
-  color: var(--listed);
-  font-size: 12.5px;
-}
-
 .about strong {
+  max-width: 100%;
   overflow: hidden;
   color: var(--text);
   font-size: 13.5px;
@@ -831,18 +844,37 @@ h2 {
   white-space: nowrap;
 }
 
-.open strong {
-  font-size: 17px;
+.open .about {
+  padding: 13px 15px 15px;
 }
 
-.open em {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 6px;
-  color: var(--text);
+.open strong {
+  margin-bottom: 6px;
+  font-size: 16px;
+  font-weight: 640;
+  line-height: 1.3;
+}
+
+.open small {
+  display: block;
+  color: var(--listed);
+  font-size: inherit;
+}
+
+.open small::first-letter {
+  text-transform: uppercase;
+}
+
+.open small,
+.open .about > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.open .button {
   font-style: normal;
-  font-weight: 560;
 }
 
 .open em svg {
@@ -850,12 +882,11 @@ h2 {
 }
 
 .open:hover em svg {
-  transform: translateX(4px);
+  transform: translateX(3px);
 }
 
-.open:hover,
 .file:hover {
-  background: rgb(255 255 255 / 0.04);
+  background: rgb(255 255 255 / 0.05);
 }
 
 .remove {
@@ -877,64 +908,74 @@ li:hover .remove,
   }
 }
 
-.files {
-  flex-basis: 240px;
-}
-
-.files .row {
-  width: 100%;
-  gap: 8px;
+.files.filled {
+  flex-grow: 1.7;
+  max-width: 620px;
 }
 
 ul {
-  display: grid;
-  width: calc(100% + 16px);
-  max-height: 104px;
-  margin: 0 -8px;
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  margin: 2px 0 8px;
   padding: 0;
-  overflow-y: auto;
+  overflow: auto hidden;
   list-style: none;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  mask: linear-gradient(90deg, #000 calc(100% - 26px), transparent);
 }
 
 li {
   position: relative;
+  flex: 0 0 186px;
 }
 
-li .remove {
-  top: 11px;
+li:last-child {
+  margin-right: 20px;
 }
 
 .file {
   display: flex;
   align-items: center;
   width: 100%;
-  gap: 8px;
-  padding: 3px 30px 3px 6px;
+  gap: 9px;
+  background: rgb(255 255 255 / 0.025);
   text-align: left;
 }
 
 .file .view {
-  width: 52px;
-  height: 42px;
+  width: 60px;
+  height: 45px;
 }
 
 .file .about {
+  padding-right: 6px;
   font-size: 12.5px;
+}
+
+.file .about span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .models {
-  flex: 1.7 1 260px;
-  max-width: 540px;
+  flex-grow: 1.6;
+  max-width: 520px;
 }
 
+.models :deep(.actions) {
+  width: 100%;
+}
+
+/* What there is to know comes before the button. */
 .models :deep(.refused) {
+  order: -1;
   max-width: none;
-  font-size: 12.5px;
 }
 
 .windows {
-  flex-basis: 165px;
   max-width: 270px;
 }
 
@@ -1106,20 +1147,35 @@ header,
   }
 }
 
-/* Not worth a row of cards of its own. */
+/* Little room: only what it is and the button. */
 @media (max-width: 1580px) {
   .windows {
-    flex: 0 1 auto;
-    flex-flow: row wrap;
-    align-items: center;
-    align-self: flex-start;
-    gap: 6px 14px;
-    max-width: none;
-    padding: 8px 9px 8px 15px;
+    flex: 0 0 142px;
   }
 
   .windows p:not([role]) {
     display: none;
+  }
+
+  .shelf {
+    gap: 10px;
+  }
+
+  .card {
+    padding: 11px 13px 13px;
+  }
+
+  .last-map {
+    flex-grow: 1.6;
+    padding: 0;
+  }
+
+  .open .about {
+    padding: 11px 13px 13px;
+  }
+
+  .open .view {
+    width: 31%;
   }
 }
 
@@ -1129,12 +1185,19 @@ header,
     gap: 12px 16px;
   }
 
-  .shapes {
-    margin-inline: -8px;
+  .shelf {
+    flex-wrap: wrap;
   }
 
-  .shelf {
-    gap: 10px;
+  .card,
+  .files.filled {
+    flex: 1 1 220px;
+    max-width: none;
+  }
+
+  .windows {
+    flex-grow: 0;
+    flex-basis: 142px;
   }
 }
 
@@ -1144,13 +1207,10 @@ header,
     grid-template-areas: 'head' 'clear' 'new' 'shelf';
   }
 
-  .card {
+  .card,
+  .files.filled {
     flex-basis: 100%;
-    max-width: none;
-  }
-
-  ul {
-    max-height: none;
+    min-height: 0;
   }
 }
 

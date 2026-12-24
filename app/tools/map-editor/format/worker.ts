@@ -60,6 +60,9 @@ export type FileReply =
   | { type: 'picture'; picture: LandPicture }
   | { type: 'error'; message: string; isFull?: boolean }
 
+/** Cells along each side of the pictures of land that is being made or opened. */
+const SEEN = 512
+
 const reply = (message: FileReply, transfer: Transferable[] = []) => self.postMessage(message, transfer)
 const buffersOf = (views: ArrayBufferView[]) => [...new Set(views.map((x) => x.buffer as ArrayBuffer))]
 const sendWorld = (world: WorldFile) => reply({ type: 'world', world }, buffersOf(world.maps.map((x) => x.data)))
@@ -113,7 +116,7 @@ async function answer(data: FileRequest) {
       const world = await withCrew((crew) => readWorld(bytes, crew, (part) => reply({ type: 'progress', part: 0.1 + part * 0.4 })))
       await openNames(world.maps, world.objects.count)
       const { size } = world
-      reply({ type: 'progress', part: 0.6, size, picture: pictureOf(gridsOf(world.maps, size).grids, size, 256) })
+      reply({ type: 'progress', part: 0.6, size, picture: pictureOf(gridsOf(world.maps, size).grids, size, SEEN) })
       copy = new MapCopy(world, listsOf(world), true)
       return sendWorld(copy.forPage(world.maps.find((x) => x.name === LOGIC_MAP) ?? null))
     }
@@ -146,7 +149,7 @@ async function answer(data: FileRequest) {
     }
     case 'picture': {
       const picture = pictureLand(data.options, data.cells)
-      return reply({ type: 'picture', picture }, buffersOf([picture.heights, picture.colors]))
+      return reply({ type: 'picture', picture }, buffersOf([picture.heights, picture.colors, picture.biomes]))
     }
     case 'create': {
       const world = await create(data.options, data.world)
@@ -163,7 +166,7 @@ async function create(options: LandOptions, world?: { parts: WorldParts; rules: 
   const head = { version: FILE_VERSION, time: Date.now(), size }
   if (world) {
     const { objects, paths } = await buildWorld(grids, size, seed, world.parts, world.rules, askStamp, ({ part, isNewLand, ...rest }) => {
-      reply({ type: 'progress', part: share + part * (1 - share), picture: isNewLand ? pictureOf(grids, size, 256) : undefined, ...rest })
+      reply({ type: 'progress', part: share + part * (1 - share), picture: isNewLand ? pictureOf(grids, size, SEEN) : undefined, ...rest })
     })
     return { ...head, maps: mapsOf(grids, []), objects, paths }
   }

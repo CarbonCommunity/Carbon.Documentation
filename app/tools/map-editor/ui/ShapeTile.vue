@@ -3,14 +3,14 @@ import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
 import type { LandPicture } from '../terrain/land-picture'
 import { drawTiny } from './tiny-land'
 
-/** A small model of one shape of land, that turns under the pointer. */
+/** One shape of land seen from a plane, that flies around it while the pointer is there. */
 const props = defineProps<{ picture: LandPicture | null; size: number; name: string; about: string; isPicked: boolean; isCalm: boolean }>()
 const emit = defineEmits<{ pick: [] }>()
 const canvas = useTemplateRef('canvas')
 /** Where it stands when nobody touches it. */
 const REST = 0.45
-const WIDE = 132
-const HIGH = 108
+const WIDE = 164
+const HIGH = 124
 let turn = REST
 let time = 0
 let isOver = false
@@ -60,37 +60,37 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
 <style scoped>
 button {
   display: grid;
-  gap: 1px;
-  justify-items: center;
-  padding: 4px 2px 5px;
-  border: 1px solid transparent;
+  gap: 3px;
   color: var(--muted);
   font-size: 13px;
   line-height: 1.3;
-  transition: background 0.15s, border-color 0.15s;
+  transition: color 0.15s;
 }
 
 canvas {
   display: block;
   width: 100%;
-  aspect-ratio: 132 / 108;
-  transition: transform 0.35s var(--ease);
+  aspect-ratio: 164 / 124;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  transition: border-color 0.15s;
 }
 
 button:hover {
-  background: rgb(255 255 255 / 0.05);
   color: var(--text);
 }
 
 button:hover canvas {
-  transform: scale(1.07) translateY(-2px);
+  border-color: rgb(255 255 255 / 0.4);
 }
 
 button[aria-pressed='true'] {
-  border-color: var(--ember);
-  background: var(--ember-tint);
   color: var(--text);
   font-weight: 600;
+}
+
+button[aria-pressed='true'] canvas {
+  border-color: var(--ember);
+  box-shadow: 0 0 0 1px var(--ember);
 }
 
 .calm canvas {

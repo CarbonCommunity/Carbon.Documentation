@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { LandPicture } from '../terrain/land-picture'
 import { Clouds } from './diorama/clouds'
-import { EDGE, GroundModel, noisePicture, TALL } from './diorama/ground'
+import { EDGE, GroundModel, noisePicture } from './diorama/ground'
 import { Growth } from './diorama/growth'
 import { Life, type Pin } from './diorama/life'
 import { Light } from './diorama/light'
@@ -9,8 +9,8 @@ import { Light } from './diorama/light'
 const VIEW = 30
 /** How high the camera stands when nobody turns the model. */
 const TILT = 0.44
-/** Where the editor's camera is when a map opens. */
-const EDITOR = { turn: 0.567, tilt: 0.605 }
+/** Where the editor's camera is when a map opens, and what time it is there. */
+const EDITOR = { turn: 0.567, tilt: 0.605, hour: 11 }
 /** What a frame may take on the graphics card (ms). It draws fewer pixels until it does. */
 const BUDGET = 2.8
 /** Not every frame of a fast screen, as this moves slowly (ms). Between what screens do, so the frames that are drawn come evenly. */
@@ -74,8 +74,7 @@ export class LandModel {
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace
     this.renderer.autoClear = false
     this.clouds = new Clouds(this.light, this.noise)
-    this.ground = new GroundModel(this.renderer, this.light, this.noise, this.clouds.shade.texture)
-    this.clouds.attach(this.light, this.ground)
+    this.ground = new GroundModel(this.renderer, this.light, this.noise, this.clouds.shade.texture, this.clouds.unproject)
     this.growth = new Growth(this.light, this.ground, this.ratio)
     this.life = new Life(this.light, this.ground)
     this.scene.add(this.ground.group, this.growth.group, this.life.group, this.clouds.mesh)
@@ -90,7 +89,9 @@ export class LandModel {
   /** Other land spreads from the middle, and a new island gives the model a swing as well. Small changes just flow. */
   show(picture: LandPicture, size: number, change: 'small' | 'land' | 'island' = 'small') {
     if (change === 'island' && this.picture && !this.isStill) this.spin = 2.2
-    this.ground.show(picture, change !== 'small' || !this.picture)
+    const isWide = change !== 'small' || !this.picture
+    this.ground.show(picture, isWide)
+    this.growth.show(picture, size, isWide)
     if (!this.picture) this.shownSize = size
     this.picture = picture
     this.size = size
@@ -158,6 +159,7 @@ export class LandModel {
     this.ratio.value = Math.max(0.5, full * this.detail)
     this.renderer.setPixelRatio(this.ratio.value)
     this.renderer.setSize(clientWidth, clientHeight, false)
+    this.clouds.resize(this.canvas.width, this.canvas.height)
     this.isStale = true
     // Without this there is one empty frame after each change of size.
     if (this.last) this.paint()
@@ -180,7 +182,7 @@ export class LandModel {
     const turn = this.turn + lean.x * 0.07 + (1 - arrival) * 0.7
     this.light.uniforms.far.value = far * 1.9 + 120
     camera.position.set(Math.sin(turn) * Math.cos(tilt) * far, Math.sin(tilt) * far, Math.cos(turn) * Math.cos(tilt) * far)
-    camera.lookAt(0, 1.5, 0)
+    camera.lookAt(0, 0, 0)
     camera.aspect = width / height
     camera.updateProjectionMatrix()
     const { elements } = camera.projectionMatrix
@@ -188,7 +190,7 @@ export class LandModel {
     elements[9] = (2 * (area.y + area.height / 2)) / height - 1
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
     camera.updateMatrixWorld()
-    ;(this.ground.sky.material.uniforms.unproject.value as THREE.Matrix4).multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
+    this.clouds.unproject.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
   }
 
   private readonly draw = (now: number) => {
@@ -212,7 +214,7 @@ export class LandModel {
       this.shownSize = this.size
       this.zoom = this.wantedZoom
       Object.assign(this.area, this.wantedArea)
-      // A calm morning, with things a while on their way.
+      // With things a while on their way.
       this.time ||= 24
     } else {
       this.time += seconds
@@ -233,23 +235,21 @@ export class LandModel {
       }
     }
     const { uniforms } = ground
-    uniforms.tall.value = Number(((EDGE / this.shownSize) * TALL).toFixed(5))
-    uniforms.wavy.value = Math.sqrt(3000 / this.shownSize)
-    this.growth.small.value = Math.min(1.3, Math.max(0.7, Math.sqrt(3000 / this.shownSize)))
-    this.light.update(this.time)
+    uniforms.tall.value = Number((EDGE / this.shownSize).toFixed(5))
+    this.light.update(this.time, isStill ? 0 : seconds, this.isFacing && !isStill ? EDITOR.hour : undefined)
     const highest = (this.picture?.highest ?? 0) * uniforms.tall.value
-    this.clouds.level += (Math.max(23, highest * 0.85 + 5) - this.clouds.level) * Math.min(1, isStill ? 1 : seconds)
+    const { level } = this.clouds
+    level.value += (Math.max(24, highest + 5) - level.value) * Math.min(1, isStill ? 1 : seconds)
     ground.update(seconds, this.light, isStill)
-    this.growth.update()
+    this.growth.update(isStill ? 9 : seconds)
     this.life.update(this.time, isStill ? 9 : seconds, uniforms.tall.value)
   }
 
   private paint() {
     this.aim()
     const { renderer, camera, light } = this
-    const low = 1 - Math.min(1, Math.abs(light.uniforms.toSun.value.y - 0.2) / 0.5)
     this.gauge.begin()
-    this.clouds.update(renderer, this.time, camera.position, 0.35 + 0.65 * low)
+    this.clouds.update(renderer, this.time, camera, light.uniforms.toSun.value)
     renderer.clear(false, true, false)
     renderer.render(this.scene, camera)
     this.gauge.end()
@@ -295,7 +295,7 @@ export class LandModel {
     this.observer.disconnect()
     this.canvas.removeEventListener('webglcontextlost', this.stop)
     this.gauge.dispose()
-    for (const x of [this.life, this.growth, this.ground, this.clouds, this.noise]) x.dispose()
+    for (const x of [this.life, this.growth, this.ground, this.clouds, this.noise, this.light]) x.dispose()
     this.renderer.dispose()
     this.renderer.forceContextLoss()
   }

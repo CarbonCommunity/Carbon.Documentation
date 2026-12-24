@@ -1,144 +1,126 @@
 import * as THREE from 'three'
-import { randomFrom } from '../../terrain/noise'
-import { type GroundModel, ON_LAND } from './ground'
+import { SKY } from './ground'
 import { LIT, type Light } from './light'
 
-const CLOUDS = 13
-const PUFFS = 9
-/** Low banks of mist over the water and the valleys. */
-const MISTS = 20
-/** How far clouds go before they begin again on the other side. */
-const FAR = 118
-const COUNT = CLOUDS * PUFFS + MISTS
-/** Numbers for each puff: place, size, then strength, a number of its own, mist or not, and height of its cloud. */
-const WIDE = 8
+/** The clouds are drawn in a picture this much smaller than the screen: they are soft anyway. */
+const COARSE = 3
+/** How thick their layer is. */
+const DEEP = 9
+/** How far they drift in a second. */
+const WIND = [0.55, 0.22]
+/** Wide around the island there are clouds, and over it only their shadows. */
+const CLEAR = [52, 92]
 
-const puffVertex = /* glsl */ `
-attribute vec4 spot; attribute vec4 kind; varying vec2 at; varying vec4 sort; varying vec3 world; varying vec3 right; varying vec3 up;
-void main() {
-  at = position.xy;
-  sort = kind;
-  right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
-  up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-  world = spot.xyz + (right * at.x + up * at.y * mix(0.72, 0.3, kind.z)) * spot.w;
-  gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+const FULL = 'varying vec2 at; void main() { at = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }'
+const shape = /* glsl */ `
+uniform sampler2D noise; uniform vec2 drift;
+/** How far inside a cloud a place is, seen from above. Repeats like the picture its shadows are in. */
+float fieldAt(vec2 at) {
+  vec2 uv = (at - drift) / ${SKY}.0;
+  return (textureLod(noise, uv * 2.0, 2.0).r * 0.6 + textureLod(noise, uv * 5.0 + 0.3, 2.0).a * 0.4 - 0.605) * 7.0;
 }`
-const puffFragment = /* glsl */ `${LIT}${ON_LAND}
-uniform sampler2D noise; varying vec2 at; varying vec4 sort; varying vec3 world; varying vec3 right; varying vec3 up;
+const shadeFragment = `varying vec2 at; ${shape} void main() { gl_FragColor = vec4(smoothstep(0.0, 1.0, fieldAt((at - 0.5) * ${SKY}.0))); }`
+const marchFragment = /* glsl */ `${LIT}${shape}
+uniform mat4 unproject; uniform float level; varying vec2 at;
+float bodyAt(vec3 p) {
+  float high = (p.y - level) / ${DEEP}.0;
+  float body = min(fieldAt(p.xz), 1.0) - abs(high - 0.22) * mix(4.5, 1.25, step(0.22, high));
+  if (body < -0.35) return 0.0;
+  vec2 a = p.xz - drift;
+  body += (textureLod(noise, vec2(a.x + p.y * 1.7, a.y - p.y * 1.3) / 44.0, 0.0).r - 0.5) * 1.3;
+  body += (textureLod(noise, vec2(a.y - p.y * 2.1, a.x + p.y * 0.9) / 15.0, 0.0).a - 0.5) * 0.6;
+  return clamp(body, 0.0, 1.0);
+}
 void main() {
-  float r = length(at);
-  vec2 by = at * mix(0.2, 0.12, sort.z) + sort.y * vec2(7.3, 3.1);
-  float frayed = texture2D(noise, by + time * 0.0016).r * 0.7 + texture2D(noise, by * 2.7 - time * 0.0025).a * 0.3;
-  float thick = smoothstep(0.12, 0.75, (1.0 - r) * 1.15 + (frayed - 0.5) * 1.5) * smoothstep(1.0, 0.75, r);
-  // Softly into hills, without an edge where they meet.
-  thick *= smoothstep(0.0, mix(4.0, 1.4, sort.z), world.y - max(0.0, heightAt(onLand(world))) * tall) * sort.x;
-  if (thick < 0.004) discard;
-  vec3 normal = normalize(right * at.x + up * (at.y + (frayed - 0.5) * 1.4) + cross(right, up) * sqrt(max(0.0, 1.0 - r * r)));
-  float lit = dot(normal, toSun) * 0.42 + 0.58;
-  vec3 color = sun * mix(0.5, 0.3, sort.z) * lit * lit + around * (1.0 + 0.35 * at.y);
-  gl_FragColor = vec4(finish(color, world), thick);
+  gl_FragColor = vec4(0.0);
+  vec4 end = unproject * vec4(at * 2.0 - 1.0, 1.0, 1.0);
+  vec3 way = normalize(end.xyz / end.w - cameraPosition);
+  way.y = abs(way.y) < 0.002 ? 0.002 : way.y;
+  float a = (level - cameraPosition.y) / way.y;
+  float b = (level + ${DEEP}.0 - cameraPosition.y) / way.y;
+  float from = max(min(a, b), 0.0);
+  float to = min(max(a, b), far * 3.0);
+  if (to <= from) return;
+  // Where this looks at the sea. Clouds between there and the camera would hide the island.
+  float most = 0.52;
+  if (way.y < 0.0) {
+    vec2 sea = cameraPosition.xz - way.xz * cameraPosition.y / way.y;
+    most *= smoothstep(${CLEAR[0]}.0, ${CLEAR[1]}.0, length(sea));
+  }
+  // At a flat angle the steps get too long for them.
+  most *= (1.0 - smoothstep(far * 0.9, far * 1.8, from)) * smoothstep(0.03, 0.16, abs(way.y));
+  if (most <= 0.0) return;
+  float stride = (to - from) / 22.0;
+  float t = from + stride * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  float left = 1.0;
+  float light = 0.0;
+  for (int i = 0; i < 22; i++) {
+    vec3 p = cameraPosition + way * t;
+    float body = bodyAt(p);
+    if (body > 0.0) {
+      float before = bodyAt(p + toSun * 1.6) + bodyAt(p + toSun * 4.0) * 1.4;
+      float passed = exp(-body * min(stride, 3.0) * 0.5);
+      light += left * (1.0 - passed) * (exp(-before * 1.1) * 0.8 + 0.2);
+      left *= passed;
+    }
+    t += stride;
+  }
+  float thick = 1.0 - left;
+  if (thick < 0.004) return;
+  float glow = 1.0 + pow(max(dot(way, toSun), 0.0), 6.0) * 1.6;
+  vec3 color = sun * 0.42 * glow * light / thick + sky * 0.7;
+  gl_FragColor = vec4(finish(color, cameraPosition + way * (from + to) * 0.5), 1.0) * thick * most;
 }`
-const shadeVertex = /* glsl */ `
-attribute vec4 spot; attribute vec4 kind; uniform vec3 toSun; varying vec2 at; varying vec2 sort;
-void main() {
-  at = position.xy;
-  sort = kind.xy;
-  vec2 below = spot.xz - toSun.xz / max(toSun.y, 0.3) * spot.y;
-  gl_Position = kind.z > 0.5 ? vec4(2.0, 2.0, 2.0, 1.0) : vec4((below + position.xy * spot.w) / 120.0, 0.0, 1.0);
-}`
-const shadeFragment = 'uniform sampler2D noise; varying vec2 at; varying vec2 sort; void main() { float n = texture2D(noise, at * 0.2 + sort.y * vec2(7.3, 3.1)).r; gl_FragColor = vec4(smoothstep(0.1, 0.9, (1.0 - length(at)) * 1.2 + (n - 0.5)) * sort.x * 0.6); }'
 
-/** Clouds with their shadows, and mist close to the water. */
+/** A few soft clouds far around the island, with a body and with their shadows on land and sea. */
 export class Clouds {
-  readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
+  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>
   /** Their shadows from above, over more than the map. */
-  readonly shade = new THREE.WebGLRenderTarget(192, 192, { depthBuffer: false, format: THREE.RedFormat })
-  /** Height of the clouds. Mountains reach into them, but don't come out on top. */
-  level = 27
-  private readonly data = new THREE.InstancedInterleavedBuffer(new Float32Array(COUNT * WIDE), WIDE).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedInterleavedBuffer
-  private readonly home = new Float32Array(COUNT * 6)
-  private readonly order = Uint16Array.from({ length: COUNT }, (_, i) => i)
-  private readonly away = new Float32Array(COUNT)
-  private readonly from = new Float32Array(COUNT * WIDE)
-  private readonly shadows: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
+  readonly shade = new THREE.WebGLRenderTarget(256, 256, { depthBuffer: false, format: THREE.RedFormat })
+  readonly level = { value: 26 }
+  readonly unproject = { value: new THREE.Matrix4() }
+  private readonly picture = new THREE.WebGLRenderTarget(2, 2, { depthBuffer: false })
+  private readonly drift = { value: new THREE.Vector2() }
+  private readonly march: THREE.ShaderMaterial
+  private readonly shadows: THREE.ShaderMaterial
+  private readonly quad: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>
   private readonly camera = new THREE.Camera()
 
   constructor(light: Light, noise: THREE.Texture) {
-    const random = randomFrom(11)
-    const shape = new THREE.InstancedBufferGeometry()
-    shape.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)).setIndex([0, 1, 2, 0, 2, 3])
-    shape.setAttribute('spot', new THREE.InterleavedBufferAttribute(this.data, 4, 0)).setAttribute('kind', new THREE.InterleavedBufferAttribute(this.data, 4, 4))
-    shape.instanceCount = COUNT
-    this.mesh = new THREE.Mesh(shape, new THREE.ShaderMaterial({ vertexShader: puffVertex, fragmentShader: puffFragment, transparent: true, depthWrite: false }))
+    this.shade.texture.wrapS = this.shade.texture.wrapT = THREE.RepeatWrapping
+    const flat = { vertexShader: FULL, depthTest: false, depthWrite: false }
+    const uniforms = { ...light.uniforms, noise: { value: noise }, drift: this.drift, level: this.level, unproject: this.unproject }
+    this.march = new THREE.ShaderMaterial({ ...flat, uniforms, fragmentShader: marchFragment })
+    this.shadows = new THREE.ShaderMaterial({ ...flat, uniforms, fragmentShader: shadeFragment })
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.march)
+    this.quad.frustumCulled = false
+    this.mesh = new THREE.Mesh(this.quad.geometry, new THREE.ShaderMaterial({ ...flat, uniforms: { picture: { value: this.picture.texture } }, fragmentShader: 'uniform sampler2D picture; varying vec2 at; void main() { gl_FragColor = texture2D(picture, at); }', transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }))
     this.mesh.frustumCulled = false
     this.mesh.renderOrder = 4
-    this.shadows = new THREE.Mesh(shape, new THREE.ShaderMaterial({ uniforms: { toSun: light.uniforms.toSun, noise: { value: noise } }, vertexShader: shadeVertex, fragmentShader: shadeFragment, transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide }))
-    this.shadows.frustumCulled = false
-
-    const { home } = this
-    for (let c = 0; c < CLOUDS; c++) {
-      const [x, z] = [(c / CLOUDS) * 2 * FAR - FAR + random() * 9, (random() * 2 - 1) * 92]
-      const [y, size] = [random() * 7, 0.7 + random() * 0.75]
-      for (let p = 0; p < PUFFS; p++) {
-        const along = (p / (PUFFS - 1)) * 2 - 1
-        // Flat below, with a heap in the middle.
-        const big = (1 - Math.abs(along) * 0.55) * (4.2 + random() * 2.8) * size
-        home.set([x + along * 11 * size, y + big * 0.42, z + (random() - 0.5) * 8 * size, big, random(), 0], (c * PUFFS + p) * 6)
-      }
-    }
-    for (let i = CLOUDS * PUFFS; i < COUNT; i++) home.set([(random() * 2 - 1) * FAR, 0.7 + random() * 1.5, (random() * 2 - 1) * 60, 11 + random() * 11, random(), 1], i * 6)
   }
 
-  /** Its material reads the land, which reads the shadows of the clouds. */
-  attach(light: Light, ground: GroundModel) {
-    this.mesh.material.uniforms = { ...light.uniforms, ...ground.uniforms }
-  }
-
-  update(renderer: THREE.WebGLRenderer, seconds: number, camera: THREE.Vector3, mist: number) {
-    const { home, from, order, away, data } = this
-    // Where clouds are between the camera and the island.
-    const flat = Math.hypot(camera.x, camera.z) || 1
-    const front = Math.min(62, (this.level * flat) / Math.max(1, camera.y)) / flat
-    for (let i = 0; i < COUNT; i++) {
-      const h = i * 6
-      const o = i * WIDE
-      const isMist = home[h + 5]
-      const x = ((home[h] + seconds * (isMist ? 0.35 : 0.85) + 3 * FAR) % (2 * FAR)) - FAR
-      const z = home[h + 2]
-      const y = home[h + 1] + (isMist ? 0 : this.level)
-      const middle = Math.min(Math.hypot(x, z) + 10, Math.hypot(x - camera.x * front, z - camera.z * front))
-      const ends = Math.min(1, (FAR - Math.abs(x)) / 22)
-      from[o] = x
-      from[o + 1] = y
-      from[o + 2] = z
-      from[o + 3] = home[h + 3]
-      // Thin above the middle, or there would be no island to see.
-      from[o + 4] = isMist ? ends * 0.34 * mist : ends * Math.min(0.88, 0.1 + Math.max(0, (middle - 27) / 34))
-      from[o + 5] = home[h + 4]
-      from[o + 6] = isMist
-      away[i] = -((x - camera.x) ** 2 + (y - camera.y) ** 2 + (z - camera.z) ** 2)
-    }
-    // From back to front. Hardly anything changes places between two frames, so this is quick.
-    for (let i = 1; i < COUNT; i++) {
-      const own = order[i]
-      let k = i - 1
-      for (; k >= 0 && away[order[k]] > away[own]; k--) order[k + 1] = order[k]
-      order[k + 1] = own
-    }
-    const out = data.array
-    for (let i = 0; i < COUNT; i++) for (let k = 0, o = order[i] * WIDE; k < WIDE; k++) out[i * WIDE + k] = from[o + k]
-    data.needsUpdate = true
-    renderer.setRenderTarget(this.shade)
-    renderer.setClearColor(0, 0)
-    renderer.clear()
-    renderer.render(this.shadows, this.camera)
+  /** The shadows lie where the light goes through the middle of the layer. */
+  update(renderer: THREE.WebGLRenderer, seconds: number, camera: THREE.Camera, toSun: THREE.Vector3) {
+    const { drift, quad, shade, march, shadows } = this
+    const back = (this.level.value + DEEP * 0.3) / Math.max(toSun.y, 0.3)
+    drift.value.set(seconds * WIND[0] - toSun.x * back, seconds * WIND[1] - toSun.z * back)
+    quad.material = shadows
+    renderer.setRenderTarget(shade)
+    renderer.render(quad, this.camera)
+    drift.value.set(seconds * WIND[0], seconds * WIND[1])
+    quad.material = march
+    // What shaders get as the camera's place is that of the one that draws.
+    this.camera.position.copy(camera.position)
+    renderer.setRenderTarget(this.picture)
+    renderer.render(quad, this.camera)
     renderer.setRenderTarget(null)
   }
 
+  resize(width: number, height: number) {
+    this.picture.setSize(Math.max(2, Math.ceil(width / COARSE)), Math.max(2, Math.ceil(height / COARSE)))
+  }
+
   dispose() {
-    this.mesh.geometry.dispose()
-    this.mesh.material.dispose()
-    this.shadows.material.dispose()
-    this.shade.dispose()
+    for (const x of [this.quad.geometry, this.mesh.material, this.march, this.shadows, this.shade, this.picture]) x.dispose()
   }
 }
