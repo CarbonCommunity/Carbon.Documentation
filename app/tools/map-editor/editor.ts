@@ -249,13 +249,14 @@ export class Editor {
     const middle = middleOf(clips)
     const move = at ? [at[0] - middle[0], at[1] - middle[1], at[2] - middle[2]] : [0, 0, 0]
     const groups = new Map<number, number>()
+    const set = document.nextKey()
     const objects = clips.map((x) => {
       let group = x.group
       if (group !== undefined) {
         if (!groups.has(group)) groups.set(group, document.nextKey())
         group = groups.get(group)
       }
-      return { ...x, group, key: document.nextKey(), position: x.position.map((v, i) => v + move[i]) as Vec3 }
+      return { ...x, group, old: x.old && { ...x.old, set }, key: document.nextKey(), position: x.position.map((v, i) => v + move[i]) as Vec3 }
     })
     document.edit(name, () => {
       document.change('objects', objects)

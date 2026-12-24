@@ -4,6 +4,7 @@ import { FILE_VERSION } from '../format/world-file'
 import { FLOOR, type GridName, type Grids, gridsOf, HEIGHT, mapsOf, type Rect } from './grids'
 import { LOGIC_MAP, type LogicFile, logicFile, type LogicItem, logicItems } from './logic'
 import { fileObjectsOf, type MapObject, objectsOf } from './objects'
+import { followed, isRustEdit, linkThings, type RustEditData } from './rustedit-data'
 import { applyTiles, type TileChange, TileRecorder } from './tiles'
 
 export interface MapPathItem extends FilePath {
@@ -15,6 +16,7 @@ interface Kinds {
   objects: MapObject
   paths: MapPathItem
   logic: LogicItem
+  old: RustEditData
 }
 export type Kind = keyof Kinds
 
@@ -39,6 +41,7 @@ export interface Change {
   objects: ItemChange[]
   paths: ItemChange[]
   logic: ItemChange[]
+  old: ItemChange[]
 }
 
 type Listener = { onItems?: (change: Change) => void; onGrid?: (name: GridName, rect: Rect) => void }
@@ -55,6 +58,8 @@ export class MapDocument {
   readonly objects = new Map<number, MapObject>()
   readonly paths = new Map<number, MapPathItem>()
   readonly logic = new Map<number, LogicItem>()
+  /** What RustEdit has in the map for its own extension. */
+  readonly old = new Map<number, RustEditData>()
   readonly grids: Grids
   readonly size: number
   /** Goes up with every change to a list, for what is worked out from them. */
@@ -84,8 +89,13 @@ export class MapDocument {
     this.size = file.size
     this.name.value = name
     const extra = rest.find((x) => x.name === LOGIC_MAP)
-    this.rest = rest.filter((x) => x !== extra)
+    this.rest = rest.filter((x) => x !== extra && !isRustEdit(x))
     const objects = objectsOf(file.objects, this.nextKey)
+    for (const map of rest.filter(isRustEdit)) {
+      const old = { ...map, key: this.nextKey() }
+      linkThings(old, objects)
+      this.old.set(old.key, old)
+    }
     for (const path of file.paths) {
       const key = this.nextKey()
       this.paths.set(key, { ...path, key })
@@ -121,7 +131,7 @@ export class MapDocument {
       version: FILE_VERSION,
       time: Date.now(),
       size: this.size,
-      maps: mapsOf(this.grids, [...this.rest, ...extra]),
+      maps: mapsOf(this.grids, [...this.rest, ...[...this.old.values()].sort((a, b) => a.key - b.key).map((x) => followed(x, objects)), ...extra]),
       objects: fileObjectsOf(objects),
       paths: [...this.paths.values()].map(({ key: _, ...path }) => path),
     }
@@ -138,7 +148,7 @@ export class MapDocument {
     if (!items.length) return
     this.unsaved.lists = true
     this.revision.value++
-    const change: Change = { objects: [], paths: [], logic: [] }
+    const change: Change = { objects: [], paths: [], logic: [], old: [] }
     for (const item of items) change[item.kind].push(item)
     for (const { onItems } of this.listeners) onItems?.(change)
   }

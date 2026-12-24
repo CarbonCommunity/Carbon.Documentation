@@ -9,7 +9,7 @@ const PLAIN = 'rustedit:'
 const CODED = /^[A-Za-z0-9+/]{42,}={0,2}$/
 const SALT = new TextEncoder().encode('Ivan Medvedev')
 /** What is in them, for maps whose names no longer fit because something else changed the number of objects. */
-const KINDS: Record<string, string> = { SerializedIOData: 'ioentitydata', SerializedNPCData: 'npcspawnpoints', AnchoredPathList: 'anchorpaths', SerializedAPCPathList: 'bradleypathpoints', SerializedLootableContainerData: 'lootcontainerdata', SerializedVendingContainerData: 'vendingdata' }
+const KINDS: Record<string, string> = { SerializedIOData: 'ioentitydata', SerializedNPCData: 'npcspawnpoints', AnchoredPathList: 'anchorpaths', SerializedAPCPathList: 'bradleypathpoints', SerializedLootableContainerData: 'lootcontainerdata', SerializedVendingContainerData: 'vendingdata', SerializedPathList: 'oceanpathpoints' }
 
 const isCoded = ({ name }: FileMap) => CODED.test(name) && name.length % 4 === 0
 
