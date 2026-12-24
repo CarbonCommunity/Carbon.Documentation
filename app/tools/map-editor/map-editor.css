@@ -228,7 +228,12 @@
   pointer-events: none;
 }
 
+/* What doesn't fit goes as a whole, from the end. */
 .map-editor .hints > span {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 14px;
   overflow: hidden;
   max-width: calc(100% - 20px);
   height: 25px;
@@ -244,10 +249,6 @@
   color: #fff;
   font: inherit;
   font-weight: 700;
-}
-
-.map-editor .hints kbd:not(:first-child) {
-  margin-left: 14px;
 }
 
 .map-editor .split {
@@ -628,26 +629,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.map-editor .keys {
-  display: grid;
-  gap: 3px;
-}
-
-.map-editor .keys div {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.map-editor .keys dt {
-  color: var(--muted);
-}
-
-.map-editor .keys dd {
-  margin: 0;
-  text-align: right;
-}
-
 .map-editor > .status {
   gap: 14px;
   height: 22px;
@@ -673,6 +654,17 @@
 
 .map-editor > .status .unsaved {
   color: var(--faint);
+}
+
+.map-editor > .status .bad {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--warn);
+}
+
+.map-editor > .status .bad:hover {
+  text-decoration: underline;
 }
 
 .map-editor > .status .wide {
@@ -748,10 +740,30 @@
   text-align: center;
 }
 
-/* The names of what only an expert needs go first when it gets tight. */
-@media (max-width: 1080px) {
-  .map-editor .handles small {
+/* The names of what only an expert needs go first when it gets tight. Their tooltips have them. */
+@media (max-width: 1560px) {
+  .map-editor .handles small,
+  .map-editor .handles button:not(.find) span {
     display: none;
+  }
+}
+
+@media (max-width: 1130px) {
+  .map-editor .handles button span {
+    display: none;
+  }
+
+  .map-editor .tools {
+    padding: 0 4px;
+  }
+
+  .map-editor .tools button,
+  .map-editor .handles button {
+    padding: 0 5px;
+  }
+
+  .map-editor .menu > div > button {
+    padding: 0 6px;
   }
 }
 

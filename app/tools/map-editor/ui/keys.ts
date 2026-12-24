@@ -1,0 +1,27 @@
+/**
+ * The list in the Keys window. Commands with a key are added to it by themselves (see commands.ts),
+ * so this only has what isn't one: the mouse, and keys the editor handles in its own way.
+ */
+export interface KeyGroup {
+  name: string
+  keys: [key: string, what: string][]
+}
+
+export const KEY_GROUPS: KeyGroup[] = [
+  { name: 'Looking around', keys: [
+    ['Right button', 'Look around'], ['… and W A S D, Q E', 'Fly, down and up. Shift is faster, the wheel sets the speed'], ['Alt + left button', 'Go around the selection'], ['Middle button, or Ctrl + Alt + left button', 'Move the view'], ['Wheel, Alt + right button', 'Zoom'], ['Arrow keys', 'Move over the map'], ['F', 'Look at the selection'], ['Home', 'See the whole map'], ['Ctrl Shift 1 to 9', 'Keep this view under a number'], ['Shift 1 to 9', 'Go back to that view'],
+  ] },
+  { name: 'Selecting and moving', keys: [
+    ['W E R', 'Move, turn, scale'], ['Shift, Ctrl and click', 'Add to the selection, or take out of it'], ['Ctrl + drag the middle', 'Put it on the surface under the pointer'], ['N', 'Snap'], ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl A', 'Select all'], ['Shift A', 'Select all like it'], ['Ctrl G, Ctrl Shift G', 'Group, ungroup'], ['Ctrl B', 'Break a monument into its prefabs'], ['Del', 'Delete'], ['End', 'Drop to the ground'], ['Esc', 'Stop, or deselect'],
+  ] },
+  { name: 'Brushes and lines', keys: [
+    ['[ ]', 'Smaller and larger brush'], ['Ctrl', 'The brush does the opposite'], ['Shift', 'Smooth, with every brush for the land'], ['Alt + click', 'Pick up the ground under the pointer'], ['R', 'Turn what is about to be placed'], ['Enter, double click', 'Finish a road or route'], ['Backspace', 'Take its last point back'],
+  ] },
+  { name: 'The map file', keys: [['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl S', 'Save'], ['Ctrl Shift S', 'Save as'], ['Ctrl O', 'New or open']] },
+  { name: 'Walking', keys: [
+    ['G', 'Start and stop. The body stays there, to compare heights with'], ['W A S D', 'Walk. Shift runs, Space jumps, C crouches'], ['E', 'Open doors'], ['L', 'Light'], ['O', 'Fly through anything'], ['Tab', 'Change clothes'],
+  ] },
+  { name: 'Showing things', keys: [
+    ['Tab', 'Hide the windows and bring them back, with the pointer on the map'], ['F6', 'Go on to the next window with the keyboard'], ['F11', 'Fullscreen. Ctrl W can’t close the page then, and holding Esc leaves'], ['Ctrl K, F1', 'Search everything'], ['Shift S', 'Map squares'], ['Shift H', 'Height lines'], ['Shift N', 'Monument names'], ['Shift V', 'Volumes and triggers'], ['Shift D', 'Dark tunnels and rooms, or bright ones to work in'], ['H O K U M , C', 'Hierarchy, prefabs, tool settings, properties, map settings, settings, clothes'],
+  ] },
+]

@@ -17,6 +17,7 @@ import type { RouteKind } from './model/routes'
 import { areaOf, outlineOf, type ZoneShape } from './model/zones'
 import { leaning, matrixOf, placeOfMatrix } from './model/transform'
 import { sample } from './terrain/brush'
+import { Commands } from './ui/commands'
 import type { Brush, Limits, PaintLayer, SculptMode } from './terrain/brush'
 
 export type ToolId = 'select' | 'place' | 'sculpt' | 'paint' | 'paths' | 'logic'
@@ -42,6 +43,8 @@ export class Editor {
   readonly prefabs = new Prefabs()
   readonly client = shallowRef<AssetClient | null>(null)
   readonly tool = ref<ToolId>('select')
+  /** For menus, keys and the search. Any part of the editor can add its own. */
+  readonly commands = new Commands()
   readonly selection = shallowRef<ReadonlySet<number>>(new Set())
   /** What breaking the selection apart would do, until that is decided. */
   readonly breaking = shallowRef<BreakPlan | null>(null)

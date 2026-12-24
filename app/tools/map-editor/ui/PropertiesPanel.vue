@@ -25,7 +25,7 @@ const same = (key: 'position' | 'rotation' | 'scale') =>
   }) as [number | null, number | null, number | null]
 
 function set(key: 'position' | 'rotation' | 'scale', axis: number, value: number) {
-  editor.update('Change values', (x) => ({ [key]: prefabs.shown(x)[key].map((v, i) => (i === axis ? value : v)) as Vec3, ...(key === 'scale' && { isScaled: true }) }))
+  editor.update('Change values', (x) => ({ [key]: prefabs.shown(x)[key].map((v, i) => (i === axis ? value : v)) as Vec3, ...(key === 'scale' && { isScaled: true }) }), `values-${key}-${axis}`)
 }
 
 const one = computed(() => (selected.value.length === 1 ? selected.value[0] : null))

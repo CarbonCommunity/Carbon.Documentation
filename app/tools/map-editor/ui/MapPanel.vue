@@ -1,14 +1,12 @@
 <script setup lang="ts">
-import { CircleAlert, CircleCheck, ListChecks, TriangleAlert } from '@lucide/vue'
-import { computed, inject, shallowRef, watch } from 'vue'
+import { ListChecks } from '@lucide/vue'
+import { computed, inject } from 'vue'
 import { editorKey, FAR_ZONES } from '../editor'
-import { checkMap, type Finding } from '../model/checks'
 import RangeField from './RangeField.vue'
 
+const emit = defineEmits<{ check: [] }>()
 const editor = inject(editorKey)!
 const document = computed(() => editor.document.value!)
-const findings = shallowRef<Finding[] | null>(null)
-watch(editor.document, () => (findings.value = null))
 
 const facts = computed(() => {
   const { size, objects, paths, grids, revision } = document.value
@@ -22,13 +20,6 @@ const facts = computed(() => {
     ['Roads, rivers and rails', count(paths.size)],
   ]
 })
-
-function show(keys: number[]) {
-  editor.tool.value = 'select'
-  editor.select(keys)
-  const first = document.value.objects.get(keys[0])
-  if (first) editor.focus(first.position, 60)
-}
 </script>
 
 <template>
@@ -47,13 +38,7 @@ function show(keys: number[]) {
     <section>
       <h3>Check the map</h3>
       <p class="note">Looks for what keeps players from spawning, breaks loot, or can’t load.</p>
-      <button type="button" class="button small" @click="findings = checkMap(document, editor.prefabs)"><ListChecks :size="15" /> Check</button>
-      <ul v-if="findings" class="findings" role="status">
-        <li v-for="x in findings" :key="x.text" :class="x.level">
-          <component :is="x.level === 'bad' ? CircleAlert : x.level === 'warn' ? TriangleAlert : CircleCheck" :size="16" />
-          <span>{{ x.text }} <button v-if="x.keys" type="button" @click="show(x.keys)">Select</button></span>
-        </li>
-      </ul>
+      <button type="button" class="button small" @click="emit('check')"><ListChecks :size="15" /> Check the map</button>
     </section>
   </div>
 </template>
@@ -76,38 +61,5 @@ dt {
 dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
-}
-
-.findings {
-  display: grid;
-  gap: 6px;
-  padding: 0;
-  line-height: 1.45;
-  list-style: none;
-}
-
-.findings li {
-  display: grid;
-  grid-template-columns: 22px 1fr;
-}
-
-.findings svg {
-  margin-top: 2px;
-}
-
-.findings button {
-  text-decoration: underline;
-}
-
-.bad svg {
-  color: var(--bad);
-}
-
-.warn svg {
-  color: var(--warn);
-}
-
-.good svg {
-  color: var(--good);
 }
 </style>

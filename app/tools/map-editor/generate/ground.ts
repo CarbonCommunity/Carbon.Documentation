@@ -394,7 +394,7 @@ class PictureReader {
   }
 }
 
-class VectorReader extends PictureReader {
+export class VectorReader extends PictureReader {
   at(u: number, v: number, channel: number) {
     const { pixels } = this.picture
     this.aim(u, v)
@@ -411,7 +411,7 @@ class VectorReader extends PictureReader {
 }
 
 /** Heights are 16 bits in the red and the blue of a pixel. */
-class HalfReader extends PictureReader {
+export class HalfReader extends PictureReader {
   at(u: number, v: number) {
     const { pixels } = this.picture
     this.aim(u, v)
