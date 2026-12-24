@@ -25,6 +25,9 @@ export interface MakingProgress {
 
 export type FileReply = ({ type: 'progress' } & MakingProgress) | { type: 'stamp'; path: string } | { type: 'world'; world: WorldFile } | { type: 'file'; file: Blob } | { type: 'picture'; picture: LandPicture } | { type: 'error'; message: string }
 
+/** Cells along each side of the pictures of land that is being made or opened. */
+const SEEN = 512
+
 const reply = (message: FileReply, transfer: Transferable[] = []) => self.postMessage(message, transfer)
 
 function send(world: WorldFile) {
@@ -46,7 +49,7 @@ self.onmessage = async ({ data }: MessageEvent<FileRequest>) => {
     else if (data.type === 'read') {
       const world = readWorld(new Uint8Array(await data.file.arrayBuffer()))
       await openNames(world.maps, world.objects.count)
-      const picture = pictureOf(gridsOf(world.maps, world.size).grids, world.size, 256)
+      const picture = pictureOf(gridsOf(world.maps, world.size).grids, world.size, SEEN)
       reply({ type: 'progress', part: 0.6, size: world.size, picture })
       send(world)
     }
@@ -57,7 +60,7 @@ self.onmessage = async ({ data }: MessageEvent<FileRequest>) => {
     }
     else if (data.type === 'picture') {
       const picture = pictureLand(data.options, data.cells)
-      reply({ type: 'picture', picture }, [picture.heights.buffer as ArrayBuffer, picture.colors.buffer as ArrayBuffer])
+      reply({ type: 'picture', picture }, [picture.heights.buffer as ArrayBuffer, picture.colors.buffer as ArrayBuffer, picture.biomes.buffer as ArrayBuffer])
     } else {
       const { options, world } = data
       const { size, seed } = options
@@ -65,7 +68,7 @@ self.onmessage = async ({ data }: MessageEvent<FileRequest>) => {
       const grids = await createLandOnCores(options, (part) => reply({ type: 'progress', part: part * share }))
       if (world) {
         const { objects, paths } = await buildWorld(grids, size, seed, world.parts, world.rules, askStamp, ({ part, isNewLand, ...rest }) => {
-          reply({ type: 'progress', part: share + part * (1 - share), picture: isNewLand ? pictureOf(grids, size, 256) : undefined, ...rest })
+          reply({ type: 'progress', part: share + part * (1 - share), picture: isNewLand ? pictureOf(grids, size, SEEN) : undefined, ...rest })
         })
         return send({ version: FILE_VERSION, time: Date.now(), size, maps: mapsOf(grids, []), objects, paths })
       }

@@ -4,8 +4,14 @@ import { randomFrom } from '../../terrain/noise'
 import { EDGE, type GroundModel, ON_LAND } from './ground'
 import { LIT, type Light } from './light'
 
-const FLOCKS = 3
-const BIRDS = 11
+/** Metres for one unit of each shape: everything here is as big as in the game. */
+const SHIP = 22
+const TUG = 16
+const TOWER = 17
+/** Width of a road (m). */
+const ROAD = 13
+/** How far out from where boats go the oil rigs stand, and on which sides. */
+const RIGS = [[0.03, 11], [0.41, 14]]
 /** Places shown at most while a world is made. */
 const SITES = 256
 /** Ways out from the middle, along which the boats keep clear of the land. */
@@ -26,9 +32,10 @@ const thingFragment = /* glsl */ `${LIT}
 varying vec3 paint; varying vec3 face; varying vec3 world;
 void main() {
   float glows = step(${GLOWS}.0, paint.r);
-  vec3 base = paint - glows * ${GLOWS}.0;
-  vec3 color = base * (sun * max(dot(face, toSun), 0.0) + around * (0.7 + 0.3 * face.y));
-  gl_FragColor = vec4(finish(mix(color, base * 2.4, glows * max(night, 0.04)), world), 1.0);
+  // By day a lamp is a dark window.
+  vec3 base = (paint - vec3(glows * ${GLOWS}.0, 0.0, 0.0)) * mix(0.55, mix(0.12, 1.0, night), glows);
+  vec3 color = base * (sun * max(dot(face, toSun), 0.0) + around(face));
+  gl_FragColor = vec4(finish(mix(color, base * 1.6, glows * max(night, 0.04)), world), 1.0);
 }`
 const wakeFragment = /* glsl */ `${LIT}
 uniform sampler2D noise; varying vec2 at; varying vec3 world;
@@ -40,52 +47,38 @@ void main() {
   float churn = smoothstep(0.2 + back * 0.12, 0.0, side) * smoothstep(1.0, 0.1, back);
   float broken = texture2D(noise, world.xz * 0.3).r * 0.7 + texture2D(noise, world.xz * 0.9).r * 0.5;
   float foam = clamp((arms * 0.55 + churn) * smoothstep(0.35, 0.75, broken) , 0.0, 1.0) * smoothstep(0.0, 0.03, back);
-  gl_FragColor = vec4(finish(vec3(0.8, 0.87, 0.88) * (sun * 0.4 + around * 1.2), world), foam * 0.75);
+  gl_FragColor = vec4(finish(vec3(0.6, 0.66, 0.7) * (sun * 0.3 + sky * 0.9), world), foam * 0.6);
 }`
 const beamVertex = 'varying vec2 at; varying vec3 world; void main() { at = uv; vec4 p = modelMatrix * vec4(position, 1.0); world = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }'
 const beamFragment = 'uniform float night; varying vec2 at; varying vec3 world; void main() { float far = at.x; float across = 1.0 - abs(at.y - 0.5) * 2.0; gl_FragColor = vec4(vec3(1.0, 0.86, 0.6) * pow(across, 1.6) * pow(1.0 - far, 2.0) * night * 0.5, 1.0); }'
-
-const birdVertex = /* glsl */ `
-uniform vec4 flocks[${FLOCKS}]; uniform float time; attribute vec4 place; varying float lit; varying vec3 world;
-void main() {
-  vec4 flock = flocks[int(place.w)];
-  float beat = sin(time * (7.0 + place.z * 2.0) + place.z * 40.0) * (0.35 + 0.65 * smoothstep(-0.2, 0.5, sin(time * 0.5 + place.z * 9.0)));
-  vec3 at = vec3(position.x, abs(position.x) * beat * 0.75, position.z) * 0.62;
-  at += vec3(place.x, sin(time * 0.9 + place.z * 30.0) * 0.35, abs(place.x) * 0.8 + place.y);
-  float c = cos(flock.w); float s = sin(flock.w);
-  world = flock.xyz + vec3(c * at.x + s * at.z, at.y, -s * at.x + c * at.z);
-  lit = 0.6 + 0.4 * beat;
-  gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
-}`
-const birdFragment = `${LIT} varying float lit; varying vec3 world; void main() { gl_FragColor = vec4(finish(vec3(0.62, 0.64, 0.66) * (sun * 0.4 * lit + around), world), 1.0); }`
 
 const siteVertex = /* glsl */ `${LIT}${ON_LAND}
 attribute vec3 color; attribute vec4 site; uniform float now; varying vec3 paint; varying vec3 face; varying vec3 world; varying float beam;
 void main() {
   float age = now - site.w;
   // Drops in and settles.
-  float size = site.z * max(0.0, 1.0 - exp(-age * 6.0) * cos(age * 13.0)) * step(0.0, age);
+  float size = site.z * tall * max(0.0, 1.0 - exp(-age * 6.0) * cos(age * 13.0)) * step(0.0, age);
   vec2 uv = onLand(vec3(site.x, 0.0, site.y));
   float isBeam = step(1.5, position.y);
   beam = isBeam * exp(-max(age, 0.0) * 1.7);
-  vec3 shape = isBeam > 0.5 ? vec3(position.x, position.y * 6.0 - 9.0, position.z) * vec3(beam, 1.0, beam) : position * size;
+  vec3 shape = isBeam > 0.5 ? vec3(position.x, position.y * 5.0 - 7.5, position.z) * vec3(beam, 1.0, beam) : position * size;
   world = vec3(site.x, max(texture2D(heights, uv).r, 0.0) * tall, site.y) + shape;
   paint = color;
   face = normal;
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
   if (isBeam > 0.5 && beam < 0.02 || age < 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`
-const siteFragment = thingFragment.replace('varying vec3 paint;', 'varying vec3 paint; varying float beam;').replace('gl_FragColor = ', 'if (beam > 0.0) { gl_FragColor = vec4(0.78, 0.92, 0.5, 1.0); return; }\n  gl_FragColor = ')
+const siteFragment = thingFragment.replace('varying vec3 paint;', 'varying vec3 paint; varying float beam;').replace('gl_FragColor = ', 'if (beam > 0.0) { gl_FragColor = vec4(0.68, 0.8, 0.45, 1.0); return; }\n  gl_FragColor = ')
 
 const roadVertex = /* glsl */ `${ON_LAND}
 attribute vec2 born; uniform float now; varying float shown; varying vec3 world;
 void main() {
-  world = vec3(position.x, max(texture2D(heights, onLand(position)).r, 0.0) * tall + 0.14, position.z);
+  world = vec3(position.x, max(texture2D(heights, onLand(position)).r, 0.0) * tall + 0.05, position.z);
   // Drawn from one end to the other.
   shown = (now - born.x) * 1.1 - born.y;
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }`
-const roadFragment = `${LIT} varying float shown; varying vec3 world; void main() { if (shown < 0.0) discard; float fresh = exp(-shown * 2.5); gl_FragColor = vec4(mix(finish(vec3(0.5, 0.45, 0.38) * (sun * 0.6 + around) + vec3(0.02), world), vec3(0.78, 0.92, 0.5), fresh), 1.0); }`
+const roadFragment = `${LIT} varying float shown; varying vec3 world; void main() { if (shown < 0.0) discard; float fresh = exp(-shown * 2.5); gl_FragColor = vec4(mix(finish(vec3(0.115, 0.112, 0.105) * (sun * max(toSun.y, 0.0) + sky), world), vec3(0.68, 0.8, 0.45), fresh), 1.0); }`
 
 /** Something put on the model while a world is being made. */
 export interface Pin {
@@ -131,22 +124,20 @@ function cargoShip() {
 }
 const tugBoat = () => join(boxes([[0, 0.1, 0, 0.42, 0.3, 1.1, [0.08, 0.16, 0.2]], [0, 0.1, -0.62, 0.26, 0.26, 0.24, [0.08, 0.16, 0.2]], [0, 0.4, 0.08, 0.3, 0.34, 0.42, [0.62, 0.6, 0.55]], [0, 0.46, -0.14, 0.26, 0.1, 0.03, lamp(1, 0.75, 0.4)], [0, 0.72, 0.18, 0.05, 0.4, 0.05, [0.4, 0.1, 0.06]]]))
 const lighthouse = () => join([round(0.62, 0.55, 0.3, 0.1, [0.3, 0.29, 0.27]), round(0.36, 0.3, 0.8, 0.6, [0.66, 0.64, 0.6]), round(0.3, 0.25, 0.6, 1.3, [0.5, 0.09, 0.05]), round(0.25, 0.21, 0.6, 1.9, [0.66, 0.64, 0.6]), round(0.3, 0.3, 0.07, 2.22, [0.1, 0.1, 0.1]), round(0.16, 0.16, 0.26, 2.38, lamp(1, 0.85, 0.55)), round(0.24, 0.02, 0.22, 2.62, [0.5, 0.09, 0.05])])
-function balloon() {
-  const parts = [{ shape: new THREE.BoxGeometry(0.42, 0.32, 0.42) as THREE.BufferGeometry, color: [0.24, 0.14, 0.06] as Rgb }]
-  for (let i = 0; i < 12; i++) {
-    const outline = [[0.24, 0.75], [0.75, 1.45], [1.12, 2.2], [1.02, 2.95], [0.55, 3.5], [0.02, 3.68]].map(([x, y]) => new THREE.Vector2(x, y))
-    const slice = new THREE.LatheGeometry(outline, 1, (i / 12) * Math.PI * 2, Math.PI / 6)
-    parts.push({ shape: slice, color: i % 2 ? [0.62, 0.55, 0.42] : [0.5, 0.12, 0.05] })
-  }
-  parts.push({ shape: new THREE.BoxGeometry(0.1, 0.16, 0.1).translate(0, 0.5, 0), color: lamp(1, 0.5, 0.15) })
-  return join(parts)
-}
+/** In metres: a platform on four legs with a tower, a crane and a place to land on. */
+const oilRig = () => join(boxes([
+  ...[-1, 1].flatMap((x) => [-1, 1].map((z): Box => [x * 17, 4, z * 17, 6, 34, 6, [0.24, 0.1, 0.05]])),
+  [0, 21, 0, 50, 5, 46, [0.2, 0.17, 0.14]], [0, 30, 0, 44, 2, 40, [0.27, 0.12, 0.06]], [-12, 28, -8, 16, 11, 22, [0.34, 0.31, 0.27]], [13, 27, 10, 14, 9, 14, [0.3, 0.14, 0.07]],
+  [-12, 40, -8, 14, 8, 14, [0.38, 0.36, 0.32]], [8, 52, -8, 5, 44, 5, [0.3, 0.11, 0.05]], [8, 45, -8, 10, 26, 10, [0.22, 0.1, 0.06]], [20, 44, 14, 3, 26, 3, [0.4, 0.27, 0.07]], [8, 56, 22, 28, 2, 2.5, [0.4, 0.27, 0.07]],
+  [-26, 33, 20, 20, 1.5, 20, [0.18, 0.18, 0.17]], [-12, 35, 3.2, 12, 2, 0.6, lamp(1, 0.72, 0.4)], [13, 28, 17.2, 10, 2, 0.6, lamp(1, 0.72, 0.4)], [8, 75, -8, 2, 2, 2, lamp(1, 0.2, 0.1)],
+]))
 /** A few buildings, and above them the light they come down in. */
-const site = () => join([...boxes([[-0.5, 0.42, 0.1, 0.72, 0.84, 1.1, [0.42, 0.41, 0.38]], [0.45, 0.28, -0.35, 0.8, 0.56, 0.62, [0.36, 0.2, 0.12]], [0.5, 0.2, 0.52, 0.66, 0.4, 0.6, [0.3, 0.34, 0.36]], [-0.5, 1.0, 0.1, 0.12, 0.5, 0.12, [0.45, 0.12, 0.06]], [-0.13, 0.5, 0.1, 0.03, 0.16, 0.8, lamp(1, 0.75, 0.4)], [0.45, 0.32, -0.03, 0.6, 0.12, 0.03, lamp(1, 0.75, 0.4)]]), ...boxes([[0, 2.6, 0, 0.16, 2, 0.16, [1, 1, 1]]])])
+const site = () => join([...boxes([[-0.5, 0.42, 0.1, 0.72, 0.84, 1.1, [0.3, 0.28, 0.25]], [0.45, 0.28, -0.35, 0.8, 0.56, 0.62, [0.24, 0.13, 0.08]], [0.5, 0.2, 0.52, 0.66, 0.4, 0.6, [0.21, 0.22, 0.22]], [-0.5, 1.0, 0.1, 0.12, 0.5, 0.12, [0.45, 0.12, 0.06]], [-0.13, 0.5, 0.1, 0.03, 0.16, 0.8, lamp(1, 0.75, 0.4)], [0.45, 0.32, -0.03, 0.6, 0.12, 0.03, lamp(1, 0.75, 0.4)]]), ...boxes([[0, 2.6, 0, 0.16, 2, 0.16, [1, 1, 1]]])])
 
 interface Boat {
   mesh: THREE.Mesh
   wake: THREE.Mesh
+  metres: number
   /** Around the island once in this many seconds. Below zero the other way. */
   lap: number
   out: number
@@ -160,9 +151,7 @@ export class Life {
   private readonly boats: Boat[]
   private readonly tower: THREE.Mesh
   private readonly beam: THREE.Mesh
-  private readonly balloon: THREE.Mesh
-  private readonly flocks = Array.from({ length: FLOCKS }, () => new THREE.Vector4())
-  private readonly birds: THREE.Mesh
+  private readonly rigs: THREE.Mesh[]
   private readonly made: { dispose(): void }[] = []
   private readonly now = { value: 0 }
   private readonly spots = new THREE.InstancedBufferAttribute(new Float32Array(SITES * 4), 4)
@@ -180,11 +169,11 @@ export class Life {
     this.material = new THREE.ShaderMaterial({ uniforms: light.uniforms, vertexShader: thingVertex, fragmentShader: thingFragment, side: THREE.DoubleSide })
     const wakeMaterial = new THREE.ShaderMaterial({ uniforms: { ...light.uniforms, noise: ground.uniforms.noise }, vertexShader: beamVertex, fragmentShader: wakeFragment, transparent: true, depthWrite: false })
     this.made.push(this.material, wakeMaterial)
-    const boat = (shape: THREE.BufferGeometry, wide: number, long: number, lap: number, out: number, start: number): Boat => {
+    const boat = (shape: THREE.BufferGeometry, wide: number, long: number, metres: number, lap: number, out: number, start: number): Boat => {
       const wake = this.add(new THREE.PlaneGeometry(wide, long).rotateX(-Math.PI / 2).translate(0, 0.05, long * 0.42), wakeMaterial, 3)
-      return { mesh: this.add(shape, this.material, 2), wake, lap, out, start }
+      return { mesh: this.add(shape, this.material, 2), wake, metres, lap, out, start }
     }
-    this.boats = [boat(cargoShip(), 6.5, 17, 210, 5.5, 0.12), boat(tugBoat(), 2.4, 6, -120, 3.2, 0.5), boat(tugBoat(), 2.4, 6, 150, 9.5, 0.78)]
+    this.boats = [boat(cargoShip(), 6.5, 17, SHIP, 900, 4.5, 0.12), boat(tugBoat(), 2.4, 7, TUG, -700, 2.6, 0.5), boat(tugBoat(), 2.4, 7, TUG, 800, 7, 0.78)]
     this.tower = this.add(lighthouse(), this.material, 2)
     // Two flat beams opposite each other, seen from any side.
     const flat = (turn: number) => new THREE.PlaneGeometry(24, 3.4).translate(12, 0, 0).rotateX(turn)
@@ -197,20 +186,8 @@ export class Life {
     const beamMaterial = new THREE.ShaderMaterial({ uniforms: light.uniforms, vertexShader: beamVertex, fragmentShader: beamFragment, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })
     this.made.push(beamMaterial)
     this.beam = this.add(beam, beamMaterial, 5)
-    this.balloon = this.add(balloon(), this.material, 2)
-
-    const random = randomFrom(21)
-    const bird = new THREE.InstancedBufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.35, 1, 0, 0.12, 0, 0, 0.25, 0, 0, -0.35, 0, 0, 0.25, -1, 0, 0.12], 3)) as THREE.InstancedBufferGeometry
-    const places = new Float32Array(FLOCKS * BIRDS * 4)
-    for (let i = 0; i < FLOCKS * BIRDS; i++) {
-      const k = i % BIRDS
-      places.set([(k % 2 ? 1 : -1) * Math.ceil(k / 2) * (0.85 + random() * 0.3), random() * 0.7, random(), Math.floor(i / BIRDS)], i * 4)
-    }
-    bird.setAttribute('place', new THREE.InstancedBufferAttribute(places, 4))
-    bird.instanceCount = FLOCKS * BIRDS
-    const birdMaterial = new THREE.ShaderMaterial({ uniforms: { ...light.uniforms, flocks: { value: this.flocks } }, vertexShader: birdVertex, fragmentShader: birdFragment, side: THREE.DoubleSide })
-    this.made.push(birdMaterial)
-    this.birds = this.add(bird, birdMaterial, 2)
+    const rig = oilRig()
+    this.rigs = RIGS.map(() => this.add(rig, this.material, 2))
 
     const uniforms = { ...light.uniforms, ...ground.uniforms, now: this.now }
     this.sites = new THREE.Mesh(new THREE.InstancedBufferGeometry(), new THREE.ShaderMaterial({ uniforms, vertexShader: siteVertex, fragmentShader: siteFragment }))
@@ -289,7 +266,7 @@ export class Life {
     }
     sites.visible = pins.length > 0
     sites.geometry.instanceCount = Math.min(SITES, pins.length)
-    for (const [i, { x, z, isBig }] of pins.slice(0, SITES).entries()) this.spots.setXYZW(i, x * scale, -z * scale, isBig ? 1.5 : 0.75, birth(`${x} ${z}`, 0.07))
+    for (const [i, { x, z, isBig }] of pins.slice(0, SITES).entries()) this.spots.setXYZW(i, x * scale, -z * scale, isBig ? 44 : 22, birth(`${x} ${z}`, 0.07))
     this.spots.needsUpdate = true
     late = 0
     roads.visible = lines.length > 0
@@ -304,7 +281,7 @@ export class Life {
       for (let i = 0; i < count; i++) {
         const [a, b] = [Math.max(0, i - 1) * 3, Math.min(count - 1, i + 1) * 3]
         const [dx, dz] = [line[b] - line[a], line[b + 2] - line[a + 2]]
-        const wide = 0.2 / (Math.hypot(dx, dz) || 1)
+        const wide = (ROAD * scale) / 2 / (Math.hypot(dx, dz) || 1)
         const [x, z] = [line[i * 3] * scale, -line[i * 3 + 2] * scale]
         at.push(x + dz * wide, 0, z + dx * wide, x - dz * wide, 0, z - dx * wide)
         born.push(start, i / count, start, i / count)
@@ -323,17 +300,19 @@ export class Life {
 
   update(time: number, seconds: number, tall: number) {
     this.now.value = time
-    const { free, shown, tower, beam, balloon, coast } = this
+    const { free, shown, tower, beam, coast } = this
     const step = Math.min(1, seconds * 1.6)
     for (let i = 0; i < WAYS; i++) shown[i] += (free[i] - shown[i]) * step
 
-    for (const { mesh, wake, lap, out, start } of this.boats) {
+    for (const { mesh, wake, metres, lap, out, start } of this.boats) {
       const part = start + time / lap
       const far = this.reachAt(part) + out
       const next = part + 0.004 * Math.sign(lap)
       const ahead = this.reachAt(next) + out
       const [x, z] = [Math.cos(part * Math.PI * 2) * far, Math.sin(part * Math.PI * 2) * far]
-      mesh.position.set(x, Math.sin(time * 1.1 + start * 9) * 0.05, z)
+      mesh.position.set(x, 0, z)
+      mesh.scale.setScalar(metres * tall)
+      wake.scale.copy(mesh.scale)
       mesh.rotation.set(Math.sin(time * 0.8 + start * 5) * 0.012, Math.atan2(x - Math.cos(next * Math.PI * 2) * ahead, z - Math.sin(next * Math.PI * 2) * ahead), Math.sin(time * 0.9 + start * 7) * 0.03, 'YXZ')
       wake.position.set(x, 0, z)
       wake.rotation.y = mesh.rotation.y
@@ -343,30 +322,22 @@ export class Life {
     const isThere = !!coast && Math.abs(tower.position.x - coast.x) + Math.abs(tower.position.z - coast.z) < 0.01
     this.towerSize += ((isThere ? 1 : 0) - this.towerSize) * Math.min(1, seconds * (isThere ? 2.5 : 9))
     if (coast && !isThere && this.towerSize < 0.03) tower.position.set(coast.x, 0, coast.z)
-    if (coast && isThere) tower.position.y = coast.height * tall - 0.1
-    tower.scale.setScalar(Math.max(0.001, this.towerSize * 1.15))
+    if (coast && isThere) tower.position.y = (coast.height - 2) * tall
+    tower.scale.setScalar(Math.max(0.001, this.towerSize * TOWER * tall))
     tower.visible = this.towerSize > 0.02
     beam.visible = tower.visible && this.light.uniforms.night.value > 0.02
     beam.position.copy(tower.position)
-    beam.position.y += 2.38 * 1.15 * this.towerSize
+    beam.position.y += 2.38 * TOWER * tall * this.towerSize
     beam.rotation.y = time * 0.7
-    beam.scale.setScalar(Math.max(0.001, this.towerSize))
+    beam.scale.setScalar(Math.max(0.001, this.towerSize * 0.6))
 
-    const drift = time * 0.021 + 2.4
-    balloon.position.set(Math.cos(drift) * 38, 15.5 + Math.sin(time * 0.17) * 1.6, Math.sin(drift * 1.3) * 32)
-    balloon.rotation.set(Math.sin(time * 0.5) * 0.03, time * 0.06, 0)
-    balloon.scale.setScalar(1.15)
-
-    for (let i = 0; i < FLOCKS; i++) {
-      const way = time * (0.1 + i * 0.018) * (i === 1 ? -1 : 1) + i * 2.1
-      const wide = 26 + i * 9 + Math.sin(time * 0.06 + i) * 7
-      const x = Math.cos(way) * wide
-      const z = Math.sin(way) * wide * 0.8
-      // They look along the curve they fly.
-      const [dx, dz] = [-Math.sin(way) * wide * (i === 1 ? -1 : 1), Math.cos(way) * wide * 0.8 * (i === 1 ? -1 : 1)]
-      this.flocks[i].set(x, 11 + i * 3.5 + Math.sin(time * 0.2 + i * 3) * 2, z, Math.atan2(-dx, -dz))
+    for (const [i, [part, out]] of RIGS.entries()) {
+      const far = this.reachAt(part) + out
+      const rig = this.rigs[i]
+      rig.position.set(Math.cos(part * Math.PI * 2) * far, 0, Math.sin(part * Math.PI * 2) * far)
+      rig.rotation.y = part * 9
+      rig.scale.setScalar(tall)
     }
-    this.birds.visible = this.light.uniforms.night.value < 0.75
   }
 
   dispose() {

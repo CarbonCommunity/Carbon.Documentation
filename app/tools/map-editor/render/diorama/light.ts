@@ -1,74 +1,107 @@
 import * as THREE from 'three'
+import { BiomeGrading, EXPOSURE, GRADING_GLSL } from '../../../control-panel/map3d/render/grading'
+import { skyAt } from '../../../control-panel/map3d/world/places'
 
-/** One whole day (seconds). */
-const DAY = 260
-/** Where a day starts: the sun is up and still low, so hills throw long shadows. */
-const MORNING = 0.085
+/** Hours that pass in a second. Nights are over sooner. */
+const BY_DAY = 0.05
+const BY_NIGHT = 0.2
+/** At most this many when it has to be another time soon. */
+const FASTEST = 5
+/** What a surface gives back of the editor's sun at noon. */
+const SUNLIGHT = 9.2 / Math.PI
 
-type Rgb = [number, number, number]
-interface Mood {
-  /** How high the sun is, from -1 to 1. */
-  at: number
-  sun: Rgb
-  around: Rgb
-  horizon: Rgb
-  zenith: Rgb
-}
-/** From deep night to midday. Between two of them everything flows. */
-const MOODS: Mood[] = [
-  { at: -0.24, sun: [0.3, 0.42, 0.72], around: [0.05, 0.075, 0.14], horizon: [0.028, 0.05, 0.09], zenith: [0.006, 0.012, 0.03] },
-  { at: -0.1, sun: [0, 0, 0], around: [0.1, 0.12, 0.21], horizon: [0.17, 0.12, 0.17], zenith: [0.02, 0.035, 0.085] },
-  { at: 0.02, sun: [0.7, 0.24, 0.08], around: [0.19, 0.18, 0.25], horizon: [0.62, 0.3, 0.19], zenith: [0.06, 0.1, 0.2] },
-  { at: 0.17, sun: [2.05, 1.2, 0.62], around: [0.26, 0.27, 0.33], horizon: [0.58, 0.44, 0.34], zenith: [0.08, 0.17, 0.3] },
-  { at: 0.5, sun: [2.3, 1.95, 1.5], around: [0.29, 0.36, 0.43], horizon: [0.4, 0.5, 0.55], zenith: [0.07, 0.19, 0.34] },
-  { at: 1, sun: [2.35, 2.12, 1.75], around: [0.3, 0.38, 0.45], horizon: [0.38, 0.5, 0.56], zenith: [0.06, 0.18, 0.34] },
-]
-const PARTS = ['sun', 'around', 'horizon', 'zenith'] as const
+const { lerp, smoothstep } = THREE.MathUtils
+const color = (r: number, g: number, b: number) => new THREE.Color().setRGB(r, g, b)
+const NOON = { zenith: color(0.105, 0.21, 0.47), horizon: color(0.52, 0.79, 1.08) }
+const DUSK = { zenith: color(0.1, 0.16, 0.36), horizon: color(0.98, 0.6, 0.38) }
+/** Lighter than in the game, or there would be nothing to see here. */
+const NIGHT = { zenith: color(0.012, 0.02, 0.044), horizon: color(0.03, 0.046, 0.088) }
+const MOONLIGHT = color(0.2, 0.27, 0.43)
+const FILL = color(0.55, 0.74, 1)
+const GROUND = color(0.38, 0.37, 0.28)
 
-/** What every part of the model is lit by, and the haze it fades into. */
+/** The light and the colors of the editor's own sky, for every part of the model. */
 export class Light {
+  /** From 0 to 24. The morning sun is low enough to give the land its shape. */
+  hour = 8.2
+  private readonly grading = new BiomeGrading()
   readonly uniforms = {
     toSun: { value: new THREE.Vector3(0, 1, 0) },
-    sun: { value: new THREE.Vector3() },
-    around: { value: new THREE.Vector3() },
-    horizon: { value: new THREE.Vector3() },
-    zenith: { value: new THREE.Vector3() },
+    sun: { value: new THREE.Color() },
+    sky: { value: new THREE.Color() },
+    bounce: { value: new THREE.Color() },
+    horizon: { value: new THREE.Color() },
+    zenith: { value: new THREE.Color() },
     night: { value: 0 },
     time: { value: 0 },
     far: { value: 200 },
+    exposure: { value: EXPOSURE },
+    tCurve: { value: this.grading.curve },
+    curveEnd: { value: this.grading.curveEnd },
+    whiteBalance: { value: this.grading.whiteBalance },
+    contrast: { value: this.grading.contrast },
+    saturation: { value: this.grading.saturation },
+    lift: { value: this.grading.lift },
+    inverseGamma: { value: this.grading.inverseGamma },
   }
 
-  update(seconds: number) {
+  /** Lets time pass, or moves on to an hour. */
+  update(time: number, seconds: number, wanted?: number) {
     const { uniforms } = this
-    uniforms.time.value = seconds
-    const day = (MORNING + seconds / DAY) % 1
-    // Nights pass faster than days.
-    const angle = day < 0.62 ? (day / 0.62) * Math.PI : Math.PI + ((day - 0.62) / 0.38) * Math.PI
-    const height = Math.sin(angle)
-    // Below this the moon takes over, from the other side.
-    const side = height < -0.1 ? -1 : 1
-    uniforms.toSun.value.set(Math.cos(angle) * side, Math.max(0.12, Math.abs(height) * 0.8), 0.42).normalize()
-    const next = Math.max(1, MOODS.findIndex((x) => x.at >= height))
-    const from = MOODS[next - 1]
-    const to = MOODS[next]
-    const part = Math.min(1, Math.max(0, (height - from.at) / (to.at - from.at)))
-    for (const key of PARTS) uniforms[key].value.set(from[key][0] + (to[key][0] - from[key][0]) * part, from[key][1] + (to[key][1] - from[key][1]) * part, from[key][2] + (to[key][2] - from[key][2]) * part)
-    uniforms.night.value = Math.min(1, Math.max(0, (0.06 - height) / 0.18))
+    uniforms.time.value = time
+    const isDay = this.hour > 5.6 && this.hour < 18.6
+    if (wanted === undefined) this.hour = (this.hour + seconds * (isDay ? BY_DAY : BY_NIGHT)) % 24
+    else {
+      // The short way there.
+      const left = ((wanted - this.hour + 36) % 24) - 12
+      this.hour = (this.hour + Math.sign(left) * Math.min(Math.abs(left) * seconds * 1.6, seconds * FASTEST) + 24) % 24
+    }
+
+    // The same steps as in the editor's sky.
+    const { sun, moon } = skyAt(this.hour)
+    const height = sun[1] / Math.hypot(...sun)
+    const day = smoothstep(height, -0.08, 0.12)
+    const sunset = (1 - smoothstep(height, 0, 0.38)) * smoothstep(height, -0.12, 0.02)
+    const up = Math.max(0, height)
+    const from = day > 0.02 ? sun : moon
+    // The scene has north the other way around.
+    uniforms.toSun.value.set(from[0], Math.max(0.08, from[1]), -from[2]).normalize()
+    if (day > 0.02) uniforms.sun.value.setRGB(1, 0.62 + 0.346 * Math.min(1, up * 3), 0.38 + 0.556 * Math.min(1, up * 2.5)).multiplyScalar(SUNLIGHT * day)
+    else uniforms.sun.value.copy(MOONLIGHT).multiplyScalar(smoothstep(moon[1], -0.05, 0.2))
+    const zenith = uniforms.zenith.value.copy(NOON.zenith).lerp(DUSK.zenith, sunset).lerp(NIGHT.zenith, 1 - day)
+    const horizon = uniforms.horizon.value.copy(NOON.horizon).lerp(DUSK.horizon, sunset).lerp(NIGHT.horizon, 1 - day)
+    const { r, g, b } = uniforms.sun.value
+    const glow = (0.18 * up) / SUNLIGHT
+    const share = 1.3 - 0.55 * day
+    const fill = (2.4 - 0.8 * day) / Math.PI
+    const { sky, bounce } = uniforms
+    sky.value.copy(zenith).lerp(FILL, 0.5 * day).multiplyScalar(fill)
+    sky.value.r += (zenith.r * 0.8 + horizon.r * 0.16 + r * glow) * share
+    sky.value.g += (zenith.g * 0.8 + horizon.g * 0.16 + g * glow) * share
+    sky.value.b += (zenith.b * 0.8 + horizon.b * 0.16 + b * glow) * share
+    bounce.value.copy(GROUND).multiplyScalar((0.25 + 0.4 * day) * (0.35 + 0.65 * Math.min(1, up * 2.2)) * (share + fill) * lerp(0.12, 1, day))
+    uniforms.night.value = 1 - smoothstep(height, -0.12, 0.06)
+  }
+
+  dispose() {
+    this.grading.dispose()
   }
 }
 
 /** At the top of every shader that ends up on screen. */
 export const LIT = /* glsl */ `
-uniform vec3 toSun; uniform vec3 sun; uniform vec3 around; uniform vec3 horizon; uniform vec3 zenith;
+uniform vec3 toSun; uniform vec3 sun; uniform vec3 sky; uniform vec3 bounce; uniform vec3 horizon; uniform vec3 zenith;
 uniform float night; uniform float time; uniform float far;
+${GRADING_GLSL}
+vec3 around(vec3 normal) { return mix(bounce, sky, normal.y * 0.5 + 0.5); }
 vec3 skyAt(vec3 way) {
-  float glow = pow(max(dot(way, toSun), 0.0), 10.0);
-  return mix(horizon, zenith, smoothstep(-0.02, 0.42, way.y)) + sun * glow * 0.12;
+  float s = max(dot(way, toSun), 0.0);
+  return mix(horizon * 0.8, zenith, pow(clamp(way.y, 0.0, 1.0), 0.42)) + sun * (pow(s, 6.0) * 0.03 + pow(s, 90.0) * 0.12) * (1.0 - night);
 }
 vec3 finish(vec3 color, vec3 world) {
   vec3 way = world - cameraPosition;
-  float away = length(way) / far;
-  color = mix(color, skyAt(way / (away * far)), 1.0 - exp(-away * away * away));
-  color = color * (2.51 * color + 0.03) / (color * (2.43 * color + 0.59) + 0.14);
-  return pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2));
+  // From the square, as Windows needs a quarter of a second to compile this with the length.
+  float away = dot(way, way) / (far * far);
+  float haze = 0.035 + 0.8 * (1.0 - exp(-pow(away, 1.5)));
+  return graded(mix(color, skyAt(normalize(way)), haze));
 }`
