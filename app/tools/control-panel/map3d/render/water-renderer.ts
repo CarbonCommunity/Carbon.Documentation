@@ -3,6 +3,7 @@ import { CLOUD_SHADOW_PARS, CLOUD_SHADOW_UNIFORMS } from './clouds'
 import { SceneCopy } from './scene-copy'
 import { CLOUD_GLSL } from './sky-environment'
 import { drawNoise, RIPPLE_NOISE } from './noise-texture'
+import type { WorldVolume } from './environment-volumes'
 import { TERRAIN_GLSL, terrainUniforms } from './terrain-renderer'
 import type { TerrainField } from './terrain-field'
 
@@ -255,6 +256,25 @@ function ringGeometry(radius: number) {
   return geometry
 }
 
+/** The most dry rooms that water is kept out of at once. Only those that reach the surface matter. */
+const DRY_ROOMS = 32
+/** The sea is looked for again once the land has been left alone for this long (ms). */
+const SETTLED = 200
+
+const DRY = /* glsl */ `
+uniform sampler2D tSea;
+uniform vec4 dryRooms[${DRY_ROOMS * 3}];
+uniform int dryCount;
+bool isInDryRoom(vec3 p) {
+  for (int i = 0; i < dryCount; i++) {
+    vec4 q = vec4(p, 1.0);
+    vec3 a = abs(vec3(dot(dryRooms[i * 3], q), dot(dryRooms[i * 3 + 1], q), dot(dryRooms[i * 3 + 2], q)));
+    if (max(a.x, max(a.y, a.z)) < 0.5) return true;
+  }
+  return false;
+}
+`
+
 /** Rivers and lakes are drawn in this many tiles a side, and only those that have some. */
 const TILES = 32
 
@@ -304,6 +324,9 @@ export class WaterRenderer {
       oceanLevel: { value: field.oceanLevel },
       tWaterHeight: { value: null },
       waterRes: { value: 1 },
+      tSea: { value: field.sea.texture },
+      dryRooms: { value: Array.from({ length: DRY_ROOMS * 3 }, () => new THREE.Vector4()) },
+      dryCount: { value: 0 },
     }
 
     // Ocean: rings around the camera, close together near it and wide apart towards the horizon.
@@ -341,6 +364,7 @@ void main() {
 #include <fog_pars_fragment>
 ${WATER_COMMON}
 ${WAVES}
+${DRY}
 uniform float oceanLevel;
 varying vec3 vUnity;
 void main() {
@@ -351,6 +375,8 @@ void main() {
   float ground = terrainHeight(edge) - outside * 0.08;
   float depth = oceanLevel - ground;
   if (vUnity.y < ground - 0.05) discard;
+  if (outside <= 0.0 && texture2D(tSea, terrainUv(vUnity.xz)).r < 0.5) discard;
+  if (isInDryRoom(vUnity)) discard;
   vec3 camUnity = vec3(cameraPosition.x, cameraPosition.y, -cameraPosition.z);
   vec3 viewDir = normalize(camUnity - vUnity);
   float away = distance(camUnity, vUnity);
@@ -370,6 +396,7 @@ void main() {
 
   /** Rivers and lakes from the water map (heights above the ocean level). */
   setWaterMap() {
+    this.seaChanged()
     const f = this.field
     if (!f.waterTexture || this.rivers) {
       return
@@ -428,12 +455,13 @@ void main() {
 #include <fog_pars_fragment>
 ${WATER_COMMON}
 ${sampleWater}
+${DRY}
 varying vec3 vUnity;
 void main() {
   float surface = waterHeight(vUnity.xz);
   float depth = surface - terrainHeight(vUnity.xz);
   // The ocean plane covers everything at sea level.
-  if (depth < 0.03 || surface < oceanLevel + 0.15) discard;
+  if (depth < 0.03 || surface < oceanLevel + 0.15 || isInDryRoom(vUnity)) discard;
   vec3 camUnity = vec3(cameraPosition.x, cameraPosition.y, -cameraPosition.z);
   vec3 viewDir = normalize(camUnity - vUnity);
   vec4 color = shadeWater(vUnity, depth, vec3(0.0), viewDir, distance(camUnity, vUnity), 0.6);
@@ -452,11 +480,49 @@ void main() {
 
   /** The water or the ground under it is another here now (Unity space). */
   changed(x0: number, z0: number, x1: number, z1: number) {
+    this.seaChanged()
     const dry = (this.dry ??= { x0, z0, x1, z1 })
     dry.x0 = Math.min(dry.x0, x0)
     dry.z0 = Math.min(dry.z0, z0)
     dry.x1 = Math.max(dry.x1, x1)
     dry.z1 = Math.max(dry.z1, z1)
+  }
+
+  /** The land or its topology is another, and with it where the sea is. */
+  seaChanged() {
+    this.changedAt = performance.now()
+  }
+
+  private changedAt = -1
+  private isSeaKnown = false
+
+  private findSea() {
+    // At once for a new map. After that it takes too long to do while someone is still at it.
+    if (this.changedAt < 0 || (this.isSeaKnown && performance.now() - this.changedAt < SETTLED)) return
+    this.changedAt = -1
+    this.isSeaKnown = true
+    this.field.sea.refresh()
+    this.rooms = null
+  }
+
+  private rooms: WorldVolume[] | null = null
+
+  /** Hands the shaders the dry rooms that the surface of the water would go through. */
+  private setRooms(rooms: WorldVolume[], camera: THREE.Vector3) {
+    if (rooms === this.rooms) return
+    this.rooms = rooms
+    const { field } = this
+    const far = ({ min, max }: WorldVolume) => Math.hypot((min.x + max.x) / 2 - camera.x, (min.z + max.z) / 2 - camera.z)
+    // All but a few are boxes.
+    const wet = rooms.filter(({ min, max, data }) => data.shape === 0 && [[min.x, min.z], [max.x, min.z], [min.x, max.z], [max.x, max.z], [(min.x + max.x) / 2, (min.z + max.z) / 2]].some(([x, z]) => {
+      const level = field.waterLevelAt(x, z)
+      return level > min.y - 1 && level < max.y + 1
+    }))
+    if (wet.length > DRY_ROOMS) wet.sort((a, b) => far(a) - far(b)).length = DRY_ROOMS
+    wet.forEach(({ rows }, i) => {
+      for (let row = 0; row < 3; row++) this.uniforms.dryRooms.value[i * 3 + row].fromArray(rows, row * 4)
+    })
+    this.uniforms.dryCount.value = wet.length
   }
 
   /** Looks where there is water that isn't the sea's. */
@@ -546,8 +612,10 @@ void main() {
     this.copiedFrame = this.frame
   }
 
-  /** `frustum` is what the camera sees, in Unity space. */
-  update(time: number, lighting: WaterLighting, frustum: THREE.Frustum) {
+  /** `frustum` is what the camera sees, `rooms` what is dry around it and `camera` where it is, all in Unity space. */
+  update(time: number, lighting: WaterLighting, frustum: THREE.Frustum, rooms: WorldVolume[], camera: THREE.Vector3) {
+    this.findSea()
+    this.setRooms(rooms, camera)
     this.placeTiles(frustum)
     this.uniforms.time.value = time
     this.uniforms.sunDirection.value.copy(lighting.sunDirection)
