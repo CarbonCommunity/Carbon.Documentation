@@ -28,6 +28,8 @@ import { type Paint, paintDab, sample, SculptStroke, buildRamp, weightAt } from 
 import { applyRoadbed } from '../terrain/roadbed'
 import { LandMemory, moveRoadbed } from '../terrain/roadbed-move'
 import { DepthProbe } from './depth-probe'
+import { shaping } from '../check/footing'
+import { MONUMENT, seatHeight, seatOf } from '../terrain/monument-seat'
 import { fieldOf, GroundLayer, placeOf } from './ground-layer'
 import { Dots, type Line, Lines } from './lines'
 import { ObjectLayer } from './object-layer'
@@ -212,7 +214,9 @@ export class EditorView {
       this.scene.setMarkersEnabled(editor.view.labels && !this.isWalking)
     })
     watchEffect(() => {
-      const { layer, topology, opacity } = editor.paint
+      const { layer, topology, opacity, spawns } = editor.paint
+      const rules = editor.spawnRules.value.filter((x) => x.group === spawns || x.name === spawns)
+      if (editor.tool.value === 'paint' && rules.length) return this.overlay.showSpawns(rules, opacity, SPAWN_COLORS[rules[0].group])
       if (editor.tool.value !== 'paint' || layer === 'alpha' || layer === 'water') return this.overlay.show('none', 0)
       if (layer !== 'topology') return this.overlay.show(layer === 'splat' ? 'ground' : 'biome', opacity)
       const only = TOPOLOGIES.find((x) => 1 << x.index === topology)
@@ -223,6 +227,11 @@ export class EditorView {
     })
     watch([() => editor.route.isDrawing, () => editor.logic.isDrawing, editor.tool], () => this.setPoints([]))
     watch([editor.tool, () => editor.place.path, () => editor.place.custom, () => editor.place.isScatter, editor.client], () => void this.loadGhost())
+    watch([() => editor.place.path, editor.client], async ([path, client]) => {
+      editor.seat.value = null
+      const seat = client && MONUMENT.test(path) ? await seatOf(client, path) : null
+      if (path === editor.place.path) editor.seat.value = seat
+    })
   }
 
   // ---------- The map ----------
@@ -853,14 +862,35 @@ export class EditorView {
     this.size = this.randomSize()
   }
 
+  /** How the monument that is about to be placed gets its land. Null for everything else. */
+  private get shapingSeat() {
+    const { place, seat } = this.editor
+    return place.shapes && !place.isScatter && !place.custom && seat.value?.path === place.path ? seat.value : null
+  }
+
+  /** What a click there would place: a monument with land of its own stands upright, as high as in the game. */
+  private aimAt(spot: Vec3): [position: Vec3, turn: number, scale: number, isOnGround: boolean] {
+    const [x, y, z] = this.snapped(spot)
+    const turn = this.turn + this.editor.place.turn
+    const seat = this.shapingSeat
+    return seat ? [[x, seatHeight(this.document!, seat, x, z, turn), z], turn, seat.stamp ? 1 : this.size, false] : [[x, y, z], turn, this.size, this.isOnGround(spot)]
+  }
+
   private placeAt(spot: Vec3) {
     const { editor, document } = this
-    const objects = editor.objectsAt(this.snapped(spot), this.turn + editor.place.turn, this.size, this.isOnGround(spot))
+    const objects = editor.objectsAt(...this.aimAt(spot))
     if (!objects.length) return []
-    document!.edit('Place', () => {
+    const put = () => {
       document!.change('objects', objects)
       document!.change('logic', editor.logicAt(objects))
-    })
+    }
+    const stamp = this.shapingSeat?.stamp
+    if (stamp) {
+      void document!.editSlowly('Place', function* () {
+        put()
+        yield* shaping(document!, [{ object: objects[0], stamp }])
+      })
+    } else document!.edit('Place', put)
     this.roll()
     this.placed = objects.map((x) => x.key)
     return this.placed
@@ -939,7 +969,7 @@ export class EditorView {
     ghost.group.visible = !!spot
     if (!spot) return
     // One object with the place and turn a click would give it.
-    const [object] = spot ? new GhostPlace(editor, this.document!).at(this.snapped(spot), this.turn + editor.place.turn, this.size, this.isOnGround(spot)) : []
+    const [object] = spot ? new GhostPlace(editor, this.document!).at(...this.aimAt(spot)) : []
     if (object) matrixOf(object, ghost.group.matrix)
     ghost.group.matrixWorldNeedsUpdate = true
   }
@@ -1588,6 +1618,7 @@ class GhostPlace {
   }
 }
 
+const SPAWN_COLORS = { trees: '#4fd06a', ore: '#ffb43c', animals: '#ff6d8a' }
 const NONE: ReadonlySet<number> = new Set()
 /** How far lines and points hang over the ground (m). */
 const LIFT = 0.6

@@ -3,12 +3,16 @@ import { GroundLines, LINES_DECLARATIONS, LINES_FRAGMENT } from '../../control-p
 import type { TerrainOverlay } from '../../control-panel/map3d/render/terrain-renderer'
 import type { TerrainField } from '../../control-panel/map3d/render/terrain-field'
 import { BIOMES, GROUNDS, rgbOf } from '../model/layers'
+import type { SpawnRule } from '../../rust-files/spawn-rules'
 import type { Brush } from '../terrain/brush'
 
-export type GroundView = 'none' | 'topology' | 'biome' | 'ground'
+export type GroundView = 'none' | 'topology' | 'biome' | 'ground' | 'spawns'
 
-const MODES: Record<GroundView, number> = { none: 0, topology: 1, biome: 2, ground: 3 }
+const MODES: Record<GroundView, number> = { none: 0, topology: 1, biome: 2, ground: 3, spawns: 4 }
 const colorsOf = (list: { color: string }[]) => list.map((x) => new THREE.Color(...rgbOf(x.color)).convertSRGBToLinear())
+
+/** The most rules that count at once. */
+const RULES = 32
 
 /** What the editor draws on the ground: the brush, the layer being painted, a grid and height lines. */
 export class GroundOverlay implements TerrainOverlay {
@@ -22,6 +26,8 @@ export class GroundOverlay implements TerrainOverlay {
     editorTopology: { value: null as THREE.Texture | null },
     editorBiomeColors: { value: colorsOf(BIOMES) },
     editorGroundColors: { value: colorsOf(GROUNDS) },
+    editorSpawns: { value: new Uint32Array(RULES * 4) },
+    editorSpawnCount: { value: 0 },
     editorBrush: { value: new THREE.Vector4(0, 0, 0, 0) },
     editorBrushTint: { value: new THREE.Color(1, 1, 1) },
     editorBrushShape: { value: 0 },
@@ -35,6 +41,8 @@ uniform vec3 editorTint;
 uniform sampler2D editorTopology;
 uniform vec3 editorBiomeColors[5];
 uniform vec3 editorGroundColors[8];
+uniform uvec4 editorSpawns[${RULES}]; // topologies: any, all, not. Then ground, biome, cutoff and how many in a byte each
+uniform int editorSpawnCount;
 uniform vec4 editorBrush; // x, z, radius, hardness
 uniform vec3 editorBrushTint;
 uniform int editorBrushShape;
@@ -57,6 +65,22 @@ ${LINES_DECLARATIONS}`
       tint = editorGroundColors[0] * a.r + editorGroundColors[1] * a.g + editorGroundColors[2] * a.b + editorGroundColors[3] * a.a
         + editorGroundColors[4] * b.r + editorGroundColors[5] * b.g + editorGroundColors[6] * b.b + editorGroundColors[7] * b.a;
       amount = 1.0;
+    } else if (editorMode == 4) {
+      uvec4 t = uvec4(texture2D(editorTopology, uv) * 255.0 + 0.5);
+      uint bits = t.r | (t.g << 8) | (t.b << 16) | (t.a << 24);
+      vec4 a = texture2D(tSplat0, uv), b = texture2D(tSplat1, uv), climate = texture2D(tBiome, uv);
+      float jungle = 1.0 - dot(climate, vec4(1.0));
+      float most = max(max(max(climate.r, climate.g), max(climate.b, climate.a)), jungle);
+      uint biome = climate.r == most ? 1u : climate.g == most ? 2u : climate.b == most ? 4u : climate.a == most ? 8u : 16u;
+      for (int i = 0; i < editorSpawnCount; i++) {
+        uvec4 rule = editorSpawns[i];
+        if ((rule.x != 0xffffffffu && (bits & rule.x) == 0u) || (bits & rule.y) != rule.y || (bits & rule.z) != 0u || ((rule.w >> 8) & biome) == 0u) continue;
+        vec4 one = vec4(uvec4(rule.w, rule.w >> 1, rule.w >> 2, rule.w >> 3) & 1u);
+        vec4 two = vec4(uvec4(rule.w >> 4, rule.w >> 5, rule.w >> 6, rule.w >> 7) & 1u);
+        float fits = (rule.w & 255u) == 255u ? 1.0 : min(1.0, dot(a, one) + dot(b, two));
+        if (fits >= float((rule.w >> 16) & 255u) / 255.0) amount = max(amount, fits * float(rule.w >> 24) / 255.0);
+      }
+      tint = editorTint;
     }
     diffuseColor.rgb = mix(diffuseColor.rgb, tint, amount * editorStrength);
     totalEmissiveRadiance += tint * amount * editorStrength * 0.18;${LINES_FRAGMENT}
@@ -74,6 +98,15 @@ ${LINES_DECLARATIONS}`
 
   setField(field: TerrainField) {
     this.uniforms.editorTopology.value = field.topologyTexture
+  }
+
+  /** Where these come up by themselves: the stronger, the more of them and the better a place suits them. */
+  showSpawns(rules: SpawnRule[], strength: number, color: string) {
+    const list = this.uniforms.editorSpawns.value
+    const most = Math.max(...rules.map((x) => x.density))
+    rules.slice(0, RULES).forEach(({ filter: { any, all, not, splat, biome }, cutoff, density }, i) => list.set([any, all, not, (splat & 255) | ((biome & 255) << 8) | (Math.round(cutoff * 255) << 16) | (Math.round(Math.max(0.12, Math.sqrt(density / most)) * 255) << 24)], i * 4))
+    this.uniforms.editorSpawnCount.value = Math.min(RULES, rules.length)
+    this.show('spawns', strength, 0, color)
   }
 
   show(view: GroundView, strength: number, bits = 0, color = '#ffffff') {

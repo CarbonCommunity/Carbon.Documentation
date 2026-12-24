@@ -7,6 +7,9 @@ const FLOOR_BITS = T.Ocean | T.Oceanside
 /** What the game's own cliff rules leave alone. */
 const UNCUT = T.Mountain | T.Monument
 
+/** Rows of cells between two breaks. */
+const ROWS = 8
+
 const between = (from: number, to: number, value: number) => (from === to ? (value >= from ? 1 : 0) : Math.min(1, Math.max(0, (value - from) / (to - from))))
 
 /** The land while a world is being put on it: read and changed in metres, the way the game's own placing rules do. */
@@ -35,8 +38,8 @@ export class Ground {
   private readonly topology: Int32Array
   private readonly splat: Uint8Array
   private readonly cells: number
-  /** The strongest biome of each cell, as a bit. */
-  private readonly biomes: Uint8Array
+  /** The strongest biome of each cell, as a bit. Only worked out for who asks. */
+  private known: Uint8Array | null = null
 
   constructor(
     readonly grids: Grids,
@@ -50,13 +53,18 @@ export class Ground {
     this.topology = grids.topology.data as Int32Array
     this.splat = grids.splat.data as Uint8Array
     this.blocked = new Uint8Array(this.cells)
-    this.biomes = new Uint8Array(this.cells)
-    const biome = grids.biome.data
+  }
+
+  private get biomes() {
+    if (this.known) return this.known
+    const { data, channels } = this.grids.biome
+    this.known = new Uint8Array(this.cells)
     for (let i = 0; i < this.cells; i++) {
       let most = 0
-      for (let c = 1; c < grids.biome.channels; c++) if (biome[c * this.cells + i] > biome[most * this.cells + i]) most = c
-      this.biomes[i] = 1 << most
+      for (let c = 1; c < channels; c++) if (data[c * this.cells + i] > data[most * this.cells + i]) most = c
+      this.known[i] = 1 << most
     }
+    return this.known
   }
 
   // The roads of the editor change land through the same names a map has.
@@ -123,11 +131,21 @@ export class Ground {
     return bits
   }
 
-  eachCell(x: number, z: number, radius: number, run: (index: number, far: number) => void) {
+  /** The same as `eachCell`, a few rows at a time. */
+  private *eachRows(x: number, z: number, radius: number, run: (index: number, far: number) => void) {
+    const from = Math.max(0, Math.floor((z - radius + this.size / 2) / this.cell))
+    const to = Math.min(this.res - 1, Math.floor((z + radius + this.size / 2) / this.cell))
+    for (let row = from; row <= to; row += ROWS) {
+      this.eachCell(x, z, radius, run, row, Math.min(to, row + ROWS - 1))
+      yield
+    }
+  }
+
+  eachCell(x: number, z: number, radius: number, run: (index: number, far: number) => void, from = 0, to = this.res - 1) {
     const { res, cell, size } = this
     const [x0, x1] = [x - radius, x + radius].map((v) => Math.floor((v + size / 2) / cell))
     const [z0, z1] = [z - radius, z + radius].map((v) => Math.floor((v + size / 2) / cell))
-    for (let cz = Math.max(0, z0); cz <= Math.min(res - 1, z1); cz++) {
+    for (let cz = Math.max(from, z0); cz <= Math.min(to, z1); cz++) {
       const dz = (cz + 0.5) * cell - size / 2 - z
       for (let cx = Math.max(0, x0); cx <= Math.min(res - 1, x1); cx++) {
         const far = Math.hypot((cx + 0.5) * cell - size / 2 - x, dz)
@@ -257,6 +275,11 @@ export class Ground {
 
   /** Puts a monument's own land under it, blended into what is there. */
   stamp(stamp: PrefabStamp, x: number, y: number, z: number, turn: number) {
+    for (const _ of this.stamping(stamp, x, y, z, turn));
+  }
+
+  /** The same with breaks, for while someone is watching. */
+  *stamping(stamp: PrefabStamp, x: number, y: number, z: number, turn: number) {
     const { size, extents, offset, fade } = stamp
     const radius = stamp.radius || extents[0]
     const angle = (turn * Math.PI) / 180
@@ -290,6 +313,7 @@ export class Ground {
           const now = heightOf(heights[i])
           heights[i] = shortOf(now + (y + offset[1] + half.at(u, v) * size[1] - now) * (amount * amount * (3 - 2 * amount)))
         }
+        if (cz % ROWS === 0) yield
       }
     }
     const splats = splat0 && splat1 && stamp.splatMask & 255 ? [new VectorReader(splat0), new VectorReader(splat1)] : null
@@ -297,7 +321,7 @@ export class Ground {
     const biomes = biome && stamp.biomeMask & 31 ? new VectorReader(biome) : null
     const { cells, splat } = this
     const values = new Array<number>(8)
-    this.eachCell(middle[0], middle[1], Math.hypot(extents[0], extents[2], radius), (i, far) => {
+    yield* this.eachRows(middle[0], middle[1], Math.hypot(extents[0], extents[2], radius), (i, far) => {
       const [px, pz] = this.middleOf(i)
       const [lx, lz] = local(px, pz)
       const u = (lx + extents[0]) / size[0]
@@ -344,12 +368,12 @@ export class Ground {
           if (data[o] > data[most * cells + i]) most = c
         })
         data[most * cells + i] += 255 - total
-        this.biomes[i] = 1 << most
+        if (this.known) this.known[i] = 1 << most
       }
     })
     if (!topology) return
     const bits = new VectorReader(topology)
-    this.eachCell(middle[0], middle[1], radius * Math.SQRT2, (i) => {
+    yield* this.eachRows(middle[0], middle[1], radius * Math.SQRT2, (i) => {
       const [px, pz] = this.middleOf(i)
       const [lx, lz] = local(px, pz)
       if (Math.abs(lx) > extents[0] || Math.abs(lz) > extents[2]) return

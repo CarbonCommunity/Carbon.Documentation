@@ -21,6 +21,7 @@ export interface TileChange {
  */
 export class TileRecorder {
   private readonly tiles = new Map<string, Tile>()
+  private readonly changed: TileChange = { tiles: [], bytes: 0 }
 
   constructor(private readonly grids: Grids) {}
 
@@ -44,18 +45,27 @@ export class TileRecorder {
   }
 
   done(): TileChange | null {
-    const tiles: Tile[] = []
-    let bytes = 0
-    for (const tile of this.tiles.values()) {
+    for (const _ of this.finishing());
+    return this.changed.tiles.length ? this.changed : null
+  }
+
+  /** The same with breaks, telling what changed on the way. `done` has nothing left to do then. */
+  *finishing(onChange?: (name: GridName, rect: Rect) => void) {
+    for (const [key, tile] of this.tiles) {
+      this.tiles.delete(key)
       const after = copy(this.grids[tile.grid], tile.x, tile.z)
-      if (after.every((value, i) => value === tile.before[i])) continue
-      tile.after = after
-      tiles.push(tile)
-      bytes += after.byteLength * 2
+      if (after.some((value, i) => value !== tile.before[i])) {
+        tile.after = after
+        this.changed.tiles.push(tile)
+        this.changed.bytes += after.byteLength * 2
+        onChange?.(tile.grid, areaOf(this.grids[tile.grid], tile))
+      }
+      yield
     }
-    return tiles.length ? { tiles, bytes } : null
   }
 }
+
+const areaOf = ({ res }: Grid, { x, z }: Tile): Rect => ({ x0: x * TILE, z0: z * TILE, x1: Math.min(res, (x + 1) * TILE) - 1, z1: Math.min(res, (z + 1) * TILE) - 1 })
 
 function copy({ res, channels, data }: Grid, tx: number, tz: number) {
   const x0 = tx * TILE
