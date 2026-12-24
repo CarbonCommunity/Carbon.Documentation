@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ChevronRight, Crosshair, Route, Search, SquareDashed, Waypoints } from '@lucide/vue'
-import { type Component, computed, inject, reactive, ref } from 'vue'
+import { ChevronRight, Crosshair, Eye, EyeOff, Lock, Route, Search, SquareDashed, Waypoints } from '@lucide/vue'
+import { type Component, computed, inject, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { editorKey } from '../editor'
 import type { MapPathItem } from '../model/document'
+import { type FilterId, FILTERS, find } from '../model/find'
 import { KINDS, kindOf, OTHER } from '../model/kinds'
+import type { MapObject } from '../model/objects'
 import { readableName } from '../model/prefabs'
 import { lengthOf, routeColor, routeKind, routeLabel } from '../model/routes'
 import { zonesIn, zoneText } from '../model/zones'
@@ -22,23 +24,67 @@ interface Row {
   count?: number
   color?: string
   isPicked: boolean
+  /** Of an object of the map: how many of these can't be seen or clicked. */
+  prefab?: number
+  hidden?: number
+  locked?: number
   pick: () => void
-  pickAll?: () => void
 }
 interface Folder {
   name: string
   icon: Component
   count: number
   rows: Row[]
+  /** For what can be selected and hidden all at once. */
+  prefabs?: Set<number>
+  hidden?: number
 }
+
+/** Everything goes by this number of the document, but no more often than a list can be read: a brush changes the map all the time. */
+const revision = ref(0)
+let timer: ReturnType<typeof setTimeout> | undefined
+watch([editor.document, () => editor.document.value?.revision.value], ([document], [before]) => {
+  if (document !== before) revision.value++
+  else timer ??= setTimeout(() => {
+    timer = undefined
+    revision.value++
+  }, 120)
+})
+onBeforeUnmount(() => clearTimeout(timer))
+
+const filter = ref<FilterId>('all')
+const isReading = ref(false)
+/** What the filter lets through. Null for all of it. */
+const passed = shallowRef<MapObject[] | null>(null)
+watch(() => {
+  const { value: id } = filter
+  return [id, revision.value, id === 'selected' && editor.selection.value, id === 'hidden' && editor.hidden.value, id === 'locked' && editor.locked.value, editor.prefabs.isKnown.value]
+}, () => void sift(), { immediate: true })
+
+async function sift() {
+  const { value: id } = filter
+  const document = editor.document.value
+  if (id === 'all' || !document) return void (passed.value = null)
+  const picked = { selected: editor.selection, hidden: editor.hidden, locked: editor.locked }[id as string]
+  if (picked) return void (passed.value = [...picked.value].flatMap((key) => document.objects.get(key) ?? []))
+  const look = () => find(id, document, editor.prefabs, (x) => editor.knownBoundsOf(x))
+  passed.value = look()
+  if (id !== 'air' && id !== 'buried') return
+  // Only what may be loose has to be measured, and once it was, it is known.
+  isReading.value = true
+  await editor.readShapes(new Set(passed.value.flatMap((x) => editor.prefabs.pathOf(x.prefab) ?? [])))
+  if (filter.value !== id || editor.document.value !== document) return
+  isReading.value = false
+  passed.value = look()
+}
+watch(filter, () => (isReading.value = false), { flush: 'sync' })
 
 /** Counting takes a while on big maps, so it's apart from what is picked. */
 const kinds = computed(() => {
-  const document = editor.document.value
-  void document?.revision.value
+  void revision.value
   void editor.prefabs.isKnown.value
   const counts = new Map<number, number>()
-  for (const { prefab } of document?.objects.values() ?? []) counts.set(prefab, (counts.get(prefab) ?? 0) + 1)
+  for (const { prefab } of passed.value ?? editor.document.value?.objects.values() ?? []) counts.set(prefab, (counts.get(prefab) ?? 0) + 1)
   const folders = new Map([...KINDS.slice(1), OTHER].map((x) => [x, [] as { prefab: number; count: number; path: string; name: string }[]]))
   for (const [prefab, count] of counts) {
     const path = editor.prefabs.pathOf(prefab) ?? ''
@@ -48,18 +94,32 @@ const kinds = computed(() => {
   return folders
 })
 
+/** How many of each prefab are hidden or locked. */
+function countOf(keys: ReadonlySet<number>) {
+  const counts = new Map<number, number>()
+  const objects = editor.document.value?.objects
+  for (const key of keys) {
+    const prefab = objects?.get(key)?.prefab
+    if (prefab !== undefined) counts.set(prefab, (counts.get(prefab) ?? 0) + 1)
+  }
+  return counts
+}
+const hiddenOf = computed(() => (void revision.value, countOf(editor.hidden.value)))
+const lockedOf = computed(() => (void revision.value, countOf(editor.locked.value)))
+
 const chosen = computed(() => new Set(editor.selected.value.map((x) => x.prefab)))
 const folders = computed<Folder[]>(() => {
   const document = editor.document.value
   if (!document) return []
-  void document.revision.value
+  void revision.value
   const out: Folder[] = []
   for (const [kind, rows] of kinds.value) {
     if (!rows.length) continue
-    out.push({ name: kind.name, icon: kind.icon, count: rows.reduce((sum, x) => sum + x.count, 0), rows: rows.map((x) => ({
-      id: `o${x.prefab}`, name: x.name, note: x.path.split('/').at(-2)?.replaceAll('_', ' ') ?? '', title: `${x.path}\n${x.count > 1 ? 'Click to select the next one. ' : ''}${GO}`, count: x.count, isPicked: chosen.value.has(x.prefab), pick: () => next(x.prefab), pickAll: () => selectAll(x.prefab),
+    out.push({ name: kind.name, icon: kind.icon, count: rows.reduce((sum, x) => sum + x.count, 0), prefabs: new Set(rows.map((x) => x.prefab)), hidden: rows.reduce((sum, x) => sum + (hiddenOf.value.get(x.prefab) ?? 0), 0), rows: rows.map((x) => ({
+      id: `o${x.prefab}`, name: x.name, note: x.path.split('/').at(-2)?.replaceAll('_', ' ') ?? '', title: `${x.path}\n${x.count > 1 ? 'Click to select the next one. ' : ''}${GO}`, count: x.count, isPicked: chosen.value.has(x.prefab), prefab: x.prefab, hidden: hiddenOf.value.get(x.prefab), locked: lockedOf.value.get(x.prefab), pick: () => next(x.prefab),
     })) })
   }
+  if (passed.value) return out
   const paths = [...document.paths.values()]
   if (paths.length) {
     out.push({ name: 'Roads, rivers and tracks', icon: Route, count: paths.length, rows: paths.map((x) => ({
@@ -94,14 +154,26 @@ const shown = computed(() => folders.value.flatMap((folder) => {
   return rows.length ? [{ ...folder, rows }] : []
 }))
 const total = computed(() => folders.value.reduce((sum, x) => sum + x.count, 0))
-/** So many rows would hold up the page. */
-const MOST = 200
+const allOf = (prefabs: ReadonlySet<number>) => [...(passed.value ?? editor.document.value!.objects.values())].filter((x) => prefabs.has(x.prefab))
 
-const allOf = (prefab: number) => [...editor.document.value!.objects.values()].filter((x) => x.prefab === prefab)
+/** One line of the list. Only those on screen exist. */
+type Shown = { id: string; folder: Folder; row: Row | null }
+const HEIGHT = 20
+const list = useTemplateRef('list')
+const height = ref(400)
+const scroll = ref(0)
+const lines = computed(() => shown.value.flatMap((folder): Shown[] => [{ id: folder.name, folder, row: null }, ...(isOpen[folder.name] || words.value.length ? folder.rows.map((row) => ({ id: row.id, folder, row })) : [])]))
+const first = computed(() => Math.max(0, Math.min(lines.value.length - 1, Math.floor(scroll.value / HEIGHT)) - 8))
+const visible = computed(() => lines.value.slice(first.value, first.value + Math.ceil(height.value / HEIGHT) + 16))
+const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(([{ contentRect }]) => (height.value = contentRect.height))
+onMounted(() => observer?.observe(list.value!))
+onBeforeUnmount(() => observer?.disconnect())
 
 /** One after the other with each click. */
 function next(prefab: number) {
-  const all = allOf(prefab)
+  const { value: untouchable } = editor.untouchable
+  const all = allOf(new Set([prefab])).filter((x) => !untouchable.has(x.key))
+  if (!all.length) return
   const [key] = editor.selection.value
   const at = all[(all.findIndex((x) => x.key === key) + 1) % all.length]
   editor.tool.value = 'select'
@@ -113,10 +185,20 @@ function click(row: Row, event: MouseEvent) {
   if (event.detail < 2) row.pick()
 }
 
-function selectAll(prefab: number) {
+/** Hidden and locked ones are left alone. */
+function selectAll(objects: Iterable<MapObject>) {
+  const { value: untouchable } = editor.untouchable
   editor.tool.value = 'select'
-  editor.selection.value = new Set(allOf(prefab).map((x) => x.key))
+  editor.selection.value = new Set([...objects].flatMap((x) => (untouchable.has(x.key) ? [] : [x.key])))
 }
+
+function flipHidden(prefabs: ReadonlySet<number>, isHidden: boolean) {
+  const keys = [...editor.document.value!.objects.values()].filter((x) => prefabs.has(x.prefab)).map((x) => x.key)
+  if (isHidden) editor.show(keys)
+  else editor.hide(keys)
+}
+
+const unlock = (prefab: number) => editor.unlock(allOf(new Set([prefab])).map((x) => x.key))
 
 function pickPath(path: MapPathItem) {
   editor.tool.value = 'paths'
@@ -126,22 +208,33 @@ function pickPath(path: MapPathItem) {
 
 <template>
   <div class="tree">
-    <div class="search"><Search :size="13" /><input v-model="query" class="field" type="search" placeholder="Search this map" aria-label="Search this map" /></div>
-    <div class="rows">
-      <template v-for="folder in shown" :key="folder.name">
-        <button type="button" class="folder" :aria-expanded="!!isOpen[folder.name] || !!words.length" @click="isOpen[folder.name] = !isOpen[folder.name]"><ChevronRight class="arrow" :size="12" /><component :is="folder.icon" class="kind" :size="13" /><span>{{ folder.name }}</span><small>{{ folder.count.toLocaleString('en-US') }}</small></button>
-        <template v-if="isOpen[folder.name] || words.length">
-          <div v-for="x in folder.rows.slice(0, MOST)" :key="x.id" class="row-item" :class="{ picked: x.isPicked }">
+    <div class="search"><Search :size="13" /><input v-model="query" class="field" type="search" placeholder="Search this map" aria-label="Search this map" />
+      <select v-model="filter" class="field only" :class="{ on: filter !== 'all' }" aria-label="Show only" title="Show only some of what is on the map"><option v-for="x in FILTERS" :key="x.id" :value="x.id">{{ x.name }}</option></select>
+    </div>
+    <div v-if="passed" class="passed"><span>{{ isReading ? 'Measuring' : passed.length.toLocaleString('en-US') }} {{ isReading ? '' : passed.length === 1 ? 'object' : 'objects' }}</span><button v-if="passed.length && filter !== 'hidden' && filter !== 'locked'" type="button" @click="selectAll(passed)">Select them</button><button v-else-if="passed.length" type="button" @click="filter === 'hidden' ? editor.show(editor.hidden.value) : editor.unlock(editor.locked.value)">{{ filter === 'hidden' ? 'Show them all' : 'Unlock them all' }}</button><button type="button" @click="filter = 'all'">Show the whole list</button></div>
+    <div ref="list" class="rows" @scroll.passive="scroll = list!.scrollTop">
+      <div :style="{ height: `${lines.length * HEIGHT}px` }"><div :style="{ transform: `translateY(${first * HEIGHT}px)` }">
+        <template v-for="{ id, folder, row: x } in visible" :key="id">
+          <div v-if="!x" class="row-item head">
+            <button type="button" class="folder" :aria-expanded="!!isOpen[folder.name] || !!words.length" @click="isOpen[folder.name] = !isOpen[folder.name]"><ChevronRight class="arrow" :size="12" /><component :is="folder.icon" class="kind" :size="13" /><span>{{ folder.name }}</span></button>
+            <button v-if="folder.prefabs" type="button" class="mark" :class="{ on: folder.hidden === folder.count }" :aria-label="`${folder.hidden === folder.count ? 'Show' : 'Hide'} ${folder.name}`" :title="folder.hidden === folder.count ? 'Show all of these' : 'Hide all of these'" @click="flipHidden(folder.prefabs, folder.hidden === folder.count)"><EyeOff v-if="folder.hidden === folder.count" :size="12" /><Eye v-else :size="12" /></button>
+            <button v-if="folder.prefabs" type="button" class="all" :title="`Select all ${folder.count.toLocaleString('en-US')}`" @click="selectAll(allOf(folder.prefabs))">{{ folder.count.toLocaleString('en-US') }}</button>
+            <small v-else>{{ folder.count.toLocaleString('en-US') }}</small>
+          </div>
+          <div v-else class="row-item" :class="{ picked: x.isPicked, unseen: x.hidden && x.hidden >= x.count! }">
             <button type="button" :title="x.title" @click="click(x, $event)" @dblclick="editor.focusSelection()"><i v-if="x.color" :style="{ background: x.color }" /><span>{{ x.name }}</span><em>{{ x.note }}</em></button>
-            <button v-if="x.pickAll && x.count! > 1" type="button" class="all" :title="`Select all ${x.count}`" @click="x.pickAll">{{ x.count!.toLocaleString('en-US') }}</button>
+            <template v-if="x.prefab !== undefined">
+              <button v-if="x.locked" type="button" class="mark on" :aria-label="`Unlock ${x.name}`" :title="`Unlock ${x.locked.toLocaleString('en-US')}`" @click="unlock(x.prefab)"><Lock :size="11" /></button>
+              <button type="button" class="mark" :class="{ on: x.hidden }" :aria-label="`${x.hidden ? 'Show' : 'Hide'} ${x.name}`" :title="x.hidden ? `Show ${x.hidden.toLocaleString('en-US')}` : 'Hide'" @click="flipHidden(new Set([x.prefab]), !!x.hidden)"><EyeOff v-if="x.hidden" :size="12" /><Eye v-else :size="12" /></button>
+            </template>
+            <button v-if="x.prefab !== undefined && x.count! > 1" type="button" class="all" :title="`Select all ${x.count!.toLocaleString('en-US')}`" @click="selectAll(allOf(new Set([x.prefab])))">{{ x.count!.toLocaleString('en-US') }}</button>
             <button v-else type="button" class="go" :aria-label="`Go to ${x.name}`" title="Go there" @click="x.pick(), editor.focusSelection()"><Crosshair :size="12" /></button>
           </div>
-          <p v-if="folder.rows.length > MOST" class="more">{{ (folder.rows.length - MOST).toLocaleString('en-US') }} more. Search to find them.</p>
         </template>
-      </template>
-      <p v-if="!shown.length" class="nothing">{{ total ? 'Nothing on this map is called that.' : 'The map is empty. Drag prefabs onto it, or shape the land with the tools at the top.' }}</p>
+      </div></div>
+      <p v-if="!shown.length" class="nothing">{{ passed && !passed.length ? 'There is nothing like that here.' : total ? 'Nothing on this map is called that.' : 'The map is empty. Drag prefabs onto it, or shape the land with the tools at the top.' }}</p>
     </div>
-    <footer><span>{{ total.toLocaleString('en-US') }} on the map</span><button v-if="editor.selected.value.length" type="button" title="Deselect (Esc)" @click="editor.select([])">{{ editor.selected.value.length.toLocaleString('en-US') }} selected</button><span v-else>Nothing selected</span></footer>
+    <footer><span>{{ total.toLocaleString('en-US') }} {{ passed ? 'in the list' : 'on the map' }}</span><button v-if="editor.selected.value.length" type="button" title="Deselect (Esc)" @click="editor.select([])">{{ editor.selected.value.length.toLocaleString('en-US') }} selected</button><span v-else>Nothing selected</span></footer>
   </div>
 </template>
 
@@ -154,8 +247,41 @@ function pickPath(path: MapPathItem) {
 
 .search {
   position: relative;
+  display: flex;
   flex: none;
+  gap: 4px;
   padding: 2px 5px 5px;
+}
+
+.search select.field.only.only {
+  flex: none;
+  width: 82px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.search .only.on {
+  color: var(--text);
+}
+
+.passed {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 0 9px 5px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.passed button {
+  color: var(--ember);
+}
+
+.passed button:hover {
+  text-decoration: underline;
 }
 
 .search svg {
@@ -186,12 +312,14 @@ function pickPath(path: MapPathItem) {
   width: 100%;
   min-width: 0;
   height: 20px;
-  padding: 0 6px 0 3px;
+  padding: 0 3px;
   text-align: left;
   white-space: nowrap;
 }
 
-.folder {
+.folder.folder {
+  flex: 1;
+  width: 0;
   font-weight: 560;
 }
 
@@ -236,7 +364,7 @@ footer {
   background: var(--picked);
 }
 
-.row-item > button:first-child {
+.row-item:not(.head) > button:first-child {
   flex: 1;
   width: 0;
   padding-left: 21px;
@@ -281,31 +409,49 @@ em {
 }
 
 .go {
-  flex: none;
-  display: grid;
-  place-items: center;
   width: 24px;
+}
+
+.go,
+.mark {
+  display: grid;
+  flex: none;
+  place-items: center;
   height: 20px;
   color: var(--faint);
   opacity: 0;
 }
 
-.go:hover {
+.mark {
+  width: 18px;
+}
+
+.mark.on {
+  opacity: 1;
+}
+
+.go:hover,
+.mark:hover {
   color: var(--text);
 }
 
 .go:focus-visible,
+.mark:focus-visible,
+.row-item:hover .mark,
 .row-item:hover .go {
   opacity: 1;
 }
 
-.more,
-.nothing {
-  padding: 4px 8px 6px 24px;
-  color: var(--faint);
+.head small {
+  padding: 0 5px;
+}
+
+.unseen span {
+  opacity: 0.5;
 }
 
 .nothing {
+  color: var(--faint);
   padding: 10px;
   line-height: 1.45;
 }

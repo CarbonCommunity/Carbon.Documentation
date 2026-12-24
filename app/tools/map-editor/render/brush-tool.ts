@@ -137,7 +137,8 @@ export class BrushTool {
   private get color() {
     const { tool, paint } = this.editor
     if (tool.value === 'sculpt') return COLORS[this.mode]
-    if (tool.value !== 'paint') return '#ffffff'
+    // Scattering takes things away with Ctrl.
+    if (tool.value !== 'paint') return this.isCtrl ? '#ff6a5a' : '#ffffff'
     if (this.isShift && (paint.layer === 'splat' || paint.layer === 'biome')) return COLORS.smooth
     if (paint.layer === 'look') return LOOKS.find((x) => x.id === paint.look)?.color ?? '#ffffff'
     if (this.isErasing) return ERASE

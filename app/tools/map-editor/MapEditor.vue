@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Brush, Cable, CircleCheck, FolderOpen, Footprints, GraduationCap, Keyboard, ListChecks, Magnet, MapIcon, Maximize, PanelsTopLeft, Search, MousePointer2, Move3d, Package, SlidersHorizontal, Redo2, Rotate3d, Route, Save, Scale3d, Shovel, TriangleAlert, Undo2, X } from '@lucide/vue'
+import { Brush, Cable, CircleCheck, FolderOpen, Footprints, GraduationCap, Keyboard, ListChecks, Magnet, MapIcon, Maximize, PanelsTopLeft, Search, MousePointer2, Move3d, Package, SlidersHorizontal, Redo2, Rotate3d, Route, Ruler, Save, Scale3d, Shovel, TriangleAlert, Undo2, X } from '@lucide/vue'
 import { type Component, computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { Thumbnails } from '../asset-explorer/thumbnails'
 import { giveKeysBack, takeKeys } from '../control-panel/map3d/browser-keys'
@@ -45,12 +45,15 @@ import KeysPanel from './ui/KeysPanel.vue'
 import LogicPanel from './ui/LogicPanel.vue'
 import MapPanel from './ui/MapPanel.vue'
 import MenuBar, { type MenuItem } from './ui/MenuBar.vue'
+import ContextMenu from './ui/ContextMenu.vue'
+import MeasurePanel from './ui/MeasurePanel.vue'
 import ObjectsPanel from './ui/ObjectsPanel.vue'
 import PaintPanel from './ui/PaintPanel.vue'
 import PathsPanel from './ui/PathsPanel.vue'
 import PlacePanel from './ui/PlacePanel.vue'
 import PrefabsPanel from './ui/PrefabsPanel.vue'
 import PropertiesPanel from './ui/PropertiesPanel.vue'
+import QuickPrefab from './ui/QuickPrefab.vue'
 import SculptPanel from './ui/SculptPanel.vue'
 import SelectPanel from './ui/SelectPanel.vue'
 import StartScreen from './ui/StartScreen.vue'
@@ -91,6 +94,7 @@ const TOOLS: { id: ToolId; name: string; key: string; about: string; icon: Compo
   { id: 'paint', name: 'Paint', key: 'B', about: 'Paint ground, biomes, topology and water', icon: Brush, panel: PaintPanel },
   { id: 'paths', name: 'Roads', key: 'L', about: 'Draw roads, rivers and train tracks', icon: Route, panel: PathsPanel },
   { id: 'logic', name: 'Logic', key: 'I', about: 'Ship and Bradley routes, wires, loot, shops, zones and rules', icon: Cable, panel: LogicPanel },
+  { id: 'measure', name: 'Measure', key: 'D', about: 'Measure how far, how much higher and how steep', icon: Ruler, panel: MeasurePanel },
 ]
 const current = computed(() => TOOLS.find((x) => x.id === tool.value)!)
 
@@ -146,7 +150,7 @@ editor.commands.add(
 )
 
 // There is nothing to place without the list to pick from.
-watch(tool, (value) => value === 'place' && !place.path && !place.custom && !workspace.isNarrow.value && workspace.open('prefabs'))
+watch(tool, (value) => value === 'place' && !place.path && !place.custom && !place.isScatter && !workspace.isNarrow.value && workspace.open('prefabs'))
 // Phones show one window at a time, and that one says what the tool can do.
 watch(tool, () => workspace.isNarrow.value && !workspace.isHidden.value && workspace.get('tool').isOpen && workspace.open('tool'))
 
@@ -495,9 +499,32 @@ function onShifted(code: string) {
   if (found) editor.view[found.id] = !editor.view[found.id]
   else if (code === 'KeyD') toggleDark()
   else if (/^Digit[1-9]$/.test(code)) goToView(Number(code.at(-1)))
+  else if (code === 'KeyP') findPrefab()
   else if (code === 'KeyA' && editor.selected.value.length) editor.selectSame()
   else return false
   return true
+}
+
+/** Alt and a letter, for what is hidden or locked. */
+function onAlt(event: KeyboardEvent) {
+  if (event.code === 'KeyH') event.shiftKey ? editor.show(editor.hidden.value) : editor.hide()
+  else if (event.code === 'KeyL') event.shiftKey ? editor.unlock(editor.locked.value) : editor.lock()
+  else if (event.code === 'KeyI') editor.showOnly()
+  else return false
+  return true
+}
+
+const findPrefab = (use: 'place' | 'replace' = 'place') => editor.prefabs.isKnown.value && (editor.quick.value = { use, at: null })
+
+/** Lets go of one thing after the other, up to the tool itself. */
+function letGoOfPrefab() {
+  if (!place.isScatter && (place.path || place.custom)) Object.assign(place, { path: '', custom: null })
+  else tool.value = 'select'
+}
+
+function letGoOfTape() {
+  if (editor.measured.value.length) editor.measured.value = []
+  else tool.value = 'select'
 }
 
 /** For the objects that are selected, or the points of a road. */
@@ -550,6 +577,10 @@ function onKey(event: KeyboardEvent) {
     event.preventDefault()
     return event.stopImmediatePropagation()
   }
+  if (view?.typeWhileDragging(event)) {
+    event.preventDefault()
+    return event.stopImmediatePropagation()
+  }
   // From a button it goes on to the next one, as everywhere.
   if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.altKey && isOnMap(event)) workspace.isHidden.value = !workspace.isHidden.value
   // While zones are worked on, copying and deleting mean them.
@@ -574,16 +605,19 @@ function onOwnKey(event: KeyboardEvent, map: MapDocument) {
     else if (event.code === 'KeyO') isStarting.value = true
     else if (event.shiftKey && /^Digit[1-9]$/.test(event.code)) keepView(Number(event.code.at(-1)))
     else if (event.code === 'KeyG') event.shiftKey ? editor.ungroup() : editor.group()
-    else if (event.code === 'KeyA' && tool.value === 'select') editor.select(map.objects.keys())
+    else if (event.code === 'KeyA' && tool.value === 'select') editor.selectAll()
+    else if (event.code === 'KeyI') editor.invertSelection()
+    else if (/^(Arrow|Page)/.test(event.code)) isDone = !!view?.nudge(event.code)
     else if (event.code === 'KeyA' && (route.key !== null || logic.key !== null)) editor.pickAllNodes()
     else isDone = false
-  } else if (event.altKey) isDone = false
+  } else if (event.altKey) isDone = onAlt(event)
   else if (event.shiftKey && onShifted(event.code)) isDone = true
   else if (event.key === 'Escape') {
     if (view?.cancelBrush()) isDone = true
     else if (isDrawing) editor.cancelDrawing()
     else if (logic.from) logic.from = null
-    else if (tool.value === 'place') (place.path = ''), (place.custom = null)
+    else if (tool.value === 'place') letGoOfPrefab()
+    else if (tool.value === 'measure') letGoOfTape()
     else if (editor.nodes.value.size) editor.nodes.value = new Set()
     else if (tool.value === 'paths') route.key = null
     else if (tool.value === 'logic') logic.key = null
@@ -592,6 +626,7 @@ function onOwnKey(event: KeyboardEvent, map: MapDocument) {
     else tool.value = 'select'
   } else if (event.key === 'Enter' && isDrawing) editor.finishDrawing()
   else if (event.key === 'Backspace' && isDrawing) view?.undoPoint()
+  else if (event.key === 'Backspace' && tool.value === 'measure') editor.measured.value = editor.measured.value.slice(0, -1)
   else if ((event.key === 'Delete' || event.key === 'Backspace') && tool.value === 'select') editor.remove()
   else if ((event.key === 'Delete' || event.key === 'Backspace') && editor.nodes.value.size) editor.removeNodes()
   else if (event.key === 'End') editor.drop()
@@ -601,6 +636,7 @@ function onOwnKey(event: KeyboardEvent, map: MapDocument) {
   else if (event.code === 'KeyF') editor.focusSelection()
   else if (event.code === 'KeyG') walk(true)
   else if (event.code === 'KeyN') editor.snap.isOn = !editor.snap.isOn
+  else if (event.code === 'KeyJ') snap.toObjects = !snap.toObjects
   else if (event.code === 'KeyR' && tool.value === 'place') place.turn = (place.turn + (event.shiftKey ? 345 : 15)) % 360
   else if (event.code === 'KeyR' && tool.value === 'sculpt' && editor.sculpt.mode === 'stamp') editor.stamp.turn = (editor.stamp.turn + (event.shiftKey ? 345 : 15)) % 360
   else if (HANDLE_KEYS[event.code]) setHandle(HANDLE_KEYS[event.code]!)
@@ -679,12 +715,20 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
       { name: 'Paste', key: 'Ctrl V', isOff: !editor.canPaste.value, run: () => ((tool.value = 'select'), editor.paste()) },
       { name: 'Duplicate', key: 'Ctrl D', isOff: !has, run: () => editor.duplicate() },
       { name: 'Delete', key: 'Del', isOff: !has, run: () => editor.remove() },
-      { name: 'Select all', key: 'Ctrl A', starts: true, run: () => ((tool.value = 'select'), editor.select(map.objects.keys())) },
-      { name: 'Group', key: 'Ctrl G', isOff: editor.selected.value.length < 2, run: () => editor.group() },
+      { name: 'Select all', key: 'Ctrl A', starts: true, run: () => editor.selectAll() },
+      { name: 'Select the others instead', key: 'Ctrl I', run: () => editor.invertSelection() },
+      { name: 'Select all like it', key: 'Shift A', isOff: !has, run: () => editor.selectSame() },
+      { name: 'Find a prefab to place', key: 'Shift P', isOff: !editor.prefabs.isKnown.value, run: () => findPrefab() },
+      { name: 'Group', key: 'Ctrl G', starts: true, isOff: editor.selected.value.length < 2, run: () => editor.group() },
       { name: 'Ungroup', key: 'Ctrl Shift G', isOff: !editor.selected.value.some((x) => x.group !== undefined), run: () => editor.ungroup() },
       { name: 'Break apart', key: 'Ctrl B', isOff: !has || !editor.client.value, run: breakApart },
-      { name: 'Select all like it', key: 'Shift A', isOff: !has, run: () => editor.selectSame() },
       { name: 'Drop to the ground', key: 'End', isOff: !has, run: () => editor.drop() },
+      { name: 'Replace with another prefab', isOff: !has || !editor.prefabs.isKnown.value, run: () => findPrefab('replace') },
+      { name: 'Hide', key: 'Alt H', isOff: !has, starts: true, run: () => editor.hide() },
+      { name: 'Hide everything else', key: 'Alt I', isOff: !has, run: () => editor.showOnly() },
+      { name: 'Show everything', key: 'Alt Shift H', isOff: !editor.hidden.value.size, run: () => editor.show(editor.hidden.value) },
+      { name: 'Lock', key: 'Alt L', isOff: !has, run: () => editor.lock() },
+      { name: 'Unlock everything', key: 'Alt Shift L', isOff: !editor.locked.value.size, run: () => editor.unlock(editor.locked.value) },
     ] },
     { name: 'View', items: [
       { name: 'Look at the selection', key: 'F', isOff: !has, run: () => editor.focusSelection() },
@@ -740,9 +784,11 @@ const hints = computed<[string, string][]>(() => {
   if (route.isDrawing || logic.isDrawing) return [['Click', 'next point'], ['Backspace', 'one back'], ['Enter', 'finish'], ['Esc', 'cancel']]
   const look: [string, string] = ['Right button', 'look and fly with W A S D']
   if (tool.value === 'place') {
-    if (!place.path && !place.custom) return [['Drag', 'a prefab from below onto the map'], look]
-    return place.isScatter ? [['Drag', 'to scatter'], ['[ ]', 'size'], ['Esc', 'stop']] : [['Click', 'to place'], ['R', 'turn'], ['Esc', 'stop'], look]
+    if (place.isScatter) return place.mix.length || place.path || place.custom ? [['Drag', 'to scatter'], ['Ctrl drag', 'to erase'], ['[ ]', 'size'], ['Esc', 'stop'], look] : [['Click', 'prefabs in the Prefabs window to scatter them'], look]
+    if (!place.path && !place.custom) return [['Drag', 'a prefab from below onto the map'], ['Shift P', 'find one by its name'], look]
+    return [['Click', 'to place'], ['Drag', 'to turn it'], ['Shift wheel', 'turn'], ['Ctrl wheel', 'size'], ['Esc', 'stop'], look]
   }
+  if (tool.value === 'measure') return editor.measured.value.length ? [['Click', 'to go on'], ['Backspace', 'one back'], ['Esc', 'clear'], look] : [['Click', 'where to start'], look]
   const sizes: [string, string][] = [['S and move', 'size and strength'], ['Shift wheel', 'size'], look]
   if (tool.value === 'sculpt' && sculpt.mode === 'ramp') return [['Drag', 'from one end of the slope to the other'], ['Shift wheel', 'width'], look]
   if (tool.value === 'sculpt' && sculpt.mode === 'stamp') return editor.stamp.isCopying ? [['Drag', 'a circle around the land to copy'], ['Esc', 'cancel']] : [['Click', 'to stamp'], ['Drag', 'to size and turn it, with Ctrl the height'], ['S and move', 'size and height'], ['R', 'turn'], look]
@@ -756,7 +802,7 @@ const hints = computed<[string, string][]>(() => {
   if (isOnZones(editor) && !editor.nodes.value.size) return logic.key === null ? [['Click', 'a zone to change it'], look] : [['Drag', 'a handle'], ['F', 'look at it'], ['Ctrl D', 'duplicate'], ['Del', 'delete'], ['Esc', 'done'], look]
   if (tool.value === 'logic' && logic.key !== null) return points
   if (tool.value === 'logic') return [look, ['Middle button', 'move the view'], ['Wheel', 'zoom']]
-  if (editor.selected.value.length) return [['W E R', 'move, turn, scale'], ...(gizmo.value === 'move' ? [['Ctrl drag', 'onto a surface'] as [string, string]] : []), ['Alt drag', 'go around it'], ['F', 'look at it'], ['Ctrl D', 'duplicate'], look]
+  if (editor.selected.value.length) return [['W E R', 'move, turn, scale'], ...(gizmo.value === 'move' ? [['Ctrl drag', 'onto a surface'] as [string, string]] : []), ['Alt drag', 'go around it'], ['Shift drag', 'a copy'], ['Right click', 'more'], look]
   return [['Click', 'to select'], ['Drag', 'a box around several'], look, ['Middle button', 'move the view'], ['Wheel', 'zoom']]
 })
 </script>
@@ -794,6 +840,7 @@ const hints = computed<[string, string][]>(() => {
         <WalkSight v-if="isWalking" :prompt="prompt" :style="{ left: `${center.x + center.width / 2}px`, top: `${center.height / 2}px` }" />
         <MapNote ref="mapNote" :style="{ left: `${center.x + center.width / 2}px` }" />
         <HeadingStrip v-if="isWalking" ref="strip" :style="{ left: `${center.x + center.width / 2}px` }" />
+        <QuickPrefab :thumbnails="thumbnails" :style="{ left: `${center.x + center.width / 2}px` }" />
         <DockWindow id="objects" title="Hierarchy" :workspace="workspace"><ObjectsPanel /></DockWindow>
         <DockWindow id="prefabs" title="Prefabs" :workspace="workspace"><PrefabsPanel :thumbnails="thumbnails" :files="files" @open="showsFiles = true" /></DockWindow>
         <DockWindow id="map" title="Map settings" :workspace="workspace"><MapPanel @check="(workspace.open('check'), check.start())" /></DockWindow>
@@ -816,6 +863,8 @@ const hints = computed<[string, string][]>(() => {
       </div>
       <p v-if="problem && !isStarting" class="toast" role="alert">{{ problem }} <button type="button" class="icon" aria-label="Close" @click="problem = ''"><X :size="14" /></button></p>
     </div>
+
+    <ContextMenu v-if="document" @break="breakApart" />
 
     <footer v-if="document" class="status">
       <span class="name"><b>{{ document.name.value }}</b></span>

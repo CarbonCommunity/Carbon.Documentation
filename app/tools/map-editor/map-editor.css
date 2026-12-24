@@ -60,6 +60,10 @@
   outline: none;
 }
 
+.map-editor canvas.over {
+  cursor: pointer;
+}
+
 .map-editor-frame {
   position: absolute;
   z-index: 1;
@@ -795,4 +799,23 @@
 /* The site rounds these. */
 .map-editor kbd {
   border-radius: 0;
+}
+
+.map-editor-readout {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  padding: 1px 7px;
+  border-left: 2px solid var(--at, transparent);
+  background: rgb(20 21 17 / 0.82);
+  color: #fff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  white-space: pre;
+}
+
+.map-editor-readout.tape {
+  border: 0;
 }

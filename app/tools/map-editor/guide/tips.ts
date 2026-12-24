@@ -28,6 +28,7 @@ const TOOLS: Record<ToolId, string> = {
   paint: 'Ground is what you see. Biome and topology tell the game what grows and spawns.',
   paths: 'Roads, rivers and tracks are lines of points. The land fits itself to them.',
   logic: 'What only Carbon servers do: ship routes, more Bradleys, wires, loot and shops.',
+  measure: 'Click two places to see how far apart and how much higher they are. More clicks go on from there.',
 }
 
 /** Small advice that comes when it helps, once or twice, and never while someone is in the middle of something. */
@@ -187,4 +188,4 @@ export class Tips {
   onSettings: () => void = () => {}
 }
 
-const LESSON_OF: Record<ToolId, string> = { select: 'select', place: 'place', sculpt: 'shape', paint: 'paint', paths: 'roads', logic: 'logic' }
+const LESSON_OF: Record<ToolId, string> = { select: 'select', place: 'place', sculpt: 'shape', paint: 'paint', paths: 'roads', logic: 'logic', measure: '' }

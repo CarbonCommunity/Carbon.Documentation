@@ -28,7 +28,7 @@ export class BrushGauge {
     this.level = lineOf(circle, 2, 0.9, false)
     this.group.add(this.shaft, this.level)
     this.label.setAttribute('aria-hidden', 'true')
-    this.label.style.cssText = 'position:absolute;top:0;left:0;z-index:2;padding:2px 7px;border-radius:2px;background:rgb(20 21 17 / 0.82);color:#fff;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none;will-change:transform'
+    this.label.style.cssText = 'position:absolute;top:0;left:0;z-index:2;padding:2px 7px;background:rgb(20 21 17 / 0.82);color:#fff;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none;will-change:transform'
     this.label.hidden = true
     container.append(this.label)
   }
