@@ -1,6 +1,7 @@
 import { itemByName, itemsState, loadItems } from '../../layout-designer/state/items'
 import type { MapDocument } from '../model/document'
 import { countOld, takeOver } from '../model/rustedit-convert'
+import { HAS_NEXT_CARBON } from '../model/awaited'
 import type { CheckSource } from './checks'
 
 /** What a map was left without when its data was taken over. Taking it back brings the data back, and this isn't said then. */
@@ -41,6 +42,10 @@ export function checkRustEdit(source: CheckSource) {
     ...count(npcs, 'NPC', 'NPCs'),
     ...count(objects, 'object that isn’t shown yet', 'objects that aren’t shown yet'),
   ]
+  if (!HAS_NEXT_CARBON) {
+    onFinding({ id: 'rustedit', level: 'info', title: `This map has ${listed(kinds)} made with RustEdit`, text: `${listed(parts)}. They stay in the map and follow what you move, copy or delete. A server needs RustEdit’s extension for them.` })
+    return
+  }
   onFinding({
     id: 'rustedit',
     level: 'warn',

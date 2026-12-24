@@ -10,6 +10,7 @@ import LootFields from './LootFields.vue'
 import RangeField from './RangeField.vue'
 import RulesFields from './RulesFields.vue'
 import ShopFields from './ShopFields.vue'
+import { HAS_NEXT_CARBON } from '../model/awaited'
 import ZoneFields from './ZoneFields.vue'
 
 const editor = inject(editorKey)!
@@ -21,7 +22,7 @@ const TABS: { id: LogicTab; name: string; about: string }[] = [
   { id: 'wires', name: 'Wires', about: 'Connects switches, doors, lights, pumps and the like that are on the map.' },
   { id: 'loot', name: 'Loot', about: 'What is in crates, barrels and boxes. Make a list here, then select crates and pick it for them.' },
   { id: 'shops', name: 'Shops', about: 'What vending machines sell. Make a shop here, then select machines and pick it for them.' },
-  { id: 'zones', name: 'Zones', about: 'Areas with rules: no building or PvP, radiation, messages, NPCs, or a way to somewhere else.' },
+  ...(HAS_NEXT_CARBON ? [{ id: 'zones' as const, name: 'Zones', about: 'Areas with rules: no building or PvP, radiation, messages, NPCs, or a way to somewhere else.' }] : []),
   { id: 'rules', name: 'Rules', about: 'What happens to everything you place, after players got to it.' },
 ]
 const tab = computed(() => TABS.find((x) => x.id === logic.tab)!)
