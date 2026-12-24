@@ -32,6 +32,7 @@ import { type Draft, keepDraft, openDraft } from './model/draft'
 import { isOnZones, onZoneKey } from './model/zone-actions'
 import { useKeptViews } from './model/kept-views'
 import { keepLastPicture, type MapHandle, rememberMap } from './model/recent'
+import { nextMapName } from './model/next-name'
 import { loadSession, restoreSession, saveSession, sessionOf } from './model/session'
 import type { EditorView } from './render/view'
 import { type LandPicture, pictureOf } from './terrain/land-picture'
@@ -362,7 +363,7 @@ async function save(isNew = false) {
     const canPick = 'showSaveFilePicker' in window
     const name = `${map.name.value.trim().replace(/[\\/:*?"<>|]+/g, '-') || 'map'}.map`
     // Asked first: the browser only allows it right after a click.
-    if (canPick && (isNew || !handle)) handle = await (window as unknown as { showSaveFilePicker(options: object): Promise<SaveHandle> }).showSaveFilePicker({ suggestedName: name, types: TYPES })
+    if (canPick && (isNew || !handle)) handle = await (window as unknown as { showSaveFilePicker(options: object): Promise<SaveHandle> }).showSaveFilePicker({ suggestedName: isNew && handle?.name ? nextMapName(handle.name) : name, types: TYPES })
     // After a reload the browser asks once more.
     if (handle?.requestPermission && (await handle.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('The browser needs your permission to write the file.')
     map.commit()
