@@ -5,6 +5,9 @@ import { NOISE_TILE, noiseTile } from './noise-tile'
 import { randomFrom } from './noise'
 import { rain } from './rain'
 
+/** Points of the height grid that the way up to the next terrace takes at least. */
+const WALL = 6
+
 export type SculptMode = 'raise' | 'lower' | 'smooth' | 'sharpen' | 'flatten' | 'height' | 'noise' | 'terrace' | 'shore' | 'erode' | 'rain'
 
 /** Which way ground may go to get to a height. */
@@ -281,6 +284,7 @@ export class SculptStroke {
     for (let z = rect.z0, row = 0; z <= rect.z1; z++, row++) {
       const from = z * res + rect.x0
       const line = (z & 63) * 64
+      const row0 = Math.min(z & 63, 62) * 64
       const z0 = Math.floor(z * 0.25)
       const tz = z * 0.25 - z0
       const a = (z0 & mask) * NOISE_TILE
@@ -302,10 +306,14 @@ export class SculptStroke {
         const q = (x0 + 1) & mask
         const top = noise[a + p] + (noise[a + q] - noise[a + p]) * (nx - x0)
         const uneven = top + (noise[b + p] + (noise[b + q] - noise[b + p]) * (nx - x0) - top) * tz
+        const column = Math.min(x & 63, 62)
+        const here = tile[row0 + column]
+        const steep = Math.hypot(tile[row0 + column + 1] - here, tile[row0 + 64 + column] - here)
         const at = tile[line + (x & 63)] / step + uneven * 0.3
         const floor = Math.floor(at)
-        // Flat for most of a step, then up to the next one.
-        const t = Math.max(0, (at - floor - 0.55) / 0.45)
+        // Flat for most of a step, then up to the next one. On steep land the way up takes several points of the grid, or its edge looks like a saw.
+        const rise = Math.min(0.8, Math.max(0.45, (WALL * steep) / step))
+        const t = Math.max(0, (at - floor - 1 + rise) / rise)
         const target = (floor + t * t * (3 - 2 * t)) * step
         heights[from + k] += (target - heights[from + k]) * push * weight
       }
