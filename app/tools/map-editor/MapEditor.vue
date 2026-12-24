@@ -611,7 +611,6 @@ const hints = computed<[string, string][]>(() => {
   if (tool.value === 'logic' && logic.tab === 'wires') return logic.from ? [['Click', 'what the wire goes to'], ['Esc', 'cancel']] : [['Click', 'a thing with sockets'], look]
   if (tool.value === 'logic' && logic.key !== null) return points
   if (tool.value === 'logic') return [look, ['Middle button', 'move the view'], ['Wheel', 'zoom']]
-  if (editor.isFullSize.value && gizmo.value === 'scale') return [['Can’t be scaled', 'the game always shows this at full size'], ['W E', 'move, turn'], look]
   if (editor.selected.value.length) return [['W E R', 'move, turn, scale'], ...(gizmo.value === 'move' ? [['Ctrl drag', 'onto a surface'] as [string, string]] : []), ['Alt drag', 'go around it'], ['F', 'look at it'], ['Ctrl D', 'duplicate'], look]
   return [['Click', 'to select'], ['Drag', 'a box around several'], look, ['Middle button', 'move the view'], ['Wheel', 'zoom']]
 })

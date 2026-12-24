@@ -11,7 +11,7 @@ const isScaled = ({ scale }: Pick<MapObject, 'scale'>) => scale.some((x) => Math
 export class Prefabs {
   readonly paths = shallowRef<string[]>([])
   private byId = new Map<number, string>()
-  /** What the game shows at full size whatever the map says: doors, crates and all else the server spawns. */
+  /** What the game shows at full size unless Carbon tells players otherwise: doors, crates and all else the server spawns. */
   private readonly fixed = shallowRef<ReadonlySet<number>>(new Set())
   private asked = new Set<number>()
   readonly isKnown = computed(() => this.paths.value.length > 0)
@@ -44,7 +44,7 @@ export class Prefabs {
     return this.byId.get(id)
   }
 
-  /** Finds out which of these the game shows at another size than the map gives them. Gives their keys. */
+  /** Finds out which of these the server spawns, so that their scale only counts when someone chose it. Gives the keys of those with one. */
   async learnSizes(client: AssetClient, objects: Iterable<MapObject>, isAll = false) {
     const all = [...objects].filter((x) => isAll || isScaled(x))
     const { byId } = this
@@ -69,8 +69,8 @@ export class Prefabs {
   }
 
   /** The object the way the game shows it. */
-  shown<T extends Pick<MapObject, 'prefab' | 'scale'>>(object: T): T {
-    return this.fixed.value.has(object.prefab) ? { ...object, scale: FULL } : object
+  shown<T extends Pick<MapObject, 'prefab' | 'scale' | 'isScaled'>>(object: T): T {
+    return !object.isScaled && this.fixed.value.has(object.prefab) ? { ...object, scale: FULL } : object
   }
 
   nameOf(id: number) {

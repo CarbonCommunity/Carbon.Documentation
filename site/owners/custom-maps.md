@@ -37,6 +37,7 @@ These are saved inside the map file. A server without Carbon loads the same map 
 | Logic, **Rules** | Loot, resources, junk piles, NPCs and vehicles you placed come back after the time you set |
 | Logic, **Rules**, **Where players start** | Players start only at the spawn points you placed |
 | Properties, **On a Carbon server** | A thing can't be damaged or picked up, runs without power, starts switched on, or has a code lock |
+| Properties, **Scale** | Doors, crates, furniture and everything else the server spawns has the size you gave it. Without Carbon, players see it at full size |
 
 When the server has started, its console says what it found:
 

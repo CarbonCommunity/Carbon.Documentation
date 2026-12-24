@@ -10,6 +10,8 @@ export interface MapObject {
   /** Degrees, turned around z, then x, then y. */
   rotation: Vec3
   scale: Vec3
+  /** Someone chose this scale. Without it, what the server spawns is shown at full size, whatever the map says. */
+  isScaled?: boolean
   /** Objects with the same group are selected together. */
   group?: number
 }

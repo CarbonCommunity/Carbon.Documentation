@@ -16,14 +16,16 @@ const { selected, prefabs } = editor
 const CONTAINERS = /^(LootContainer|LootContainerAchievement|FreeableLootContainer|HackableLockedCrate|LockedByEntCrate|SupplyDrop|WhitelistLootContainer|StorageContainer|BoxStorage|DisplayingBoxStorage|VisualStorageContainer|StashContainer|Locker)$/
 const SHOPS = /^(NPCVendingMachine|InvisibleVendingMachine)$/
 
+/** The scale of what the server spawns only counts when someone chose it. */
+const shown = computed(() => selected.value.map((x) => prefabs.shown(x)))
 const same = (key: 'position' | 'rotation' | 'scale') =>
   [0, 1, 2].map((i) => {
-    const first = selected.value[0]?.[key][i]
-    return selected.value.every((x) => Math.abs(x[key][i] - first) < 1e-3) ? first : null
+    const first = shown.value[0]?.[key][i]
+    return shown.value.every((x) => Math.abs(x[key][i] - first) < 1e-3) ? first : null
   }) as [number | null, number | null, number | null]
 
 function set(key: 'position' | 'rotation' | 'scale', axis: number, value: number) {
-  editor.update('Change values', (x) => ({ [key]: x[key].map((v, i) => (i === axis ? value : v)) as Vec3 }))
+  editor.update('Change values', (x) => ({ [key]: prefabs.shown(x)[key].map((v, i) => (i === axis ? value : v)) as Vec3, ...(key === 'scale' && { isScaled: true }) }))
 }
 
 const one = computed(() => (selected.value.length === 1 ? selected.value[0] : null))
@@ -110,8 +112,8 @@ function saveAs() {
       <section class="values">
         <VectorField label="Position" :value="same('position')" @change="(axis, value) => set('position', axis, value)" />
         <VectorField label="Rotation" :value="same('rotation')" :step="15" @change="(axis, value) => set('rotation', axis, value)" />
-        <p v-if="editor.isFullSize.value" class="note">Can’t be scaled. The server spawns {{ one ? 'this' : 'these' }}, and the game always shows {{ one ? 'it' : 'them' }} at full size.</p>
-        <VectorField v-else label="Scale" :value="same('scale')" :step="0.1" @change="(axis, value) => set('scale', axis, value)" />
+        <VectorField label="Scale" :value="same('scale')" :step="0.1" @change="(axis, value) => set('scale', axis, value)" />
+        <p v-if="editor.needsCarbonToScale.value" class="note">The scale of {{ one ? 'this' : 'some of these' }} needs a Carbon server. Without Carbon, players see {{ one ? 'it' : 'them' }} at full size.</p>
         <label class="named">{{ isMarker ? 'Name on the map' : 'Category' }}
           <input class="field" :value="category" :placeholder="category ? '' : 'mixed'" maxlength="60" @change="editor.update('Change category', () => ({ category: ($event.target as HTMLInputElement).value.trim() || 'Decor' }))" />
         </label>

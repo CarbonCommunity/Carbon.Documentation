@@ -107,6 +107,7 @@ export class MapDocument {
       const id = this.nextKey()
       for (const i of group) if (objects[i]) objects[i].group = id
     }
+    for (const i of file.scaled ?? []) if (objects[i]) objects[i].isScaled = true
     const keys = objects.map((x) => x.key)
     for (const item of logicItems(file, keys, this.nextKey)) this.logic.set(item.key, item)
   }

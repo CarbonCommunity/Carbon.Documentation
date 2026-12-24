@@ -8,7 +8,7 @@ export interface CustomPrefab {
   id: string
   name: string
   /** Around the middle of its base, which is at 0. */
-  objects: { prefab: number; category: string; position: Vec3; rotation: Vec3; scale: Vec3 }[]
+  objects: { prefab: number; category: string; position: Vec3; rotation: Vec3; scale: Vec3; isScaled?: boolean }[]
   /** Wires between them, and their settings. */
   logic?: CarriedLogic
 }
@@ -45,5 +45,5 @@ export function importCustomPrefab(text: string) {
   }
   const isFine = file.type === 'carbon-map-prefab' && Array.isArray(file.objects) && file.objects.every((x) => Number.isInteger(x.prefab) && isVec(x.position) && isVec(x.rotation) && isVec(x.scale))
   if (!isFine) throw new Error('This file isn’t a custom prefab.')
-  addCustomPrefab({ name: String(file.name || 'Prefab').slice(0, 60), objects: file.objects!.map(({ prefab, category, position, rotation, scale }) => ({ prefab, category: String(category ?? 'Decor'), position, rotation, scale })), logic: readLogic(file.logic, file.objects!.length) })
+  addCustomPrefab({ name: String(file.name || 'Prefab').slice(0, 60), objects: file.objects!.map(({ prefab, category, position, rotation, scale, isScaled }) => ({ prefab, category: String(category ?? 'Decor'), position, rotation, scale, isScaled: isScaled === true || undefined })), logic: readLogic(file.logic, file.objects!.length) })
 }

@@ -166,7 +166,7 @@ export class EditorView {
     watch(editor.document, (value) => this.open(value), { immediate: true })
     // Before what goes by them.
     watch([() => editor.route.key, () => editor.logic.key, () => editor.logic.tab, editor.tool], () => (editor.nodes.value = NONE), { flush: 'sync' })
-    watch([editor.selection, editor.nodes, editor.tool, editor.gizmo, editor.isFullSize, () => editor.snap.isLocal], () => this.showSelection())
+    watch([editor.selection, editor.nodes, editor.tool, editor.gizmo, () => editor.snap.isLocal], () => this.showSelection())
     watch(editor.nodes, () => (this.isRoutesDirty = true))
     watch(() => [editor.view.zones, editor.view.zoneRange], () => this.showZones())
     watchEffect(() => {
@@ -323,7 +323,7 @@ export class EditorView {
     if (this.isMonumentsDirty) this.showMonuments()
     editor.stats.value = this.scene.stats
     this.stick()
-    const spot = this.isOver || this.press ? this.pickGround() : null
+    const spot = this.isOver || this.press ? this.pickSpot() : null
     const tool = editor.tool.value
     const isBrush = tool === 'sculpt' || tool === 'paint' || (tool === 'place' && editor.place.isScatter)
     this.overlay.brush(isBrush && spot ? [spot[0], spot[2]] : null, editor.brush, this.stroke || this.isPainting ? PICKED : '#ffffff')
@@ -475,6 +475,27 @@ export class EditorView {
     for (const object of objects.slice(0, 500)) {
       const path = editor.prefabs.pathOf(object.prefab)
       const own = path && this.shapes?.peek(path)?.box
+  /** Where something would be placed: on whatever is under the pointer, also on top of other things. */
+  private pickSpot(): Vec3 | null {
+    const ground = this.pickGround()
+    const { editor, scene } = this
+    if (editor.tool.value !== 'place' || editor.place.isScatter || !this.ghost) return ground
+    const point = this.probe.surfaceAt(this.pointer)
+    if (!point) return ground
+    const field = scene.field!
+    const spot: Vec3 = [point.x, point.y, -point.z]
+    const half = field.size[0] / 2
+    if (Math.abs(spot[0]) > half || Math.abs(spot[2]) > half) return ground
+    // The land is drawn less exactly further away, so there its own height is better.
+    const slack = 0.03 + point.distanceTo(scene.camera.position) * 0.003
+    return ground && Math.abs(spot[1] - field.heightAt(spot[0], spot[2])) < slack ? ground : spot
+  }
+
+  /** Whether a place is on the land itself, and not on something that stands there. */
+  private isOnGround([x, y, z]: Vec3) {
+    return Math.abs(y - this.scene.field!.heightAt(x, z)) < 1e-3
+  }
+
       if (own) box.union(own.clone().applyMatrix4(matrixOf(object)))
       else box.expandByPoint(new THREE.Vector3(...object.position))
     }
@@ -606,7 +627,7 @@ export class EditorView {
   private click(mode: 'set' | 'add' | 'toggle') {
     const { editor } = this
     const tool = editor.tool.value
-    const spot = this.pickGround()
+    const spot = this.pickSpot()
     if (tool === 'select') void this.pickObject().then((key) => (key === null ? mode === 'set' && editor.select([]) : editor.select([key], mode)))
     else if (tool === 'place' && !editor.place.isScatter && spot) this.placeAt(spot)
     else if (editor.route.isDrawing || editor.logic.isDrawing) {
@@ -782,7 +803,7 @@ export class EditorView {
 
   private placeAt(spot: Vec3) {
     const { editor, document } = this
-    const objects = editor.objectsAt(this.snapped(spot), this.turn + editor.place.turn, this.size)
+    const objects = editor.objectsAt(this.snapped(spot), this.turn + editor.place.turn, this.size, this.isOnGround(spot))
     if (!objects.length) return []
     document!.edit('Place', () => {
       document!.change('objects', objects)
@@ -802,7 +823,7 @@ export class EditorView {
 
   private drop(event: PointerEvent) {
     this.dragOver(event)
-    const spot = this.isOver && this.document ? this.pickGround() : null
+    const spot = this.isOver && this.document ? this.pickSpot() : null
     return spot ? this.placeAt(spot) : []
   }
 
@@ -811,7 +832,7 @@ export class EditorView {
     if (!isOn) return spot
     const x = Math.round(spot[0] / move) * move
     const z = Math.round(spot[2] / move) * move
-    return [x, this.document!.heightAt(x, z), z]
+    return [x, this.isOnGround(spot) ? this.document!.heightAt(x, z) : spot[1], z]
   }
 
   private async hold(path: string) {
@@ -851,8 +872,6 @@ export class EditorView {
       }
       return one
     }))
-    // As a map would show it: sizes given at random don't count for everything.
-    if (place.path && !place.custom) void this.learnSizes([{ key: -1, prefab: prefabId(place.path), position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], category: '' }], true)
     const release = () => {
       held.forEach((x) => x?.release())
       group.removeFromParent()
@@ -868,8 +887,8 @@ export class EditorView {
     ghost.group.visible = !!spot
     if (!spot) return
     // One object with the place and turn a click would give it.
-    const [object] = spot ? new GhostPlace(editor, this.document!).at(this.snapped(spot), this.turn + editor.place.turn, this.size) : []
-    if (object) matrixOf(editor.prefabs.shown({ ...object, prefab: ghost.prefab }), ghost.group.matrix)
+    const [object] = spot ? new GhostPlace(editor, this.document!).at(this.snapped(spot), this.turn + editor.place.turn, this.size, this.isOnGround(spot)) : []
+    if (object) matrixOf(object, ghost.group.matrix)
     ghost.group.matrixWorldNeedsUpdate = true
   }
 
@@ -898,8 +917,7 @@ export class EditorView {
       this.handle.position.set(selected[0].position[0], selected[0].position[1], -selected[0].position[2])
       mirrored(matrixOf({ ...selected[0], scale: [1, 1, 1] })).decompose(new THREE.Vector3(), this.handle.quaternion, new THREE.Vector3())
     }
-    if (editor.gizmo.value === 'scale' && editor.isFullSize.value) this.gizmo.detach()
-    else this.gizmo.attach(this.handle)
+    this.gizmo.attach(this.handle)
     this.gizmo.setMode(editor.gizmo.value === 'move' ? 'translate' : editor.gizmo.value === 'turn' ? 'rotate' : 'scale')
     this.gizmo.setSpace(editor.snap.isLocal || editor.gizmo.value === 'scale' ? 'local' : 'world')
     this.boxes.set(this.boxLines(selected, null))
@@ -1056,7 +1074,7 @@ export class EditorView {
 
   /** Each object grows along its own sides, so none gets skewed. Several also move apart. */
   private scaled(object: MapObject, start: THREE.Matrix4) {
-    return matrixOf(this.editor.prefabs.shown({ ...object, ...this.grown(object, start, this.moving!.objects.length === 1) }))
+    return matrixOf({ ...object, ...this.grown(object, start, this.moving!.objects.length === 1) })
   }
 
   private grown(object: MapObject, start: THREE.Matrix4, isOne: boolean) {
@@ -1066,8 +1084,8 @@ export class EditorView {
     const by = isOne ? [scale.x, scale.y, scale.z] : [even, even, even]
     const from = [origin.x, origin.y, -origin.z]
     const position = object.position.map((v, i) => from[i] + (v - from[i]) * by[i]) as Vec3
-    const isFixed = this.editor.prefabs.isFixed(object.prefab)
-    return { position: isOne ? object.position : position, scale: isFixed ? object.scale : (object.scale.map((v, i) => Number((v * by[i]).toFixed(5))) as Vec3) }
+    const size = this.editor.prefabs.shown(object).scale
+    return { position: isOne ? object.position : position, scale: size.map((v, i) => Number((v * by[i]).toFixed(5))) as Vec3, isScaled: true }
   }
 
   private showHeld() {
@@ -1505,9 +1523,9 @@ class GhostPlace {
     private readonly document: MapDocument
   ) {}
 
-  at(position: Vec3, turn: number, scale: number) {
+  at(position: Vec3, turn: number, scale: number, isOnGround: boolean) {
     const { leans, offset } = this.editor.place
-    const up = leans ? this.document.normalAt(position[0], position[2]) : ([0, 1, 0] as Vec3)
+    const up = leans && isOnGround ? this.document.normalAt(position[0], position[2]) : ([0, 1, 0] as Vec3)
     const lean = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...up))
     const matrix = new THREE.Matrix4().compose(new THREE.Vector3(position[0], position[1] + offset, position[2]), lean.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn * THREE.MathUtils.DEG2RAD)), new THREE.Vector3(scale, scale, scale))
     return [placeOfMatrix(matrix)]

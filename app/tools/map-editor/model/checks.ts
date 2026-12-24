@@ -22,9 +22,11 @@ export function checkMap(document: MapDocument, prefabs: Prefabs): Finding[] {
   const seen = new Map<string, number>()
   const twice: number[] = []
   const unknown: number[] = []
+  let hasScaled = false
   for (const x of objects.values()) {
     if (Math.abs(x.position[0]) > size / 2 + 500 || Math.abs(x.position[2]) > size / 2 + 500 || x.position[1] < -500 || x.position[1] > 1000) outside.push(x.key)
-    if (!prefabs.isFixed(x.prefab) && x.scale.some((v) => Math.abs(v) < 1e-4)) flat.push(x.key)
+    if (prefabs.shown(x).scale.some((v) => Math.abs(v) < 1e-4)) flat.push(x.key)
+    hasScaled ||= !!x.isScaled && prefabs.isFixed(x.prefab)
     const id = `${x.prefab}|${x.position.map((v) => v.toFixed(2))}|${x.rotation.map((v) => v.toFixed(1))}`
     if (seen.has(id)) twice.push(x.key)
     seen.set(id, x.key)
@@ -62,8 +64,7 @@ export function checkMap(document: MapDocument, prefabs: Prefabs): Finding[] {
     }
     if (item.kind === 'bradley' && item.nodes.some((x, i) => i && flatDistance(x, item.nodes[i - 1]) > 80)) add('warn', `${item.name} has points more than 80 m apart. Bradley drives straight between them, whatever is in the way.`)
   }
-  const code = [...logic.values()].filter((x) => x.kind === 'options' || x.kind === 'wire').length
-  if (code || [...logic.values()].length) add('good', 'The map has parts only Carbon reads: ship routes, patrols, wires or behavior. Other servers load the rest.')
+  if (hasScaled || logic.size) add('good', 'The map has parts only Carbon reads: ship routes, patrols, wires, behavior or the scale of entities. Other servers load the rest.')
   if (!out.some((x) => x.level !== 'good')) add('good', 'Nothing found that would keep this map from working.')
   return out
 }

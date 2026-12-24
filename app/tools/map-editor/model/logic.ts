@@ -138,12 +138,16 @@ export interface LogicFile {
   shops?: Omit<Shop, 'key' | 'kind'>[]
   /** Only for the editor: which objects belong together. */
   groups?: number[][]
+  /** The objects whose scale someone chose. Carbon tells players the size of those the server spawns. */
+  scaled?: number[]
 }
 
 interface Placed {
   key: number
   prefab: number
   position: Vec3
+  scale: Vec3
+  isScaled?: boolean
   group?: number
 }
 
@@ -188,6 +192,8 @@ export function logicFile(items: Iterable<LogicItem>, objects: Placed[]): LogicF
   })
   const together = [...groups.values()].filter((x) => x.length > 1)
   if (together.length) file.groups = together
+  const scaled = objects.flatMap((x, i) => (x.isScaled && x.scale.some((v) => v !== 1) ? [i] : []))
+  if (scaled.length) file.scaled = scaled
   return file
 }
 

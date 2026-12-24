@@ -77,8 +77,8 @@ export class Editor {
   private clipboard: Copied = { objects: [], logic: [] }
   readonly canPaste = ref(false)
 
-  /** Nothing that is selected can be made larger or smaller. */
-  readonly isFullSize = computed(() => this.selected.value.length > 0 && this.selected.value.every((x) => this.prefabs.isFixed(x.prefab)))
+  /** Only Carbon tells players how large some of what is selected is. */
+  readonly needsCarbonToScale = computed(() => this.selected.value.some((x) => this.prefabs.isFixed(x.prefab)))
   readonly selected = computed<MapObject[]>(() => {
     const document = this.document.value
     if (!document) return []
@@ -163,7 +163,7 @@ export class Editor {
           at.fromArray(part.at!).applyMatrix4(place)
           if (!(part.biome & (1 << sample(document, 'biome', at.x, at.z)))) return []
         }
-        return [{ prefab: prefabId(part.path), category: 'Decor', ...placeOfMatrix(new Matrix4().fromArray(part.matrix).premultiply(place)) }]
+        return [{ prefab: prefabId(part.path), category: 'Decor', isScaled: object.isScaled, ...placeOfMatrix(new Matrix4().fromArray(part.matrix).premultiply(place)) }]
       })
       // The map only has a name for whole monuments.
       if (MONUMENT.test(path)) pieces.push({ prefab: prefabId(MARKER), category: readableName(path), position: object.position, rotation: [0, 0, 0], scale: [1, 1, 1] })
@@ -277,18 +277,18 @@ export class Editor {
     this.update('Drop to the ground', ({ position: [x, y, z] }) => ({ position: [x, by === null ? document.heightAt(x, z) : y + by, z] }))
   }
 
-  /** Objects for a click with the place tool. */
-  objectsAt(position: Vec3, turn: number, scale: number): MapObject[] {
+  /** Objects for a click with the place tool. Only the slope of the ground is known, so on other things they stand upright. */
+  objectsAt(position: Vec3, turn: number, scale: number, isOnGround = true): MapObject[] {
     const document = this.document.value!
     const { path, custom, category, leans, offset } = this.place
     let rotation: Vec3 = [0, turn, 0]
-    if (leans) rotation = leaning(rotation, document.normalAt(position[0], position[2]))
-    const base = { position: [position[0], position[1] + offset, position[2]] as Vec3, rotation, scale: [scale, scale, scale] as Vec3 }
+    if (leans && isOnGround) rotation = leaning(rotation, document.normalAt(position[0], position[2]))
+    const base = { position: [position[0], position[1] + offset, position[2]] as Vec3, rotation, scale: [scale, scale, scale] as Vec3, isScaled: scale !== 1 || undefined }
     if (!custom) return path ? [{ key: document.nextKey(), prefab: prefabId(path), category, ...base }] : []
     const matrix = matrixOf(base)
     const own = new Matrix4()
     const group = custom.objects.length > 1 ? document.nextKey() : undefined
-    return custom.objects.map((x) => ({ key: document.nextKey(), prefab: x.prefab, category: x.category, group, ...placeOfMatrix(matrixOf(x, own).premultiply(matrix)) }))
+    return custom.objects.map((x) => ({ key: document.nextKey(), prefab: x.prefab, category: x.category, group, isScaled: x.isScaled || base.isScaled, ...placeOfMatrix(matrixOf(this.prefabs.shown(x), own).premultiply(matrix)) }))
   }
 
   /** The wires and settings that come with the objects of one click. */
@@ -303,7 +303,7 @@ export class Editor {
     const [x, , z] = middleOf(selected)
     const y = Math.min(...selected.map((o) => o.position[1]))
     const logic = takeLogic(this.document.value!.logic.values(), selected.map((o) => o.key)).map((item) => (item.kind === 'wire' ? { ...item, points: item.points.map((p): Vec3 => [p[0] - x, p[1] - y, p[2] - z]) } : item))
-    addCustomPrefab({ name, logic, objects: selected.map((o) => ({ prefab: o.prefab, category: o.category, position: [o.position[0] - x, o.position[1] - y, o.position[2] - z], rotation: o.rotation, scale: o.scale })) })
+    addCustomPrefab({ name, logic, objects: selected.map((o) => ({ prefab: o.prefab, category: o.category, position: [o.position[0] - x, o.position[1] - y, o.position[2] - z], rotation: o.rotation, scale: this.prefabs.shown(o).scale, isScaled: o.isScaled })) })
   }
 
   // ---------- What prefabs are ----------
@@ -321,7 +321,7 @@ export class Editor {
 
   /** Where a socket of an object is in the world. */
   socketPosition(object: MapObject, socket: Vec3): Vec3 {
-    return new Vector3(...socket).applyMatrix4(matrixOf(object)).toArray()
+    return new Vector3(...socket).applyMatrix4(matrixOf(this.prefabs.shown(object))).toArray()
   }
 
   optionsOf(key: number): ObjectOptions | null {
