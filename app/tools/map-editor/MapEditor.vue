@@ -609,7 +609,7 @@ function onKey(event: KeyboardEvent) {
     event.preventDefault()
     return event.repeat ? undefined : void toggleFull()
   }
-  if (!map || isStarting.value || isSearching.value || showsVersions.value) return
+  if (!map || isStarting.value || isSearching.value || showsVersions.value || editor.skins.isBrowsing.value) return
   if (!isWalking.value && !view?.isFlying && (event.key === 'F1' || (event.code === 'KeyK' && (event.ctrlKey || event.metaKey) && !event.shiftKey) || event.key === 'F6')) {
     event.preventDefault()
     event.stopImmediatePropagation()

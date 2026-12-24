@@ -47,7 +47,11 @@ The page never gets a path. `src/maps.ts` gives it a number for each of these fi
 
 ## Skins
 
-The page asks `app://editor/skins/<skin ID>/<file>` for the skins of Rust that Steam keeps on the computer. `src/skins.ts` finds Steam in the registry and looks through all of its library folders. It only gives out files of skins, and `app://editor/skins/` answers whether there are any.
+The page asks `app://editor/skins/<skin ID>/<file>` for a skin. `src/skins.ts` finds Steam in the registry and looks through all of its library folders, then through the skins the app downloaded itself. It only gives out files of skins.
+
+A `POST` to `app://editor/workshop/skins/<skin ID>` downloads a skin. `src/steamcmd.ts` does that with SteamCMD, signed in as nobody, which it gets from Valve the first time and keeps in `steamcmd` in the app's folder in AppData. The skins stay in there too. The page only downloads by itself once somebody pressed the button for the first one.
+
+`app://editor/workshop/list` has the skins on Steam's Workshop. Steam's API for that needs a key, so `src/workshop.ts` reads the data out of the Workshop's web page. When Steam changes that page, the window with the skins says it can't read the list. Downloading by ID still works then.
 
 ## What makes it fast
 

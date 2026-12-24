@@ -12,6 +12,12 @@ const LIST = 'manifest.txt'
 /** Where that folder is, from any of the folders around it. */
 const WAYS = [[RUST], ['content', RUST], ['workshop', 'content', RUST], ['steamapps', 'workshop', 'content', RUST]]
 
+/** A page of the skins on Steam's Workshop. */
+export interface SkinList {
+  pages: number
+  skins: { id: string; name: string; picture: string }[]
+}
+
 /** A file of a skin, null when it isn't there. */
 type Read = (id: string, file: string) => Promise<Blob | null>
 
@@ -80,6 +86,16 @@ export class Skins {
   readonly known = shallowReactive(new Map<string, Skin | null>())
   /** Skins on their way onto the map, and how many things each waits for. */
   readonly loading = shallowReactive(new Map<string, number>())
+  /** Only the app can have Steam download skins, with a tool of Steam's that it gets the first time. */
+  readonly canGet = typeof window !== 'undefined' && !!desktopApp()
+  readonly hasTool = ref(false)
+  /** Whether the window with Steam's skins is open. */
+  readonly isBrowsing = ref(false)
+  /** Skins Steam is downloading. */
+  readonly getting = shallowReactive(new Set<string>())
+  /** Why Steam didn't give a skin. */
+  readonly refused = shallowReactive(new Map<string, string>())
+  private readonly wanted = new Set<string>()
   private readonly asked = new Set<string>()
   /** The skin of each object that has one. */
   private readonly worn = new Map<number, string>()
@@ -93,7 +109,10 @@ export class Skins {
 
   private async wake() {
     if (typeof window === 'undefined') return
-    if (desktopApp() && (await fetch('/skins/').catch(() => null))?.ok) return this.open(fromApp)
+    if (this.canGet) {
+      this.hasTool.value = !!(await fetch('/workshop/tool').catch(() => null))?.ok
+      return this.open(fromApp)
+    }
     const handle = supportsDirectoryPicker ? ((await loadHandle('skins')) as Handle | null) : null
     if (!handle || this.read.value) return
     if ((await handle.queryPermission?.({ mode: 'read' })) === 'granted') this.open(fromFolder(handle))
@@ -204,13 +223,52 @@ export class Skins {
     const { value: read } = this.read
     if (!read) return
     this.asked.add(id)
-    const skin = await this.load(read, id).catch(() => null)
+    let skin = await this.load(read, id).catch(() => null)
+    if (!skin && this.canGet && (this.hasTool.value || this.wanted.has(id)) && (await this.get(id))) skin = await this.load(read, id).catch(() => null)
     // Another folder was opened meanwhile.
     if (read !== this.read.value) return
+    this.take(id, skin)
+  }
+
+  private take(id: string, skin: Skin | null) {
     this.known.set(id, skin)
     if (!skin) return
     void this.client?.addSkin(skin).catch(() => {})
     void this.onChange([...this.worn].flatMap(([key, x]) => (x === id ? [key] : [])))
+  }
+
+  /** Has Steam download a skin. */
+  private async get(id: string) {
+    this.getting.add(id)
+    this.refused.delete(id)
+    try {
+      const response = await fetch(`/workshop/skins/${id}`, { method: 'POST' })
+      if (response.ok) this.hasTool.value = true
+      else this.refused.set(id, await response.text())
+      return response.ok
+    } catch {
+      return false
+    } finally {
+      this.getting.delete(id)
+    }
+  }
+
+  /** Someone wants this skin, also if it has to be downloaded. */
+  want(id: string) {
+    this.wanted.add(id)
+    if (this.known.get(id) === null) {
+      this.known.delete(id)
+      this.asked.delete(id)
+    }
+    void this.look(id)
+  }
+
+  /** Steam may have downloaded a missing skin since. */
+  async lookAgain(id: string) {
+    const { value: read } = this.read
+    if (!read || this.known.get(id) !== null) return
+    const skin = await this.load(read, id).catch(() => null)
+    if (skin && read === this.read.value && this.known.get(id) === null) this.take(id, skin)
   }
 
   private async load(read: Read, id: string): Promise<Skin | null> {

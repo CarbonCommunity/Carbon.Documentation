@@ -33,7 +33,9 @@ Your maps stay on your computer. Nothing is uploaded.
 
 Select one thing you placed, such as a box or a door, and type the number of a Steam skin into **Skin ID**. The map then shows that skin.
 
-The editor reads skins that Steam already has on your computer. It doesn't download any. The app for Windows finds them by itself. In the browser, press **Choose folder** below the number once and pick `steamapps\workshop\content\252490`, in the folder Steam installs Rust to.
+In the app for Windows, press **Browse** beside the number to choose from the skins on Steam's Workshop. The app finds the skins Steam already has on your computer, and downloads the others. The first download also gets SteamCMD, Steam's own download tool, which takes 180 MB. You don't have to sign in.
+
+In the browser, the editor only shows skins Steam already has on your computer. Press **Choose folder** below the number once and pick `steamapps\workshop\content\252490`, in the folder Steam installs Rust to.
 
 ## Use it without internet
 
