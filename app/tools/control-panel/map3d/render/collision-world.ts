@@ -9,6 +9,14 @@ export interface CollisionSource {
   collisionMesh(key: string): Promise<MeshData | null>
 }
 
+/** Something solid that isn't a prefab: triangles in world space. */
+export interface SolidMesh {
+  positions: Float32Array
+  indices: ArrayLike<number>
+  /** What it's made of, by the game's name for it. */
+  material: string
+}
+
 /** Where the body touches something: how high, and which way it is pushed. */
 export interface Contact {
   y: number
@@ -215,6 +223,8 @@ export class CollisionWorld {
   private ladders: Zone[] = []
   private readonly gatherCenter = { x: Infinity, z: Infinity }
   private readonly known = { x: Infinity, z: Infinity }
+  /** Where only roads and rails were gathered, as the rest was still being read. */
+  private readonly early = { x: Infinity, z: Infinity }
   private gathering = false
   private gatherCount = 0
   private disposed = false
@@ -223,7 +233,11 @@ export class CollisionWorld {
   /** Whether the door of a placed prefab is shut, where doors can be opened. Without it none is in the way. */
   isShut: ((matrix: ArrayLike<number>) => boolean) | null = null
 
-  constructor(private readonly source: CollisionSource) {}
+  constructor(
+    private readonly source: CollisionSource,
+    /** Roads and rails around a place. */
+    private readonly paths: (x: number, z: number, radius: number) => Iterable<SolidMesh>
+  ) {}
 
   get ready() {
     return this.grid !== null
@@ -239,23 +253,30 @@ export class CollisionWorld {
     if (this.gathering || Math.hypot(x - this.gatherCenter.x, z - this.gatherCenter.z) < REGATHER_DISTANCE) {
       return
     }
-    // A floor that is still to come would be missing until the next look.
-    if (!this.source.isSettledAt(x, z)) {
+    // A floor that is still to come would be missing until the next look. Roads don't wait for it.
+    const isSettled = this.source.isSettledAt(x, z)
+    if (!isSettled && Math.hypot(x - this.early.x, z - this.early.z) < REGATHER_DISTANCE) {
+      return
+    }
+    // What was gathered around here before is worth more than roads alone.
+    if (!isSettled && this.covers(x, z)) {
       return
     }
     this.gathering = true
-    this.gather(x, z)
+    // Set first, so that what changes meanwhile has it look again.
+    Object.assign(isSettled ? this.gatherCenter : this.early, { x, z })
+    this.gather(x, z, isSettled)
       // The walker then keeps to the terrain, and the next move tries again.
-      .catch(() => {})
+      .catch(() => this.invalidate())
       .finally(() => {
-        Object.assign(this.known, { x, z })
+        if (isSettled) Object.assign(this.known, { x, z })
         this.gathering = false
       })
   }
 
   /** Forgets what was gathered (e.g. after new content streamed in) so the next update re-gathers. */
   invalidate() {
-    this.gatherCenter.x = Infinity
+    this.gatherCenter.x = this.early.x = Infinity
   }
 
   private mesh(key: string) {
@@ -268,9 +289,9 @@ export class CollisionWorld {
     return entry.mesh
   }
 
-  private async gather(x: number, z: number) {
+  private async gather(x: number, z: number, hasPrefabs: boolean) {
     this.gatherCount++
-    const sources = this.source.collisionSources(x, z, GATHER_RADIUS).map((s) => {
+    const sources = (hasPrefabs ? this.source.collisionSources(x, z, GATHER_RADIUS) : []).map((s) => {
       const isOpen = s.colliders.some((c) => c.isDoor) && !this.isShut?.(s.matrix)
       return isOpen ? { ...s, colliders: s.colliders.filter((c) => !c.isDoor) } : s
     })
@@ -381,6 +402,21 @@ export class CollisionWorld {
         }
       }
     }
+    for (const { positions, indices, material } of this.paths(x, z, GATHER_RADIUS)) {
+      if (materials.at(-1)?.name !== material) materials.push({ from: count, name: material })
+      for (let i = 0; i + 2 < indices.length; i += 3) {
+        for (let k = 0; k < 3; k++) {
+          const vi = indices[i + k] * 3
+          p[k * 3] = positions[vi]
+          p[k * 3 + 1] = positions[vi + 1]
+          p[k * 3 + 2] = positions[vi + 2]
+        }
+        push()
+      }
+      // Each is bent along its path right here.
+      await new Promise((r) => setTimeout(r, 0))
+      if (this.disposed) return
+    }
     const grid = new TriangleGrid(tris, count, materials)
     for (let t = 0; t < count; t++) {
       grid.insert(t)
@@ -388,8 +424,6 @@ export class CollisionWorld {
     this.grid = grid
     this.openings = openings
     this.ladders = ladders
-    this.gatherCenter.x = x
-    this.gatherCenter.z = z
   }
 
   /**
