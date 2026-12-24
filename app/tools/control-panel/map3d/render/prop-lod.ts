@@ -6,7 +6,7 @@ import { HLOD_LEVEL, type RenderItem, type TemplateData } from '../../../rust-fi
  */
 const LOD_STRETCH = 1.6
 /** Switch distances snap to these, so content with nearly the same ones shares merged meshes. */
-const LOD_STEPS = [0, 14, 30, 60, 130, 300]
+const LOD_STEPS = [0, 14, 30, 60, 95, 130, 190, 300]
 /** A monument is swapped for its one-mesh stand-in no closer than this. */
 const HLOD_MIN = 300
 
@@ -79,9 +79,10 @@ export function indexLods(template: TemplateData) {
   }
   const starts = new Map<number, { level: number; min: number }[]>()
   for (const [chain, levels] of chains) {
-    const list = [...levels].sort((a, b) => a[0] - b[0]).map(([level, min], i) => ({ level, min: i === 0 ? 0 : snap(min) }))
-    // Of levels that start at the same distance after snapping, the finest stays.
-    starts.set(chain, list.filter((entry, i) => i === 0 || entry.min > list[i - 1].min))
+    const list = [...levels].sort((a, b) => a[0] - b[0]).map(([level, min], i) => ({ level, min: i === 0 ? 0 : Math.max(LOD_STEPS[1], snap(min)) }))
+    // Of levels that start at the same distance after snapping, the coarsest stays: with the finest, models of
+    // thousands of triangles would be drawn out to the horizon.
+    starts.set(chain, list.filter((entry, i) => i === list.length - 1 || entry.min < list[i + 1].min))
   }
   for (const item of items) {
     const standIn = Math.max(HLOD_MIN, (item.hlodMax ?? item.lodMin) * LOD_STRETCH)

@@ -119,6 +119,8 @@ export class ZoneLayer {
     let material = this.materials.get(lines)
     if (!material) {
       material = new THREE.MeshBasicMaterial({ transparent: true, opacity: lines ? 0.1 : 0.22, side: THREE.DoubleSide, depthWrite: false, fog: false, toneMapped: false })
+      // Two passes make three.js look its programs up again for every draw of every frame.
+      material.forceSinglePass = true
       if (lines) material.defines = { USE_UV: '' }
       material.onBeforeCompile = (shader) => {
         shader.uniforms.zoneRange = this.range

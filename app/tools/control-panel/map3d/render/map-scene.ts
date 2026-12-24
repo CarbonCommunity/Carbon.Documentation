@@ -1180,7 +1180,7 @@ export class MapScene {
     const isInWater = this.field && type === 0 && y > this.ground.heightAt(x, z)
     this.environment.setCamera(hasVolumes ? type : 0, dt, isInWater ? Math.max(0, this.ground.waterAt(x, z) - y) : 0)
     this.environment.update(this.camera, this.controls.target, time, dt)
-    this.water?.update(time, this.environment.waterLighting)
+    this.water?.update(time, this.environment.waterLighting, this.frustum)
     this.shared.rustWind.value.z = 1
     this.shared.rustWind.value.w = time
     profiler.lap('sky')
