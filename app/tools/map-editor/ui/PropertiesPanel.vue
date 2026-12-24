@@ -1,15 +1,14 @@
 <script setup lang="ts">
-import { ArrowDownToLine, Boxes, Copy, Crosshair, Group, MousePointerClick, Replace, Save, Trash2, Ungroup, Unlink } from '@lucide/vue'
+import { AlignStartVertical, ArrowDownToLine, Boxes, ChevronDown, Copy, CopyPlus, Crosshair, Group, Replace, Save, Shuffle, Trash2, Ungroup, Unlink } from '@lucide/vue'
 import { computed, inject, ref, watch } from 'vue'
 import { editorKey } from '../editor'
 import type { Vec3 } from '../format/world-file'
-import type { Thumbnails } from '../../asset-explorer/thumbnails'
 import type { PrefabFacts } from '../../rust-files/catalog'
 import { readableName } from '../model/prefabs'
 import ArrangeFields from './ArrangeFields.vue'
 import VectorField from './VectorField.vue'
 
-const props = defineProps<{ thumbnails: Thumbnails | null }>()
+defineProps<{ /** Its name is above it already. */ hasName?: boolean }>()
 const editor = inject(editorKey)!
 const { selected, prefabs } = editor
 
@@ -32,7 +31,14 @@ function set(key: 'position' | 'rotation' | 'scale', axis: number, value: number
 const one = computed(() => (selected.value.length === 1 ? selected.value[0] : null))
 const path = computed(() => (one.value ? prefabs.pathOf(one.value.prefab) : undefined))
 const title = computed(() => (one.value ? (path.value ? readableName(path.value) : `Prefab ${one.value.prefab}`) : `${selected.value.length.toLocaleString('en-US')} objects`))
+/** Of everything selected, when it is all the same prefab. The long beginning that all of them share says nothing. */
+const common = computed(() => {
+  const id = selected.value[0]?.prefab
+  return selected.value.every((x) => x.prefab === id) ? prefabs.pathOf(id) : undefined
+})
+const short = computed(() => common.value?.replace(/^assets\/(bundled\/)?(prefabs\/)?/, '').replace(/\.prefab$/, ''))
 const isGroup = computed(() => selected.value.some((x) => x.group !== undefined))
+const isOneGroup = computed(() => isGroup.value && selected.value.every((x) => x.group === selected.value[0].group))
 const category = computed(() => (selected.value.every((x) => x.category === selected.value[0].category) ? selected.value[0]?.category ?? '' : ''))
 const isMarker = computed(() => !!path.value?.includes('monument_marker'))
 
@@ -42,16 +48,6 @@ watch(path, async (value) => {
   const found = value ? await editor.factsOf(value) : null
   if (path.value === value) facts.value = found
 }, { immediate: true })
-const picture = ref<string | null>(null)
-watch([path, () => props.thumbnails], async ([value, thumbnails], _, onCleanup) => {
-  picture.value = null
-  if (!value || !thumbnails) return
-  const { url, cancel } = thumbnails.ask('prefab', value)
-  onCleanup(cancel)
-  const found = await url
-  if (path.value === value) picture.value = found
-}, { immediate: true })
-
 const options = computed(() => {
   void editor.document.value?.revision.value
   return one.value ? editor.optionsOf(one.value.key) : null
@@ -86,6 +82,13 @@ const lost = computed(() => {
 // It was about what was selected then.
 watch(editor.selection, () => (breaking.value = null), { flush: 'sync' })
 
+/** What is unfolded below its button. */
+const tab = ref<'order' | 'repeat' | 'vary' | null>(null)
+const flip = (value: NonNullable<typeof tab.value>) => (tab.value = tab.value === value ? null : value)
+watch(() => selected.value.length, (count) => {
+  if (!count || (count === 1 && tab.value === 'order')) tab.value = null
+})
+
 const isNaming = ref(false)
 const name = ref('')
 function saveAs() {
@@ -99,15 +102,13 @@ function saveAs() {
   <div class="panel-body">
     <template v-if="selected.length">
       <section>
-        <div class="head">
-          <span v-if="one && picture" class="picture"><img :src="picture" alt="" /></span>
-          <div><h3>{{ title }}</h3><p v-if="path" class="path">{{ path }}</p></div>
-        </div>
-        <div class="row">
-          <button type="button" class="button small" title="Duplicate (Ctrl D)" @click="editor.duplicate()"><Copy :size="15" /> Duplicate</button>
-          <button type="button" class="button small" title="Drop to the ground (End)" @click="editor.drop()"><ArrowDownToLine :size="15" /> To ground</button>
-          <button type="button" class="button small" title="Look at it (F)" @click="editor.focusSelection()"><Crosshair :size="15" /> Look at</button>
-          <button type="button" class="button small danger" title="Delete (Del)" @click="editor.remove()"><Trash2 :size="15" /> Delete</button>
+        <h2 v-if="!hasName">{{ title }}</h2>
+        <p v-if="short && !hasName" class="path" :title="common">{{ short }}</p>
+        <div class="acts" :class="{ first: hasName }">
+          <button type="button" title="Make a copy in the same place (Ctrl D)" @click="editor.duplicate()"><Copy :size="16" /> Duplicate</button>
+          <button type="button" title="Drop to the ground (End)" @click="editor.drop()"><ArrowDownToLine :size="16" /> To ground</button>
+          <button type="button" title="Look at it (F)" @click="editor.focusSelection()"><Crosshair :size="16" /> Look at</button>
+          <button type="button" class="delete" title="Delete (Del)" @click="editor.remove()"><Trash2 :size="16" /> Delete</button>
         </div>
       </section>
       <section class="values">
@@ -120,7 +121,42 @@ function saveAs() {
         </label>
       </section>
 
-      <ArrangeFields />
+      <section>
+        <div v-if="selected.length > 1 || isGroup" class="pairs">
+          <button v-if="selected.length > 1" type="button" class="button small" title="Bring them in line, or on top of each other" :aria-expanded="tab === 'order'" @click="flip('order')"><AlignStartVertical :size="15" /> Align</button>
+          <button v-if="selected.length > 1 && !isOneGroup" type="button" class="button small" title="Select them together from now on (Ctrl G)" @click="editor.group()"><Group :size="15" /> Group</button>
+          <button v-if="isGroup" type="button" class="button small" title="Select them one by one again (Ctrl Shift G)" @click="editor.ungroup()"><Ungroup :size="15" /> Ungroup</button>
+        </div>
+        <ArrangeFields v-if="tab === 'order'" tab="order" />
+        <div class="two">
+          <button type="button" class="button small" title="Copies in a row, a circle or along a road" :aria-expanded="tab === 'repeat'" @click="flip('repeat')"><CopyPlus :size="15" /> Repeat <ChevronDown class="down" :size="13" /></button>
+          <button type="button" class="button small" title="Turn and size each of them a little differently" :aria-expanded="tab === 'vary'" @click="flip('vary')"><Shuffle :size="15" /> Vary <ChevronDown class="down" :size="13" /></button>
+        </div>
+        <ArrangeFields v-if="tab === 'repeat' || tab === 'vary'" :tab="tab" @done="tab = null" />
+        <div class="two">
+          <button type="button" class="button small" title="Into the prefabs it is made of (Ctrl B)" :disabled="!canBreak || breaking?.isReading" @click="editor.startBreak()"><Unlink :size="15" /> Break apart</button>
+          <button type="button" class="button small" title="Another prefab in the same place, turned and sized the same" :disabled="!prefabs.isKnown.value" @click="editor.quick.value = { use: 'replace', at: null }"><Replace :size="15" /> Replace</button>
+        </div>
+        <div v-if="breaking" class="break" role="status">
+          <p v-if="breaking.isReading">Looking for the prefabs in it…</p>
+          <p v-else-if="breaking.problem">{{ breaking.problem }}</p>
+          <p v-else-if="!breaking.count">It’s one piece. There are no other prefabs in it.</p>
+          <template v-else>
+            <p>It becomes {{ breaking.count.toLocaleString('en-US') }} objects you can change one by one.</p>
+            <p v-if="lost">These have no prefab of their own and will be gone: {{ lost }}.</p>
+            <p v-if="breaking.hasMonument">Its loot, guards and puzzles don’t come along. The land stays as it is.</p>
+            <div class="two"><button type="button" class="button small primary" @click="editor.breakApart()">Break apart</button><button type="button" class="button small" @click="breaking = null">Cancel</button></div>
+          </template>
+        </div>
+        <div class="two">
+          <button type="button" class="button small" title="Every object of the same prefab (Shift A)" @click="editor.selectSame()"><Boxes :size="15" /> Select all like it</button>
+          <button type="button" class="button small" title="Keep it under Your own, to place again on any map" :aria-expanded="isNaming" @click="isNaming = !isNaming"><Save :size="15" /> Save as prefab</button>
+        </div>
+        <form v-if="isNaming" class="naming" @submit.prevent="saveAs">
+          <input v-model="name" class="field" placeholder="Name" aria-label="Name of the prefab" maxlength="60" autofocus />
+          <button type="submit" class="button small primary">Save</button>
+        </form>
+      </section>
 
       <section v-if="isSpawned && one">
         <h3>On a Carbon server</h3>
@@ -133,8 +169,8 @@ function saveAs() {
             <button type="button" class="button small" @click="open(holds ? 'loot' : 'shops')">{{ holds ? 'Loot' : 'Shops' }}</button>
           </span>
         </label>
-        <label class="named">Comes back after
-          <input class="field" type="number" min="0" max="10000" :value="options?.respawnMinutes ?? ''" placeholder="Minutes, or by the rules" @change="option({ respawnMinutes: ($event.target as HTMLInputElement).value === '' ? undefined : Math.max(0, Number(($event.target as HTMLInputElement).value)) })" />
+        <label class="named" title="After it was looted, destroyed or taken">Back after
+          <input class="field" type="number" min="0" max="10000" :value="options?.respawnMinutes ?? ''" placeholder="Minutes, or as the rules say" @change="option({ respawnMinutes: ($event.target as HTMLInputElement).value === '' ? undefined : Math.max(0, Number(($event.target as HTMLInputElement).value)) })" />
         </label>
         <label class="named">Damage
           <select class="field" :value="options?.isInvincible === undefined ? '' : options.isInvincible ? 'no' : 'yes'" @change="option({ isInvincible: ($event.target as HTMLSelectElement).value === '' ? undefined : ($event.target as HTMLSelectElement).value === 'no' })">
@@ -159,88 +195,107 @@ function saveAs() {
           <input class="field" :value="options?.skin ?? ''" inputmode="numeric" maxlength="20" placeholder="None" @change="option({ skin: ($event.target as HTMLInputElement).value.replace(/\D/g, '') || undefined })" />
         </label>
       </section>
-
-      <section>
-        <div class="row">
-          <button v-if="selected.length > 1" type="button" class="button small" title="Select them together from now on (Ctrl G)" @click="editor.group()"><Group :size="15" /> Group</button>
-          <button v-if="isGroup" type="button" class="button small" @click="editor.ungroup()"><Ungroup :size="15" /> Ungroup</button>
-          <button v-if="canBreak" type="button" class="button small" title="Into the prefabs it is made of (Ctrl B)" :disabled="breaking?.isReading" @click="editor.startBreak()"><Unlink :size="15" /> Break apart</button>
-          <button type="button" class="button small" title="Every object of the same prefab (Shift A)" @click="editor.selectSame()"><Boxes :size="15" /> Select all like it</button>
-          <button type="button" class="button small" title="Another prefab in the same place, turned and sized the same" :disabled="!prefabs.isKnown.value" @click="editor.quick.value = { use: 'replace', at: null }"><Replace :size="15" /> Replace</button>
-          <button type="button" class="button small" @click="isNaming = !isNaming"><Save :size="15" /> Save as prefab</button>
-        </div>
-        <div v-if="breaking" class="break" role="status">
-          <p v-if="breaking.isReading">Looking for the prefabs in it…</p>
-          <p v-else-if="breaking.problem">{{ breaking.problem }}</p>
-          <p v-else-if="!breaking.count">It’s one piece. There are no other prefabs in it.</p>
-          <template v-else>
-            <p>It becomes {{ breaking.count.toLocaleString('en-US') }} objects you can change one by one.</p>
-            <p v-if="lost">These have no prefab of their own and will be gone: {{ lost }}.</p>
-            <p v-if="breaking.hasMonument">Its loot, guards and puzzles don’t come along. The land stays as it is.</p>
-            <div class="row"><button type="button" class="button small primary" @click="editor.breakApart()">Break apart</button><button type="button" class="button small" @click="breaking = null">Cancel</button></div>
-          </template>
-        </div>
-        <form v-if="isNaming" class="row" @submit.prevent="saveAs">
-          <input v-model="name" class="field" placeholder="Name" aria-label="Name of the prefab" maxlength="60" autofocus />
-          <button type="submit" class="button small primary">Save</button>
-        </form>
-      </section>
     </template>
-    <div v-else class="nothing">
-      <MousePointerClick :size="22" />
-      <p>Nothing is selected. {{ editor.tool.value === 'select' ? 'Click something on the map, or drag a box around several things.' : 'Pick the Select tool, then click something on the map.' }}</p>
-      <button v-if="editor.document.value?.objects.size" type="button" class="button small" @click="editor.selectAll()">Select everything</button>
-    </div>
+    <section v-else>
+      <h2>Nothing selected</h2>
+      <p class="note">Click something on the map, or drag a box around several things.</p>
+      <button v-if="editor.document.value?.objects.size" type="button" class="button small main" title="Everything that isn’t hidden or locked (Ctrl A)" @click="editor.selectAll()">Select everything</button>
+    </section>
   </div>
 </template>
 
 <style scoped>
-.head {
-  display: flex;
-  align-items: center;
-  gap: 9px;
+.values {
+  --columns: var(--label, 86px) minmax(0, 1fr);
 }
 
-.picture {
-  flex: none;
-  width: 84px;
-  height: 63px;
-  background: var(--well);
+h2 {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 680;
+  line-height: 20px;
+  text-overflow: ellipsis;
 }
 
-.picture img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.head h3 {
-  color: var(--text);
-  font-size: 13.5px;
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-.nothing {
-  display: grid;
-  gap: 9px;
-  justify-items: center;
-  max-width: 230px;
-  margin: 22px auto;
-  color: var(--muted);
-  text-align: center;
-}
-
-.nothing svg {
+.path {
+  overflow: hidden;
   color: var(--faint);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-stretch: normal;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.acts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.acts.first {
+  margin-top: 0;
+}
+
+.acts button {
+  display: grid;
+  gap: 4px;
+  align-content: center;
+  justify-items: center;
+  height: 43px;
+  background: var(--raised);
+  font-size: 12px;
+  font-weight: 540;
+  line-height: 13px;
+  white-space: nowrap;
+}
+
+.acts button:hover {
+  background: var(--hover);
+}
+
+.acts .delete {
+  color: #ef7b6c;
+}
+
+.acts .delete:hover {
+  background: #5a2a21;
+  color: #fff;
+}
+
+.pairs {
+  display: flex;
+  gap: 4px;
+}
+
+.pairs .button {
+  flex: 1;
+  justify-content: flex-start;
+}
+
+.panel-body.panel-body .pairs .button[aria-expanded='true'] {
+  background: var(--picked);
+  color: #fff;
+}
+
+.panel-body .two + .two,
+.panel-body .pairs + .two {
+  margin-top: 1px;
 }
 
 .break {
   display: grid;
   gap: 6px;
-  margin-top: 8px;
+  padding: 5px 0 6px;
   color: var(--muted);
-  line-height: 1.45;
+}
+
+.naming {
+  display: flex;
+  gap: 4px;
+  padding-top: 3px;
 }
 
 .pick {
@@ -251,19 +306,5 @@ function saveAs() {
 .pick .field {
   flex: 1;
   min-width: 0;
-}
-
-.path {
-  margin-bottom: 4px;
-  color: var(--faint);
-  font-family: var(--mono);
-  font-size: 11px;
-  line-height: 1.45;
-  word-break: break-all;
-}
-
-.values {
-  display: grid;
-  gap: 8px;
 }
 </style>

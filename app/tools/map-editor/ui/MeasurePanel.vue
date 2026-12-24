@@ -34,9 +34,9 @@ const rows = computed<[string, string][]>(() => {
   <div class="panel-body">
     <p v-if="measured.length < 2" class="note">Click where to start, and then where to measure to. More clicks go on from there. It also works on top of buildings and rocks.</p>
     <dl v-else><div v-for="[what, value] in rows" :key="what"><dt>{{ what }}</dt><dd>{{ value }}</dd></div></dl>
-    <div v-if="measured.length" class="row">
-      <button type="button" class="button small" title="Take back the last point (Backspace)" @click="measured = measured.slice(0, -1)"><Undo2 :size="13" /> One back</button>
-      <button type="button" class="button small" title="Take the line away (Esc)" @click="measured = []"><Trash2 :size="13" /> Clear</button>
+    <div v-if="measured.length" class="two">
+      <button type="button" class="button small" title="Take back the last point (Backspace)" @click="measured = measured.slice(0, -1)"><Undo2 :size="15" /> One back</button>
+      <button type="button" class="button small" title="Take the line away (Esc)" @click="measured = []"><Trash2 :size="15" /> Clear</button>
     </div>
   </div>
 </template>

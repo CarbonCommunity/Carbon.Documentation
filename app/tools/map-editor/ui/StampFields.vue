@@ -8,6 +8,7 @@ import { LANDFORMS, type StampMode } from '../terrain/landforms'
 import RangeField from './RangeField.vue'
 import StampPicture from './StampPicture.vue'
 
+defineSlots<{ /** More switches at the end. */ default?(): unknown }>()
 const { stamp } = inject(editorKey)!
 const input = useTemplateRef('input')
 const problem = ref('')
@@ -45,7 +46,7 @@ async function read(event: Event) {
       <button v-for="x in LANDFORMS" :key="x.id" type="button" :aria-pressed="stamp.picked === x.id && !stamp.isCopying" :title="x.about" @click="stamp.pick(x)"><StampPicture :landform="x.id" />{{ x.name }}</button>
       <button v-for="x in stamp.mine" :key="x.stamp.id" type="button" :aria-pressed="stamp.picked === x.stamp.id && !stamp.isCopying" :title="x.stamp.name" @click="stamp.use(x)"><StampPicture :stamp="x.stamp" /><span>{{ x.stamp.name }}</span></button>
     </div>
-    <div class="row">
+    <div class="row acts">
       <button type="button" class="button small" :class="{ primary: stamp.isCopying }" :aria-pressed="stamp.isCopying" title="Drag a circle on the map. The land in it becomes a stamp, with its ground" @click="stamp.isCopying = !stamp.isCopying"><CopyPlus :size="15" /> Copy land</button>
       <button type="button" class="button small" :disabled="isReading" title="A PNG with 8 or 16 bits, or a RAW file. The brighter, the higher" @click="input!.click()"><FileImage :size="15" /> Picture</button>
       <button v-if="own" type="button" class="button small danger" title="Take it off the list" @click="stamp.remove(own.stamp.id)"><Trash2 :size="15" /> Remove</button>
@@ -54,28 +55,43 @@ async function read(event: Event) {
     <input ref="input" type="file" accept=".png,.raw,.r16,.jpg,.jpeg,.webp" hidden @change="read" />
     <p v-if="problem" class="note problem" role="alert">{{ problem }}</p>
     <p class="note" role="status">{{ stamp.isCopying ? 'Drag a circle around the land to copy.' : 'Click to stamp it. Or press and drag to size and turn it first, with Ctrl for its height.' }}</p>
-    <RangeField v-model="stamp.radius" label="Size" :min="4" :max="700" unit="m" title="Shift and the wheel, or hold S and move sideways" />
-    <RangeField v-model="stamp.height" label="Height" :min="1" :max="500" :step="0.5" unit="m" title="Ctrl and the wheel, or hold S and move up and down" />
-    <RangeField v-model="stamp.turn" label="Turn (R)" :min="0" :max="359" unit="°" title="R turns it by 15°, Alt and the wheel by 5°" />
-    <RangeField v-model="stamp.fade" label="Soft edge" :min="0" :max="1" :step="0.01" :scale="100" unit="%" />
-    <div class="named"><span>Changes land</span><div class="segments" role="group" aria-label="How it goes together with the land">
-      <button v-for="x in MODES" :key="x.id" type="button" :aria-pressed="stamp.mode === x.id" :title="x.about" @click="stamp.mode = x.id">{{ x.name }}</button>
-    </div></div>
-    <template v-if="stamp.mode !== 'add'">
-      <label class="check" title="Else it stands on the ground around it"><input v-model="stamp.standsOnSea" type="checkbox" /> Set its bottom</label>
-      <RangeField v-if="stamp.standsOnSea" v-model="stamp.base" label="Bottom at" :min="-100" :max="400" unit="m" />
-    </template>
-    <label class="check" title="Mountains become holes, and holes mountains"><input v-model="stamp.isFlipped" type="checkbox" /> Upside down</label>
-    <label v-if="landform?.id === 'lake'" class="check" title="Fresh water almost up to the rim, and the game knows it’s a lake"><input v-model="stamp.isFilled" type="checkbox" /> Fill with water</label>
-    <label class="check" :title="own?.stamp.ground ? 'Brings the ground it was copied with' : 'Rock where it is steep, sand at the sea'"><input v-model="stamp.paints" type="checkbox" /> Paint the ground</label>
-    <label v-if="landform" class="check" title="Every stamp comes out a little different"><input v-model="stamp.varies" type="checkbox" /> New each time</label>
+    <section>
+      <RangeField v-model="stamp.radius" label="Size" :min="4" :max="700" unit="m" title="Shift and the wheel, or hold S and move sideways" />
+      <RangeField v-model="stamp.height" label="Height" :min="1" :max="500" :step="0.5" unit="m" title="Ctrl and the wheel, or hold S and move up and down" />
+      <RangeField v-model="stamp.turn" label="Turn (R)" :min="0" :max="359" unit="°" title="R turns it by 15°, Alt and the wheel by 5°" />
+      <RangeField v-model="stamp.fade" label="Soft edge" :min="0" :max="1" :step="0.01" :scale="100" unit="%" />
+      <div class="named"><span>Changes land</span><div class="segments" role="group" aria-label="How it goes together with the land">
+        <button v-for="x in MODES" :key="x.id" type="button" :aria-pressed="stamp.mode === x.id" :title="x.about" @click="stamp.mode = x.id">{{ x.name }}</button>
+      </div></div>
+    </section>
+    <section>
+      <template v-if="stamp.mode !== 'add'">
+        <label class="check" title="Else it stands on the ground around it"><input v-model="stamp.standsOnSea" type="checkbox" /> Set its bottom</label>
+        <RangeField v-if="stamp.standsOnSea" v-model="stamp.base" label="Bottom at" :min="-100" :max="400" unit="m" />
+      </template>
+      <label class="check" title="Mountains become holes, and holes mountains"><input v-model="stamp.isFlipped" type="checkbox" /> Upside down</label>
+      <label v-if="landform?.id === 'lake'" class="check" title="Fresh water almost up to the rim, and the game knows it’s a lake"><input v-model="stamp.isFilled" type="checkbox" /> Fill with water</label>
+      <label class="check" :title="own?.stamp.ground ? 'Brings the ground it was copied with' : 'Rock where it is steep, sand at the sea'"><input v-model="stamp.paints" type="checkbox" /> Paint the ground</label>
+      <label v-if="landform" class="check" title="Every stamp comes out a little different"><input v-model="stamp.varies" type="checkbox" /> New each time</label>
+      <slot />
+    </section>
   </div>
 </template>
 
 <style scoped>
+.stamps,
+.acts {
+  margin-top: 5px;
+}
+
+.acts .button {
+  flex: 1;
+}
+
 .stamps {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-auto-rows: max-content;
   gap: 3px;
   max-height: 212px;
   overflow-y: auto;

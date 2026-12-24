@@ -59,7 +59,12 @@ function drag(axis: number, event: PointerEvent) {
   letter.onpointerup = letter.onpointercancel = () => (letter.onpointermove = null)
 }
 
-const show = (value: number | null) => (value === null ? '' : String(rounded(value)))
+/** The more there is before the point, the less fits behind it. */
+function show(value: number | null) {
+  if (value === null) return ''
+  const parts = Math.abs(value) < 100 ? 1000 : Math.abs(value) < 1000 ? 100 : 10
+  return String(Math.round(value * parts) / parts)
+}
 export type { Vec3 }
 </script>
 
@@ -76,7 +81,7 @@ export type { Vec3 }
 <style scoped>
 .vector {
   display: grid;
-  grid-template-columns: 24% repeat(3, minmax(0, 1fr));
+  grid-template-columns: calc(var(--label, 86px) - 3px) repeat(3, minmax(0, 1fr));
   gap: 3px;
   align-items: center;
 }
@@ -89,7 +94,7 @@ label {
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 21px;
+  height: var(--control, 24px);
   padding: 0 5px;
   background: var(--well);
 }
@@ -121,15 +126,15 @@ label .drag:hover {
 }
 
 .x span {
-  color: #ef6b62;
+  color: #e8695a;
 }
 
 .y span {
-  color: #8fc46f;
+  color: #93b84f;
 }
 
 .z span {
-  color: #7fa9e9;
+  color: #6fa3e0;
 }
 
 input {
