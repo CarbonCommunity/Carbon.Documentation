@@ -18,6 +18,7 @@ import { createFile, readFile, type WorldSource, writeFile } from './format/file
 import type { MakingProgress } from './format/worker'
 import type { WorldFile } from './format/world-file'
 import type { WorldParts } from './generate/world'
+import { canDownload, DOWNLOAD } from './model/desktop'
 import { MapDocument, type MapPathItem } from './model/document'
 import { GRID_NAMES } from './model/grids'
 import { type Draft, keepDraft, openDraft } from './model/draft'
@@ -597,6 +598,7 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
     { name: 'Help', items: [
       { name: 'Keys', key: '?', run: () => workspace.open('keys') },
       { name: 'Use a map on your server', href: '/owners/custom-maps' },
+      ...(canDownload() ? [{ name: 'Get the app for Windows', href: DOWNLOAD, starts: true }] : []),
     ] },
   ]
 })

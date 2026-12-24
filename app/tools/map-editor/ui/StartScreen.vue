@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { Dices, FileUp, FolderOpen, History, Trash2 } from '@lucide/vue'
+import { Dices, Download, FileUp, FolderOpen, History, Trash2 } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import FolderPicker from '../../rust-files/FolderPicker.vue'
 import type { RustFiles } from '../../rust-files/use-rust-files'
 import { LandPainter } from '../format/files'
 import type { MakingProgress } from '../format/worker'
 import type { WorldParts } from '../generate/world'
+import { canDownload, DOWNLOAD } from '../model/desktop'
 import { type DraftInfo, draftInfo, dropDraft } from '../model/draft'
 import { BIOMES } from '../model/layers'
 import type { LandModel } from '../render/land-model'
@@ -34,6 +35,8 @@ const draft = ref<DraftInfo | null>(null)
 const input = useTemplateRef('input')
 const canPick = typeof window !== 'undefined' && 'showOpenFilePicker' in window
 onMounted(async () => (draft.value = await draftInfo()))
+const hasApp = canDownload()
+const isDownloaded = ref(false)
 
 function take() {
   const file = input.value?.files?.[0]
@@ -136,9 +139,17 @@ const when = (time: number) => new Date(time).toLocaleString('en-GB', { day: 'nu
   <div class="start">
     <div class="inner">
       <header>
-        <h1>Map Editor</h1>
-        <p>Make a Rust map, or change one you have. Everything stays on this computer.</p>
-        <button v-if="canGoBack" type="button" class="button small quiet" @click="emit('back')">Back to the open map</button>
+        <div>
+          <h1>Map Editor</h1>
+          <p>Make a Rust map, or change one you have. Everything stays on this computer.</p>
+          <button v-if="canGoBack" type="button" class="button small quiet" @click="emit('back')">Back to the open map</button>
+        </div>
+        <aside v-if="hasApp" class="offer" aria-label="The Map Editor as an app">
+          <img src="/icon.svg" alt="" width="34" height="34" />
+          <p v-if="isDownloaded" role="status"><b>It’s downloading</b>If Windows says it doesn’t know the app, pick More info, then Run anyway.</p>
+          <p v-else><b>Also an app for Windows</b>Works without internet and keeps itself up to date.</p>
+          <a class="button small" :href="DOWNLOAD" @click="isDownloaded = true"><Download :size="15" /> Download</a>
+        </aside>
       </header>
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
       <section class="new">
@@ -235,6 +246,43 @@ h1 {
   font-weight: 700;
   line-height: 1.05;
   letter-spacing: -0.025em;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px 36px;
+}
+
+.offer {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-large);
+  background: var(--surface);
+}
+
+.offer p {
+  flex: 1;
+  max-width: 270px;
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.offer b {
+  display: block;
+  color: var(--text);
+  font-size: 14.5px;
+  font-weight: 640;
+}
+
+.offer .button {
+  margin: 0;
 }
 
 header p {

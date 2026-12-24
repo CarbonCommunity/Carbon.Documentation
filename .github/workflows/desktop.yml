@@ -1,0 +1,65 @@
+name: Desktop app
+
+# A tag like map-editor-v1.2.0 makes a release. Installed apps update themselves to the newest one.
+on:
+  push:
+    tags: ['map-editor-v*']
+  # Only builds, to try the installer.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+
+      # The editor and what builds it belong to the site.
+      - run: npm ci
+
+      - run: npm ci
+        working-directory: desktop
+
+      - run: npm run check
+        working-directory: desktop
+
+      - run: npm run build
+        working-directory: desktop
+
+      - name: Make the installer
+        working-directory: desktop
+        run: |
+          version=0.0.0
+          if [[ $GITHUB_REF == refs/tags/map-editor-v* ]]; then version=${GITHUB_REF_NAME#map-editor-v}; fi
+          npx electron-builder --win --publish never -c.extraMetadata.version="$version"
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
+        with:
+          name: installer
+          path: desktop/release/*.exe
+
+      - name: Release
+        if: github.ref_type == 'tag'
+        working-directory: desktop/release
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "Map Editor ${GITHUB_REF_NAME#map-editor-v}" --generate-notes Carbon-Map-Editor-Setup.exe Carbon-Map-Editor-Setup.exe.blockmap latest.yml
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -29,6 +29,10 @@ On a Carbon server, a map can also bring its own route for the cargo ship, place
 
 Your maps stay on your computer. Nothing is uploaded.
 
+## Use it without internet
+
+The editor is also an app for Windows. It works without internet, remembers Rust's folder even in Program Files, and keeps itself up to date. [Download the app](https://github.com/CarbonCommunity/Carbon.Documentation/releases/latest/download/Carbon-Map-Editor-Setup.exe) and run it. If Windows says it doesn't know the app, pick **More info**, then **Run anyway**.
+
 <noscript>
 
 The editor runs in your browser and needs JavaScript.

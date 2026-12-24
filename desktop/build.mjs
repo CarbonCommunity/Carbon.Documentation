@@ -1,0 +1,43 @@
+/** Builds the editor as a page of its own, and the app around it. Vite, Vue and Tailwind come from the site's node_modules. */
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import tailwindcss from '@tailwindcss/vite'
+import vue from '@vitejs/plugin-vue'
+import { build } from 'vite'
+
+const at = (path) => fileURLToPath(new URL(path, import.meta.url))
+
+await build({
+  configFile: false,
+  root: at('page'),
+  resolve: { alias: { '@': at('../app') } },
+  plugins: [vue(), tailwindcss()],
+  // Nuxt sets these for the site.
+  define: { 'import.meta.client': 'true', 'import.meta.server': 'false' },
+  worker: { format: 'es' },
+  build: { outDir: at('dist/page'), emptyOutDir: true, target: 'esnext', chunkSizeWarningLimit: 4000 },
+})
+
+// A preload script has to be CommonJS while the page is sandboxed.
+for (const [name, format, file] of [['main', 'es', 'main.js'], ['preload', 'cjs', 'preload.cjs']]) {
+  await build({
+    configFile: false,
+    root: at('.'),
+    publicDir: false,
+    build: {
+      ssr: at(`src/${name}.ts`),
+      outDir: at('dist'),
+      emptyOutDir: false,
+      target: 'esnext',
+      rollupOptions: { external: ['electron', 'electron-updater'], output: { format, entryFileNames: file } },
+    },
+  })
+}
+
+// Rust's items come along, so the pickers for loot and shops work even if the app never was online.
+const response = await fetch('https://api.carbonmod.gg/meta/rust/items.json')
+if (!response.ok) throw new Error(`Rust's items didn't load: ${response.status}`)
+const items = (await response.json()).map(({ Id, ShortName, DisplayName, Hidden }) => ({ Id, ShortName, DisplayName, Hidden }))
+mkdirSync(at('dist'), { recursive: true })
+writeFileSync(at('dist/items.json'), JSON.stringify(items))
+console.log(`${items.length} items`)

@@ -1,0 +1,4 @@
+/* There is no top bar to leave room for. */
+:root {
+  --bar: 0px;
+}
