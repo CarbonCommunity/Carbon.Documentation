@@ -32,11 +32,13 @@ const kilometres = computed({ get: () => graphics.viewDistance / 1000, set: (val
       <RangeField v-model="graphics.walkFov" label="Field of view" :min="60" :max="90" unit="°" />
       <RangeField v-model="graphics.lookSpeed" label="Mouse speed" :min="0.1" :max="3" :step="0.05" :scale="100" unit="%" />
     </section>
-    <h3>Graphics</h3>
-    <div class="choices" role="group" aria-label="Quality">
-      <button v-for="{ name, values } in QUALITY" :key="name" type="button" :aria-pressed="isQuality(graphics, values)" @click="Object.assign(graphics, values)">{{ name }}</button>
-    </div>
-    <p class="note">Lower it if the map stutters. The 3D map in the Control Panel uses the same settings for graphics and sound, except for the fog.</p>
+    <section>
+      <h3>Graphics</h3>
+      <div class="choices" role="group" aria-label="Quality">
+        <button v-for="{ name, values } in QUALITY" :key="name" type="button" :aria-pressed="isQuality(graphics, values)" @click="Object.assign(graphics, values)">{{ name }}</button>
+      </div>
+      <p class="note">Lower it if the map stutters. The 3D map in the Control Panel uses the same settings for graphics and sound, except for the fog.</p>
+    </section>
     <section>
       <h3 id="map-goal">Keep it smooth</h3>
       <div class="choices" role="group" aria-labelledby="map-goal">

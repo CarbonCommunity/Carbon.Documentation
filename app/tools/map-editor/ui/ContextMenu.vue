@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { editorKey } from '../editor'
-import type { MenuItem } from './MenuBar.vue'
+import type { MenuItem } from './menus'
 
 /** What can be done with what the right button was clicked on. */
 const emit = defineEmits<{ break: [] }>()

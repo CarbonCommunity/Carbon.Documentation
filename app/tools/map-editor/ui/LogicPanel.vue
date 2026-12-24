@@ -112,8 +112,8 @@ function look(key: number) {
 </script>
 
 <template>
-  <div class="panel-body">
-    <div class="segments wide tabs" role="group" aria-label="What to set up">
+  <div class="panel-body logic-panel">
+    <div class="choices parts" role="group" aria-label="What to set up">
       <button v-for="x in TABS" :key="x.id" type="button" :aria-pressed="logic.tab === x.id" @click="(logic.tab = x.id), (logic.key = null), editor.cancelDrawing()">{{ x.name }}</button>
     </div>
     <p class="note">{{ tab.about }} Needs a server with Carbon. Others ignore it.</p>
@@ -124,18 +124,18 @@ function look(key: number) {
     <RulesFields v-if="logic.tab === 'rules'" />
 
     <template v-if="logic.tab === 'cargo' || logic.tab === 'bradley'">
-      <div v-if="logic.isDrawing" class="row">
+      <div v-if="logic.isDrawing" class="two">
         <button type="button" class="button small primary" :disabled="logic.points < (logic.tab === 'cargo' ? 3 : 2)" @click="editor.finishDrawing()"><Check :size="15" /> Finish</button>
         <button type="button" class="button small quiet" @click="editor.cancelDrawing()"><X :size="15" /> Cancel</button>
       </div>
-      <button v-else type="button" class="button small primary" @click="draw"><Pencil :size="15" /> {{ logic.tab === 'cargo' ? (cargo ? 'Draw a new route' : 'Draw the route') : 'Draw a patrol' }}</button>
+      <button v-else type="button" class="button small primary main" @click="draw"><Pencil :size="15" /> {{ logic.tab === 'cargo' ? (cargo ? 'Draw a new route' : 'Draw the route') : 'Draw a patrol' }}</button>
       <p v-if="logic.isDrawing" class="note">Click around the {{ logic.tab === 'cargo' ? 'island, on the water. The ship is 150 m long and turns slowly, so keep well away from land.' : 'place it should patrol.' }} Enter or a double click finishes.</p>
     </template>
 
     <section v-if="logic.tab === 'cargo' && cargo">
       <h3>Ship route</h3>
       <p class="note">{{ (lengthOf([...cargo.nodes, cargo.nodes[0]]) / 1000).toFixed(1) }} km around. Click it on the map, then its points to move them.</p>
-      <div class="row">
+      <div class="two">
         <button type="button" class="button small" :aria-pressed="logic.key === cargo.key" @click="logic.key = cargo.key">Edit points</button>
         <button type="button" class="button small danger" @click="remove('Delete ship route', cargo.key)"><Trash2 :size="15" /> Delete</button>
       </div>
@@ -162,7 +162,7 @@ function look(key: number) {
 
     <template v-if="logic.tab === 'wires'">
       <p v-if="!prefabs.isKnown.value" class="note">Open Rust’s folder first, so the editor can read which sockets things have.</p>
-      <label class="named">Color of new wires
+      <label class="named" title="Of the wires you connect from now on">Color
         <select v-model="logic.color" class="field"><option v-for="x in WIRE_COLORS" :key="x" :value="x">{{ x === 'LightBlue' ? 'Light blue' : x === 'Invisible' ? 'Can’t be seen' : x }}</option></select>
       </label>
       <p v-if="logic.from" class="busy">From {{ nameOf(logic.from.object) }}. Click what it goes to, then pick an input. <button type="button" class="link" @click="logic.from = null">Cancel</button></p>
@@ -197,9 +197,12 @@ function look(key: number) {
 </template>
 
 <style scoped>
-.segments.tabs {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
+.logic-panel.panel-body.panel-body .parts {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.logic-panel.panel-body.panel-body .parts button {
+  padding: 0 6px;
 }
 
 h4 {
@@ -218,6 +221,7 @@ h4 {
   display: flex;
   justify-content: space-between;
   gap: 10px;
+  min-height: 24px;
   padding: 2px 6px;
   border: 1px solid var(--line-strong);
   background: var(--well);

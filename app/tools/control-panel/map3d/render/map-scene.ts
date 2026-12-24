@@ -724,6 +724,35 @@ export class MapScene {
     this.zoomBy(amount)
   }
 
+  /** Where people look: the middle of what nothing covers, as a screen position, and how much of the picture that is. */
+  readonly aim = new THREE.Vector2()
+  private readonly room = new THREE.Vector2(1, 1)
+
+  /** With panels on top of the picture, this is the part they leave free, in pixels. The picture stays as it is until it goes somewhere. */
+  aimAt(free: { x: number; y: number; width: number; height: number }, all: { width: number; height: number }) {
+    if (!all.width || !all.height) return
+    this.aim.set(((free.x + free.width / 2) / all.width) * 2 - 1, 1 - ((free.y + free.height / 2) / all.height) * 2)
+    this.room.set(free.width / all.width, free.height / all.height)
+  }
+
+  /** The way from the camera through there. */
+  sightOf(out: THREE.Vector3) {
+    return out.set(this.aim.x, this.aim.y, 0.5).unproject(this.camera).sub(this.camera.position).normalize()
+  }
+
+  /** How much of the height and the width of the picture is free. */
+  get freePart() {
+    return { wide: this.room.x, high: this.room.y }
+  }
+
+  /** What the middle of the picture has to look at from `side`, so that a place is where people look. */
+  targetFor(place: THREE.Vector3, side: THREE.Vector3) {
+    const ahead = side.clone().normalize().negate()
+    const right = ahead.clone().cross(this.camera.up).normalize()
+    const half = side.length() * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))
+    return place.clone().addScaledVector(right, -this.aim.x * half * this.camera.aspect).addScaledVector(right.cross(ahead), -this.aim.y * half)
+  }
+
   /** Finds what is drawn under a screen position, objects too. Without it there is only the land. */
   surfaceAt: ((ndc: THREE.Vector2) => THREE.Vector3 | null) | null = null
 
@@ -1170,14 +1199,16 @@ export class MapScene {
     if (heading.lengthSq() < 1e-6) heading.set(0, 0, 1)
     heading.normalize()
     const pitch = THREE.MathUtils.degToRad(40)
-    const toOffset = heading.multiplyScalar(Math.cos(pitch) * distance).setY(Math.sin(pitch) * distance)
+    // From farther away in a small part of the picture.
+    const far = distance / Math.max(0.5, Math.min(1, this.room.x, this.room.y))
+    const toOffset = heading.multiplyScalar(Math.cos(pitch) * far).setY(Math.sin(pitch) * far)
     const travel = this.controls.target.distanceTo(target)
     this.zoomPending = 0
     this.flight = {
       t: 0,
       duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.001 : THREE.MathUtils.clamp(0.6 + travel / 4000, 0.6, 1.8),
       fromTarget: this.controls.target.clone(),
-      toTarget: target,
+      toTarget: this.targetFor(target, toOffset),
       fromOffset,
       toOffset,
     }

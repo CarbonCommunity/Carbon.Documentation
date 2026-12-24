@@ -34,7 +34,7 @@ const levels = computed(() => sculpt.mode === 'flatten' || sculpt.mode === 'heig
       <button type="button" :aria-pressed="sculpt.mode !== 'stamp'" title="Paint with a brush" @click="sculpt.mode = last">Brush</button>
       <button type="button" :aria-pressed="sculpt.mode === 'stamp'" title="Put down a whole mountain, lake or canyon at once" @click="sculpt.mode = 'stamp'">Stamp</button>
     </div>
-    <StampFields v-if="sculpt.mode === 'stamp'" />
+    <StampFields v-if="sculpt.mode === 'stamp'"><label class="check" title="Objects on it go up and down with the ground"><input v-model="sculpt.movesObjects" type="checkbox" /> Move objects too</label></StampFields>
     <template v-else>
       <div class="choices" role="group" aria-label="Brush">
         <button v-for="x in MODES" :key="x.id" type="button" :aria-pressed="sculpt.mode === x.id" :title="x.about" @click="sculpt.mode = x.id"><component :is="x.icon" /> {{ x.name }}</button>
@@ -49,14 +49,7 @@ const levels = computed(() => sculpt.mode === 'flatten' || sculpt.mode === 'heig
         <button type="button" :aria-pressed="sculpt.fill === 'down'" title="Only cuts off what is higher" @click="sculpt.fill = 'down'">Higher</button>
       </div></div>
       <label v-if="sculpt.mode === 'flatten'" class="check" title="Goes on with the slope there is where you press, instead of level"><input v-model="sculpt.followsSlope" type="checkbox" /> Keep the slope</label>
-      <BrushFields :is-hard="sculpt.mode === 'ramp'" :is-plain="sculpt.mode === 'ramp'" />
+      <BrushFields :is-hard="sculpt.mode === 'ramp'" :is-plain="sculpt.mode === 'ramp'"><label class="check" title="Objects on it go up and down with the ground"><input v-model="sculpt.movesObjects" type="checkbox" /> Move objects too</label></BrushFields>
     </template>
-    <label class="check" title="Objects on it go up and down with the ground"><input v-model="sculpt.movesObjects" type="checkbox" /> Move objects too</label>
   </div>
 </template>
-
-<style scoped>
-.panel-body .choices {
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
-}
-</style>

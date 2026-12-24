@@ -53,6 +53,11 @@ async function show() {
   if (!target || !box.value) return
   const at = target.getBoundingClientRect()
   const { offsetWidth: width, offsetHeight: height } = box.value
+  // Beside the tools, or it would cover the next one.
+  if (target.closest('.strip') && innerWidth > 719) {
+    place.value = { left: `${Math.round(at.right + 7)}px`, top: `${Math.round(Math.max(6, Math.min(innerHeight - height - 6, at.top + at.height / 2 - height / 2)))}px` }
+    return
+  }
   const left = Math.max(6, Math.min(innerWidth - width - 6, at.left + at.width / 2 - width / 2))
   const below = at.bottom + 7
   place.value = { left: `${Math.round(left)}px`, top: `${Math.round(below + height > innerHeight - 4 ? at.top - height - 7 : below)}px` }

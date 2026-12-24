@@ -114,7 +114,7 @@ export class Doors {
     const { camera } = this.scene
     // The map's space has z the other way.
     this.ray.origin.set(camera.position.x, camera.position.y, -camera.position.z)
-    camera.getWorldDirection(this.ray.direction).z *= -1
+    this.scene.sightOf(this.ray.direction).z *= -1
     let best = REACH
     let found: Doors['aimed'] = null
     for (const door of this.near) {

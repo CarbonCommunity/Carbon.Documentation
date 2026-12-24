@@ -35,10 +35,9 @@ const isOwnChosen = (x: CustomPrefab) => (place.isScatter ? place.mix.some((y) =
 const marked = computed(() => new Set(favourites.value))
 const ownFound = computed(() => customPrefabs.value.filter((x) => x.name.toLowerCase().includes(query.value.trim().toLowerCase())))
 
-const SHELVES = ['own', 'favourites', 'recent'] as const
 function pickKind(index: number) {
-  tab.value = index < 0 ? SHELVES[-index - 1] : 'game'
-  if (index >= 0) kind.value = index
+  tab.value = 'game'
+  kind.value = index
 }
 
 const input = useTemplateRef('input')
@@ -65,158 +64,219 @@ function remove(x: CustomPrefab) {
 
 <template>
   <div class="library">
-    <nav aria-label="Kinds of prefabs">
-      <button v-for="(x, i) in KINDS" :key="x.name" type="button" :aria-pressed="tab === 'game' && kind === i" @click="(tab = 'game'), (kind = i)"><component :is="x.icon" :size="13" /><span>{{ x.name }}</span></button>
-      <button type="button" class="mine" :aria-pressed="tab === 'favourites'" title="Point at a prefab and click its star to keep it here" @click="tab = 'favourites'"><Star :size="13" /><span>Favourites</span><small v-if="favourites.length">{{ favourites.length }}</small></button>
-      <button type="button" :aria-pressed="tab === 'recent'" @click="tab = 'recent'"><Clock :size="13" /><span>Used last</span></button>
-      <button type="button" :aria-pressed="tab === 'own'" @click="tab = 'own'"><UserRound :size="13" /><span>Your own</span><small v-if="customPrefabs.length">{{ customPrefabs.length }}</small></button>
-    </nav>
-    <div class="shelf">
-      <div class="bar">
-        <div class="search"><Search :size="13" /><input v-model="query" class="field" type="search" placeholder="Search prefabs" aria-label="Search prefabs" /></div>
-        <select class="field narrow" aria-label="Kind" :value="tab === 'game' ? kind : -SHELVES.indexOf(tab) - 1" @change="pickKind(Number(($event.target as HTMLSelectElement).value))"><option v-for="(x, i) in KINDS" :key="x.name" :value="i">{{ x.name }}</option><option :value="-2">Favourites</option><option :value="-3">Used last</option><option :value="-1">Your own</option></select>
+    <div class="bar head">
+      <div class="search"><Search :size="13" /><input v-model="query" class="field" type="search" placeholder="Search prefabs" aria-label="Search prefabs" /></div>
+      <nav aria-label="Kinds of prefabs">
+        <button v-for="(x, i) in KINDS" :key="x.name" type="button" class="kind" :aria-pressed="tab === 'game' && kind === i" @click="pickKind(i)">{{ x.name }}</button>
+        <select class="field kinds" :class="{ on: tab === 'game' }" aria-label="Kind" :value="tab === 'game' ? kind : -1" @change="pickKind(Number(($event.target as HTMLSelectElement).value))"><option v-if="tab !== 'game'" :value="-1" disabled>Pick a kind</option><option v-for="(x, i) in KINDS" :key="x.name" :value="i">{{ x.name }}</option></select>
+        <span class="line" />
+        <button type="button" :aria-pressed="tab === 'favourites'" title="Point at a prefab and click its star to keep it here" @click="tab = 'favourites'"><Star :size="13" /><span>Favourites</span></button>
+        <button type="button" :aria-pressed="tab === 'recent'" title="What you placed last" @click="tab = 'recent'"><Clock class="small" :size="13" /><span>Used last</span></button>
+        <button type="button" :aria-pressed="tab === 'own'" title="What you saved from your maps" @click="tab = 'own'"><UserRound class="small" :size="13" /><span>Your own</span></button>
+      </nav>
+      <div class="end">
         <template v-if="tab === 'own'">
-          <button type="button" class="button small" title="Add prefabs somebody shared" @click="input?.click()"><Upload :size="13" /> Import</button>
+          <button type="button" class="import" title="Add prefabs somebody shared" @click="input?.click()"><Upload :size="13" /> Import</button>
           <input ref="input" type="file" accept=".json" multiple hidden @change="importFiles" />
         </template>
         <small v-else-if="prefabs.isKnown.value" class="count">{{ found.length.toLocaleString('en-US') }}</small>
       </div>
-      <template v-if="tab !== 'own'">
-        <div v-if="!prefabs.isKnown.value" class="empty"><p>{{ files.library.value || files.step.value ? 'Reading Rust’s prefabs' : 'Everything Rust has can be placed here: monuments, buildings, rocks, trees. The editor reads them from the folder Rust is installed in.' }}</p><button v-if="!files.library.value && !files.step.value" type="button" class="button small primary" @click="emit('open')"><FolderOpen :size="13" /> Open Rust’s folder</button></div>
-        <PrefabGrid v-else-if="found.length" :paths="found" :chosen="chosen" :marked="marked" :thumbnails="thumbnails" @choose="editor.choose" @mark="toggleFavourite" @grab="(path, event) => dragPrefab(event, editor, () => editor.take(path))" />
-        <div v-else-if="tab !== 'game' && !query" class="empty"><p>{{ tab === 'recent' ? 'What you place shows up here.' : 'Point at a prefab and click its star. Those you mark are kept here, for every map.' }}</p></div>
-        <div v-else class="empty"><p>No prefab here has that in its path.</p><button type="button" class="button small" @click="(query = tab === 'game' ? '' : query), (kind = 0), (tab = 'game')">{{ tab === 'game' ? 'Show all' : 'Search all prefabs' }}</button></div>
-      </template>
-      <template v-else>
-        <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
-        <div v-if="!customPrefabs.length" class="empty"><p>Select some objects on the map and choose “Save as prefab”. They show up here, ready to be placed on any map.</p></div>
-        <ul v-else class="own">
-          <li v-for="x in ownFound" :key="x.id">
-            <button type="button" :aria-pressed="isOwnChosen(x)" @click="editor.choose(x)" @pointerdown="dragPrefab($event, editor, () => editor.take(x))"><strong>{{ x.name }}</strong><span>{{ x.objects.length }} {{ x.objects.length === 1 ? 'object' : 'objects' }}</span></button>
-            <button type="button" class="icon" :aria-label="`Download ${x.name}`" title="Download, to share it" @click="save(x)"><Download :size="14" /></button>
-            <button type="button" class="icon" :aria-label="`Delete ${x.name}`" title="Delete" @click="remove(x)"><Trash2 :size="14" /></button>
-          </li>
-        </ul>
-      </template>
     </div>
+    <template v-if="tab !== 'own'">
+      <div v-if="!prefabs.isKnown.value" class="empty"><p>{{ files.library.value || files.step.value ? 'Reading Rust’s prefabs' : 'Everything Rust has can be placed here: monuments, buildings, rocks, trees. The editor reads them from the folder Rust is installed in.' }}</p><button v-if="!files.library.value && !files.step.value" type="button" class="button small primary" @click="emit('open')"><FolderOpen :size="13" /> Open Rust’s folder</button></div>
+      <PrefabGrid v-else-if="found.length" :paths="found" :chosen="chosen" :marked="marked" :thumbnails="thumbnails" @choose="(path) => editor.choose(path)" @mark="toggleFavourite" @grab="(path, event) => dragPrefab(event, editor, () => editor.take(path))" />
+      <div v-else-if="tab !== 'game' && !query" class="empty"><p>{{ tab === 'recent' ? 'What you place shows up here.' : 'Point at a prefab and click its star. Those you mark are kept here, for every map.' }}</p></div>
+      <div v-else class="empty"><p>No prefab here has that in its path.</p><button type="button" class="button small" @click="(query = tab === 'game' ? '' : query), (kind = 0), (tab = 'game')">{{ tab === 'game' ? 'Show all' : 'Search all prefabs' }}</button></div>
+    </template>
+    <template v-else>
+      <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
+      <div v-if="!customPrefabs.length" class="empty"><p>Select some objects on the map and choose “Save as prefab”. They show up here, ready to be placed on any map.</p></div>
+      <ul v-else class="own">
+        <li v-for="x in ownFound" :key="x.id">
+          <button type="button" :aria-pressed="isOwnChosen(x)" @click="editor.choose(x)" @pointerdown="dragPrefab($event, editor, () => editor.take(x))"><strong>{{ x.name }}</strong><span>{{ x.objects.length }} {{ x.objects.length === 1 ? 'object' : 'objects' }}</span></button>
+          <button type="button" class="icon" :aria-label="`Download ${x.name}`" title="Download, to share it" @click="save(x)"><Download :size="14" /></button>
+          <button type="button" class="icon" :aria-label="`Delete ${x.name}`" title="Delete" @click="remove(x)"><Trash2 :size="14" /></button>
+        </li>
+      </ul>
+    </template>
   </div>
 </template>
 
 <style scoped>
 .library {
   display: flex;
-  height: 100%;
-}
-
-nav {
-  display: grid;
-  flex: none;
-  align-content: start;
-  width: 158px;
-  padding: 2px 4px 4px;
-  overflow-y: auto;
-  border-right: 1px solid var(--edge);
-  scrollbar-width: none;
-}
-
-nav button {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  height: 21px;
-  padding: 0 7px;
-  color: var(--muted);
-  text-align: left;
-  white-space: nowrap;
-}
-
-nav button:hover {
-  color: var(--text);
-  background: var(--raised);
-}
-
-nav button[aria-pressed='true'] {
-  background: var(--picked);
-  color: var(--text);
-}
-
-nav svg {
-  flex: none;
-  color: var(--folder);
-}
-
-nav span {
-  flex: 1;
-}
-
-nav small,
-.count {
-  color: var(--faint);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.mine {
-  margin-top: 5px;
-}
-
-.shelf {
-  display: flex;
-  flex: 1;
   flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-  padding: 2px 6px 0;
+  height: 100%;
+  min-height: 0;
+  container-type: inline-size;
 }
 
 .bar {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  height: 36px;
+  /* Room for the buttons of the drawer. */
+  padding: 0 var(--dots, 5px) 0 6px;
 }
 
 .search {
   position: relative;
-  flex: 1;
-  min-width: 0;
-  max-width: 340px;
-}
-
-.count {
-  margin-left: auto;
+  flex: none;
+  width: 210px;
+  margin-right: 8px;
 }
 
 .search svg {
   position: absolute;
-  top: 5px;
-  left: 7px;
+  top: 6px;
+  left: 8px;
   color: var(--faint);
 }
 
-.search input.field.field.field {
-  padding-left: 25px;
+.search input.field.field.field,
+.kinds.field.field.field {
+  height: 26px;
+  min-height: 26px;
 }
 
-.narrow {
+.search input.field.field.field {
+  padding-left: 28px;
+}
+
+nav {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+}
+
+nav button,
+.import {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  color: var(--muted);
+  font-weight: 540;
+  white-space: nowrap;
+}
+
+nav button:hover,
+.import:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+nav button[aria-pressed='true'] {
+  background: var(--picked);
+  color: #fff;
+}
+
+.line {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  background: var(--line-strong);
+}
+
+nav .small,
+.kinds.field.field.field {
   display: none;
 }
 
-/* In a narrow window the kinds become a list to pick from. */
-@container (max-width: 460px) {
-  nav {
+.end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-left: auto;
+}
+
+.count {
+  padding: 0 8px;
+  color: var(--faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The kinds that don't fit next to each other become a list to pick from. */
+@container (max-width: 1300px) {
+  .search {
+    width: 150px;
+  }
+
+  nav button {
+    padding: 0 6px;
+  }
+}
+
+@container (max-width: 1120px) {
+  .kind {
     display: none;
   }
 
-  .narrow {
+  .kinds.field.field.field {
     display: block;
-    flex: 1;
-    min-width: 0;
+    width: 150px;
+    font-weight: 540;
   }
 
-  .count {
+  .kinds.on.field.field.field {
+    background-color: var(--picked);
+    color: #fff;
+  }
+}
+
+/* As a panel at the side it needs a second row. */
+@container (max-width: 620px) {
+  .bar {
+    flex-wrap: wrap;
+    height: auto;
+    padding-bottom: 5px;
+  }
+
+  .search {
+    flex: 1;
+    width: auto;
+    min-width: 90px;
+    margin: 5px 0 4px;
+  }
+
+  nav {
+    order: 1;
+    width: 100%;
+  }
+
+  .kinds.field.field.field {
+    flex: 1;
+    width: 0;
+  }
+
+  .line {
+    margin: 0 2px;
+  }
+}
+
+/* Only their pictures. The tooltips have the names. */
+@container (max-width: 330px) {
+  nav button span {
     display: none;
   }
+
+  nav .small {
+    display: block;
+  }
+
+  nav button {
+    padding: 0 8px;
+  }
+}
+
+.problem {
+  padding: 0 12px 6px;
 }
 
 .empty {
@@ -236,21 +296,24 @@ nav small,
   gap: 4px;
   align-content: start;
   margin: 0;
-  padding: 0;
+  padding: 0 6px 6px;
   overflow-y: auto;
   list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
 }
 
 .own li {
   display: flex;
   align-items: center;
+  background: var(--well);
 }
 
 .own li > button:first-child {
   display: grid;
   flex: 1;
-  padding: 4px 8px;
-  background: var(--well);
+  min-width: 0;
+  padding: 7px 9px;
   line-height: 1.35;
   text-align: left;
   user-select: none;
@@ -261,11 +324,18 @@ nav small,
 }
 
 .own li > button[aria-pressed='true'] {
-  background: var(--picked);
+  background: #2c3a1c;
+  box-shadow: inset 0 0 0 2px var(--ember);
+}
+
+.own strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .own span {
   color: var(--faint);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 </style>

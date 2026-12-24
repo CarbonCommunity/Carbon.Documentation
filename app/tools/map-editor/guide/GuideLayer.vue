@@ -7,7 +7,7 @@ import type { Guide } from './guide'
 import { LESSONS } from './lessons'
 
 /** The card a lesson is on, the ring around what it is about, and the tips. Never in the way: everything below goes on working. */
-const props = defineProps<{ guide: Guide; center: Box }>()
+const props = defineProps<{ guide: Guide; /** What the panels leave free of the editor, and how high all of it is. */ room: Box; height: number }>()
 const { guide } = props
 const { lesson, step, ask, progress, isDone, isFinished, isOffering, path, place, kept, tips } = guide
 const { now: tip } = tips
@@ -42,11 +42,11 @@ watch(ask, aim, { flush: 'post' })
 onBeforeUnmount(() => clearInterval(timer))
 
 const cardPlace = computed(() => {
-  const { center } = props
-  const width = Math.min(326, center.width - 20)
-  return { left: `${center.x + 10}px`, width: `${width}px`, bottom: `calc(100% - ${center.y + center.height - 42}px)` }
+  const { room, height } = props
+  return { left: `${room.x + 10}px`, width: `${Math.min(326, room.width - 20)}px`, bottom: `${height - room.y - room.height + 10}px` }
 })
-const tipPlace = computed(() => ({ left: `${props.center.x}px`, width: `${props.center.width}px`, bottom: `calc(100% - ${props.center.y + props.center.height - 42}px)` }))
+/** Right on the line with the keys. */
+const tipPlace = computed(() => ({ left: `${props.room.x}px`, maxWidth: `${props.room.width}px`, bottom: `${props.height - props.room.y - props.room.height}px` }))
 
 function showMe() {
   const { value } = tip
@@ -151,7 +151,7 @@ function showMe() {
   gap: 7px;
   padding: 10px 12px 9px;
   border: 1px solid var(--line-strong);
-  background: rgb(35 36 31 / 0.96);
+  background: var(--panel);
   box-shadow: 0 10px 34px rgb(0 0 0 / 0.45);
 }
 
@@ -338,8 +338,6 @@ function showMe() {
 .tips {
   position: absolute;
   z-index: 9;
-  display: flex;
-  justify-content: center;
   pointer-events: none;
 }
 
@@ -347,11 +345,11 @@ function showMe() {
   display: flex;
   align-items: center;
   gap: 9px;
-  max-width: calc(100% - 20px);
-  min-height: 30px;
-  padding: 4px 5px 4px 10px;
-  border: 1px solid var(--ember-line);
-  background: rgb(35 36 31 / 0.96);
+  min-height: 33px;
+  padding: 4px 4px 4px 11px;
+  border: solid var(--edge);
+  border-width: 1px 1px 0 0;
+  background: var(--panel);
   color: var(--text);
   pointer-events: auto;
 }
@@ -372,19 +370,22 @@ function showMe() {
 
 .link {
   flex: none;
+  height: 24px;
+  padding: 0 8px;
   color: var(--listed);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
-.link:hover {
+.link:hover,
+.shut:hover {
+  background: var(--hover);
   color: #fff;
 }
 
 .faint {
   color: var(--faint);
-  text-decoration: none;
+  font-weight: 450;
 }
 
 .shut {
@@ -394,10 +395,6 @@ function showMe() {
   width: 22px;
   height: 22px;
   color: var(--faint);
-}
-
-.shut:hover {
-  color: var(--text);
 }
 
 .tip-enter-active,

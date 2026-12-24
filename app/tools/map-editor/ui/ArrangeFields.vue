@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowDownToLine, ArrowUpToLine, FlipHorizontal2, FlipVertical2, Layers, MoveHorizontal, MoveVertical, Rows3, UnfoldVertical, FoldVertical } from '@lucide/vue'
-import { type Component, computed, inject, onBeforeUnmount, ref, watch } from 'vue'
+import { type Component, computed, inject, onBeforeUnmount, watch } from 'vue'
 import { editorKey } from '../editor'
 import { lengthOf, routeKind, routeLabel } from '../model/routes'
 import RangeField from './RangeField.vue'
 
 /** Bringing what is selected into order, making more of it, and making it look less copied. */
+const props = defineProps<{ tab: 'order' | 'repeat' | 'vary' }>()
+const emit = defineEmits<{ done: [] }>()
 const editor = inject(editorKey)!
 const { selected, repeat, shuffle } = editor
-const tab = ref<'order' | 'repeat' | 'vary' | null>(null)
 
 type Action = { name: string; icon: Component; run: () => void; needs?: number }
 /** West, east and so on as the map is seen from above, with north up. */
@@ -36,38 +37,33 @@ const MORE: Action[] = [
 const paths = computed(() => {
   const document = editor.document.value
   void document?.revision.value
-  return tab.value === 'repeat' ? [...(document?.paths.values() ?? [])] : []
+  return props.tab === 'repeat' ? [...(document?.paths.values() ?? [])] : []
 })
 watch([() => repeat.pattern, paths], () => {
   if (repeat.pattern === 'path' && !paths.value.some((x) => x.key === repeat.path)) repeat.path = paths.value[0]?.key ?? null
 })
 
 // Its own size and a bit is a good start for the way from one to the next.
-watch(tab, (value) => {
+watch(() => props.tab, (value) => {
   if (value !== 'repeat' || !selected.value.length || selected.value.length > 200) return
   const box = selected.value.map((x) => editor.boundsOf(x)).reduce((all, x) => all.union(x))
   repeat.gap = Math.min(80, Math.max(0.5, Math.round((box.max.x - box.min.x) * 10) / 10))
   repeat.radius = Math.min(150, Math.max(repeat.radius, Math.round(repeat.gap * 2)))
-})
+}, { immediate: true })
 
-const isRepeating = computed(() => tab.value === 'repeat')
+const isRepeating = computed(() => props.tab === 'repeat')
 watch([isRepeating, selected, () => ({ ...repeat })], () => (editor.preview.value = isRepeating.value ? editor.copiesOf().flat() : []), { immediate: true })
 const made = computed(() => (selected.value.length ? editor.preview.value.length / selected.value.length : 0))
-onBeforeUnmount(() => (editor.preview.value = []))
+// Going from one to the other, the next one is there before this one goes.
+onBeforeUnmount(() => isRepeating.value && (editor.preview.value = []))
 
 watch(() => shuffle.minSize, (value) => (shuffle.maxSize = Math.max(shuffle.maxSize, value)))
 watch(() => shuffle.maxSize, (value) => (shuffle.minSize = Math.min(shuffle.minSize, value)))
-const flip = (value: NonNullable<typeof tab.value>) => (tab.value = tab.value === value ? null : value)
 </script>
 
 <template>
-  <section>
-    <div class="segments" role="group" aria-label="Arrange">
-      <button v-if="selected.length > 1" type="button" :aria-pressed="tab === 'order'" title="Bring them in line, or on top of each other" @click="flip('order')">Align</button>
-      <button type="button" :aria-pressed="tab === 'repeat'" title="Copies in a row, a circle or along a road" @click="flip('repeat')">Repeat</button>
-      <button type="button" :aria-pressed="tab === 'vary'" title="Turn and size each of them a little differently" @click="flip('vary')">Vary</button>
-    </div>
-    <template v-if="tab === 'order' && selected.length > 1">
+  <div class="unfolded">
+    <template v-if="tab === 'order'">
       <div class="actions" role="group" aria-label="In line"><button v-for="x in SIDES" :key="x.name" type="button" class="icon" :title="x.name" :aria-label="x.name" @click="x.run"><component :is="x.icon" :size="15" /></button></div>
       <div class="actions" role="group" aria-label="In order"><button v-for="x in MORE" :key="x.name" type="button" class="icon" :title="x.name" :aria-label="x.name" :disabled="selected.length < (x.needs ?? 2)" @click="x.run"><component :is="x.icon" :size="15" /></button></div>
     </template>
@@ -93,16 +89,16 @@ const flip = (value: NonNullable<typeof tab.value>) => (tab.value = tab.value ==
       </template>
       <label v-if="repeat.pattern !== 'row'" class="check"><input v-model="repeat.turns" type="checkbox" /> {{ repeat.pattern === 'circle' ? 'Turn with the circle' : 'Turn with the road' }}</label>
       <label class="check"><input v-model="repeat.followsGround" type="checkbox" /> Follow the ground</label>
-      <button type="button" class="button small primary" :disabled="!made" @click="editor.makeCopies(), (tab = null)">{{ made === 1 ? 'Make 1 copy' : `Make ${made.toLocaleString('en-US')} copies` }}</button>
+      <button type="button" class="button small primary main" :disabled="!made" @click="editor.makeCopies(), emit('done')">{{ made === 1 ? 'Make 1 copy' : `Make ${made.toLocaleString('en-US')} copies` }}</button>
     </template>
     <template v-if="tab === 'vary'">
       <RangeField v-model="shuffle.turn" label="Turn up to" :min="0" :max="180" unit="°" />
       <RangeField v-model="shuffle.minSize" label="Smallest" :min="0.1" :max="5" :step="0.05" unit="×" />
       <RangeField v-model="shuffle.maxSize" label="Largest" :min="0.1" :max="5" :step="0.05" unit="×" />
       <RangeField v-model="shuffle.move" label="Move up to" :min="0" :max="50" :step="0.5" unit="m" />
-      <button type="button" class="button small primary" title="Click again for another try. Undo takes it back" @click="editor.shuffled()">Vary {{ selected.length === 1 ? 'it' : 'them' }}</button>
+      <button type="button" class="button small primary main" title="Click again for another try. Undo takes it back" @click="editor.shuffled()">Vary {{ selected.length === 1 ? 'it' : 'them' }}</button>
     </template>
-  </section>
+  </div>
 </template>
 
 <style scoped>

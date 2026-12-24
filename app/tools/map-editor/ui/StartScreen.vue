@@ -458,6 +458,7 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
 
 <style scoped>
 .start {
+  --columns: 42% minmax(0, 1fr);
   --control: 28px;
   --behind: rgb(26 28 24 / 0.93);
   position: absolute;

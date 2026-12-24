@@ -70,17 +70,17 @@ function setNpcs(by: Partial<ZoneNpcs>, series = '') {
 
 <template>
   <div class="fields">
-    <div class="segments" role="group" aria-label="Shape">
+    <div class="segments shapes" role="group" aria-label="Shape">
       <button v-for="x in SHAPES" :key="x.id" type="button" class="shape" :aria-pressed="options.shape === x.id" :title="x.about" @click="(options.shape = x.id), editor.cancelDrawing()"><component :is="x.icon" :size="13" /> {{ x.name }}</button>
     </div>
     <label class="named" :title="preset.about">Starts as
       <select v-model="options.preset" class="field"><option v-for="x in ZONE_PRESETS" :key="x.id" :value="x.id" :title="x.about">{{ x.name }}</option></select>
     </label>
-    <div v-if="logic.isDrawing" class="row">
+    <div v-if="logic.isDrawing" class="two">
       <button v-if="options.shape === 'outline'" type="button" class="button small primary" :disabled="logic.points < 3" @click="editor.finishDrawing()"><Check :size="15" /> Finish</button>
       <button type="button" class="button small quiet" @click="editor.cancelDrawing()"><X :size="15" /> Cancel</button>
     </div>
-    <button v-else type="button" class="button small primary" @click="draw"><Pencil :size="15" /> Draw a zone</button>
+    <button v-else type="button" class="button small primary main" @click="draw"><Pencil :size="15" /> Draw a zone</button>
     <p class="note">{{ logic.isDrawing ? shape.about : preset.about }}</p>
 
     <section v-if="all.length">
@@ -116,7 +116,7 @@ function setNpcs(by: Partial<ZoneNpcs>, series = '') {
           <p class="note">From the ground in the middle, {{ tenth(ground) }} m high.</p>
         </template>
         <p v-if="zone.shape === 'outline' && isCrossed(outlineOf(zone))" class="note problem">Its sides cross each other, so parts of it count as outside.</p>
-        <div class="row">
+        <div class="two">
           <button type="button" class="button small" title="Ctrl D" @click="duplicateZone(editor)"><Copy :size="15" /> Duplicate</button>
           <button type="button" class="button small danger" title="Del" @click="removeZone(editor)"><Trash2 :size="15" /> Delete</button>
         </div>
@@ -188,6 +188,10 @@ function setNpcs(by: Partial<ZoneNpcs>, series = '') {
 </template>
 
 <style scoped>
+.shapes {
+  margin-top: 3px;
+}
+
 .shape {
   display: flex;
   align-items: center;
@@ -222,7 +226,7 @@ function setNpcs(by: Partial<ZoneNpcs>, series = '') {
 
 .titled input[type='color'] {
   width: 24px;
-  height: 21px;
+  height: var(--control);
   padding: 2px;
   border: 0;
   background: var(--well);

@@ -169,7 +169,7 @@ const allOf = (prefabs: ReadonlySet<number>) => [...(passed.value ?? editor.docu
 
 /** One line of the list. Only those on screen exist. */
 type Shown = { id: string; folder: Folder; row: Row | null }
-const HEIGHT = 20
+const HEIGHT = 21
 const list = useTemplateRef('list')
 const height = ref(400)
 const scroll = ref(0)
@@ -219,7 +219,7 @@ function pickPath(path: MapPathItem) {
 
 <template>
   <div class="tree">
-    <div class="search"><Search :size="13" /><input v-model="query" class="field" type="search" placeholder="Search this map" aria-label="Search this map" />
+    <div class="search"><span class="find"><Search :size="13" /><input v-model="query" class="field" type="search" placeholder="Search this map" aria-label="Search this map" /></span>
       <select v-model="filter" class="field only" :class="{ on: filter !== 'all' }" aria-label="Show only" title="Show only some of what is on the map"><option v-for="x in FILTERS" :key="x.id" :value="x.id">{{ x.name }}</option></select>
     </div>
     <div v-if="passed" class="passed"><span>{{ isReading ? 'Measuring' : passed.length.toLocaleString('en-US') }} {{ isReading ? '' : passed.length === 1 ? 'object' : 'objects' }}</span><button v-if="passed.length && filter !== 'hidden' && filter !== 'locked'" type="button" @click="selectAll(passed)">Select them</button><button v-else-if="passed.length" type="button" @click="filter === 'hidden' ? editor.show(editor.hidden.value) : editor.unlock(editor.locked.value)">{{ filter === 'hidden' ? 'Show them all' : 'Unlock them all' }}</button><button type="button" @click="filter = 'all'">Show the whole list</button></div>
@@ -243,7 +243,7 @@ function pickPath(path: MapPathItem) {
           </div>
         </template>
       </div></div>
-      <p v-if="!shown.length" class="nothing">{{ passed && !passed.length ? 'There is nothing like that here.' : total ? 'Nothing on this map is called that.' : 'The map is empty. Drag prefabs onto it, or shape the land with the tools at the top.' }}</p>
+      <p v-if="!shown.length" class="nothing">{{ passed && !passed.length ? 'There is nothing like that here.' : total ? 'Nothing on this map is called that.' : 'The map is empty. Drag prefabs onto it, or shape the land with the tools on the left.' }}</p>
     </div>
     <footer><span>{{ total.toLocaleString('en-US') }} {{ passed ? 'in the list' : 'on the map' }}</span><button v-if="editor.selected.value.length" type="button" title="Deselect (Esc)" @click="editor.select([])">{{ editor.selected.value.length.toLocaleString('en-US') }} selected</button><span v-else>Nothing selected</span></footer>
   </div>
@@ -257,24 +257,30 @@ function pickPath(path: MapPathItem) {
 }
 
 .search {
-  position: relative;
   display: flex;
   flex: none;
   gap: 4px;
-  padding: 2px 5px 5px;
+  padding: 0 6px 6px;
 }
 
 .search select.field.only.only {
   flex: none;
-  width: 82px;
+  width: 88px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
 }
 
-.search .only.on {
-  color: var(--text);
+.search .only.on.on.on {
+  background-color: var(--picked);
+  color: #fff;
+}
+
+.find {
+  position: relative;
+  flex: 1;
+  min-width: 0;
 }
 
 .passed {
@@ -282,9 +288,9 @@ function pickPath(path: MapPathItem) {
   flex: none;
   flex-wrap: wrap;
   gap: 2px 10px;
-  padding: 0 9px 5px;
+  padding: 0 11px 5px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .passed button {
@@ -297,19 +303,23 @@ function pickPath(path: MapPathItem) {
 
 .search svg {
   position: absolute;
-  top: 7px;
-  left: 12px;
+  top: 6px;
+  left: 8px;
   color: var(--faint);
 }
 
+.search .field.field.field.field {
+  height: 26px;
+  min-height: 26px;
+}
+
 .search input.field.field.field {
-  padding-left: 25px;
+  padding-left: 28px;
 }
 
 .rows {
   flex: 1;
   min-height: 0;
-  padding: 0 4px 6px;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
@@ -322,8 +332,8 @@ function pickPath(path: MapPathItem) {
   gap: 6px;
   width: 100%;
   min-width: 0;
-  height: 20px;
-  padding: 0 3px;
+  height: 21px;
+  padding: 0 3px 0 9px;
   text-align: left;
   white-space: nowrap;
 }
@@ -331,7 +341,7 @@ function pickPath(path: MapPathItem) {
 .folder.folder {
   flex: 1;
   width: 0;
-  font-weight: 560;
+  font-weight: 640;
 }
 
 .folder:hover,
@@ -358,15 +368,15 @@ function pickPath(path: MapPathItem) {
 
 small,
 em,
-.all,
-footer {
+.all {
   color: var(--faint);
-  font-size: 11.5px;
+  font-size: 12px;
   font-style: normal;
   font-variant-numeric: tabular-nums;
 }
 
 .row-item {
+  position: relative;
   display: flex;
   align-items: center;
 }
@@ -378,7 +388,7 @@ footer {
 .row-item:not(.head) > button:first-child {
   flex: 1;
   width: 0;
-  padding-left: 21px;
+  padding-left: 30px;
 }
 
 .row-item span {
@@ -399,6 +409,10 @@ footer {
   height: 3px;
 }
 
+.row-item.picked em {
+  color: #c9d6b2;
+}
+
 em {
   flex: 1;
   overflow: hidden;
@@ -408,9 +422,10 @@ em {
 
 .all {
   flex: none;
-  min-width: 24px;
-  height: 20px;
-  padding: 0 5px;
+  min-width: 38px;
+  height: 21px;
+  padding: 0 11px 0 4px;
+  color: var(--muted);
   text-align: right;
 }
 
@@ -420,7 +435,7 @@ em {
 }
 
 .go {
-  width: 24px;
+  width: 38px;
 }
 
 .go,
@@ -428,13 +443,44 @@ em {
   display: grid;
   flex: none;
   place-items: center;
-  height: 20px;
+  height: 21px;
   color: var(--faint);
   opacity: 0;
 }
 
 .mark {
-  width: 18px;
+  width: 20px;
+}
+
+/* Over the end of the line, so the names of all lines end at the same place. */
+.row-item:not(.head) .mark {
+  position: absolute;
+  right: 38px;
+  background: var(--panel);
+}
+
+.row-item:not(.head) .mark + .mark {
+  right: 38px;
+}
+
+.row-item:not(.head) .mark:has(+ .mark) {
+  right: 58px;
+}
+
+.row-item:hover .mark.mark {
+  background: var(--raised);
+}
+
+.row-item.picked .mark.mark {
+  background: var(--picked);
+}
+
+.row-item:has(.mark.on) em {
+  padding-right: 20px;
+}
+
+.row-item:has(.mark.on + .mark) em {
+  padding-right: 40px;
 }
 
 .mark.on {
@@ -454,7 +500,8 @@ em {
 }
 
 .head small {
-  padding: 0 5px;
+  padding: 0 11px 0 4px;
+  color: var(--muted);
 }
 
 .unseen span {
@@ -462,16 +509,21 @@ em {
 }
 
 .nothing {
+  padding: 10px 11px;
   color: var(--faint);
-  padding: 10px;
   line-height: 1.45;
 }
 
 footer {
   display: flex;
   flex: none;
+  align-items: center;
   justify-content: space-between;
-  padding: 3px 9px;
+  height: 26px;
+  padding: 0 11px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 footer button:hover {

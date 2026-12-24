@@ -6,6 +6,8 @@ import type { MapDocument } from './document'
 export interface Session {
   /** The map it belongs to, and the state of its lists that the numbers below count in. */
   id: string
+  /** 2 since volumes are off at first. */
+  version?: number
   revision: number
   camera: Pose | null
   tool: ToolId
@@ -75,6 +77,7 @@ export function sessionOf(editor: Editor, document: MapDocument, camera: Pose | 
   const item = editor.logic.key === null ? undefined : document.logic.get(editor.logic.key)
   return {
     id: document.id,
+    version: 2,
     revision: document.revision.value,
     camera,
     tool: editor.tool.value,
@@ -92,6 +95,8 @@ export function sessionOf(editor: Editor, document: MapDocument, camera: Pose | 
 /** Puts everything back but the camera. */
 export function restoreSession(editor: Editor, document: MapDocument, session: Session) {
   const { gizmo, ...groups } = session.settings
+  // They used to be on for everyone, so that says nothing about what people want.
+  if (!session.version && groups.view) groups.view = { ...groups.view, zones: false }
   if (gizmo === 'move' || gizmo === 'turn' || gizmo === 'scale') editor.gizmo.value = gizmo
   for (const [name, values] of Object.entries(groups)) {
     const group = editor[name as 'snap'] as unknown as Record<string, unknown> | undefined

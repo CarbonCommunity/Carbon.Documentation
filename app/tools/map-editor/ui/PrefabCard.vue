@@ -27,7 +27,7 @@ onBeforeUnmount(() => cancel())
       <img v-if="url" :src="url" alt="" /><span v-else class="none"><Box :size="20" /></span>
       <span class="name">{{ readableName(path) }}</span>
     </button>
-    <button type="button" class="star" :aria-pressed="isMarked" :aria-label="`${isMarked ? 'Take' : 'Keep'} ${readableName(path)} ${isMarked ? 'out of' : 'with'} the favourites`" :title="isMarked ? 'Take it out of the favourites' : 'Keep it with the favourites'" @click="$emit('mark')"><Star :size="12" /></button>
+    <button type="button" class="star" :aria-pressed="isMarked" :aria-label="`${isMarked ? 'Take' : 'Keep'} ${readableName(path)} ${isMarked ? 'out of' : 'with'} the favourites`" :title="isMarked ? 'Take it out of the favourites' : 'Keep it with the favourites'" @click="$emit('mark')"><Star :size="13" /></button>
   </div>
 </template>
 
@@ -40,8 +40,8 @@ onBeforeUnmount(() => cancel())
 
 .star {
   position: absolute;
-  top: 1px;
-  right: 1px;
+  top: 2px;
+  right: 2px;
   display: grid;
   place-items: center;
   width: 20px;
@@ -55,7 +55,7 @@ onBeforeUnmount(() => cancel())
 }
 
 .star[aria-pressed='true'] {
-  color: #ffd54a;
+  color: var(--folder);
 }
 
 .star[aria-pressed='true'] svg {
@@ -70,12 +70,10 @@ onBeforeUnmount(() => cancel())
 
 .card {
   display: grid;
-  grid-template-rows: 62px 1fr;
+  grid-template-rows: 68px 1fr;
   overflow: hidden;
-  border: 1px solid transparent;
   background: var(--well);
   cursor: grab;
-  transition: background 0.08s;
   text-align: left;
   user-select: none;
 }
@@ -85,20 +83,13 @@ img {
 }
 
 .card:hover {
-  background: var(--raised);
-}
-
-.card img {
-  transition: transform 0.16s var(--ease);
-}
-
-.card:hover img {
-  transform: scale(1.09);
+  background: var(--well-hover);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
 .card[aria-pressed='true'] {
-  border-color: var(--ember);
-  background: var(--picked);
+  background: #2c3a1c;
+  box-shadow: inset 0 0 0 2px var(--ember);
 }
 
 img,
@@ -106,7 +97,8 @@ img,
   display: grid;
   place-items: center;
   width: 100%;
-  height: 62px;
+  height: 68px;
+  padding: 6px 8px 2px;
   object-fit: contain;
   color: var(--line-strong);
 }
@@ -114,9 +106,10 @@ img,
 .name {
   display: -webkit-box;
   overflow: hidden;
-  padding: 2px 5px 3px;
-  font-size: 11px;
-  line-height: 1.25;
+  margin: 3px 7px 0;
+  max-height: 28px;
+  font-size: 12px;
+  line-height: 14px;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
