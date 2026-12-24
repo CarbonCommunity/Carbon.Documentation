@@ -24,6 +24,14 @@ export const QUALITY: { name: string; values: Quality }[] = [
   { name: 'Max', values: { shadows: true, grass: true, detail: 1.8, textureSize: 1024, viewDistance: 8000, postProcessing: true, volumetricFog: true, temporalSmoothing: true, clouds: true } },
 ]
 
+/** Frames a second. The last one is more than any screen shows, which means all it can. */
+export const FRAME_GOALS = [
+  { value: 0, name: 'Off' },
+  { value: 60, name: '60' },
+  { value: 120, name: '120' },
+  { value: 1000, name: 'Screen' },
+]
+
 export const isQuality = (settings: MapSettings, values: Quality) => (Object.keys(values) as (keyof Quality)[]).every((key) => settings[key] === values[key])
 
 /** People can tell their system that things moving on the screen bother them. */
@@ -32,7 +40,7 @@ export const asksForCalm = () => matchMedia('(prefers-reduced-motion: reduce)').
 /** The saved settings, or defaults that fit the device. Phones start on Low. */
 export function loadSettings(): MapSettings {
   const quality = QUALITY[matchMedia('(pointer: coarse)').matches ? 0 : 2].values
-  const settings: MapSettings = { ...quality, environmentVolumes: true, fog: 0.5, labels: true, grid: false, contours: false, zones: false, followServerTime: true, hour: 12, headMotion: asksForCalm() ? 0 : 1, walkFov: 70, lookSpeed: 1 }
+  const settings: MapSettings = { ...quality, frameGoal: 120, environmentVolumes: true, fog: 0.5, labels: true, grid: false, contours: false, zones: false, followServerTime: true, hour: 12, headMotion: asksForCalm() ? 0 : 1, walkFov: 70, lookSpeed: 1 }
   let saved: Record<string, unknown> = {}
   try {
     saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}
@@ -58,7 +66,7 @@ export function saveSettings(settings: MapSettings) {
 
 export const walkSettings = ({ headMotion, walkFov, lookSpeed }: MapSettings): WalkSettings => ({ headMotion, walkFov, lookSpeed })
 
-export const viewerSettings = ({ shadows, grass, detail, textureSize, viewDistance, postProcessing, volumetricFog, temporalSmoothing, clouds, environmentVolumes, fog }: MapSettings): ViewerSettings => ({
+export const viewerSettings = ({ shadows, grass, detail, textureSize, viewDistance, postProcessing, volumetricFog, temporalSmoothing, clouds, environmentVolumes, fog, frameGoal }: MapSettings): ViewerSettings => ({
   shadows,
   grass,
   detail,
@@ -70,4 +78,5 @@ export const viewerSettings = ({ shadows, grass, detail, textureSize, viewDistan
   clouds,
   environmentVolumes,
   fog,
+  frameGoal,
 })

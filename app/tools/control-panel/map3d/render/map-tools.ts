@@ -14,6 +14,8 @@ import { ZoneLayer } from './zone-layer'
 const ZONE_RANGE = 600
 /** What a prefab turned out to have is looked at this often (ms). */
 const ZONE_TIME = 2000
+/** They are worked out this long a frame (ms). */
+const ZONE_WORK = 1.5
 /** The place under the pointer is told this often (ms). */
 const SPOT_TIME = 80
 /** Up to this far above the ground, walking begins where the camera is (m). From higher up that would be a long fall. */
@@ -44,6 +46,8 @@ export class MapTools {
   private doors: Doors | null = null
   private zones: ZoneLayer | null = null
   private isZonesDirty = false
+  /** They are worked out a little every frame. */
+  private zoning: Generator<void, void> | null = null
   private zonesChecked = 0
   private readonly pointer = new THREE.Vector2()
   private isOver = false
@@ -128,6 +132,7 @@ export class MapTools {
   private clear() {
     this.doors?.dispose()
     this.zones?.dispose()
+    this.zoning = null
     this.shapes?.dispose()
     this.doors = this.zones = this.shapes = this.placed = null
   }
@@ -169,7 +174,10 @@ export class MapTools {
     }
     const { zones } = this
     const now = performance.now()
-    if (now - this.zonesChecked < ZONE_TIME) return
+    while (this.zoning && performance.now() - now < ZONE_WORK) {
+      if (this.zoning.next().done) this.zoning = null
+    }
+    if (this.zoning || now - this.zonesChecked < ZONE_TIME) return
     this.zonesChecked = now
     for (const path of placed.paths) {
       if (loader.isUnseen(path)) void zones.read(path)
@@ -177,7 +185,7 @@ export class MapTools {
     }
     if (!this.isZonesDirty) return
     this.isZonesDirty = false
-    zones.set([...placed.paths].flatMap((path) => (zones.has(path) ? placed.keysOf(path).map((key) => ({ key, path, matrix: placed.matrixOf(key) })) : [])))
+    this.zoning = zones.set([...placed.paths].flatMap((path) => (zones.has(path) ? placed.keysOf(path).map((key) => ({ key, path, matrix: placed.matrixOf(key) })) : [])))
   }
 
   private spot(): Spot | null {

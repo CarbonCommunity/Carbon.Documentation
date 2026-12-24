@@ -4,6 +4,7 @@ import type { MapScene } from '../../control-panel/map3d/render/map-scene'
 import type { Placement } from '../../control-panel/map3d/render/prop-renderer'
 import type { PrefabSet } from '../../control-panel/map3d/world/map-data'
 import type { MapDocument } from '../model/document'
+import type { Vec3 } from '../format/world-file'
 import type { MapObject } from '../model/objects'
 import { matrixOf, quaternionOf } from '../model/transform'
 import type { Prefabs } from '../model/prefabs'
@@ -11,9 +12,22 @@ import type { Shapes } from '../../control-panel/map3d/render/shapes'
 import { ZoneLayer } from '../../control-panel/map3d/render/zone-layer'
 
 const MARKER_COLORS: Record<string, string> = { Monument: '#ff5b38', Decor: '#8fae6a', Dungeon: '#8b7fd0', Road: '#a09a92', River: '#4aa3d8', Powerline: '#d8c14a' }
-const markerColor = (category: string) => new THREE.Color(MARKER_COLORS[category.split(' ')[0]] ?? '#d9d3ca')
+const markerColors = new Map<string, THREE.Color>()
+function markerColor(category: string) {
+  let color = markerColors.get(category)
+  if (!color) markerColors.set(category, (color = new THREE.Color(MARKER_COLORS[category.split(' ')[0]] ?? '#d9d3ca')))
+  return color
+}
 
 const PICK_TIME = 250
+/** Blocks and zones are worked out this long a frame (ms). */
+const MARKS_TIME = 1.5
+/** Objects worked on between looks at the time. */
+const MARKS_STEP = 128
+/** While files are read there is news all the time. It shows at most this often (ms). */
+const MARKS_NEWS = 400
+
+const FULL: Vec3 = [1, 1, 1]
 
 /** Everything placed on the map, drawn from the game's files, or as plain blocks without them. */
 export class ObjectLayer {
@@ -34,6 +48,11 @@ export class ObjectLayer {
   private lifted = new Set<number>()
   private isStreaming = false
   private isMarksDirty = true
+  /** Blocks and zones being worked out, a little every frame. */
+  private marking: Generator<void, void> | null = null
+  private marked = -Infinity
+  /** Objects whose prefab the game's files don't have, once the rest is drawn from those. */
+  private readonly unknown = new Set<number>()
   private checked = 0
 
   constructor(
@@ -49,7 +68,7 @@ export class ObjectLayer {
   /** For what can't be seen in the game. */
   useZones(client: AssetClient) {
     this.zones?.dispose()
-    this.zones = new ZoneLayer(client, () => (this.isMarksDirty = true))
+    this.zones = new ZoneLayer(client, () => (this.hasNews = true))
     this.zones.group.visible = this.showsZones
     this.zones.setRange(this.zoneRange)
     this.scene.root.add(this.zones.group)
@@ -68,7 +87,12 @@ export class ObjectLayer {
 
   /** The placed prefabs the way the scene wants them to begin with. */
   start(): PrefabSet {
-    const objects = [...this.document.objects.values()].filter((x) => this.prefabs.pathOf(x.prefab))
+    const objects: MapObject[] = []
+    this.unknown.clear()
+    for (const object of this.document.objects.values()) {
+      if (this.prefabs.pathOf(object.prefab)) objects.push(object)
+      else this.unknown.add(object.key)
+    }
     const paths: string[] = []
     const known = new Map<string, number>()
     const set: PrefabSet = { paths, count: objects.length, pathIndex: new Int32Array(objects.length), positions: new Float32Array(objects.length * 3), rotations: new Float32Array(objects.length * 4), scales: new Float32Array(objects.length * 3), categories: null }
@@ -125,6 +149,8 @@ export class ObjectLayer {
     }
     const object = this.document.objects.get(key)
     const path = object && !this.lifted.has(key) && this.prefabs.pathOf(object.prefab)
+    if (object && !this.lifted.has(key) && !path) this.unknown.add(key)
+    else this.unknown.delete(key)
     if (!path) return
     const cell = loader.cellOf(object.position[0], object.position[2])
     this.put(object, path, cell)
@@ -173,51 +199,99 @@ export class ObjectLayer {
       const { missing } = loader ?? { missing: 0 }
       if (missing !== this.missing) {
         this.missing = missing
-        this.isMarksDirty = true
+        this.hasNews = true
       }
     }
-    if (this.isMarksDirty) this.drawMarks()
+    const now = performance.now()
+    // Never over again halfway: with changes every frame it wouldn't get to the end.
+    if (!this.marking && (this.isMarksDirty || (this.hasNews && now - this.marked > MARKS_NEWS))) {
+      this.isMarksDirty = this.hasNews = false
+      this.marking = this.drawMarks()
+    }
+    while (this.marking && performance.now() - now < MARKS_TIME) {
+      if (this.marking.next().done) {
+        this.marking = null
+        this.marked = now
+      }
+    }
   }
 
   private missing = 0
+  /** More was read of what prefabs look like. */
+  private hasNews = false
 
-  private needsMark(object: MapObject) {
-    if (this.lifted.has(object.key)) return false
-    if (!this.isStreaming) return true
-    const path = this.prefabs.pathOf(object.prefab)
-    if (path && this.zones?.has(path)) return false
-    return !path || !!this.scene.loader?.isEmpty(path)
+  /** The keys of what is drawn as a block. Goes by prefab, as there are far fewer of those than objects. */
+  private *markedKeys(): Iterable<number> {
+    if (!this.isStreaming) {
+      for (const key of this.document.objects.keys()) if (!this.lifted.has(key)) yield key
+      return
+    }
+    yield* this.unknown
+    for (const [path, cells] of this.cells) {
+      if (this.zones?.has(path) || !this.scene.loader?.isEmpty(path)) continue
+      for (const keys of cells.values()) yield* keys
+    }
   }
 
-  private drawMarks() {
-    this.isMarksDirty = false
-    const objects = [...this.document.objects.values()].filter((x) => this.needsMark(x))
-    if (!this.marks || this.marks.instanceMatrix.count < objects.length) {
+  private *zonedObjects() {
+    for (const [path, cells] of this.cells) {
+      if (!this.zones?.has(path)) continue
+      for (const keys of cells.values()) {
+        for (const key of keys) {
+          const object = this.document.objects.get(key)
+          if (object) yield { key, path, matrix: matrixOf(this.prefabs.shown(object)) }
+        }
+      }
+    }
+  }
+
+  private *drawMarks(): Generator<void, void> {
+    const objects: MapObject[] = []
+    let n = 0
+    for (const key of this.markedKeys()) {
+      const object = this.document.objects.get(key)
+      if (object) objects.push(object)
+      if (++n % (MARKS_STEP * 8) === 0) yield
+    }
+    const matrices = new Float32Array(objects.length * 16)
+    const colors = new Float32Array(objects.length * 3)
+    const matrix = new THREE.Matrix4()
+    const size = new THREE.Matrix4()
+    const width = this.isStreaming ? 0.8 : 2.2
+    for (const [i, { position, rotation, category }] of objects.entries()) {
+      const wide = category === 'Monument' ? 8 : width
+      matrixOf({ position, rotation, scale: FULL }, matrix).multiply(size.makeScale(wide, wide * 1.2, wide)).toArray(matrices, i * 16)
+      markerColor(category).toArray(colors, i * 3)
+      if (++n % MARKS_STEP === 0) yield
+    }
+    this.placeMarks(objects.length, matrices, colors)
+    this.markKeys = objects.map((x) => x.key)
+    this.scene.props.version++
+    if (this.zones) yield* this.zones.set(this.zonedObjects())
+  }
+
+  private placeMarks(count: number, matrices: Float32Array, colors: Float32Array) {
+    if (!this.marks || this.marks.instanceMatrix.count < count) {
       this.marks?.removeFromParent()
       this.marks?.dispose()
       const geometry = this.marks?.geometry ?? new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)
       const material = (this.marks?.material as THREE.Material) ?? new THREE.MeshStandardMaterial({ roughness: 0.8, emissive: '#ffffff', emissiveIntensity: 0.05 })
-      this.marks = new THREE.InstancedMesh(geometry, material, Math.max(256, Math.ceil(objects.length * 1.5)))
+      const room = Math.max(256, Math.ceil(count * 1.5))
+      this.marks = new THREE.InstancedMesh(geometry, material, room)
+      this.marks.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(room * 3), 3)
       this.marks.frustumCulled = false
       this.markers.add(this.marks)
     }
-    const matrix = new THREE.Matrix4()
-    const size = new THREE.Matrix4()
-    objects.forEach((object, i) => {
-      const width = object.category === 'Monument' ? 8 : this.isStreaming ? 0.8 : 2.2
-      matrixOf({ ...object, scale: [1, 1, 1] }, matrix).multiply(size.makeScale(width, width * 1.2, width))
-      this.marks!.setMatrixAt(i, matrix)
-      this.marks!.setColorAt(i, markerColor(object.category))
-    })
-    this.marks.count = objects.length
-    this.marks.instanceMatrix.needsUpdate = true
-    if (this.marks.instanceColor) this.marks.instanceColor.needsUpdate = true
-    this.markKeys = objects.map((x) => x.key)
-    this.zones?.set([...this.document.objects.values()].flatMap((object) => {
-      const path = this.lifted.has(object.key) ? undefined : this.prefabs.pathOf(object.prefab)
-      return path && this.zones!.has(path) ? [{ key: object.key, path, matrix: matrixOf(this.prefabs.shown(object)) }] : []
-    }))
-    this.scene.props.version++
+    const { marks } = this
+    marks.count = count
+    // Three.js would still set everything up for a draw of nothing.
+    marks.visible = count > 0
+    for (const [attribute, values] of [[marks.instanceMatrix, matrices], [marks.instanceColor!, colors]] as const) {
+      ;(attribute.array as Float32Array).set(values)
+      attribute.clearUpdateRanges()
+      attribute.addUpdateRange(0, values.length)
+      attribute.needsUpdate = true
+    }
   }
 
   // ---------- Picking ----------

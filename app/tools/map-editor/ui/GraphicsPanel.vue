@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject } from 'vue'
-import { asksForCalm, isQuality, QUALITY } from '../../control-panel/map3d/settings'
+import { asksForCalm, FRAME_GOALS, isQuality, QUALITY } from '../../control-panel/map3d/settings'
 import { soundSettings } from '../../sound'
 import { editorKey } from '../editor'
 import RangeField from './RangeField.vue'
@@ -38,6 +38,13 @@ const kilometres = computed({ get: () => graphics.viewDistance / 1000, set: (val
     </div>
     <p class="note">Lower it if the map stutters. The 3D map in the Control Panel uses the same settings for graphics and sound, except for the fog.</p>
     <section>
+      <h3 id="map-goal">Keep it smooth</h3>
+      <div class="choices" role="group" aria-labelledby="map-goal">
+        <button v-for="x in FRAME_GOALS" :key="x.value" type="button" :title="x.value === 0 ? 'Always as sharp as it can be' : x.value > 200 ? 'As many frames a second as your screen shows' : `At least ${x.value} frames a second, if the graphics card can`" :aria-pressed="graphics.frameGoal === x.value" @click="graphics.frameGoal = x.value">{{ x.name }}</button>
+      </div>
+      <p class="note">When the graphics card can’t keep up, the 3D picture gets a little less sharp for as long as it takes.</p>
+    </section>
+    <section>
       <label v-for="x in SWITCHES" :key="x.key" class="check"><input v-model="graphics[x.key]" type="checkbox" /> {{ x.name }}</label>
     </section>
     <section>
@@ -48,6 +55,6 @@ const kilometres = computed({ get: () => graphics.viewDistance / 1000, set: (val
         <select v-model.number="graphics.textureSize" class="field"><option v-for="size in [256, 512, 1024, 2048]" :key="size" :value="size">{{ size }} px</option></select>
       </label>
     </section>
-    <p v-if="stats" class="note">{{ stats.fps }} frames per second</p>
+    <p v-if="stats" class="note">{{ stats.fps }} frames per second{{ stats.scale < 1 ? `, picture at ${Math.round(stats.scale * 100)}%` : '' }}</p>
   </div>
 </template>

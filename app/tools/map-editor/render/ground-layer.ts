@@ -47,6 +47,7 @@ export class GroundLayer {
       const { x0, z0, x1, z1 } = rect
       const world = (cell: number) => (cell / res - 0.5) * size
       const area = { x0: world(x0 - 1), z0: world(z0 - 1), x1: world(x1 + 2), z1: world(z1 + 2) }
+      if (name === 'height' || name === 'water') scene.water?.changed(area.x0, area.z0, area.x1, area.z1)
       if (name !== 'water') changed = changed ? { x0: Math.min(changed.x0, area.x0), z0: Math.min(changed.z0, area.z0), x1: Math.max(changed.x1, area.x1), z1: Math.max(changed.z1, area.z1) } : area
       if (name === 'height' || name === 'water') {
         const out = name === 'height' ? field.heights! : field.water!

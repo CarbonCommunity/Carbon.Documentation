@@ -12,6 +12,8 @@ import { indexLods, isStandIn, type LodBand, lodBand, type LodState } from './pr
  * a big monument's buffers otherwise all upload in the frame it first appears.
  */
 const UPLOAD_BYTES_PER_FRAME = 3 * 1024 * 1024
+/** Less while the camera moves, as every frame counts then. */
+const UPLOAD_BYTES_MOVING = 1024 * 1024
 /** Objects smaller than this part of their distance cast no shadow: it would be a pixel or two. */
 const SHADOW_SIZE = 1 / 120
 /** After moving this far, content is put in order from near to far again, so near things hide far ones early. */
@@ -907,10 +909,10 @@ export class PropRenderer {
   }
 
   /** Sends merged geometry to the GPU, within the byte budget. */
-  private stepUploads() {
+  private stepUploads(most: number) {
     let bytes = 0
     let next = 0
-    while (next < this.uploadQueue.length && bytes < UPLOAD_BYTES_PER_FRAME) {
+    while (next < this.uploadQueue.length && bytes < most) {
       const s = this.uploadQueue[next++]
       if (s.removed || !s.data) {
         continue
@@ -974,10 +976,10 @@ export class PropRenderer {
   }
 
   /** Works out what draws. Costs nothing while the camera hardly moves and nothing loads. position: the camera's, in Unity space. */
-  update(camera: THREE.PerspectiveCamera, position: THREE.Vector3) {
+  update(camera: THREE.PerspectiveCamera, position: THREE.Vector3, isMoving = false) {
     const uploads = this.uploadQueue.length > 0
     if (uploads) {
-      this.stepUploads()
+      this.stepUploads(isMoving ? UPLOAD_BYTES_MOVING : UPLOAD_BYTES_PER_FRAME)
     }
     camera.getWorldDirection(this.forward)
     const zoom = camera.projectionMatrix.elements[0] * 4096 + camera.projectionMatrix.elements[5]
