@@ -25,3 +25,10 @@ export const OTHER: Kind = { name: 'Other things', icon: Box, category: 'Decor',
 
 /** The first one that fits says what it is mostly. */
 export const kindOf = (path: string) => KINDS.slice(1).find((x) => x.has(path)) ?? OTHER
+
+/** What never belongs on a map. */
+const USELESS = /^assets\/(content\/ui|bundled\/prefabs\/ui|bundled\/prefabs\/fx|content\/effects|prefabs\/(clothing|weapons?|player|misc\/.*viewmodel))|\.(viewmodel|worldmodel|item|guide|skinnable|gib)s?\.prefab$|_gibs?\.prefab$|\/fx\/|\/effects\//
+export const isUseful = (path: string) => !USELESS.test(path)
+
+/** What the map file calls something new. The server goes by it for monuments. */
+export const categoryOf = (path: string) => (KINDS[1].has(path) ? 'Monument' : /monument_marker/.test(path) ? 'New place' : 'Decor')

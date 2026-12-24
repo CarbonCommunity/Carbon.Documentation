@@ -1,7 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 
 /** Where the editor's windows are. They all live in one layer and only their rectangles change, so nothing in them starts over when one is moved. */
-export type WindowId = 'tool' | 'properties' | 'prefabs' | 'objects' | 'map' | 'graphics' | 'clothes' | 'keys'
+export type WindowId = 'tool' | 'properties' | 'prefabs' | 'objects' | 'map' | 'graphics' | 'clothes' | 'keys' | 'check'
 export type Side = 'left' | 'right' | 'bottom'
 
 const SIDES = ['left', 'right', 'bottom'] as const
@@ -37,10 +37,11 @@ const VERSION = 2
 const NARROW = 720
 
 const window = (id: WindowId, place: WindowState['place'], order: number, isOpen: boolean, weight = 1, height = 420): WindowState => ({ id, isOpen, place, order, weight, isCollapsed: false, x: 80 + order * 28, y: 40 + order * 28, width: 310, height, z: order })
-const defaults = () => ({
+/** Small screens start with fewer and smaller windows, so there is enough of the map. */
+const defaults = ({ innerWidth: wide = 1920, innerHeight: high = 1080 }: { innerWidth?: number; innerHeight?: number } = globalThis) => ({
   /** The bottom one is as high as this instead. */
-  widths: { left: 250, right: 310, bottom: 254 },
-  windows: [window('tool', 'right', 0, true, 1.2), window('properties', 'right', 1, true, 1), window('map', 'bottom', 1, true, 0.42), window('prefabs', 'bottom', 0, true), window('objects', 'left', 0, true), window('graphics', 'float', 5, false, 1, 420), window('keys', 'float', 3, false, 1, 430), window('clothes', 'left', 1, false, 1.6, 460)],
+  widths: wide < 1500 ? { left: 205, right: 268, bottom: high < 850 ? 196 : 240 } : { left: 250, right: 310, bottom: 254 },
+  windows: [window('tool', 'right', 0, true, 1.2), window('properties', 'right', 1, true, 1), window('map', 'bottom', 1, wide >= 1500, 0.42), window('prefabs', 'bottom', 0, true), window('objects', 'left', 0, wide >= 1150), window('graphics', 'float', 5, false, 1, 420), window('keys', 'float', 3, false, 1, 430), window('clothes', 'left', 1, false, 1.6, 460), window('check', 'float', 4, false, 1, 470)],
 })
 
 function load() {
@@ -65,12 +66,15 @@ export class Workspace {
   readonly dragged = ref<WindowId | null>(null)
   readonly drop = ref<{ side: Side; index: number } | null>(null)
 
+  /** Only the map, until the windows are wanted back. They stay as they were. */
+  readonly isHidden = ref(false)
+
   readonly isNarrow = computed(() => this.area.width < NARROW)
   private readonly sides = computed(() => {
-    const on = (side: Side) => this.windows.filter((x) => x.isOpen && x.place === side && x.id !== this.dragged.value).sort((a, b) => a.order - b.order)
+    const on = (side: Side) => this.windows.filter((x) => this.isShown(x) && x.place === side && x.id !== this.dragged.value).sort((a, b) => a.order - b.order)
     return { left: on('left'), right: on('right'), bottom: on('bottom') }
   })
-  private readonly top = computed(() => this.windows.filter((x) => x.isOpen).sort((a, b) => b.z - a.z)[0] ?? null)
+  private readonly top = computed(() => this.windows.filter((x) => this.isShown(x)).sort((a, b) => b.z - a.z)[0] ?? null)
 
   /** What is left for the map between the docked windows. */
   readonly center = computed<Box>(() => {
@@ -127,7 +131,7 @@ export class Workspace {
       }
     }
     for (const x of this.windows) {
-      if (!x.isOpen || (x.place !== 'float' && x.id !== this.dragged.value)) continue
+      if (!this.isShown(x) || (x.place !== 'float' && x.id !== this.dragged.value)) continue
       const wide = Math.min(x.width, width)
       out.set(x.id, { x: Math.max(60 - wide, Math.min(x.x, width - 60)), y: Math.max(0, Math.min(x.y, height - TITLE)), width: wide, height: x.isCollapsed ? TITLE : Math.min(x.height, height) })
     }
@@ -193,6 +197,10 @@ export class Workspace {
     }, { deep: true })
   }
 
+  private isShown(x: WindowState) {
+    return x.isOpen && !this.isHidden.value
+  }
+
   get(id: WindowId) {
     return this.windows.find((x) => x.id === id)!
   }
@@ -205,6 +213,7 @@ export class Workspace {
 
   open(id: WindowId) {
     const it = this.get(id)
+    this.isHidden.value = false
     it.isOpen = true
     it.isCollapsed = false
     this.raise(id)
@@ -212,11 +221,12 @@ export class Workspace {
 
   toggle(id: WindowId) {
     const it = this.get(id)
-    if (it.isOpen && (!this.isNarrow.value || this.top.value === it)) it.isOpen = false
+    if (this.isShown(it) && (!this.isNarrow.value || this.top.value === it)) it.isOpen = false
     else this.open(id)
   }
 
   reset() {
+    this.isHidden.value = false
     const start = defaults()
     Object.assign(this.state.widths, start.widths)
     for (const x of start.windows) Object.assign(this.get(x.id), x)

@@ -1,0 +1,156 @@
+<script setup lang="ts">
+import { CircleAlert, CircleCheck, Crosshair, Info, ListChecks, TriangleAlert, Wrench } from '@lucide/vue'
+import { computed, inject, onMounted, ref } from 'vue'
+import { editorKey } from '../editor'
+import type { MapCheck } from './checker'
+import type { Finding } from './checks'
+
+/** What would go wrong with this map on a server, with a way to each place and a repair where there is one. */
+const props = defineProps<{ check: MapCheck }>()
+const { findings, progress, isOld, problem } = props.check
+const editor = inject(editorKey)!
+const ICONS = { bad: CircleAlert, warn: TriangleAlert, info: Info }
+const isFine = computed(() => !!findings.value && !findings.value.some((x) => x.level !== 'info'))
+const isFixing = ref('')
+/** Which of its places a finding showed last. */
+const shown = ref<Record<string, number>>({})
+
+onMounted(() => props.check.glance())
+
+const placesOf = (x: Finding) => x.keys?.filter((key) => editor.document.value?.objects.has(key)).length ?? x.places?.length ?? 0
+
+/** One place after the other with each click. */
+function go(x: Finding) {
+  const count = placesOf(x)
+  if (!count) return
+  const at = ((shown.value[x.id] ?? -1) + 1) % count
+  shown.value[x.id] = at
+  const document = editor.document.value!
+  if (!x.keys) return editor.focus(x.places![at], 160)
+  const object = document.objects.get(x.keys.filter((key) => document.objects.has(key))[at])!
+  editor.tool.value = 'select'
+  editor.select([object.key])
+  editor.focusSelection()
+}
+
+function selectAll(x: Finding) {
+  editor.tool.value = 'select'
+  editor.select(x.keys!)
+}
+
+async function fix(x: Finding) {
+  isFixing.value = x.id
+  await props.check.fix(x)
+  isFixing.value = ''
+}
+</script>
+
+<template>
+  <div class="panel-body">
+    <div class="top">
+      <button type="button" class="button small" :class="{ primary: !findings || isOld }" :disabled="!!progress" @click="check.start()"><ListChecks :size="15" /> {{ findings ? 'Check again' : 'Check the map' }}</button>
+      <p class="note" role="status">{{ progress ? progress.text : isOld && findings ? 'The map changed since.' : '' }}</p>
+    </div>
+    <span class="bar" :style="{ '--part': progress?.part ?? 0 }" :class="{ on: progress }" />
+    <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
+    <p v-if="!findings && !progress" class="note">Finds what keeps players from spawning, breaks loot or can’t load, before your players do.</p>
+    <p v-if="isFine" class="fine"><CircleCheck :size="17" /> Nothing found that would keep this map from working.</p>
+    <ul v-if="findings">
+      <li v-for="x in findings" :key="x.id" :class="x.level">
+        <component :is="ICONS[x.level]" :size="16" :aria-label="x.level === 'bad' ? 'Serious' : x.level === 'warn' ? 'Worth a look' : 'Good to know'" />
+        <div>
+          <h4>{{ x.title }}</h4>
+          <p>{{ x.text }}</p>
+          <div v-if="x.fix || placesOf(x)" class="row">
+            <button v-if="placesOf(x)" type="button" class="button small" :title="placesOf(x) > 1 ? 'Each click goes to the next one' : 'Go to where it is'" @click="go(x)"><Crosshair :size="13" /> Go there<small v-if="placesOf(x) > 1">{{ shown[x.id] === undefined ? '' : `${shown[x.id] + 1} of ` }}{{ placesOf(x).toLocaleString('en-US') }}</small></button>
+            <button v-if="x.keys && placesOf(x) > 1" type="button" class="button small" @click="selectAll(x)">Select all</button>
+            <button v-if="x.fix" type="button" class="button small primary" title="Ctrl Z takes it back" :disabled="!!progress || !!isFixing" @click="fix(x)"><Wrench :size="13" /> {{ isFixing === x.id ? 'Working on it' : x.fix.name }}</button>
+          </div>
+        </div>
+      </li>
+    </ul>
+  </div>
+</template>
+
+<style scoped>
+.top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.bar {
+  height: 2px;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.bar.on {
+  opacity: 1;
+}
+
+.bar::after {
+  display: block;
+  height: 100%;
+  background: var(--ember);
+  transform: scaleX(var(--part));
+  transform-origin: left;
+  content: '';
+}
+
+.fine {
+  display: flex;
+  gap: 7px;
+  padding: 3px 0;
+}
+
+.fine svg {
+  flex: none;
+  color: var(--good);
+}
+
+ul {
+  display: grid;
+  gap: 11px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  display: grid;
+  grid-template-columns: 23px minmax(0, 1fr);
+}
+
+li > svg {
+  margin-top: 1px;
+  color: var(--faint);
+}
+
+.bad > svg {
+  color: var(--bad);
+}
+
+.warn > svg {
+  color: var(--warn);
+}
+
+h4 {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 620;
+  line-height: 1.35;
+}
+
+li p {
+  margin: 1px 0 5px;
+  color: var(--muted);
+  line-height: 1.42;
+}
+
+small {
+  margin-left: 2px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+</style>

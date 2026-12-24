@@ -8,7 +8,7 @@ import { dragPrefab } from './drag-prefab'
 import PrefabGrid from './PrefabGrid.vue'
 import { downloadText } from '../../lib/download'
 import { editorKey } from '../editor'
-import { KINDS } from '../model/kinds'
+import { categoryOf, isUseful, KINDS } from '../model/kinds'
 import { type CustomPrefab, customPrefabs, exportCustomPrefab, importCustomPrefab, readCustomPrefabs, removeCustomPrefab } from '../model/custom-prefabs'
 
 defineProps<{ thumbnails: Thumbnails | null; files: RustFiles }>()
@@ -17,13 +17,10 @@ const editor = inject(editorKey)!
 const { place, prefabs } = editor
 void readCustomPrefabs()
 
-/** What never belongs on a map. */
-const USELESS = /^assets\/(content\/ui|bundled\/prefabs\/ui|bundled\/prefabs\/fx|content\/effects|prefabs\/(clothing|weapons?|player|misc\/.*viewmodel))|\.(viewmodel|worldmodel|item|guide|skinnable|gib)s?\.prefab$|_gibs?\.prefab$|\/fx\/|\/effects\//
-
 const tab = ref<'game' | 'own'>('game')
 const kind = ref(0)
 const query = ref('')
-const usable = computed(() => prefabs.paths.value.filter((x) => !USELESS.test(x)))
+const usable = computed(() => prefabs.paths.value.filter(isUseful))
 const found = computed(() => search(usable.value.filter(KINDS[kind.value].has), query.value))
 
 const ownFound = computed(() => customPrefabs.value.filter((x) => x.name.toLowerCase().includes(query.value.trim().toLowerCase())))
@@ -43,7 +40,7 @@ function choose(path: string) {
 function take(path: string) {
   place.custom = null
   place.path = path
-  place.category = KINDS[1].has(path) ? 'Monument' : /monument_marker/.test(path) ? 'New place' : 'Decor'
+  place.category = categoryOf(path)
 }
 
 function chooseOwn(prefab: CustomPrefab) {

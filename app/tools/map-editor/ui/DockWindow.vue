@@ -65,9 +65,10 @@ function resize(event: PointerEvent) {
 </script>
 
 <template>
-  <section v-if="box" class="dock-window" :class="{ floating: isFloating }" :aria-label="title" :style="{ transform: `translate(${box.x}px, ${box.y}px)`, width: `${box.width}px`, height: `${box.height}px`, zIndex: isFloating ? 10 + state.z : 2 }" @pointerdown.capture="workspace.raise(id)">
+  <section v-if="box" class="dock-window" :data-window="id" :class="{ floating: isFloating }" :aria-label="title" :style="{ transform: `translate(${box.x}px, ${box.y}px)`, width: `${box.width}px`, height: `${box.height}px`, zIndex: isFloating ? 10 + state.z : 2 }" @pointerdown.capture="workspace.raise(id)">
     <header :style="{ height: `${TITLE}px` }" title="Drag to move or dock it. Double click folds it" @pointerdown="drag" @dblclick="state.isCollapsed = !state.isCollapsed">
       <h2>{{ title }}</h2>
+      <slot name="actions" />
       <button type="button" class="tiny" :aria-label="state.isCollapsed ? 'Unfold' : 'Fold'" :title="state.isCollapsed ? 'Unfold' : 'Fold'" :aria-expanded="!state.isCollapsed" @pointerdown.stop @dblclick.stop @click="state.isCollapsed = !state.isCollapsed"><component :is="state.isCollapsed ? ChevronDown : ChevronUp" :size="13" /></button>
       <button v-if="!workspace.isNarrow.value" type="button" class="tiny" :aria-label="isFloating ? 'Dock it' : 'Make it a window of its own'" :title="isFloating ? 'Dock it' : 'Make it a window of its own'" @pointerdown.stop @dblclick.stop @click="workspace.toggleFloat(id)"><PictureInPicture2 :size="13" /></button>
       <button type="button" class="tiny" aria-label="Close" title="Close. The Windows menu opens it again" @pointerdown.stop @dblclick.stop @click="state.isOpen = false"><X :size="13" /></button>
