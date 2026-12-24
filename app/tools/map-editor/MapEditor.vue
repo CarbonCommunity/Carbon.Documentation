@@ -434,6 +434,8 @@ async function save(isNew = false) {
       Object.assign(window.document.createElement('a'), { href: url, download: name }).click()
       setTimeout(() => URL.revokeObjectURL(url), 60_000)
     }
+    // The file that was picked is the open map from here on, so it goes by that name too.
+    if (isOther && handle) map.name.value = handle.name.replace(/\.map$/i, '')
     // What was done while it was written isn't in the file.
     map.markSaved(newest)
     keeping.placed({ handle, fileTime: time })
