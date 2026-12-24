@@ -13,7 +13,7 @@ type Pending = {
 class AssetChannel {
   readonly pending = new Map<number, Pending>()
 
-  constructor(readonly worker: Worker) {
+  constructor(readonly worker: Worker, private readonly onCrash: () => void) {
     this.worker.onmessage = (event: MessageEvent<AssetReply>) => {
       // Timed for the frame profiler: reading event.data is where the reply is deserialized.
       const start = performance.now()
@@ -21,6 +21,7 @@ class AssetChannel {
       frameProfiler.message(performance.now() - start)
     }
     this.worker.onerror = (event) => {
+      this.onCrash()
       const error = new Error(event.message || 'Asset worker crashed')
       for (const pending of this.pending.values()) {
         pending.reject(error)
@@ -63,12 +64,14 @@ class AssetChannel {
  */
 export class AssetClient {
   // Vite needs each Worker constructor's options to be literal.
-  private readonly geometry = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-assets' }))
-  private readonly textures = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-textures' }))
+  private readonly geometry = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-assets' }), () => (this.hasCrashed = true))
+  private readonly textures = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-textures' }), () => (this.hasCrashed = true))
   /** Only the map merges, so this one starts with the first request. */
   private merger: { channel: AssetChannel; isOpen: Promise<unknown> } | null = null
   private source: { files: BundleFile[]; store?: ContentFolder } = { files: [] }
   private isDisposed = false
+  /** What was read since may be missing parts. */
+  private hasCrashed = false
   private nextId = 1
 
   private request<K extends AssetRequest['type']>(
@@ -91,6 +94,17 @@ export class AssetClient {
       this.request(this.textures, { type: 'open', ...this.source }),
     ])
     return info
+  }
+
+  get isReliable() {
+    return !this.isDisposed && !this.hasCrashed
+  }
+
+  /** Different for every version of the game. */
+  async fingerprint() {
+    const files = this.source.files.map(({ path, file }) => `${path}|${file.size}|${file.lastModified}`).sort()
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(files.join('\n')))
+    return [...new Uint8Array(hash, 0, 12)].map((x) => x.toString(16).padStart(2, '0')).join('')
   }
 
   /** `withSkinned` keeps the skeletons of what has one, to move it. Otherwise it stands still. */
@@ -234,7 +248,7 @@ export class AssetClient {
       throw new Error('Asset worker stopped')
     }
     if (!this.merger) {
-      const channel = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-merge' }))
+      const channel = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-merge' }), () => {})
       this.merger = { channel, isOpen: this.request(channel, { type: 'open', ...this.source }) }
     }
     const { channel, isOpen } = this.merger

@@ -14,25 +14,26 @@ const name = computed(() => {
   const more = new Set(props.path.split('/').slice(-2).join(' ').split(/[^a-z0-9]+/i).filter((x) => !known.includes(x.toLowerCase())))
   return more.size ? `${name}, ${[...more].slice(0, 3).join(' ')}` : name
 })
-const url = ref<string | null>(null)
+/** Undefined while it is being made, null when there is nothing to see. */
+const url = ref<string | null | undefined>()
 let cancel = () => {}
 
 watch(() => [props.path, props.thumbnails] as const, async ([path, thumbnails]) => {
   cancel()
-  url.value = thumbnails?.known('prefab', path) ?? null
-  if (url.value || !thumbnails) return
+  url.value = thumbnails?.known('prefab', path)
+  if (url.value !== undefined || !thumbnails) return
   const asked = thumbnails.ask('prefab', path)
   cancel = asked.cancel
   const found = await asked.url
-  if (props.path === path) url.value = found
+  if (props.path === path && props.thumbnails === thumbnails) url.value = found
 }, { immediate: true })
 onBeforeUnmount(() => cancel())
 </script>
 
 <template>
   <div class="cell">
-    <button type="button" class="card" :aria-pressed="isChosen" :title="`${path}\nDrag it onto the map`" @click="$emit('choose')" @pointerdown="$emit('grab', $event)">
-      <img v-if="url" :src="url" alt="" /><span v-else class="none"><Box :size="20" /></span>
+    <button type="button" class="card" :aria-pressed="isChosen" :title="`${path}\n${url === null ? 'Nothing of it can be seen in a picture\n' : ''}Drag it onto the map`" @click="$emit('choose')" @pointerdown="$emit('grab', $event)">
+      <img v-if="url" :src="url" alt="" /><span v-else-if="url === null" class="none">No preview</span><span v-else class="none" :class="{ waiting: thumbnails }"><Box :size="20" /></span>
       <span class="name">{{ name }}</span>
     </button>
     <button type="button" class="star" :aria-pressed="isMarked" :aria-label="`${isMarked ? 'Take' : 'Keep'} ${readableName(path)} ${isMarked ? 'out of' : 'with'} the favourites`" :title="isMarked ? 'Take it out of the favourites' : 'Keep it with the favourites'" @click="$emit('mark')"><Star :size="13" /></button>
@@ -109,6 +110,26 @@ img,
   padding: 6px 8px 2px;
   object-fit: contain;
   color: var(--line-strong);
+}
+
+span.none {
+  font-size: 11px;
+}
+
+.waiting {
+  animation: wait 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes wait {
+  to {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waiting {
+    animation: none;
+  }
 }
 
 .name {

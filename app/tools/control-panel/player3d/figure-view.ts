@@ -98,7 +98,7 @@ export class FigureView {
     }
     faceFront(next)
     this.stage.add(next.root)
-    this.assets.keepOnly(next)
+    this.assets.keepOnly([next])
     return true
   }
 
