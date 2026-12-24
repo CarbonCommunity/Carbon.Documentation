@@ -1,11 +1,13 @@
 import { computed, ref, shallowRef } from 'vue'
-import type { FileMap, FilePath, Vec3, WorldFile } from '../format/world-file'
-import { FILE_VERSION } from '../format/world-file'
-import { FLOOR, type GridName, type Grids, gridsOf, HEIGHT, mapsOf, type Rect } from './grids'
-import { LOGIC_MAP, type LogicFile, logicFile, type LogicItem, logicItems } from './logic'
-import { fileObjectsOf, type MapObject, objectsOf } from './objects'
-import { followed, isRustEdit, linkThings, type RustEditData } from './rustedit-data'
-import { applyTiles, type TileChange, TileRecorder } from './tiles'
+import type { TerrainPictures } from '../../control-panel/map3d/render/terrain-field'
+import type { FilePath, Vec3, WorldFile } from '../format/world-file'
+import { noteBlocks } from './cells'
+import { FLOOR, GRID_NAMES, type GridName, type Grids, gridsOf, HEIGHT, type Rect } from './grids'
+import type { MapKeeper } from './keeper'
+import { LOGIC_MAP, type LogicFile, type LogicItem, logicItems } from './logic'
+import { type MapObject, objectsOf } from './objects'
+import { isRustEdit, linkThings, type RustEditData } from './rustedit-data'
+import { swapTiles, type TileChange, TileRecorder } from './tiles'
 
 export interface MapPathItem extends FilePath {
   key: number
@@ -67,15 +69,18 @@ export class MapDocument {
   readonly name = ref('')
   /** Tells maps apart that are open in several tabs. */
   id: string = crypto.randomUUID()
-  private readonly rest: FileMap[]
   private readonly listeners = new Set<Listener>()
   private readonly past = shallowRef<Step[]>([])
   private readonly future = shallowRef<Step[]>([])
   private lastKey = 0
   private open: { name: string; series: string; items: Map<string, ItemChange>; tiles: TileRecorder } | null = null
 
-  /** Which parts changed since the last time they were kept. */
-  readonly unsaved = { grids: new Set<GridName>(), lists: false }
+  /** Which parts changed since the copy beside the page got them. */
+  readonly unsaved = { blocks: Object.fromEntries(GRID_NAMES.map((x) => [x, new Set<number>()])) as Record<GridName, Set<number>>, lists: false }
+  /** The worker with a copy of it, and what that worked out for the picture. */
+  beside: { keeper: MapKeeper; pictures: TerrainPictures | null } | null = null
+  /** Whether anything was ever done to it. A file that was only opened is written as it was. */
+  isTouched = false
   /** The step at which the file on disk was written. */
   private readonly savedAt = shallowRef<Step | null>(null)
 
@@ -89,7 +94,6 @@ export class MapDocument {
     this.size = file.size
     this.name.value = name
     const extra = rest.find((x) => x.name === LOGIC_MAP)
-    this.rest = rest.filter((x) => x !== extra && !isRustEdit(x))
     const objects = objectsOf(file.objects, this.nextKey)
     for (const map of rest.filter(isRustEdit)) {
       const old = { ...map, key: this.nextKey() }
@@ -122,21 +126,6 @@ export class MapDocument {
     for (const item of logicItems(file, keys, this.nextKey)) this.logic.set(item.key, item)
   }
 
-  /** Everything of the map, ready to write. The grids aren't copied. */
-  toFile(): WorldFile {
-    const objects = [...this.objects.values()]
-    const logic = logicFile(this.logic.values(), objects)
-    const extra: FileMap[] = [{ name: LOGIC_MAP, data: new TextEncoder().encode(JSON.stringify(logic)) }]
-    return {
-      version: FILE_VERSION,
-      time: Date.now(),
-      size: this.size,
-      maps: mapsOf(this.grids, [...this.rest, ...[...this.old.values()].sort((a, b) => a.key - b.key).map((x) => followed(x, objects)), ...extra]),
-      objects: fileObjectsOf(objects),
-      paths: [...this.paths.values()].map(({ key: _, ...path }) => path),
-    }
-  }
-
   // ---------- Listening ----------
 
   listen(listener: Listener) {
@@ -146,7 +135,7 @@ export class MapDocument {
 
   private tellItems(items: ItemChange[]) {
     if (!items.length) return
-    this.unsaved.lists = true
+    this.unsaved.lists = this.isTouched = true
     this.revision.value++
     const change: Change = { objects: [], paths: [], logic: [], old: [] }
     for (const item of items) change[item.kind].push(item)
@@ -154,7 +143,8 @@ export class MapDocument {
   }
 
   private tellGrid(name: GridName, rect: Rect) {
-    this.unsaved.grids.add(name)
+    noteBlocks(this.unsaved.blocks[name], this.grids[name], rect)
+    this.isTouched = true
     for (const { onGrid } of this.listeners) onGrid?.(name, rect)
   }
 
@@ -273,7 +263,7 @@ export class MapDocument {
       if (after) list.set(key, after)
       else list.delete(key)
     }
-    if (step.tiles) applyTiles(this.grids, step.tiles, isUndo, (name, rect) => this.tellGrid(name, rect))
+    if (step.tiles) swapTiles(this.grids, step.tiles, (name, rect) => this.tellGrid(name, rect))
     this.tellItems(items)
     return true
   }
@@ -291,13 +281,18 @@ export class MapDocument {
     this.savedAt.value = NOWHERE
   }
 
-  /** Whether anything isn't in the browser's copy yet. */
+  /** Whether the copy beside the page misses anything. */
   get hasUnsaved() {
-    return this.unsaved.lists || this.unsaved.grids.size > 0
+    return this.unsaved.lists || GRID_NAMES.some((x) => this.unsaved.blocks[x].size > 0)
   }
 
-  markSaved() {
-    this.savedAt.value = this.past.value.at(-1) ?? null
+  /** The newest step, to say later that the file has everything up to it. */
+  get newest(): object | null {
+    return this.past.value.at(-1) ?? null
+  }
+
+  markSaved(newest = this.newest) {
+    this.savedAt.value = newest as Step | null
   }
 
   // ---------- Reading the ground ----------

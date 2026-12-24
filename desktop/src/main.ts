@@ -1,6 +1,8 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, Menu, protocol, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell } from 'electron'
 import { ORIGIN, serveFiles } from './files'
+import { openFrom, startMaps, stopSending } from './maps'
+import { lastPlace, rememberPlace } from './place'
 import { installIfAsked, startUpdates, stay } from './updates'
 
 const SITE = 'https://carbonmod.gg'
@@ -9,7 +11,7 @@ const ALLOWED = new Set(['fileSystem', 'fullscreen', 'pointerLock', 'keyboardLoc
 
 let window: BrowserWindow | null = null
 
-protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }])
 // Laptops with two graphics cards give apps the slow one unless asked.
 app.commandLine.appendSwitch('force_high_performance_gpu')
 // Even in a folder the user picked, Chromium leaves out every file that is in Program Files, without a word. Rust is there with Steam.
@@ -19,9 +21,12 @@ app.commandLine.appendSwitch('disable-features', 'FileSystemAccessDirectoryItera
 // Two of them would write over each other's map.
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
-  app.on('second-instance', () => {
+  // So Windows shows its windows and its list of maps as one program in the taskbar.
+  app.setAppUserModelId('gg.carbonmod.map-editor')
+  app.on('second-instance', (_event, args, folder) => {
     if (window?.isMinimized()) window.restore()
     window?.focus()
+    openFrom(args, folder)
   })
   app.on('window-all-closed', () => installIfAsked() || app.quit())
   void app.whenReady().then(start)
@@ -37,26 +42,33 @@ function start() {
   // Chromium keeps pages out of Program Files, which is where Steam puts Rust. Only what the user picked gets here.
   own.on('file-system-access-restricted', (_event, { origin }, answer) => answer(isOurs(origin) ? 'allow' : 'deny'))
 
+  startMaps(() => window)
+  ipcMain.on('progress', (_event, part: number | null) => {
+    window?.setProgressBar(part ?? -1)
+    // Windows gives a window behind others little of the processor, and opening or making a map took several times as long there.
+    window?.webContents.setBackgroundThrottling(part === null)
+  })
   open()
   startUpdates(() => window)
 }
 
 function open() {
+  const place = lastPlace()
   window = new BrowserWindow({
-    width: 1600,
-    height: 1000,
+    ...(place?.bounds ?? { width: 1600, height: 1000 }),
     minWidth: 900,
     minHeight: 600,
     show: false,
-    backgroundColor: '#141312',
+    backgroundColor: '#1b1c18',
     title: 'Carbon Map Editor',
     webPreferences: { preload: join(import.meta.dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
   const { webContents } = window
   window.once('ready-to-show', () => {
-    window?.maximize()
+    if (place?.isMaximized !== false) window?.maximize()
     window?.show()
   })
+  window.on('close', () => rememberPlace(window!))
   window.on('closed', () => (window = null))
 
   // Links lead to the site, in the user's own browser.
@@ -82,6 +94,20 @@ function open() {
     else stay()
   })
   if (!app.isPackaged) webContents.on('before-input-event', (_event, { type, key }) => type === 'keyDown' && key === 'F12' && webContents.toggleDevTools())
+
+  webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => isMainFrame && !isSameDocument && stopSending())
+  // The map is kept on this computer while someone works on it, so starting over brings it back. Not again and again.
+  let crashedAt = 0
+  webContents.on('render-process-gone', (_event, { reason }) => {
+    if (reason === 'clean-exit' || reason === 'killed') return
+    const isAgain = Date.now() - crashedAt < 60_000
+    crashedAt = Date.now()
+    if (isAgain) {
+      const answer = dialog.showMessageBoxSync(window!, { type: 'error', message: reason === 'oom' ? 'There wasn’t enough memory' : 'The editor stopped working', detail: 'Your map is kept as it was a moment ago.', buttons: ['Open it again', 'Close'], defaultId: 0, cancelId: 1, noLink: true })
+      if (answer === 1) return app.quit()
+    }
+    window?.webContents.reload()
+  })
 
   void window.loadURL(`${ORIGIN}/`)
 }

@@ -9,7 +9,7 @@ import { outfit } from '../../control-panel/map3d/outfit'
 import type { PlayerState } from '../../control-panel/map3d/render/player'
 import { type HeldShape, Shapes } from '../../control-panel/map3d/render/shapes'
 import { viewerSettings, walkSettings } from '../../control-panel/map3d/settings'
-import type { MapWorldInfo, Monument } from '../../control-panel/map3d/world/map-data'
+import type { MapWorldInfo, Monument, SplatType } from '../../control-panel/map3d/world/map-data'
 import { gridOf, skyAt } from '../../control-panel/map3d/world/places'
 import type { AssetClient } from '../../rust-files/client'
 import type { ProceduralAssets } from '../../rust-files/library'
@@ -19,6 +19,7 @@ import type { Vec3 } from '../format/world-file'
 import type { Change, MapDocument, MapPathItem } from '../model/document'
 import { TOPOLOGIES } from '../model/layers'
 import type { BradleyPath, CargoPath, LogicItem } from '../model/logic'
+import type { Rect } from '../model/grids'
 import type { MapObject } from '../model/objects'
 import { readableName } from '../model/prefabs'
 import { countOf, distance, drawnPath, evenly, flatDistance, isLoop, nextName, routeColor, routeKind, ROUTES, settle, smoothLine, weightsOf, without } from '../model/routes'
@@ -194,7 +195,8 @@ export class EditorView {
     window.addEventListener('keydown', this.onCtrl)
     window.addEventListener('keyup', this.onCtrl)
     canvas.addEventListener('pointermove', this.onMove)
-    canvas.addEventListener('pointerup', this.onUp)
+    // Not only on the canvas: the name of a monument can lie under the pointer by then, and the stroke would never end.
+    window.addEventListener('pointerup', this.onUp)
     canvas.addEventListener('pointercancel', this.onUp)
     canvas.addEventListener('pointerleave', this.onLeave)
     canvas.addEventListener('dblclick', this.onDouble)
@@ -288,8 +290,10 @@ export class EditorView {
     this.forget()
     if (!document) return
     this.near = new Near(document)
-    const field = fieldOf(document)
-    this.info = { protocol: 1, worldName: document.name.value, level: '', procedural: false, custom: true, size: document.size, seed: 0, ...placeOf(document.size), resolutions: { height: 0, splat: 0, biome: 0, topology: 0, water: 0, alpha: 0 }, config: null, monuments: [], time: null }
+    const { beside } = document
+    const field = fieldOf(document, beside?.pictures ?? undefined)
+    if (beside) beside.pictures = null
+    this.info = { protocol: 1, worldName: document.name.value, level: '', procedural: false, custom: true, size: document.size, seed: 0, ...placeOf(document.size), resolutions: { height: 0, splat: 0, biome: 0, topology: 0, water: 0, alpha: 0 }, config: this.procedural?.terrain ?? null, monuments: [], time: null }
     this.scene.setWorld(this.info, field)
     this.overlay.setField(field)
     this.ground = new GroundLayer(document, this.scene)
@@ -318,7 +322,9 @@ export class EditorView {
       info.config = this.procedural.terrain
       if (info.config) {
         this.scene.terrain?.setSplats(info.config.splats)
-        this.scene.field!.buildMacroColor(info.config.splats)
+        const colors = this.paintedWith === info.config.splats ? null : await this.colorsOf(document, info.config.splats)
+        if (!isCurrent()) return
+        colors?.()
         this.scene.refreshTerrainMaps(info)
       }
       this.shapes?.dispose()
@@ -347,6 +353,32 @@ export class EditorView {
       if (isCurrent()) this.events.onProblem(ex instanceof Error ? ex.message : String(ex))
     }
     if (isCurrent()) this.events.onLoad('', 0)
+  }
+
+  /** What the colours of the land from far away were made with. */
+  private paintedWith: SplatType[] | null = null
+
+  /** What the game's ground looks like, for whoever works out the next map's colours. */
+  get splats() {
+    return this.procedural?.terrain?.splats ?? null
+  }
+
+  /** Has the colours of the land from far away worked out beside the page. Gives what puts them in. */
+  private async colorsOf(document: MapDocument, splats: SplatType[]) {
+    const { beside } = document
+    const field = this.scene.field!
+    let changed: Rect[] = []
+    const stop = document.listen({ onGrid: (name, rect) => (name === 'splat' || name === 'biome') && changed.push(rect) })
+    if (beside) await beside.keeper.sync(document)
+    const known = document.unsaved.blocks
+    if (!known.splat.size && !known.biome.size) changed = []
+    const colors = await beside?.keeper.macro(splats).catch(() => undefined)
+    stop()
+    return () => {
+      field.buildMacroColor(splats, colors)
+      this.paintedWith = splats
+      for (const rect of changed) this.ground?.change('splat', rect)
+    }
   }
 
   /** Draws those anew that the game shows at another size than the map gives them. */
@@ -1945,6 +1977,7 @@ export class EditorView {
   }
 
   dispose() {
+    window.removeEventListener('pointerup', this.onUp)
     document.removeEventListener('pointerlockchange', this.onLock)
     window.removeEventListener('keydown', this.onCtrl)
     window.removeEventListener('keyup', this.onCtrl)

@@ -657,6 +657,10 @@
   text-decoration: underline;
 }
 
+.map-editor > .status .unkept {
+  color: #dda15e;
+}
+
 .map-editor > .status .wide {
   min-width: 92px;
 }

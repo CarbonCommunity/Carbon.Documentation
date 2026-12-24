@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import MapEditor from '@/tools/map-editor/MapEditor.vue'
-import { DOWNLOAD } from '@/tools/map-editor/model/desktop'
-import type { Desktop } from '../src/preload'
+import { desktopApp, DOWNLOAD } from '@/tools/map-editor/model/desktop'
 
-const { desktop } = window as unknown as { desktop: Desktop }
+const desktop = desktopApp()!
 
 /** The version that is downloaded and waits for a restart. */
 const version = ref('')

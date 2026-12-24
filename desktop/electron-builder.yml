@@ -11,6 +11,12 @@ win:
   target: [nsis, zip]
   artifactName: Carbon-Map-Editor.${ext}
   icon: assets/icon.png
+# Only the installer can tell Windows about it. With the zip, people pick the app once under “Open with”.
+fileAssociations:
+  - ext: map
+    name: Rust map
+    description: Rust map
+    role: Editor
 nsis:
   # Installs for this user only, so neither installing nor updating asks for an administrator.
   oneClick: true

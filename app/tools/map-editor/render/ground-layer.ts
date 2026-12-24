@@ -1,5 +1,5 @@
 import type { MapScene } from '../../control-panel/map3d/render/map-scene'
-import { TerrainField } from '../../control-panel/map3d/render/terrain-field'
+import { TerrainField, type TerrainPictures } from '../../control-panel/map3d/render/terrain-field'
 import { TerrainMapKind } from '../../control-panel/map3d/world/map-data'
 import type { MapDocument } from '../model/document'
 import { FLOOR, GRID_NAMES, type GridName, HEIGHT, heightOf, type Rect } from '../model/grids'
@@ -16,9 +16,9 @@ const bytesOf = (data: ArrayBufferView) => new Uint8Array(data.buffer, data.byte
 /** Where a map lies in the world, as the 3D map wants to know it. */
 export const placeOf = (size: number) => ({ terrainPosition: [-size / 2, FLOOR, -size / 2] as [number, number, number], terrainSize: [size, HEIGHT, size] as [number, number, number], oceanLevel: 0 })
 
-export function fieldOf({ grids, size }: MapDocument) {
+export function fieldOf({ grids, size }: Pick<MapDocument, 'grids' | 'size'>, ready?: TerrainPictures) {
   const data = (kind: TerrainMapKind, name: GridName, bytesPerElement: number) => ({ kind, res: grids[name].res, channels: grids[name].channels, bytesPerElement, data: bytesOf(grids[name].data) })
-  const field = new TerrainField(placeOf(size), data(TerrainMapKind.Height, 'height', 2))
+  const field = new TerrainField(placeOf(size), data(TerrainMapKind.Height, 'height', 2), ready)
   field.setSplat(data(TerrainMapKind.Splat, 'splat', 1))
   field.setBiome(data(TerrainMapKind.Biome, 'biome', 1))
   field.setTopology(data(TerrainMapKind.Topology, 'topology', 4))
