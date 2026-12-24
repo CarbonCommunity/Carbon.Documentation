@@ -246,6 +246,9 @@ function pickPath(path: MapPathItem) {
 .search select.field.only.only {
   flex: none;
   width: 82px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--muted);
 }
 

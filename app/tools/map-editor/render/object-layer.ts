@@ -349,8 +349,8 @@ export class ObjectLayer {
     }
   }
 
-  /** Everything a ray goes through, from near to far, as far as the shapes were read. */
-  through(ray: THREE.Ray, hidden: ReadonlySet<number>) {
+  /** Everything a ray goes through up to a distance, from near to far. */
+  async through(ray: THREE.Ray, hidden: ReadonlySet<number>, reach = 3000) {
     const { loader } = this
     const shapes = this.shapes()
     const found: { key: number; far: number }[] = []
@@ -359,10 +359,10 @@ export class ObjectLayer {
     const inverse = new THREE.Matrix4()
     const local = new THREE.Ray()
     const at = new THREE.Vector3()
+    const close: { placed: MapObject; path: string }[] = []
     for (const [path, cells] of this.cells) {
       const extent = loader.extentOf(path)
-      const shape = shapes.peek(path)
-      if (extent === null || !shape) continue
+      if (extent === null) continue
       const own = Math.max(extent, shapes.reachOf(path) ?? 0)
       for (const keys of cells.values()) {
         for (const key of keys) {
@@ -372,21 +372,22 @@ export class ObjectLayer {
           const [x, y, z] = [position[0] - origin.x, position[1] - origin.y, position[2] - origin.z]
           const along = x * direction.x + y * direction.y + z * direction.z
           const radius = own * Math.max(1, largest(scale)) + 8
-          if (along < -radius || along > 3000 || x * x + y * y + z * z - along * along > radius * radius) continue
-          const object = this.prefabs.shown(placed)
-          const matrix = matrixOf(object)
-          if (Math.abs(matrix.determinant()) < 1e-9) continue
-          local.copy(ray).applyMatrix4(inverse.copy(matrix).invert())
-          if (!local.intersectBox(shape.box, at)) continue
-          const far = at.applyMatrix4(matrix).distanceTo(origin)
-          // What has no parts is a whole monument, all around the rest.
-          if (!shape.parts.length) found.push({ key, far: far + 1e5 })
-          else {
-            const miss = missOf(local, shape.parts, matrix, origin)
-            if (miss < Infinity) found.push({ key, far: miss })
-          }
+          if (along < -radius || along - radius > reach || x * x + y * y + z * z - along * along > radius * radius) continue
+          close.push({ placed, path })
         }
       }
+    }
+    const late = new Promise<null>((resolve) => setTimeout(resolve, PICK_TIME, null))
+    const read = await Promise.all(close.map(({ path }) => shapes.peek(path) ?? Promise.race([shapes.of(path), late])))
+    for (const [i, { placed }] of close.entries()) {
+      const shape = read[i]
+      const matrix = matrixOf(this.prefabs.shown(placed))
+      if (!shape || Math.abs(matrix.determinant()) < 1e-9) continue
+      local.copy(ray).applyMatrix4(inverse.copy(matrix).invert())
+      if (!local.intersectBox(shape.box, at)) continue
+      // What has no parts is a whole monument, all around the rest.
+      const far = shape.parts.length ? missOf(local, shape.parts, matrix, origin) : at.applyMatrix4(matrix).distanceTo(origin) + 1e5
+      if (far < (shape.parts.length ? reach : Infinity)) found.push({ key: placed.key, far })
     }
     return found.sort((a, b) => a.far - b.far).map((x) => x.key)
   }

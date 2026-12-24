@@ -11,7 +11,7 @@ export const FILTERS: { id: FilterId; name: string }[] = [
   { id: 'hidden', name: 'Hidden' },
   { id: 'locked', name: 'Locked' },
   { id: 'sea', name: 'Under water' },
-  { id: 'air', name: 'Floating in the air' },
+  { id: 'air', name: 'Not touching the ground' },
   { id: 'buried', name: 'Under the ground' },
   { id: 'double', name: 'Twice in one place' },
   { id: 'unknown', name: 'Not in your Rust files' },

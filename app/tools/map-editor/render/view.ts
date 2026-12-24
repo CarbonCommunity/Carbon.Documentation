@@ -498,8 +498,12 @@ export class EditorView {
 
   /** The place on the ground or the sea bed under the pointer. */
   private pickGround(): Vec3 | null {
+    return this.groundOn(this.pointer)
+  }
+
+  private groundOn(ndc: THREE.Vector2): Vec3 | null {
     const field = this.scene.field!
-    this.raycaster.setFromCamera(this.pointer, this.scene.camera)
+    this.raycaster.setFromCamera(ndc, this.scene.camera)
     const { origin, direction } = this.raycaster.ray
     const isSea = this.route()?.isSea || (this.editor.tool.value === 'logic' && this.editor.logic.tab === 'cargo')
     const above = (t: number) => origin.y + direction.y * t - (isSea ? 0 : field.heightAt(origin.x + direction.x * t, -(origin.z + direction.z * t)))
@@ -600,7 +604,7 @@ export class EditorView {
     if (this.gizmo.object && this.gizmo.axis) {
       // It lies over the points it moves. Ctrl and Shift still pick those, and one pulled by its middle stays on the ground.
       const isPicking = (event.ctrlKey || event.metaKey || event.shiftKey || this.gizmo.axis === 'XYZ') && this.nodeHere() >= 0
-      if (!isPicking) return
+      if (!isPicking) return void (this.gizmoPress = { x: event.clientX, y: event.clientY })
       event.stopImmediatePropagation()
     }
     this.scene.renderer.domElement.setPointerCapture(event.pointerId)
@@ -649,9 +653,19 @@ export class EditorView {
     if (!this.press) this.editor.spot.value = null
   }
 
+  /** Where the arrows, rings or cubes were pressed. */
+  private gizmoPress: { x: number; y: number } | null = null
+
   private readonly onUp = (event: PointerEvent) => {
-    const { press, document } = this
-    if (event.button !== 0 || !press || !document) return
+    const { press, document, gizmoPress } = this
+    if (event.button !== 0) return
+    this.gizmoPress = null
+    if (gizmoPress && !event.shiftKey && !event.ctrlKey && !event.metaKey && Math.hypot(event.clientX - gizmoPress.x, event.clientY - gizmoPress.y) <= CLICK) {
+      this.aim(event)
+      // Once the arrows let go. They lie over what was just picked, and a click there again still gets at what is behind.
+      return void setTimeout(() => !this.moving && this.editor.tool.value === 'select' && this.clickObject('set', true))
+    }
+    if (!press || !document) return
     this.aim(event)
     this.press = null
     this.frame.hidden = true
@@ -738,17 +752,18 @@ export class EditorView {
   /** What was under the last click, to get at what is behind it with the next one. */
   private clicked: { x: number; y: number; time: number; key: number | null; behind: number[] | null; from: THREE.Matrix4 } | null = null
 
-  private async clickObject(mode: 'set' | 'add' | 'toggle') {
+  private async clickObject(mode: 'set' | 'add' | 'toggle', isAgainOnly = false) {
     const { editor, clicked } = this
     const { x, y } = this.pointerOnScreen
     const time = performance.now()
     const from = this.scene.camera.matrixWorld
     const isAgain = mode === 'set' && !!clicked && clicked.key !== null && Math.hypot(clicked.x - x, clicked.y - y) < CLICK && editor.selection.value.has(clicked.key) && clicked.from.equals(from)
+    if (isAgainOnly && !isAgain) return
     if (isAgain && time - clicked.time < DOUBLE) return void (clicked.time = time)
     let key: number | null
     let behind: number[] | null = null
     if (isAgain) {
-      behind = clicked.behind ?? this.objects?.through(this.mapRay(this.pointer), editor.untouchable.value) ?? []
+      behind = clicked.behind ?? (await this.objects?.through(this.mapRay(this.pointer), editor.untouchable.value)) ?? []
       if (!behind.includes(clicked.key!)) behind.unshift(clicked.key!)
       key = behind[(behind.indexOf(clicked.key!) + 1) % behind.length]
     } else key = this.isHoverFresh ? this.hovered : await this.pickObject()
@@ -774,7 +789,14 @@ export class EditorView {
       const key = (await this.objects?.pick(rays[i], point && new THREE.Vector3(point.x, point.y, -point.z), past)) ?? null
       if (key !== null) return key
     }
-    return null
+    // Through what is locked it goes on to the next thing, but not into the ground.
+    const { value: locked } = this.editor.locked
+    const [{ point }] = seen
+    if (!locked.size || !point || !this.objects) return null
+    const front = await this.objects.pick(rays[0], new THREE.Vector3(point.x, point.y, -point.z), this.editor.hidden.value)
+    if (front === null || !locked.has(front)) return null
+    const ground = this.groundOn(seen[0].ndc)
+    return (await this.objects.through(rays[0], past, ground ? new THREE.Vector3(...ground).distanceTo(rays[0].origin) + 0.5 : undefined))[0] ?? null
   }
 
   // ---------- What is under the pointer ----------
@@ -1550,7 +1572,8 @@ export class EditorView {
       this.tapeState = ''
       return
     }
-    const next = tool.value === 'measure' && points.length ? spot : null
+    // Right after a click there is nothing to measure yet.
+    const next = tool.value === 'measure' && points.length && spot && distance(spot, points.at(-1)!) > 0.05 ? spot : null
     const state = `${points.length}|${points[0]}|${next}`
     if (state !== this.tapeState) this.tape.set(points, next)
     this.tapeState = state

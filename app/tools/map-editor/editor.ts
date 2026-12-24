@@ -184,6 +184,8 @@ export class Editor {
   /** Puts something in the hand, for the next clicks on the map. */
   take(what: string | CustomPrefab) {
     const { place } = this
+    // A size turned with the wheel was for the last one. One at random stays.
+    if (place.minScale === place.maxScale) place.minScale = place.maxScale = 1
     place.custom = typeof what === 'string' ? null : what
     place.path = typeof what === 'string' ? what : ''
     place.category = typeof what === 'string' ? categoryOf(what) : 'Decor'

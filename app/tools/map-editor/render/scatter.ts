@@ -2,6 +2,7 @@ import type { Editor, MixItem } from '../editor'
 import type { Vec3 } from '../format/world-file'
 import type { MapDocument } from '../model/document'
 import { noteUsed } from '../model/favourites'
+import { kindOf } from '../model/kinds'
 import type { LogicItem } from '../model/logic'
 import type { Near } from '../model/near'
 import type { MapObject } from '../model/objects'
@@ -10,8 +11,10 @@ import { sample, weightAt } from '../terrain/brush'
 /** The map takes in what was put down this often (ms). Every time costs, however little it is. */
 const EVERY = 70
 const CELL = 16
-/** How much of their width things keep free. Crowns of trees may touch. */
+/** How much of their width things keep free. The crowns of trees grow into each other, as in the game's own forests. */
 const SNUG = 0.8
+const SNUG_TREES = 0.35
+const snugOf = (path: string) => (kindOf(path).name === 'Trees and plants' ? SNUG_TREES : SNUG)
 
 /** Puts prefabs down under the brush, each with room around it, and takes them away again. */
 export class Scatter {
@@ -88,7 +91,7 @@ export class Scatter {
       let at = Math.random() * total
       const item = mix.find((one) => (at -= one.weight) < 0) ?? mix[0]
       const size = Math.round((minScale + Math.random() * Math.max(0, maxScale - minScale)) * 1000) / 1000
-      const room = Math.max(0.3, spacing, spacesBySize ? this.editor.reachOf(item) * size * SNUG : 0) / 2
+      const room = Math.max(0.3, spacing, spacesBySize ? this.editor.reachOf(item) * size * snugOf(item.path) : 0) / 2
       if (this.isTaken(x, z, room)) continue
       this.take(x, z, room)
       const objects = this.editor.objectsAt([x, height, z], randomTurn ? Math.random() * 360 : turn, size, true, item)
@@ -134,7 +137,8 @@ export class Scatter {
     for (const object of this.near?.around(middle(x), middle(z), CELL * 0.71) ?? []) {
       const { prefab, position } = object
       if (!this.ids.has(prefab) || this.cellOf(position[0], position[2]) !== cell) continue
-      const wide = spacesBySize ? editor.reachOf({ path: editor.prefabs.pathOf(prefab) ?? '', custom: null, category: '' }) * Math.abs(editor.prefabs.shown(object).scale[0]) * SNUG : 0
+      const path = editor.prefabs.pathOf(prefab) ?? ''
+      const wide = spacesBySize ? editor.reachOf({ path, custom: null, category: '' }) * Math.abs(editor.prefabs.shown(object).scale[0]) * snugOf(path) : 0
       this.take(position[0], position[2], Math.max(0.3, spacing, wide) / 2)
     }
   }
