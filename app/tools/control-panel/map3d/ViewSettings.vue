@@ -3,7 +3,7 @@ import { Check, Copy } from '@lucide/vue'
 import { onScopeDispose, ref } from 'vue'
 import { soundSettings } from '../../sound'
 import type { FrameStats } from './render/map-scene'
-import { isQuality, QUALITY, type MapSettings } from './settings'
+import { asksForCalm, isQuality, QUALITY, type MapSettings } from './settings'
 
 const props = defineProps<{ settings: MapSettings; stats: FrameStats | null; history: FrameStats[]; hasModels: boolean }>()
 
@@ -51,6 +51,23 @@ const megabytes = (bytes: number) => Math.round(bytes / 1024 / 1024).toLocaleStr
       <label class="check"><input v-model="settings.temporalSmoothing" type="checkbox" /> Extra smooth edges</label>
       <label class="check"><input v-model="settings.clouds" type="checkbox" /> Volumetric clouds</label>
       <label class="check"><input v-model="settings.environmentVolumes" type="checkbox" /> Dark tunnels and rooms</label>
+    </div>
+
+    <div class="group">
+      <h3>On foot</h3>
+      <label class="range">
+        <span>Head movement</span><output>{{ Math.round(settings.headMotion * 100) }}%</output>
+        <input v-model.number="settings.headMotion" type="range" min="0" max="1" step="0.05" />
+      </label>
+      <p v-if="asksForCalm() && !settings.headMotion">Your computer asks for less motion, so this starts at 0%.</p>
+      <label class="range">
+        <span>Field of view</span><output>{{ settings.walkFov }}°</output>
+        <input v-model.number="settings.walkFov" type="range" min="60" max="90" step="1" />
+      </label>
+      <label class="range">
+        <span>Mouse speed</span><output>{{ Math.round(settings.lookSpeed * 100) }}%</output>
+        <input v-model.number="settings.lookSpeed" type="range" min="0.1" max="3" step="0.05" />
+      </label>
     </div>
 
     <div class="group">

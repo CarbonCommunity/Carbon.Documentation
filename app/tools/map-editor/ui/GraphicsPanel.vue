@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject } from 'vue'
-import { isQuality, QUALITY } from '../../control-panel/map3d/settings'
+import { asksForCalm, isQuality, QUALITY } from '../../control-panel/map3d/settings'
 import { soundSettings } from '../../sound'
 import { editorKey } from '../editor'
 import RangeField from './RangeField.vue'
@@ -24,6 +24,13 @@ const kilometres = computed({ get: () => graphics.viewDistance / 1000, set: (val
       <h3>Sound</h3>
       <label class="check"><input v-model="soundSettings.isOn" type="checkbox" /> Sounds while you walk</label>
       <RangeField v-model="soundSettings.volume" label="Volume" :min="0" :max="1" :step="0.05" :scale="100" unit="%" />
+    </section>
+    <section>
+      <h3>On foot</h3>
+      <RangeField v-model="graphics.headMotion" label="Head movement" :min="0" :max="1" :step="0.05" :scale="100" unit="%" />
+      <p v-if="asksForCalm() && !graphics.headMotion" class="note">Your computer asks for less motion, so this starts at 0%.</p>
+      <RangeField v-model="graphics.walkFov" label="Field of view" :min="60" :max="90" unit="°" />
+      <RangeField v-model="graphics.lookSpeed" label="Mouse speed" :min="0.1" :max="3" :step="0.05" :scale="100" unit="%" />
     </section>
     <h3>Graphics</h3>
     <div class="choices" role="group" aria-label="Quality">

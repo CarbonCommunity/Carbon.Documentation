@@ -21,6 +21,8 @@ export interface RayHit {
   distance: number
   /** How much the surface faces up or down. */
   ny: number
+  /** What it's made of, by the game's name for it. */
+  material: string
 }
 
 /** A box that isn't solid, with what takes the world to it, by rows. */
@@ -81,8 +83,17 @@ class TriangleGrid {
   private stamp: Uint32Array
   private stampId = 0
 
-  constructor(readonly tris: Float32Array, readonly count: number) {
+  constructor(
+    readonly tris: Float32Array,
+    readonly count: number,
+    /** From which triangle on they are made of what. */
+    readonly materials: { from: number; name: string }[]
+  ) {
     this.stamp = new Uint32Array(count)
+  }
+
+  materialOf(t: number) {
+    return this.materials.findLast((x) => x.from <= t)?.name ?? ''
   }
 
   static key(cx: number, cz: number) {
@@ -282,6 +293,7 @@ export class CollisionWorld {
     const maxZ = z + GATHER_RADIUS
     let tris = new Float32Array(9 * 4096)
     let count = 0
+    const materials: { from: number; name: string }[] = []
     const m = new Float64Array(16)
     const corner = new Float64Array(24)
     const p = new Float64Array(9)
@@ -312,6 +324,8 @@ export class CollisionWorld {
           }
           continue
         }
+        const name = c.material ?? ''
+        if (materials.at(-1)?.name !== name) materials.push({ from: count, name })
         if (c.kind === 'box') {
           for (let i = 0; i < 8; i++) {
             const [cx, cy, cz] = BOX_CORNERS[i]
@@ -367,7 +381,7 @@ export class CollisionWorld {
         }
       }
     }
-    const grid = new TriangleGrid(tris, count)
+    const grid = new TriangleGrid(tris, count, materials)
     for (let t = 0; t < count; t++) {
       grid.insert(t)
     }
@@ -454,6 +468,7 @@ export class CollisionWorld {
     const v = grid.tris
     let distance = length
     let facing: number | null = null
+    let triangle = 0
     const ex = ox + dx * length
     const ez = oz + dz * length
     grid.query(Math.min(ox, ex), Math.min(oz, ez), Math.max(ox, ex), Math.max(oz, ez), (t) => {
@@ -472,9 +487,10 @@ export class CollisionWorld {
       const at = (bx * qx + by * qy + bz * qz) / det
       if (at < 0 || at >= distance) return
       distance = at
+      triangle = t
       facing = (az * bx - ax * bz) / (Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx) || 1)
     })
-    return facing === null ? null : { distance, ny: facing }
+    return facing === null ? null : { distance, ny: facing, get material() { return grid.materialOf(triangle) } }
   }
 
   /** Whether a body standing at a point is where the ground doesn't hold it, like the way into a tunnel. */

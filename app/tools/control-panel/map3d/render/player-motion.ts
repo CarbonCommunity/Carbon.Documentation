@@ -140,6 +140,8 @@ export class PlayerMotion {
   private lowered = 0
   private waited = 0
   private isPlaced = false
+  /** When the left foot comes down in clips that take steps, from 0 to 1. */
+  private readonly starts = new Map<ClipData, number>()
 
   constructor(
     bones: FigureBone[],
@@ -187,6 +189,7 @@ export class PlayerMotion {
     if (used.some((x) => !x.clip) || Object.values(this.bone).some((x) => x < 0) || this.legs.some((x) => x.hip < 0 || x.knee < 0 || x.foot < 0)) {
       throw new Error('These files don’t have what a player needs to move.')
     }
+    for (const { clip, at: [forward, right] } of [this.spots.stand, this.spots.crouch, this.spots.climb].flat()) if (forward || right) this.starts.set(clip, this.startOf(clip))
   }
 
   /** Starts over at another place, facing a way. */
@@ -230,6 +233,45 @@ export class PlayerMotion {
     const top = this.layers[this.layers.length - 1]
     const isResting = top.state === 'stand' || top.state === 'crouch' || (top.state === 'climb' && Math.abs(move.vy) < 0.05)
     this.isMoving = !isStill || this.layers.length > 1 || !isResting || Math.abs(wrap(move.yaw - this.yaw)) > 0.5 * DEGREES || Math.abs(move.pitch - this.pitch) > 0.01
+  }
+
+  /** Where it is in its two steps: 0 when the left foot comes down, a half when the right one does. Null when it takes none. */
+  get step(): number | null {
+    const { top } = this
+    if (!top || (top.state !== 'stand' && top.state !== 'crouch' && top.state !== 'climb')) return null
+    let [x, y] = [0, 0]
+    for (const { clip, weight } of top.parts) {
+      const start = this.starts.get(clip)
+      if (start === undefined) continue
+      x += Math.cos(start * Math.PI * 2) * weight
+      y += Math.sin(start * Math.PI * 2) * weight
+    }
+    if (Math.hypot(x, y) < 0.05) return null
+    const step = top.phase - Math.atan2(y, x) / (Math.PI * 2)
+    return step - Math.floor(step)
+  }
+
+  /** A quarter of the way after the left foot was at its highest next to the right one. */
+  private startOf(clip: ClipData) {
+    const turns = new Map(clip.tracks.filter((x) => x.kind === 'rotation').map((x) => [x.path, x.values]))
+    const heightOf = (foot: number, sample: number) => {
+      let at: Vec = [0, 0, 0]
+      for (let i = foot; i >= 0 && i !== this.bone.pelvis; i = this.parents[i]) {
+        const values = turns.get(i)
+        const [x, y, z] = rotate(values ? quatAt(values, sample) : quatAt(this.rotations, i), at)
+        at = [x + this.positions[i * 3], y + this.positions[i * 3 + 1], z + this.positions[i * 3 + 2]]
+      }
+      const values = turns.get(this.bone.pelvis)
+      return rotate(values ? quatAt(values, sample) : quatAt(this.rotations, this.bone.pelvis), at)[1]
+    }
+    let [x, y] = [0, 0]
+    const last = clip.samples - 1
+    for (let i = 0; i < last; i++) {
+      const lift = heightOf(this.legs[0].foot, i) - heightOf(this.legs[1].foot, i)
+      x += lift * Math.cos((i / last) * Math.PI * 2)
+      y += lift * Math.sin((i / last) * Math.PI * 2)
+    }
+    return Math.atan2(y, x) / (Math.PI * 2) + 0.25
   }
 
   // ---------- What it does ----------

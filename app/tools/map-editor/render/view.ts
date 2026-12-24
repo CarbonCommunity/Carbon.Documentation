@@ -8,7 +8,7 @@ import { Navigation, type Pose, type Side } from '../../control-panel/map3d/rend
 import { outfit } from '../../control-panel/map3d/outfit'
 import type { PlayerState } from '../../control-panel/map3d/render/player'
 import { Shapes } from '../../control-panel/map3d/render/shapes'
-import { viewerSettings } from '../../control-panel/map3d/settings'
+import { viewerSettings, walkSettings } from '../../control-panel/map3d/settings'
 import type { MapWorldInfo, Monument } from '../../control-panel/map3d/world/map-data'
 import { gridOf, skyAt } from '../../control-panel/map3d/world/places'
 import type { AssetClient } from '../../rust-files/client'
@@ -114,11 +114,14 @@ export class EditorView {
   constructor(
     container: HTMLElement,
     private readonly editor: Editor,
-    readonly events: { onLoad: (text: string, part: number) => void; onProblem: (text: string) => void; onLost: () => void; onTurn: (heading: number, pitch: number) => void; onWalk: (isOn: boolean) => void; onAim: (text: string) => void; onNoclip: (isOn: boolean) => void; onPlayer: (state: PlayerState) => void }
+    readonly events: { onLoad: (text: string, part: number) => void; onProblem: (text: string) => void; onLost: () => void; onTurn: (heading: number, pitch: number) => void; onWalk: (isOn: boolean) => void; onAim: (text: string) => void; onPace: (pace: number) => void; onNoclip: (isOn: boolean) => void; onPlayer: (state: PlayerState) => void }
   ) {
     const graphics = () => viewerSettings({ ...editor.graphics, fog: editor.view.fog })
     this.scene = new MapScene(container, graphics(), openMemory())
-    this.scope.run(() => watch(graphics, (value) => this.scene.setSettings(value)))
+    this.scope.run(() => {
+      watch(graphics, (value) => this.scene.setSettings(value))
+      watch(() => walkSettings(editor.graphics), (value) => this.scene.setWalkSettings(value), { immediate: true })
+    })
     this.scene.terrainOverlay = this.overlay
     this.scene.onFrame = this.update
     this.scene.onContextLost = () => events.onLost()
@@ -127,8 +130,10 @@ export class EditorView {
     this.scene.player.onState = (state) => events.onPlayer(state)
     document.addEventListener('pointerlockchange', this.onLock)
     this.probe = new DepthProbe(this.scene)
+    this.scene.surfaceAt = (at) => this.probe.surfaceAt(at)
     const { controls, renderer, camera } = this.scene
     this.navigation = new Navigation(this.scene, { middle: () => this.middle(), altClick: (event) => this.pickUp(event) })
+    this.navigation.onPace = events.onPace
     const canvas = renderer.domElement
     canvas.setAttribute('aria-label', 'The map. Alt and the left button go around the selection, the right button looks around, the middle one moves the view and the wheel zooms.')
     this.gizmo = new TransformControls(camera, canvas)
@@ -452,6 +457,10 @@ export class EditorView {
     if (document.pointerLockElement) document.exitPointerLock()
   }
 
+  goTo(pose: Pose) {
+    this.navigation.goTo(pose)
+  }
+
   lookTo(side: Side) {
     this.navigation.lookTo(side)
   }
@@ -541,6 +550,11 @@ export class EditorView {
   /** Letters fly now, and don't pick tools. */
   get isFlying() {
     return this.navigation.isFlying
+  }
+
+  /** The key flew, and is only let go of later than the mouse. */
+  isHeld(code: string) {
+    return this.navigation.isHeld(code)
   }
 
   private readonly onCtrl = (event: KeyboardEvent) => {

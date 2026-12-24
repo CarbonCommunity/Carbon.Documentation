@@ -155,6 +155,11 @@ export class AssetClient {
     return this.request(this.textures, { type: 'ambience' })
   }
 
+  /** What steps sound like on each kind of ground, in these shoes. */
+  footsteps(shoes: string) {
+    return this.request(this.textures, { type: 'footsteps', shoes })
+  }
+
   /** Those of these prefabs that players always see at full size, whatever size a map gives them. */
   fixedSize(paths: string[]) {
     return this.request(this.textures, { type: 'fixedSize', paths })

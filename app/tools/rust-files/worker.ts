@@ -190,6 +190,8 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
       return { result: await library.fixedSize(message.paths), transfer }
     case 'ambience':
       return { result: await library.ambience(), transfer }
+    case 'footsteps':
+      return { result: await library.footsteps(message.shoes), transfer }
     case 'zones':
       return { result: await library.zones(message.path, message.isWhole), transfer }
     case 'parts':

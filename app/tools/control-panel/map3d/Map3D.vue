@@ -12,6 +12,7 @@ import LoadSteps, { type LoadStep } from './LoadSteps.vue'
 import MapKeys from './MapKeys.vue'
 import MonumentList from './MonumentList.vue'
 import ViewSettings from './ViewSettings.vue'
+import MapNote from './MapNote.vue'
 import WalkSight from './WalkSight.vue'
 import { useBundles } from './use-bundles'
 import type { FrameStats, MapScene } from './render/map-scene'
@@ -19,7 +20,7 @@ import type { MapTools, Spot } from './render/map-tools'
 import type { PlayerState } from './render/player'
 import { closeMemory, openMemory } from './render/memory-budget'
 import { outfit } from './outfit'
-import { loadSettings, saveSettings, viewerSettings } from './settings'
+import { loadSettings, saveSettings, viewerSettings, walkSettings } from './settings'
 import type { Monument } from './world/map-data'
 import { formatHour, gridSquare } from './world/places'
 import { useWorld, type MapPermissions } from './world/use-world'
@@ -53,6 +54,7 @@ const player = ref<PlayerState>('none')
 const prompt = ref('')
 const spot = shallowRef<Spot | null>(null)
 const compass = useTemplateRef('compass')
+const mapNote = useTemplateRef('mapNote')
 const strip = useTemplateRef('strip')
 /** Not deep: it holds a whole 3D scene. */
 let tools: MapTools | null = null
@@ -87,6 +89,7 @@ async function draw() {
       onAim: (text) => (prompt.value = text),
       onSpot: (at) => (spot.value = at),
     })
+    tools.navigation.onPace = (pace) => mapNote.value?.show(`Flying speed ${Math.round(pace * 100)}%`)
     tools.setSettings({ ...settings })
     drawn.onContextLost = () => {
       stop(true)
@@ -126,6 +129,7 @@ watch(
   () => viewerSettings(settings),
   (view) => scene.value?.setSettings(view)
 )
+watch([scene, () => walkSettings(settings)], ([drawn, walking]) => drawn?.setWalkSettings(walking))
 watch(
   () => settings.labels,
   (labels) => scene.value?.setMarkersEnabled(labels)
@@ -367,6 +371,8 @@ function setHour(event: Event) {
         </template>
         <Compass v-else-if="world && graphics === 'ready'" ref="compass" class="compass" @look="(side) => tools?.navigation.lookTo(side)" />
 
+        <MapNote ref="mapNote" class="middle" />
+
         <div v-if="graphics === 'missing'" class="blocked">
           <h3>This browser can’t draw the map</h3>
           <p>It needs WebGL 2. Turn on hardware acceleration in the browser’s settings and restart it, or try a current Chrome, Edge, Firefox or Safari.</p>
@@ -560,6 +566,10 @@ aside {
 
 .sight {
   top: 50%;
+  left: 50%;
+}
+
+.middle {
   left: 50%;
 }
 
