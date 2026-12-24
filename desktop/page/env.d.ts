@@ -2,4 +2,5 @@
 interface ImportMeta {
   readonly client: boolean
   readonly server: boolean
+  readonly dev: boolean
 }
