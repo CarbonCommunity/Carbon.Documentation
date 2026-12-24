@@ -109,7 +109,7 @@ export class ProtoWriter {
     this.bytes[this.at++] = value
   }
 
-  int32(value: number) {
+  private int32(value: number) {
     if (value >= 0) return this.varint(value)
     this.need(10)
     for (let i = 0; i < 4; i++) {
@@ -122,21 +122,26 @@ export class ProtoWriter {
     this.bytes[this.at++] = 1
   }
 
-  float(tag: number, value: number) {
+  /** Values that are zero are left out, like the game does it. */
+  int32UnlessZero(tag: number, value: number) {
+    if (value === 0) return
+    this.varint(tag)
+    this.int32(value)
+  }
+
+  floatUnlessZero(tag: number, value: number) {
+    if (value === 0) return
     this.varint(tag)
     this.need(4)
     this.view.setFloat32(this.at, value, true)
     this.at += 4
   }
 
-  /** Values that are zero are left out, like the game does it. */
-  floatUnlessZero(tag: number, value: number) {
-    if (value !== 0) this.float(tag, value)
-  }
-
+  /** The game leaves out those that aren't so as well. */
   bool(tag: number, value: boolean) {
+    if (!value) return
     this.varint(tag)
-    this.varint(value ? 1 : 0)
+    this.varint(1)
   }
 
   string(tag: number, value: string) {

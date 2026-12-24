@@ -142,7 +142,7 @@ export interface LogicFile {
   scaled?: number[]
 }
 
-interface Placed {
+export interface Placed {
   key: number
   prefab: number
   position: Vec3
@@ -188,7 +188,10 @@ export function logicFile(items: Iterable<LogicItem>, objects: Placed[]): LogicF
   }
   const groups = new Map<number, number[]>()
   objects.forEach((x, i) => {
-    if (x.group !== undefined) groups.set(x.group, [...(groups.get(x.group) ?? []), i])
+    if (x.group === undefined) return
+    const group = groups.get(x.group)
+    if (group) group.push(i)
+    else groups.set(x.group, [i])
   })
   const together = [...groups.values()].filter((x) => x.length > 1)
   if (together.length) file.groups = together

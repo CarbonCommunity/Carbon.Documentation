@@ -46,6 +46,16 @@ function dataTexture(data: ArrayBufferView, width: number, height: number, forma
   return texture
 }
 
+/** What the graphics card gets of the maps. Large ones take a second to work out, so a worker may have done it already. */
+export interface TerrainPictures {
+  heights: Float32Array
+  normals: Uint8Array
+  water: Float32Array
+  splats: [Uint8Array, Uint8Array]
+  biome: Uint8Array
+  macro: Uint8Array
+}
+
 /**
  * The server's terrain maps, decoded for both sides: CPU lookups (heights for placing the camera,
  * dominant biome for BiomeVisuals) and the GPU textures the terrain / water / prop shaders sample.
@@ -71,12 +81,12 @@ export class TerrainField {
   topologyTexture: THREE.DataTexture | null = null
   macroTexture: THREE.DataTexture | null = null
 
-  constructor(info: Pick<MapWorldInfo, 'terrainPosition' | 'terrainSize' | 'oceanLevel'>, height: TerrainMapData) {
+  constructor(info: Pick<MapWorldInfo, 'terrainPosition' | 'terrainSize' | 'oceanLevel'>, height: TerrainMapData, private readonly ready: Partial<TerrainPictures> = {}) {
     this.position = info.terrainPosition
     this.size = info.terrainSize
     this.oceanLevel = info.oceanLevel
     this.heightRes = height.res
-    this.heights = this.decodeShorts(height)
+    this.heights = ready.heights ?? this.decodeShorts(height)
     this.heightTexture = dataTexture(this.heights, height.res, height.res, THREE.RedFormat, THREE.FloatType, false)
     this.normalTexture = this.buildNormals()
   }
@@ -96,8 +106,8 @@ export class TerrainField {
 
   private buildNormals(): THREE.DataTexture {
     const res = this.heightRes
-    const out = new Uint8Array(res * res * 4)
-    this.paintNormals(out, 0, 0, res - 1, res - 1)
+    const out = this.ready.normals ?? new Uint8Array(res * res * 4)
+    if (!this.ready.normals) this.paintNormals(out, 0, 0, res - 1, res - 1)
     return dataTexture(out, res, res, THREE.RGBAFormat, THREE.UnsignedByteType, true)
   }
 
@@ -127,7 +137,7 @@ export class TerrainField {
 
   setWater(map: TerrainMapData) {
     this.waterRes = map.res
-    this.water = this.decodeShorts(map)
+    this.water = this.ready.water ?? this.decodeShorts(map)
     this.waterTexture = dataTexture(this.water, map.res, map.res, THREE.RedFormat, THREE.FloatType, false)
   }
 
@@ -135,9 +145,10 @@ export class TerrainField {
   setSplat(map: TerrainMapData) {
     const res = map.res
     const count = res * res
-    const make = (first: number) => {
-      const out = new Uint8Array(count * 4)
-      for (let c = 0; c < 4; c++) {
+    const make = (first: 0 | 4) => {
+      const known = this.ready.splats?.[first / 4]
+      const out = known ?? new Uint8Array(count * 4)
+      for (let c = 0; c < 4 && !known; c++) {
         const channel = first + c
         if (channel >= map.channels) {
           continue
@@ -160,8 +171,9 @@ export class TerrainField {
     this.biomeChannels = map.channels
     this.biome = map.data
     const count = map.res * map.res
-    const out = new Uint8Array(count * 4)
-    for (let c = 0; c < Math.min(4, map.channels); c++) {
+    const known = this.ready.biome
+    const out = known ?? new Uint8Array(count * 4)
+    for (let c = 0; c < Math.min(4, map.channels) && !known; c++) {
       const src = map.data.subarray(c * count, (c + 1) * count)
       for (let i = 0; i < count; i++) {
         out[i * 4 + c] = src[i]
@@ -235,7 +247,8 @@ export class TerrainField {
    * A per-texel terrain colour (splat weights × biome tints × average layer albedo). Shades distant
    * terrain, tints cliff tops and blended rocks, and is the whole look when no bundles are loaded.
    */
-  buildMacroColor(splats: SplatType[] | null) {
+  buildMacroColor(splats: SplatType[] | null, painted?: Uint8Array) {
+    if (painted) this.ready.macro = painted
     const map = this.splatMap
     if (!map) {
       return
@@ -264,8 +277,9 @@ export class TerrainField {
     }
     this.layerColors = layerColors
 
-    const out = new Uint8Array(res * res * 4)
-    this.paintMacro(out, 0, 0, res - 1, res - 1)
+    const out = this.ready.macro ?? new Uint8Array(res * res * 4)
+    if (!this.ready.macro) this.paintMacro(out, 0, 0, res - 1, res - 1)
+    this.ready.macro = undefined
     const texture = dataTexture(out, res, res, THREE.RGBAFormat, THREE.UnsignedByteType, true)
     texture.colorSpace = THREE.SRGBColorSpace
     this.macroTexture?.dispose()
@@ -283,54 +297,50 @@ export class TerrainField {
     const biome = this.biome
     const biomeCount = this.biomeRes * this.biomeRes
     const biomeScale = this.biomeRes / res
+    const biomeRes = this.biomeRes
+    const biomes = Math.min(5, this.biomeChannels)
+    const layers = Math.min(8, map.channels)
+    const splat = map.data
+    // Flat numbers and no lists for each texel: whole maps have millions of them.
+    const colors = Float64Array.from({ length: 8 * 5 * 3 }, (_, k) => layerColors[Math.floor(k / 15)]?.[Math.floor(k / 3) % 5][k % 3] ?? 0)
     for (let z = z0; z <= z1; z++) {
+      const biomeRow = Math.min(biomeRes - 1, Math.floor(z * biomeScale)) * biomeRes
       for (let x = x0; x <= x1; x++) {
         const i = z * res + x
-        // Biome weights (arid, temperate, tundra, arctic, jungle).
-        const bw = [0, 1, 0, 0, 0]
-        if (biome) {
-          const bi = Math.min(this.biomeRes - 1, Math.floor(z * biomeScale)) * this.biomeRes + Math.min(this.biomeRes - 1, Math.floor(x * biomeScale))
-          let total = 0
-          for (let b = 0; b < 5; b++) {
-            bw[b] = b < this.biomeChannels ? biome[b * biomeCount + bi] : 0
-            total += bw[b]
-          }
-          if (total > 0) {
-            for (let b = 0; b < 5; b++) bw[b] /= total
-          } else {
-            bw[1] = 1
-          }
-        }
+        const o = i * 4
+        const at = biomeRow + Math.min(biomeRes - 1, Math.floor(x * biomeScale))
         let r = 0
         let g = 0
         let bl = 0
-        let wsum = 0
-        for (let layer = 0; layer < Math.min(8, map.channels); layer++) {
-          const w = map.data[layer * count + i]
-          if (w === 0) continue
-          let lr = 0
-          let lg = 0
-          let lb = 0
-          for (let b = 0; b < 5; b++) {
-            if (bw[b] === 0) continue
-            const c = layerColors[layer][b]
-            lr += c[0] * bw[b]
-            lg += c[1] * bw[b]
-            lb += c[2] * bw[b]
+        let sum = 0
+        for (let b = 0; b < 5; b++) {
+          // Biome weights (arid, temperate, tundra, arctic, jungle).
+          const share = !biome ? (b === 1 ? 1 : 0) : b < biomes ? biome[b * biomeCount + at] : 0
+          if (share === 0) continue
+          for (let layer = 0; layer < layers; layer++) {
+            const w = splat[layer * count + i] * share
+            if (w === 0) continue
+            const c = (layer * 5 + b) * 3
+            r += colors[c] * w
+            g += colors[c + 1] * w
+            bl += colors[c + 2] * w
+            sum += w
           }
-          r += lr * w
-          g += lg * w
-          bl += lb * w
-          wsum += w
         }
-        const o = i * 4
-        if (wsum > 0) {
-          out[o] = (r / wsum) * 255
-          out[o + 1] = (g / wsum) * 255
-          out[o + 2] = (bl / wsum) * 255
-        } else {
-          out[o] = out[o + 1] = out[o + 2] = 128
+        if (sum === 0) {
+          // No biome here counts as temperate.
+          for (let layer = 0; layer < layers; layer++) {
+            const w = splat[layer * count + i]
+            const c = (layer * 5 + 1) * 3
+            r += colors[c] * w
+            g += colors[c + 1] * w
+            bl += colors[c + 2] * w
+            sum += w
+          }
         }
+        out[o] = sum > 0 ? (r / sum) * 255 : 128
+        out[o + 1] = sum > 0 ? (g / sum) * 255 : 128
+        out[o + 2] = sum > 0 ? (bl / sum) * 255 : 128
         out[o + 3] = 255
       }
     }
@@ -395,6 +405,12 @@ export class TerrainField {
       }
     }
     return best
+  }
+
+  /** All of it, for a page to hand to a field of its own. */
+  get pictures(): TerrainPictures {
+    const bytes = (texture: THREE.DataTexture | null) => texture!.image.data as unknown as Uint8Array
+    return { heights: this.heights!, normals: bytes(this.normalTexture), water: this.water!, splats: [bytes(this.splatTextures![0]), bytes(this.splatTextures![1])], biome: bytes(this.biomeTexture), macro: bytes(this.macroTexture) }
   }
 
   dispose() {

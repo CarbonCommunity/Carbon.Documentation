@@ -1,4 +1,5 @@
 import { StreamPacker, unpackStream } from './lz4'
+import type { PackCrew } from './pack-crew'
 import { ProtoReader, ProtoWriter } from './protobuf'
 
 /** Newest version of the format. Files before it have no time in them. */
@@ -134,14 +135,14 @@ function readPath(read: ProtoReader): FilePath {
   return path
 }
 
-export function readWorld(file: Uint8Array): WorldFile {
+export async function readWorld(file: Uint8Array, crew: PackCrew, onProgress?: (part: number) => void): Promise<WorldFile> {
   if (file.length < 12) throw new Error('This isn’t a map file.')
   const view = new DataView(file.buffer, file.byteOffset, file.byteLength)
   const version = view.getUint32(0, true)
   if (version < OLDEST || version > FILE_VERSION) throw new Error(version > FILE_VERSION && version < 100 ? `This map is saved in version ${version} of the format, which is newer than this editor.` : version < OLDEST && version > 0 ? `This map is saved in version ${version} of the format, which is too old for the game as well.` : 'This isn’t a map file.')
   const hasTime = version >= FIRST_WITH_TIME
   const time = hasTime ? Number(view.getBigInt64(4, true)) : 0
-  const read = new ProtoReader(unpackStream(file, hasTime ? 12 : 4))
+  const read = new ProtoReader(await unpackStream(file, hasTime ? 12 : 4, crew, onProgress))
   const objects = new ObjectList()
   const world: Omit<WorldFile, 'objects'> = { version, time, size: 0, maps: [], paths: [] }
   while (read.hasMore) {
@@ -176,15 +177,16 @@ export function readWorld(file: Uint8Array): WorldFile {
   return { ...world, objects: objects.done() }
 }
 
-/** The whole file, in parts to put in a Blob. */
-export function writeWorld(world: WorldFile): Uint8Array[] {
+/** Hands on the whole file in parts, in order, with how much of the map is in each. */
+export async function writeWorld(world: WorldFile, crew: PackCrew, take: (parts: Uint8Array[], size: number) => Promise<void> | void) {
   const hasTime = world.version >= FIRST_WITH_TIME
   const head = new Uint8Array(hasTime ? 12 : 4)
   const view = new DataView(head.buffer)
   view.setUint32(0, world.version, true)
   if (hasTime) view.setBigInt64(4, BigInt(Math.round(world.time)), true)
 
-  const packer = new StreamPacker()
+  await take([head], 0)
+  const packer = new StreamPacker(crew, take)
   const write = new ProtoWriter()
   const inner = new ProtoWriter()
   const vector = new ProtoWriter()
@@ -197,7 +199,7 @@ export function writeWorld(world: WorldFile): Uint8Array[] {
 
   write.varint(8)
   write.varint(world.size)
-  packer.write(write.take())
+  await packer.write(write.take())
   for (const { name, data } of world.maps) {
     // The data goes straight to the packer: it can be over a hundred megabytes.
     inner.string(10, name)
@@ -206,9 +208,9 @@ export function writeWorld(world: WorldFile): Uint8Array[] {
     const start = inner.take()
     write.varint(18)
     write.varint(start.length + data.length)
-    packer.write(write.take())
-    packer.write(start)
-    packer.write(data)
+    await packer.write(write.take())
+    await packer.write(start)
+    await packer.write(data)
   }
   const { count, ids, places, category, categories } = world.objects
   for (let i = 0; i < count; i++) {
@@ -218,31 +220,27 @@ export function writeWorld(world: WorldFile): Uint8Array[] {
     inner.varint(ids[i])
     for (let k = 0; k < 3; k++) writeVector(inner, 26 + k * 8, places[at + k * 3], places[at + k * 3 + 1], places[at + k * 3 + 2])
     write.message(26, inner)
-    if (write.length > 65536) packer.write(write.take())
+    if (write.length > 65536) await packer.write(write.take())
   }
   for (const path of world.paths) {
     inner.string(10, path.name)
     inner.bool(16, path.spline)
     inner.bool(24, path.start)
     inner.bool(32, path.end)
-    inner.float(45, path.width)
-    inner.float(53, path.innerPadding)
-    inner.float(61, path.outerPadding)
-    inner.float(69, path.innerFade)
-    inner.float(77, path.outerFade)
-    inner.float(85, path.randomScale)
-    inner.float(93, path.meshOffset)
-    inner.float(101, path.terrainOffset)
-    inner.varint(104)
-    inner.int32(path.splat)
-    inner.varint(112)
-    inner.int32(path.topology)
+    inner.floatUnlessZero(45, path.width)
+    inner.floatUnlessZero(53, path.innerPadding)
+    inner.floatUnlessZero(61, path.outerPadding)
+    inner.floatUnlessZero(69, path.innerFade)
+    inner.floatUnlessZero(77, path.outerFade)
+    inner.floatUnlessZero(85, path.randomScale)
+    inner.floatUnlessZero(93, path.meshOffset)
+    inner.floatUnlessZero(101, path.terrainOffset)
+    inner.int32UnlessZero(104, path.splat)
+    inner.int32UnlessZero(112, path.topology)
     for (const [x, y, z] of path.nodes) writeVector(inner, 122, x, y, z)
-    inner.varint(128)
-    inner.int32(path.hierarchy)
+    inner.int32UnlessZero(128, path.hierarchy)
     write.message(34, inner)
   }
-  packer.write(write.take())
-  packer.flush()
-  return [head, ...packer.parts]
+  await packer.write(write.take())
+  await packer.finish()
 }

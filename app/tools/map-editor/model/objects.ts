@@ -32,22 +32,3 @@ export function objectsOf(file: FileObjects, nextKey: () => number): MapObject[]
   }
   return out
 }
-
-export function fileObjectsOf(objects: MapObject[]): FileObjects {
-  const count = objects.length
-  const file: FileObjects = { count, ids: new Uint32Array(count), places: new Float32Array(count * 9), category: new Uint16Array(count), categories: [] }
-  const known = new Map<string, number>()
-  objects.forEach((object, i) => {
-    let index = known.get(object.category)
-    if (index === undefined) {
-      index = file.categories.push(object.category) - 1
-      known.set(object.category, index)
-    }
-    file.ids[i] = object.prefab
-    file.category[i] = index
-    file.places.set(object.position, i * 9)
-    file.places.set(object.rotation, i * 9 + 3)
-    file.places.set(object.scale, i * 9 + 6)
-  })
-  return file
-}

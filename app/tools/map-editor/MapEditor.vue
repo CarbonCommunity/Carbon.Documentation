@@ -14,15 +14,16 @@ import { needsPlainPicker, setPlainPicker } from '../rust-files/plain-picker'
 import { useRustFiles } from '../rust-files/use-rust-files'
 import { saveSettings } from '../control-panel/map3d/settings'
 import { Editor, editorKey, type ToolId } from './editor'
-import { createFile, readFile, type WorldSource, writeFile } from './format/files'
+import { createFile, readFile, reopenVersion, withKeeper, type OpenedMap, type WorldSource } from './format/files'
+import type { Version } from './format/kept-maps'
+import type { FileHandle } from './format/save-file'
 import type { MakingProgress } from './format/worker'
 import type { WorldFile } from './format/world-file'
 import type { WorldParts } from './generate/world'
 import { canDownload, DOWNLOAD } from './model/desktop'
 import { MapDocument, type MapPathItem } from './model/document'
-import { GRID_NAMES } from './model/grids'
-import { type Draft, keepDraft, openDraft } from './model/draft'
-import { loadSession, restoreSession, saveSession, sessionOf } from './model/session'
+import { dropOldDraft, lastKept, openOldDraft } from './model/draft'
+import { loadSession, restoreSession } from './model/session'
 import type { EditorView } from './render/view'
 import type { LandOptions } from './terrain/landscape'
 import GraphicsPanel from './ui/GraphicsPanel.vue'
@@ -39,6 +40,8 @@ import PropertiesPanel from './ui/PropertiesPanel.vue'
 import SculptPanel from './ui/SculptPanel.vue'
 import SelectPanel from './ui/SelectPanel.vue'
 import StartScreen from './ui/StartScreen.vue'
+import { useKeeping } from './ui/use-keeping'
+import VersionsWindow from './ui/VersionsWindow.vue'
 import { type WindowId, Workspace } from './ui/workspace'
 
 const editor = new Editor()
@@ -173,31 +176,42 @@ watch(editor.graphics, saveSettings)
 
 // ---------- Opening and saving ----------
 
-type SaveHandle = { name: string; getFile(): Promise<File>; createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void> }>; requestPermission?(options: { mode: 'readwrite' }): Promise<PermissionState> }
 const TYPES = [{ description: 'Rust map', accept: { 'application/octet-stream': ['.map'] } }]
-let handle: SaveHandle | null = null
+const keeping = useKeeping(editor, () => view?.pose ?? null)
+const { problem: keepProblem, note } = keeping
 const isSaving = ref(false)
+/** How much of the file is written, from 0 to 1. */
+const savedPart = ref(0)
+/** The earlier versions of the open map, and the other maps in this browser. */
+const showsVersions = ref(false)
 const savedNote = ref('')
 
 const mayLeave = () => !document.value?.isChanged.value || confirm('The open map has changes that aren’t in its file yet. Go on without them?')
 
-async function show(file: WorldFile, name: string, draft?: Draft) {
-  if (!(await draw())) return null
+/** Opens a map in the editor. With a version it goes on where that was left. */
+async function show(file: WorldFile | OpenedMap, name: string, place: { handle: FileHandle | null; fileTime?: number } = { handle: null }, version?: Version) {
+  // The land and the picture of it are worked out at the same time.
+  const { keeper } = 'keeper' in file ? file : await withKeeper(file)
+  const ready = keeper.pictures(view?.splats ?? null)
+  ready.catch(() => {})
+  await keeping.leave()
+  if (!(await draw())) return keeper.dispose(), null
   const next = new MapDocument(file, name)
-  if (draft?.id) {
-    next.id = draft.id
-    next.revision.value = draft.revision ?? 0
-  } else {
-    next.unsaved.lists = true
-    for (const x of GRID_NAMES) next.unsaved.grids.add(x)
-  }
-  if (draft && draft.isChanged !== false) next.markUnsaved()
+  if (version) {
+    next.id = version.map
+    // Going back gives other lists than the ones the numbers of the session count in.
+    next.revision.value = version.isLast ? version.revision : Date.now()
+    next.isTouched = version.isTouched
+    if (version.isChanged || !version.isLast) next.markUnsaved()
+  } else next.unsaved.lists = true
+  next.beside = { keeper, pictures: await ready }
   next.listen({ onItems: note, onGrid: note })
   watch(next.name, () => {
     next.unsaved.lists = true
     note()
   })
   editor.setDocument(next)
+  keeping.begin(keeper, place, version ? 'work' : place.handle || place.fileTime ? 'opened' : 'work')
   isStarting.value = false
   busy.value = null
   return next
@@ -240,8 +254,7 @@ function onMaking(progress: MakingProgress) {
   making.value = progress
 }
 
-async function showNew(file: WorldFile) {
-  handle = null
+async function showNew(file: WorldFile | OpenedMap) {
   await show(file, 'New map')
 }
 
@@ -254,10 +267,10 @@ onMounted(() => (isPlain.value = !!needsPlainPicker('map')))
 const open = (picked: File | null, isFromInput = false) => mayLeave() && attempt('Reading the map', async () => {
   isRefused.value = false
   let from = picked
-  let next: SaveHandle | null = null
+  let next: FileHandle | null = null
   if (!from) {
     try {
-      ;[next] = await (window as unknown as { showOpenFilePicker(options: object): Promise<SaveHandle[]> }).showOpenFilePicker({ types: TYPES })
+      ;[next] = await (window as unknown as { showOpenFilePicker(options: object): Promise<FileHandle[]> }).showOpenFilePicker({ types: TYPES })
     } catch (ex) {
       isRefused.value = ex instanceof DOMException && ex.name === 'AbortError'
       throw ex
@@ -266,29 +279,48 @@ const open = (picked: File | null, isFromInput = false) => mayLeave() && attempt
   }
   try {
     const file = await readFile(from, onMaking)
-    handle = next
     if (next || (isFromInput && 'showOpenFilePicker' in window)) setPlainPicker('map', (isPlain.value = !next))
-    await show(file, from.name.replace(/\.map$/i, ''))
+    await show(file, from.name.replace(/\.map$/i, ''), { handle: next, fileTime: from.lastModified })
   } finally {
     making.value = null
   }
 })
 
-/** Opens the map that was open last, the way it was left. */
-const resume = (isAsked = true) => mayLeave() && attempt('Reading the map', async () => {
+/** Opens a version out of the browser: the map that was open last, the way it was left, unless another one is asked for. */
+async function reopenKept(version: Version) {
+  const map = await show(await reopenVersion(version.id, onMaking), version.name, { handle: (version.handle as FileHandle | undefined) ?? null, fileTime: version.fileTime }, version)
+  making.value = null
   const session = loadSession()
-  const draft = await openDraft()
-  if (!draft && !isAsked) return
-  if (!draft) throw new Error('The map kept in this browser can’t be read anymore.')
-  const map = await show(draft.file, draft.name, draft)
   if (!map) return
-  handle = (draft.handle as SaveHandle | undefined) ?? null
+  if (!version.isLast) return keeping.wentBack()
   if (session?.id !== map.id) return
   restoreSession(editor, map, session)
   // The view gets to know of the map first, and looks at all of it.
   await nextTick()
   if (view && session.camera) view.pose = session.camera
+}
+
+const resume = (isAsked = true) => mayLeave() && attempt('Reading the map', async () => {
+  const version = await lastKept()
+  if (version) return reopenKept(version)
+  const old = await openOldDraft()
+  if (old) {
+    const map = await show(old.file, old.name, { handle: (old.handle as FileHandle | undefined) ?? null })
+    if (map && old.isChanged !== false) map.markUnsaved()
+    await keeping.keep()
+    if (!keepProblem.value) void dropOldDraft()
+  } else if (isAsked) throw new Error('The map kept in this browser can’t be read anymore.')
 })
+
+/** Nothing is lost by this: the map as it is now becomes an earlier version itself. */
+function openVersion(version: Version) {
+  showsVersions.value = false
+  return attempt('Reading the map', async () => {
+    await reopenKept(version)
+    // So it is this one that opens after a reload.
+    if (version.isLast && document.value) document.value.unsaved.lists = true
+  })
+}
 
 /** Until it's known whether there is a map to go on with. */
 const isReopening = ref(true)
@@ -316,74 +348,34 @@ async function save(isNew = false) {
   try {
     const canPick = 'showSaveFilePicker' in window
     const name = `${map.name.value.trim().replace(/[\\/:*?"<>|]+/g, '-') || 'map'}.map`
+    let { handle, fileTime } = keeping.place
+    const isOther = canPick && (isNew || !handle)
     // Asked first: the browser only allows it right after a click.
-    if (canPick && (isNew || !handle)) handle = await (window as unknown as { showSaveFilePicker(options: object): Promise<SaveHandle> }).showSaveFilePicker({ suggestedName: name, types: TYPES })
+    if (isOther) handle = await (window as unknown as { showSaveFilePicker(options: object): Promise<FileHandle> }).showSaveFilePicker({ suggestedName: name, types: TYPES })
     // After a reload the browser asks once more.
     if (handle?.requestPermission && (await handle.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('The browser needs your permission to write the file.')
+    if (handle && !isOther && fileTime && (await handle.getFile().then((x) => x.lastModified, () => fileTime)) !== fileTime && !confirm(`Something else changed ${handle.name} since you opened it. Write over that?`)) return
     map.commit()
-    const file = await writeFile(map.toFile())
-    if (canPick && handle) {
-      const stream = await handle.createWritable()
-      await stream.write(file)
-      await stream.close()
-    } else {
+    const { newest } = map
+    const keeper = keeping.keeper!
+    await keeper.sync(map)
+    const { size, file, time } = await keeper.save(handle, (part) => (savedPart.value = part))
+    if (file) {
       const url = URL.createObjectURL(file)
       Object.assign(window.document.createElement('a'), { href: url, download: name }).click()
       setTimeout(() => URL.revokeObjectURL(url), 60_000)
     }
-    map.markSaved()
-    // The copy in the browser is to know of the file.
-    map.unsaved.lists = true
-    note()
-    savedNote.value = `Saved, ${(file.size / 1048576).toFixed(1)} MB`
+    // What was done while it was written isn't in the file.
+    map.markSaved(newest)
+    keeping.placed({ handle, fileTime: time })
+    savedNote.value = `Saved, ${(size / 1048576).toFixed(1)} MB`
     setTimeout(() => (savedNote.value = ''), 5000)
   } catch (ex) {
     if (!(ex instanceof DOMException && ex.name === 'AbortError')) problem.value = `The map couldn’t be saved. ${(ex as Error).message}`
+  } finally {
+    isSaving.value = false
+    savedPart.value = 0
   }
-  isSaving.value = false
-}
-
-/** When the map changed first and last since it was kept in the browser (ms). */
-let changedFrom = 0
-let changedAt = 0
-function note() {
-  changedAt = performance.now()
-  changedFrom ||= changedAt
-}
-
-/** Keeps the map in the browser, so a reload or a closed tab loses nothing. */
-let isKeeping = false
-async function keep() {
-  const map = document.value
-  if (!map || isKeeping || map.isOpen || !map.hasUnsaved) return
-  isKeeping = true
-  changedFrom = 0
-  const session = sessionOf(editor, map, view?.pose ?? null)
-  try {
-    await keepDraft(map, handle)
-    saveSession(session)
-  } catch {
-    // Most likely there is no room. Not again right away: it takes a while.
-    changedFrom = changedAt = performance.now() + 20_000
-  }
-  isKeeping = false
-}
-
-/** Another tab may have kept its own map since. That one is opened next then, and this has nothing to add. */
-const isKept = () => !!document.value && loadSession()?.id === document.value.id
-const keepSession = () => isKept() && saveSession(sessionOf(editor, document.value!, view?.pose ?? null))
-
-let ticks = 0
-const timer = setInterval(() => {
-  const now = performance.now()
-  // In a pause, as the large grids take a moment to copy.
-  if (now - changedAt > 1500 || (changedFrom && now - changedFrom > 20_000)) void keep()
-  if (++ticks % 5 === 0) keepSession()
-}, 1000)
-
-function onLeave(event: BeforeUnloadEvent) {
-  const map = document.value
-  if (map?.isChanged.value && (map.hasUnsaved || isKeeping || !isKept())) event.preventDefault()
 }
 
 // ---------- Keys ----------
@@ -442,7 +434,7 @@ function onKey(event: KeyboardEvent) {
     event.preventDefault()
     return event.repeat ? undefined : void toggleFull()
   }
-  if (!map || isStarting.value || isField(event.target)) return
+  if (!map || isStarting.value || showsVersions.value || isField(event.target)) return
   // Else the browser goes to its menu when Alt comes up again.
   if (event.key === 'Alt') return event.preventDefault()
   if (view?.isFlying) return
@@ -536,23 +528,16 @@ function onDrop(event: DragEvent) {
 onMounted(() => {
   addEventListener('keydown', onKey, true)
   window.document.addEventListener('fullscreenchange', onFullscreen)
-  addEventListener('beforeunload', onLeave)
-  addEventListener('pagehide', keepSession)
   void reopen()
   observer?.observe(layer.value!)
 })
 onBeforeUnmount(() => {
   isGone = true
-  clearInterval(timer)
   observer?.disconnect()
-  keepSession()
-  void keep()
-  removeEventListener('pagehide', keepSession)
   removeEventListener('keydown', onKey, true)
   window.document.removeEventListener('fullscreenchange', onFullscreen)
   if (isFull.value) void window.document.exitFullscreen()
   giveKeysBack()
-  removeEventListener('beforeunload', onLeave)
   thumbnails.value?.dispose()
   view?.dispose()
 })
@@ -565,6 +550,7 @@ const menus = computed<{ name: string; items: MenuItem[] }[]>(() => {
       { name: 'New or open', key: 'Ctrl O', run: () => (isStarting.value = true) },
       { name: 'Save', key: 'Ctrl S', isOff: isSaving.value, starts: true, run: () => void save() },
       { name: 'Save as', key: 'Ctrl Shift S', isOff: isSaving.value, run: () => void save(true) },
+      { name: 'Earlier versions', run: () => (showsVersions.value = true) },
       { name: library.value ? 'Change Rust’s folder' : 'Open Rust’s folder', starts: true, run: () => (showsFiles.value = true) },
     ] },
     { name: 'Edit', items: [
@@ -640,7 +626,7 @@ const KEYS: [string, string][] = [
     <h1 class="sr-only">Map Editor</h1>
     <header v-if="document" class="top" @click="onPick">
       <MenuBar :menus="menus" />
-      <button type="button" class="save" :class="{ waiting: document.isChanged.value }" :disabled="isSaving" title="Save the map file (Ctrl S)" @click="save($event.shiftKey)"><Save :size="13" /> {{ isSaving ? 'Saving' : 'Save' }}</button>
+      <button type="button" class="save" :class="{ waiting: document.isChanged.value }" :disabled="isSaving" title="Save the map file (Ctrl S)" @click="save($event.shiftKey)"><Save :size="13" /> {{ isSaving ? `Saving ${Math.round(savedPart * 100)}%` : 'Save' }}</button>
       <span class="line" />
       <button type="button" class="icon" :disabled="!document.undoName.value" :title="document.undoName.value ? `Undo: ${document.undoName.value} (Ctrl Z)` : 'Nothing to undo'" aria-label="Undo" @click="document.undo()"><Undo2 :size="15" /></button>
       <button type="button" class="icon" :disabled="!document.redoName.value" :title="document.redoName.value ? `Redo: ${document.redoName.value} (Ctrl Y)` : 'Nothing to redo'" aria-label="Redo" @click="document.redo()"><Redo2 :size="15" /></button>
@@ -692,6 +678,7 @@ const KEYS: [string, string][] = [
       <span class="name"><b>{{ document.name.value }}</b></span>
       <span v-if="savedNote" class="saved" role="status"><CircleCheck :size="12" /> {{ savedNote }}</span>
       <span v-else-if="document.isChanged.value" class="unsaved">Has changes that aren’t saved</span>
+      <span v-if="keepProblem" class="unkept" role="status" title="A copy in this browser brings your map back after a crash or a closed tab. Save the file so nothing is lost.">{{ keepProblem === 'room' ? 'There is no room in this browser for a copy' : 'This browser doesn’t keep a copy' }}</span>
       <span class="gap" />
       <span v-if="loading.text" class="loading"><i :style="{ transform: `scaleX(${loading.part || 0.05})` }" />{{ loading.text }}</span>
       <template v-if="spot"><span>{{ gridSquare(spot.position, document.size) }}</span><span class="wide">{{ spot.position[0].toFixed(1) }}, {{ spot.position[2].toFixed(1) }}</span><span>{{ spot.position[1].toFixed(1) }} m high</span><span>{{ Math.round(spot.slope) }}° slope</span></template>
@@ -700,6 +687,7 @@ const KEYS: [string, string][] = [
 
     <p v-if="isStarting && isReopening" class="reopening" role="status">{{ busy ? 'Opening your map' : '' }}</p>
     <StartScreen v-else-if="isStarting" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :is-refused="isRefused" :is-plain="isPlain" :can-go-back="!!document" @create="create" @stop="stop?.abort()" @open="open" @draft="resume()" @back="isStarting = false" />
+    <VersionsWindow v-if="showsVersions" :map="document?.id" :keep="keeping.keep" @open="openVersion" @close="showsVersions = false" />
   </div>
 </template>
 

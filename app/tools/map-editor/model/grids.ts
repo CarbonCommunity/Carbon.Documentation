@@ -24,6 +24,9 @@ export interface Grid {
 
 export type Grids = Record<GridName, Grid>
 
+const KINDS = { height: Int16Array, water: Int16Array, splat: Uint8Array, biome: Uint8Array, topology: Int32Array, alpha: Uint8Array }
+export const emptyGrid = (name: GridName, res: number, channels: number): Grid => ({ name, res, channels, data: new KINDS[name](res * res * channels) })
+
 const isPower = (value: number) => (value & (value - 1)) === 0
 const nextPower = (value: number) => 2 ** Math.ceil(Math.log2(value))
 const closestPower = (value: number) => {
@@ -55,7 +58,7 @@ export function gridsOf(maps: FileMap[], size: number): { grids: Grids; rest: Fi
   const byName = new Map(maps.map((x) => [x.name, x.data]))
   const terrain = byName.get('terrain') ?? byName.get('height')
   if (!terrain?.length) throw new Error('This map has no terrain in it.')
-  const grids = emptyGrids(size)
+  const grids = {} as Grids
   const square = (name: GridName, count: number, channels: number) => {
     const res = Math.round(Math.sqrt(count / channels))
     if (res * res * channels !== count) throw new Error(`The “${name}” part of this map has a size that makes no sense.`)
@@ -68,6 +71,7 @@ export function gridsOf(maps: FileMap[], size: number): { grids: Grids; rest: Fi
   else grids.water = { name: 'water', res: grids.height.res, channels: 1, data: new Int16Array(heights.length).fill(shortOf(0)) }
   const splat = byName.get('splat')
   if (splat?.length) grids.splat = { name: 'splat', res: square('splat', splat.length, SPLATS), channels: SPLATS, data: splat }
+  else grids.splat = { name: 'splat', res: splatResFor(size), channels: SPLATS, data: new Uint8Array(splatResFor(size) ** 2 * SPLATS) }
   const { res } = grids.splat
   const cells = res * res
   const biome = byName.get('biome')
