@@ -194,7 +194,7 @@ function place() {
   const all = page.value.getBoundingClientRect()
   const free = clear.value.getBoundingClientRect()
   model.face(!!props.busy)
-  model.place(props.busy ? { x: all.width * 0.06, y: all.height * 0.08, width: all.width * 0.88, height: all.height * 0.78 } : { x: free.x - all.x, y: free.y - all.y, width: free.width, height: free.height })
+  model.place(props.busy ? { x: all.width * 0.06, y: all.height * 0.06, width: all.width * 0.88, height: all.height * 0.72 } : { x: free.x - all.x, y: free.y - all.y, width: free.width, height: free.height })
 }
 
 function paint() {
@@ -217,7 +217,10 @@ function show(land: LandPicture, id: string) {
   if (id === 'quick') change = 'small'
 }
 
-watch(options, paint)
+watch(options, () => {
+  trouble.value = ''
+  paint()
+})
 watch(() => options.shape, () => change !== 'island' && (change = 'land'), { flush: 'sync' })
 watch(() => options.seed, () => change !== 'island' && (change = 'land'), { flush: 'sync' })
 watch(() => props.busy, (now, before) => !now !== !before && place(), { flush: 'post' })
@@ -253,6 +256,15 @@ function surprise() {
     biome: Math.random() < 0.75 ? 'bands' : pickOf(BIOMES).index,
   } satisfies LandOptions)
 }
+
+/** The way out without the mouse, while a map is open. */
+function onKey(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !props.current || props.busy || (event.target as Element).matches('input, select')) return
+  event.stopPropagation()
+  emit('back')
+}
+onMounted(() => addEventListener('keydown', onKey, true))
+onBeforeUnmount(() => removeEventListener('keydown', onKey, true))
 
 // ---------- Turning it with the mouse ----------
 
@@ -291,7 +303,8 @@ const still = useTemplateRef('still')
 /** Leaves a picture of the island behind and gives the graphics card back. From then on only things move that go on while the page is busy. */
 async function handOver() {
   if (model) {
-    const last = model.still()
+    isLeaving.value = true
+    const last = await model.still()
     last.className = 'last'
     still.value!.replaceChildren(last)
     model.dispose()
@@ -379,7 +392,7 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
 
       <div class="shelf" :inert="!!busy">
         <section v-if="latest" class="card last-map solid">
-          <button type="button" class="open" :title="current ? 'Back to the open map' : 'Go on where you stopped'" @click="current ? emit('back') : emit('draft')">
+          <button type="button" class="open" :title="current ? 'Back to the open map (Esc)' : 'Go on where you stopped'" @click="current ? emit('back') : emit('draft')">
             <span class="view"><img v-if="lastPicture" :src="pictureOf(lastPicture)" alt="" /><Mountain v-else :size="30" /></span>
             <span class="about">
               <small>{{ current ? 'Open now' : 'Go on where you stopped' }}</small>
@@ -392,23 +405,12 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
           <button v-if="!current" type="button" class="icon remove" title="Delete the copy kept in this browser" aria-label="Delete the copy kept in this browser" @click="forget"><Trash2 :size="14" /></button>
         </section>
 
-        <section class="card solid">
-          <h2>Open a map</h2>
-          <p>Any <code>.map</code> file, from the game or a map maker. You can also drop it anywhere here.</p>
-          <button type="button" class="button small" @click="canPick && !isPlain ? emit('open', null) : input?.click()"><FileUp :size="15" /> Choose a file</button>
-          <p v-if="isRefused" role="status">
-            Did the browser say the folder contains system files? It does that for anything in Program Files, where Steam keeps Rust’s maps.
-            <button type="button" class="link" @click="input?.click()">Pick it the other way</button>, or drop the file here. The first time you save, you choose where the changed map goes, outside of Program Files.
-          </p>
-          <p v-else-if="isPlain && canPick" class="fine">
-            For a map outside of Program Files, <button type="button" class="link" @click="emit('open', null)">pick it so it saves into the same file</button>.
-          </p>
-          <input ref="input" type="file" accept=".map" hidden @change="take" />
-        </section>
-
-        <section v-if="recent.length" class="card recent solid">
-          <h2>Files you had open</h2>
-          <ul>
+        <section class="card files solid">
+          <div class="row">
+            <h2>Open a map</h2>
+            <button type="button" class="button small" @click="canPick && !isPlain ? emit('open', null) : input?.click()"><FileUp :size="15" /> Choose a file</button>
+          </div>
+          <ul v-if="recent.length" aria-label="Files you had open">
             <li v-for="x in recent" :key="x.key">
               <button type="button" class="file" :title="`${x.handle.name}, ${metres(x.size)}, ${things(x.objects)}`" @click="openRecent(x)">
                 <span class="view"><img v-if="x.picture" :src="pictureOf(x.picture)" alt="" /><Mountain v-else :size="20" /></span>
@@ -417,6 +419,15 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
               <button type="button" class="icon remove" :title="`Take ${x.name} off this list. The file stays`" :aria-label="`Take ${x.name} off this list`" @click="drop(x)"><X :size="13" /></button>
             </li>
           </ul>
+          <p v-else>Any <code>.map</code> file, from the game or a map maker. You can also drop it anywhere here.</p>
+          <p v-if="isRefused" role="status">
+            Did the browser say the folder contains system files? It does that for anything in Program Files, where Steam keeps Rust’s maps.
+            <button type="button" class="link" @click="input?.click()">Pick it the other way</button>, or drop the file here. The first time you save, you choose where the changed map goes, outside of Program Files.
+          </p>
+          <p v-else-if="isPlain && canPick" class="fine">
+            For a map outside of Program Files, <button type="button" class="link" @click="emit('open', null)">pick it so it saves into the same file</button>.
+          </p>
+          <input ref="input" type="file" accept=".map" hidden @change="take" />
         </section>
 
         <section class="card models solid">
@@ -428,7 +439,7 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
           <p v-if="files.error.value" class="problem" role="alert">{{ files.error.value }}</p>
         </section>
 
-        <aside v-if="hasApp" class="card app solid" aria-label="The Map Editor as an app">
+        <aside v-if="hasApp" class="card windows solid" aria-label="The Map Editor as an app">
           <h2>Also an app for Windows</h2>
           <p v-if="isDownloaded" role="status">It’s downloading. Unzip it and open Carbon Map Editor. If Windows doesn’t know it, pick More info, then Run anyway.</p>
           <p v-else>Nothing to install. Works without internet and updates itself.</p>
@@ -439,7 +450,7 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
 
     <div v-if="busy" class="work" role="status">
       <p><b>{{ busy.text }}</b><button v-if="making && !making.size" type="button" class="button small" @click="emit('stop')">Stop</button></p>
-      <div class="bar"><i :style="{ transform: `scaleX(${busy.part || 0.02})` }" /></div>
+      <div class="bar"><i v-if="busy.part" :style="{ transform: `scaleX(${busy.part})` }" /><i v-else class="unknown" /></div>
     </div>
     <div v-if="isDropping" class="drop"><p><FolderOpen :size="26" /><b>Drop the map to open it</b><span>The file stays on this computer</span></p></div>
   </div>
@@ -507,11 +518,10 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
   grid-template: auto minmax(240px, 1fr) auto / minmax(0, 1fr) 356px;
   grid-template-areas: 'head new' 'clear new' 'shelf new';
   gap: 16px clamp(20px, 2.4vw, 48px);
-  max-width: 2300px;
-  margin: 0 auto;
   padding: clamp(16px, 2.6vh, 34px) clamp(18px, 2.2vw, 48px);
   overflow-y: auto;
   cursor: grab;
+  scrollbar-width: thin;
   touch-action: pan-y;
   user-select: none;
 }
@@ -763,7 +773,7 @@ h2 {
 }
 
 .last-map {
-  flex: 1.4 1 330px;
+  flex: 1.3 1 290px;
   padding: 0;
   overflow: hidden;
 }
@@ -871,20 +881,20 @@ li:hover .remove,
   }
 }
 
-.recent {
-  flex: 1.3 1 250px;
-  padding-inline: 8px;
+.files {
+  flex-basis: 240px;
 }
 
-.recent h2 {
-  padding-left: 7px;
+.files .row {
+  width: 100%;
+  gap: 8px;
 }
 
 ul {
   display: grid;
-  width: 100%;
+  width: calc(100% + 16px);
   max-height: 104px;
-  margin: 0;
+  margin: 0 -8px;
   padding: 0;
   overflow-y: auto;
   list-style: none;
@@ -919,7 +929,7 @@ li .remove {
 }
 
 .models {
-  flex: 1.7 1 300px;
+  flex: 1.7 1 260px;
   max-width: 540px;
 }
 
@@ -928,7 +938,8 @@ li .remove {
   font-size: 12.5px;
 }
 
-.app {
+.windows {
+  flex-basis: 165px;
   max-width: 270px;
 }
 
@@ -1046,13 +1057,28 @@ header,
   transition: transform 0.35s;
 }
 
+.bar .unknown {
+  width: 30%;
+  animation: pass 1.6s ease-in-out infinite;
+}
+
+@keyframes pass {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(334%);
+  }
+}
+
 .drop {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
   padding: 14px;
-  background: rgb(12 20 14 / 0.66);
+  background: rgb(12 20 14 / 0.76);
   pointer-events: none;
 }
 
@@ -1089,6 +1115,23 @@ header,
   }
 }
 
+/* Not worth a row of cards of its own. */
+@media (max-width: 1580px) {
+  .windows {
+    flex: 0 1 auto;
+    flex-flow: row wrap;
+    align-items: center;
+    align-self: flex-start;
+    gap: 6px 14px;
+    max-width: none;
+    padding: 8px 9px 8px 15px;
+  }
+
+  .windows p:not([role]) {
+    display: none;
+  }
+}
+
 @media (max-width: 1180px) {
   .page {
     grid-template-columns: minmax(0, 1fr) 316px;
@@ -1097,6 +1140,10 @@ header,
 
   .shapes {
     margin-inline: -8px;
+  }
+
+  .shelf {
+    gap: 10px;
   }
 }
 

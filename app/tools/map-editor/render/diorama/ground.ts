@@ -17,7 +17,8 @@ export const ON_LAND = /* glsl */ `
 uniform sampler2D heights; uniform sampler2D colors; uniform sampler2D shades; uniform sampler2D clouds; uniform float tall;
 vec2 onLand(vec3 at) { return vec2(at.x, -at.z) / ${EDGE}.0 + 0.5; }
 float isOver(vec2 uv) { vec2 inside = step(abs(uv - 0.5), vec2(0.5)); return inside.x * inside.y; }
-float heightAt(vec2 uv) { return mix(-55.0, texture2D(heights, uv).r, isOver(uv)); }
+// Towards the edge of the map the sea bed goes down to that of the open sea, so there is no square to see.
+float heightAt(vec2 uv) { vec2 inside = smoothstep(0.0, 0.06, 0.5 - abs(uv - 0.5)); float h = texture2D(heights, uv).r; return h > 0.0 ? h * isOver(uv) : mix(-55.0, h, inside.x * inside.y); }
 float sunAt(vec3 at) {
   vec2 uv = onLand(at);
   return mix(1.0, texture2D(shades, uv).r, isOver(uv)) * (1.0 - 0.62 * min(1.0, texture2D(clouds, at.xz / 240.0 + 0.5).r));
@@ -186,6 +187,8 @@ export class GroundModel {
   private since = -1
   private isGrowing = false
   private isEmpty = true
+  /** The land has to be there soon, as the map is about to open. */
+  isHurried = false
 
   constructor(private readonly renderer: THREE.WebGLRenderer, light: Light, noise: THREE.Texture, clouds: THREE.Texture) {
     this.uniforms = { heights: { value: null }, colors: { value: null }, shades: { value: this.shades.texture }, shape: { value: this.shape.texture }, clouds: { value: clouds }, noise: { value: noise }, tall: { value: 1 }, wavy: { value: 1 } }
@@ -229,6 +232,10 @@ export class GroundModel {
     this.quiet = 0
   }
 
+  get isMoving() {
+    return this.since >= 0
+  }
+
   /** Seconds since the last picture came. */
   private quiet = 0
 
@@ -241,8 +248,8 @@ export class GroundModel {
       this.since += seconds
       this.quiet += seconds
       const isDone = isInstant || this.quiet > (this.isGrowing ? 2.6 : 0.8)
-      flow.step0.value = isDone ? 1 : 1 - Math.exp(-seconds * (this.isGrowing ? 3.4 : 9))
-      flow.front.value = this.isGrowing ? this.since * 0.75 : 9
+      flow.step0.value = isDone ? 1 : 1 - Math.exp(-seconds * (this.isHurried ? 13 : this.isGrowing ? 3.4 : 9))
+      flow.front.value = this.isGrowing ? this.since * (this.isHurried ? 4 : 0.75) : 9
       for (const key of ['heights', 'colors'] as const) {
         const pair = this[key]
         flow.now.value = pair[0].texture

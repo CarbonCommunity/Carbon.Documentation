@@ -96,6 +96,9 @@ export class Clouds {
 
   update(renderer: THREE.WebGLRenderer, seconds: number, camera: THREE.Vector3, mist: number) {
     const { home, from, order, away, data } = this
+    // Where clouds are between the camera and the island.
+    const flat = Math.hypot(camera.x, camera.z) || 1
+    const front = Math.min(62, (this.level * flat) / Math.max(1, camera.y)) / flat
     for (let i = 0; i < COUNT; i++) {
       const h = i * 6
       const o = i * WIDE
@@ -103,14 +106,14 @@ export class Clouds {
       const x = ((home[h] + seconds * (isMist ? 0.35 : 0.85) + 3 * FAR) % (2 * FAR)) - FAR
       const z = home[h + 2]
       const y = home[h + 1] + (isMist ? 0 : this.level)
-      const middle = Math.hypot(x, z * 1.1)
+      const middle = Math.min(Math.hypot(x, z) + 10, Math.hypot(x - camera.x * front, z - camera.z * front))
       const ends = Math.min(1, (FAR - Math.abs(x)) / 22)
       from[o] = x
       from[o + 1] = y
       from[o + 2] = z
       from[o + 3] = home[h + 3]
       // Thin above the middle, or there would be no island to see.
-      from[o + 4] = isMist ? ends * 0.34 * mist : ends * Math.min(0.88, 0.1 + Math.max(0, (middle - 26) / 34))
+      from[o + 4] = isMist ? ends * 0.34 * mist : ends * Math.min(0.88, 0.1 + Math.max(0, (middle - 27) / 34))
       from[o + 5] = home[h + 4]
       from[o + 6] = isMist
       away[i] = -((x - camera.x) ** 2 + (y - camera.y) ** 2 + (z - camera.z) ** 2)

@@ -6,6 +6,8 @@ import { LIT, type Light } from './light'
 
 const FLOCKS = 3
 const BIRDS = 11
+/** Places shown at most while a world is made. */
+const SITES = 256
 /** Ways out from the middle, along which the boats keep clear of the land. */
 const WAYS = 72
 /** Shines by itself at night when a color is above this. */
@@ -163,6 +165,7 @@ export class Life {
   private readonly birds: THREE.Mesh
   private readonly made: { dispose(): void }[] = []
   private readonly now = { value: 0 }
+  private readonly spots = new THREE.InstancedBufferAttribute(new Float32Array(SITES * 4), 4)
   private readonly sites: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
   private readonly roads: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
   /** How far out the sea is free in each direction, and how far it was on screen. */
@@ -213,6 +216,8 @@ export class Life {
     this.sites = new THREE.Mesh(new THREE.InstancedBufferGeometry(), new THREE.ShaderMaterial({ uniforms, vertexShader: siteVertex, fragmentShader: siteFragment }))
     const { attributes } = site()
     for (const [name, value] of Object.entries(attributes)) this.sites.geometry.setAttribute(name, value)
+    // One for all of them from the start: the graphics library never draws more than there were the first time.
+    this.sites.geometry.setAttribute('site', this.spots)
     this.roads = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms, vertexShader: roadVertex, fragmentShader: roadFragment, side: THREE.DoubleSide }))
     for (const x of [this.sites, this.roads]) {
       x.visible = x.frustumCulled = false
@@ -263,6 +268,13 @@ export class Life {
     }
   }
 
+  /** The lighthouse at once where it belongs. */
+  hurry() {
+    const { coast, tower } = this
+    if (coast) tower.position.set(coast.x, 0, coast.z)
+    this.towerSize = coast ? 1 : 0
+  }
+
   /** Roads and places, as they come into being. */
   mark(lines: Float32Array[], pins: Pin[], size: number) {
     const now = this.now.value
@@ -276,11 +288,9 @@ export class Life {
       return births.get(key)!
     }
     sites.visible = pins.length > 0
-    if (pins.length) {
-      const places = pins.flatMap(({ x, z, isBig }) => [x * scale, -z * scale, isBig ? 1.5 : 0.75, birth(`${x} ${z}`, 0.07)])
-      sites.geometry.setAttribute('site', new THREE.InstancedBufferAttribute(new Float32Array(places), 4))
-      sites.geometry.instanceCount = pins.length
-    }
+    sites.geometry.instanceCount = Math.min(SITES, pins.length)
+    for (const [i, { x, z, isBig }] of pins.slice(0, SITES).entries()) this.spots.setXYZW(i, x * scale, -z * scale, isBig ? 1.5 : 0.75, birth(`${x} ${z}`, 0.07))
+    this.spots.needsUpdate = true
     late = 0
     roads.visible = lines.length > 0
     roads.geometry.dispose()

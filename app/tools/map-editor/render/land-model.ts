@@ -17,6 +17,8 @@ const BUDGET = 2.8
 const FASTEST = 9.2
 /** Behind another window it only has to look alive. */
 const RESTING = 1000 / 26
+/** How long land may take to its end once the map opens (ms). */
+const HURRY = 380
 /** More than this is lost on a background (pixels). */
 const MOST_PIXELS = 3_200_000
 
@@ -269,8 +271,15 @@ export class LandModel {
     }
   }
 
-  /** A picture of right now, to keep on screen while the graphics card is needed elsewhere. */
-  still() {
+  /** A picture to keep on screen while the graphics card is needed elsewhere. Land that still changes gets a moment to end up right. */
+  async still() {
+    const { ground } = this
+    if (ground.isMoving && !this.isStill) {
+      ground.isHurried = true
+      this.life.hurry()
+      await new Promise((resolve) => setTimeout(resolve, HURRY))
+    }
+    ground.update(0, this.light, true)
     const out = document.createElement('canvas')
     out.width = this.canvas.width
     out.height = this.canvas.height
