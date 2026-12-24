@@ -43,7 +43,7 @@ onBeforeUnmount(() => clearInterval(timer))
 
 const cardPlace = computed(() => {
   const { room, height } = props
-  return { left: `${room.x + 10}px`, width: `${Math.min(326, room.width - 20)}px`, bottom: `${height - room.y - room.height + 10}px` }
+  return { left: `${room.x}px`, width: `${Math.min(336, room.width)}px`, bottom: `${height - room.y - room.height}px` }
 })
 /** Right on the line with the keys. */
 const tipPlace = computed(() => ({ left: `${props.room.x}px`, maxWidth: `${props.room.width}px`, bottom: `${props.height - props.room.y - props.room.height}px` }))
@@ -150,9 +150,9 @@ function showMe() {
   display: grid;
   gap: 7px;
   padding: 10px 12px 9px;
-  border: 1px solid var(--line-strong);
+  border: solid var(--edge);
+  border-width: 1px 1px 0 0;
   background: var(--panel);
-  box-shadow: 0 10px 34px rgb(0 0 0 / 0.45);
 }
 
 .card h2 {
@@ -160,8 +160,10 @@ function showMe() {
   align-items: center;
   gap: 6px;
   color: var(--text);
-  font-size: 15px;
-  font-weight: 680;
+  font-size: 14.5px;
+  font-stretch: inherit;
+  font-weight: 700;
+  letter-spacing: 0;
   line-height: 1.3;
 }
 
@@ -178,7 +180,8 @@ function showMe() {
 }
 
 .card small {
-  color: var(--faint);
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .top {

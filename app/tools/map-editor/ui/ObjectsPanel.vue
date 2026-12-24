@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronRight, Crosshair, Eye, EyeOff, Lock, Route, Search, SquareDashed, Waypoints } from '@lucide/vue'
-import { type Component, computed, inject, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { type Component, computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { editorKey } from '../editor'
 import type { MapPathItem } from '../model/document'
 import { type FilterId, FILTERS, find } from '../model/find'
@@ -176,9 +176,32 @@ const scroll = ref(0)
 const lines = computed(() => shown.value.flatMap((folder): Shown[] => [{ id: folder.name, folder, row: null }, ...(isOpen[folder.name] || words.value.length ? folder.rows.map((row) => ({ id: row.id, folder, row })) : [])]))
 const first = computed(() => Math.max(0, Math.min(lines.value.length - 1, Math.floor(scroll.value / HEIGHT)) - 8))
 const visible = computed(() => lines.value.slice(first.value, first.value + Math.ceil(height.value / HEIGHT) + 16))
-const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(([{ contentRect }]) => (height.value = contentRect.height))
-onMounted(() => observer?.observe(list.value!))
+const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(([{ contentRect }]) => {
+  const wasSeen = isInView(height.value)
+  height.value = contentRect.height
+  // A drawer that opened below it doesn't cover what is selected.
+  if (wasSeen) reveal()
+})
+onMounted(() => {
+  observer?.observe(list.value!)
+  height.value = list.value!.clientHeight
+  void nextTick(reveal)
+})
 onBeforeUnmount(() => observer?.disconnect())
+
+// ---------- What is selected, in view ----------
+
+const pickedLine = computed(() => lines.value.findIndex((x) => x.row?.isPicked))
+const isInView = (tall: number) => pickedLine.value >= 0 && pickedLine.value * HEIGHT >= scroll.value && (pickedLine.value + 1) * HEIGHT <= scroll.value + tall
+
+/** To the middle, with others around it. */
+function reveal() {
+  if (pickedLine.value < 0 || isInView(height.value) || !list.value) return
+  list.value.scrollTop = Math.max(0, (pickedLine.value + 0.5) * HEIGHT - height.value / 2)
+  scroll.value = list.value.scrollTop
+}
+// Not below the pointer: the second click of a double click would hit another one.
+watch(() => editor.selection.value, () => !list.value?.matches(':hover') && reveal(), { flush: 'post' })
 
 /** One after the other with each click. */
 function next(prefab: number) {
@@ -386,14 +409,13 @@ em,
 }
 
 .row-item:not(.head) > button:first-child {
-  flex: 1;
-  width: 0;
+  flex: 1 1 auto;
+  width: auto;
   padding-left: 30px;
 }
 
 .row-item span {
-  flex: none;
-  max-width: 70%;
+  flex: 0 1 auto;
   overflow: hidden;
   color: var(--listed);
   text-overflow: ellipsis;
@@ -414,7 +436,7 @@ em,
 }
 
 em {
-  flex: 1;
+  flex: 1 1000 auto;
   overflow: hidden;
   text-align: right;
   text-overflow: ellipsis;
@@ -434,14 +456,21 @@ em {
   text-decoration: underline;
 }
 
+/* Gives its room to a long name until it is pointed at. */
 .go {
-  width: 38px;
+  flex: 0 100000 38px;
+  min-width: 11px;
+  overflow: hidden;
+}
+
+.row-item:hover .go,
+.go:focus-visible {
+  min-width: 38px;
 }
 
 .go,
 .mark {
   display: grid;
-  flex: none;
   place-items: center;
   height: 21px;
   color: var(--faint);
@@ -449,6 +478,7 @@ em {
 }
 
 .mark {
+  flex: none;
   width: 20px;
 }
 

@@ -109,12 +109,15 @@ function drag(event: PointerEvent) {
   if (event.button !== 0 || workspace.isNarrow.value) return
   const area = (event.currentTarget as HTMLElement).closest('.workspace')!.getBoundingClientRect()
   const start = { x: event.clientX - area.left, y: event.clientY - area.top }
-  const from = { ...box.value! }
+  let from = { ...box.value! }
   const before = { ...state }
   let isMoving = false
   follow(event, (x, y) => {
     if (!isMoving && Math.hypot(x - start.x, y - start.y) < 4) return
-    if (!isMoving) workspace.grab(props.id)
+    if (!isMoving) {
+      workspace.grab(props.id, start.x)
+      if (state.place !== 'float') from = { ...from, x: state.x }
+    }
     isMoving = true
     workspace.move(from.x + x - start.x, Math.max(0, from.y + y - start.y), { x, y })
   }, (isCancelled) => {
@@ -166,6 +169,7 @@ function resize(event: PointerEvent) {
   border: 0 solid var(--edge);
   background: var(--panel);
   contain: strict;
+  container-type: inline-size;
 }
 
 .dock-window[data-side='left'] {
@@ -248,10 +252,14 @@ h2 small {
 .content {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden auto;
   scrollbar-width: thin;
-  scrollbar-color: #55584d var(--well);
-  container-type: inline-size;
+  scrollbar-color: #55584d transparent;
+}
+
+/* As wide with a scrollbar as without one. It lies in the margin at the right, so nothing moves when it comes. */
+.inner {
+  width: 100cqw;
 }
 
 /* Those that take all the room there is fill it, the others are as tall as what is in them. */

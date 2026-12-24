@@ -118,6 +118,8 @@ export class PrefabView {
     private readonly options: ViewOptions = {}
   ) {
     this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' })
+    // Asking for them waits for each shader, which holds up the page.
+    this.renderer.debug.checkShaderErrors = false
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.1
     this.renderer.shadowMap.enabled = true

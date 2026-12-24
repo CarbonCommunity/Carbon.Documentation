@@ -39,6 +39,8 @@ const SMALL_STRIP = 53
 /** Phones have the tools along the bottom. */
 const LOW_STRIP = 47
 const EDGE = 48
+/** Higher than any screen: a window that is only as tall as what is in it. */
+const TALLEST = 4000
 const KEY = 'map-editor-windows'
 const VERSION = 3
 /** Below this there is only room for one panel, at the bottom. */
@@ -85,6 +87,8 @@ export class Workspace {
 
   /** Only the map, until the panels are wanted back. They stay as they were. */
   readonly isHidden = ref(false)
+  /** On foot there is nothing for the tools to do. Their panel comes back afterwards. */
+  readonly isOnFoot = ref(false)
   /** The hierarchy comes back when what took its place closes. */
   private isWaiting = false
 
@@ -190,8 +194,10 @@ export class Workspace {
     for (const x of this.windows) {
       if (!this.isShown(x) || (x.place !== 'float' && x.id !== this.dragged.value)) continue
       const wide = Math.min(x.width, width)
-      const tall = FITTING.has(x.id) ? Math.min(x.height, this.fit(x.id)) : x.height
-      out.set(x.id, { x: Math.max(60 - wide, Math.min(x.x, width - 60)), y: Math.max(TOP, Math.min(x.y, height - TITLE)), width: wide, height: x.isCollapsed ? TITLE : Math.min(tall, height - TOP) })
+      const y = Math.max(TOP, Math.min(x.y, height - TITLE))
+      // Those that grow with what is in them stop at the bottom of the window, and scroll.
+      const tall = FITTING.has(x.id) ? Math.min(x.height, this.fit(x.id), Math.max(160, height - FOOT - y)) : x.height
+      out.set(x.id, { x: Math.max(60 - wide, Math.min(x.x, width - 60)), y, width: wide, height: x.isCollapsed ? TITLE : Math.min(tall, height - TOP) })
     }
     return out
   })
@@ -259,17 +265,17 @@ export class Workspace {
   }
 
   private isShown(x: WindowState) {
-    return x.isOpen && !this.isHidden.value
+    return x.isOpen && !this.isHidden.value && !(x.id === 'tool' && this.isOnFoot.value)
   }
 
   get(id: WindowId) {
     return this.windows.find((x) => x.id === id)!
   }
 
+  /** To the front of the others. Counted anew each time, so none ever gets above the menu and the lists. */
   raise(id: WindowId) {
-    const top = Math.max(...this.windows.map((x) => x.z))
-    const it = this.get(id)
-    if (it.z < top || this.windows.some((x) => x !== it && x.z === top)) it.z = top + 1
+    const others = this.windows.filter((x) => x.id !== id).sort((a, b) => a.z - b.z)
+    for (const [i, x] of [...others, this.get(id)].entries()) if (x.z !== i) x.z = i
   }
 
   /** Only one of those that take turns stays on a side. */
@@ -286,6 +292,7 @@ export class Workspace {
   open(id: WindowId) {
     const it = this.get(id)
     this.isHidden.value = false
+    if (id === 'tool') this.isOnFoot.value = false
     if (!this.isNarrow.value) this.makeRoom(it)
     it.isOpen = true
     it.isCollapsed = false
@@ -323,11 +330,12 @@ export class Workspace {
     for (const x of this.windows) if (x.place === 'left' || x.place === 'right') x.place = x.place === 'left' ? 'right' : 'left'
   }
 
-  /** Picks a panel up where it is. */
-  grab(id: WindowId) {
+  /** Picks a panel up where it is. `x` is where the pointer has it: a wide one gets narrower around that. */
+  grab(id: WindowId, x: number) {
     const it = this.get(id)
     const box = this.boxes.value.get(id)!
-    if (it.place !== 'float') Object.assign(it, { x: box.x, y: box.y, width: Math.min(box.width, 640), height: it.isCollapsed ? it.height : Math.min(box.height, 560) })
+    const width = Math.min(box.width, 640)
+    if (it.place !== 'float') Object.assign(it, { x: x - ((x - box.x) * width) / box.width, y: box.y, width, height: FITTING.has(id) ? TALLEST : it.isCollapsed ? it.height : Math.min(box.height, 560) })
     this.dragged.value = id
     this.raise(id)
   }
@@ -404,10 +412,10 @@ export class Workspace {
     }
     const box = this.boxes.value.get(id)!
     const { free } = this
-    const [width, height] = [Math.min(box.width, 640), Math.min(Math.max(box.height, 260), 460)]
+    const [width, height] = [Math.min(box.width, 640), FITTING.has(id) ? Math.min(this.fit(id), this.area.height - TOP - 80) : Math.min(Math.max(box.height, 260), 460)]
     // Off the edge it was at, so it can be seen to be loose.
     const x = Math.max(free.value.x + 20, Math.min(box.x, free.value.x + free.value.width - width - 20))
-    Object.assign(it, { place: 'float', isCollapsed: false, x, y: Math.max(TOP + 20, Math.min(box.y + 20, this.area.height - height - 60)), width, height })
+    Object.assign(it, { place: 'float', isCollapsed: false, x, y: Math.max(TOP + 20, Math.min(box.y + 20, this.area.height - height - 60)), width, height: FITTING.has(id) ? TALLEST : height })
     this.raise(id)
   }
 

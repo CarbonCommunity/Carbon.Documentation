@@ -75,10 +75,10 @@ onBeforeUnmount(() => removeEventListener('pointerdown', away, true))
   position: absolute;
   z-index: 40;
   top: 37px;
-  left: 0;
+  left: 55px;
   display: grid;
   grid-template-columns: 220px 222px 232px 220px 214px;
-  max-width: 100%;
+  max-width: calc(100% - 55px);
   max-height: calc(100% - 37px);
   overflow-y: auto;
   border: solid var(--line-strong);
@@ -208,7 +208,8 @@ hr {
 
 @media (max-width: 1500px) {
   .main-menu {
-    grid-template-columns: 202px 208px 218px 206px 208px;
+    left: 53px;
+    grid-template-columns: 199px 205px 214px 205px 206px;
   }
 
   h2,
@@ -239,6 +240,13 @@ hr {
 
   section {
     border-bottom: 1px solid var(--edge);
+  }
+}
+
+@media (max-width: 719px) {
+  .main-menu {
+    left: 0;
+    max-width: 100%;
   }
 }
 

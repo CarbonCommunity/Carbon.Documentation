@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { Box, Search, Star } from '@lucide/vue'
 import { computed, inject, nextTick, ref, useTemplateRef, watch } from 'vue'
-import { search } from '../../asset-explorer/search'
 import type { Thumbnails } from '../../asset-explorer/thumbnails'
 import { editorKey } from '../editor'
 import { type CustomPrefab, customPrefabs, readCustomPrefabs } from '../model/custom-prefabs'
 import { favourites, recent } from '../model/favourites'
-import { readableName } from '../model/prefabs'
+import { readableName, searchNamed } from '../model/prefabs'
 
 /** Type a few letters, Enter, and it is in your hand. */
 const props = defineProps<{ thumbnails: Thumbnails | null }>()
@@ -35,7 +34,7 @@ const paths = computed(() => {
   if (!quick.value) return []
   const known = new Set(placeable.value)
   if (!query.value.trim()) return [...new Set([...recent.value, ...favourites.value])].filter((x) => known.has(x)).slice(0, MOST)
-  const found = search(placeable.value, query.value).slice(0, 400)
+  const found = searchNamed(placeable.value, query.value).slice(0, 400)
   // What somebody uses comes before what nobody ever placed.
   const often = new Set([...favourites.value, ...recent.value])
   return [...found.filter((x) => often.has(x)), ...found.filter((x) => !often.has(x))].slice(0, MOST)

@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { Clock, Download, FolderOpen, Search, Star, Trash2, Upload, UserRound } from '@lucide/vue'
-import { computed, inject, ref, useTemplateRef } from 'vue'
+import { computed, inject, ref, useTemplateRef, watch } from 'vue'
 import type { Thumbnails } from '../../asset-explorer/thumbnails'
-import { search } from '../../asset-explorer/search'
 import type { RustFiles } from '../../rust-files/use-rust-files'
 import { dragPrefab } from './drag-prefab'
 import PrefabGrid from './PrefabGrid.vue'
 import { downloadText } from '../../lib/download'
 import { editorKey } from '../editor'
 import { favourites, recent, toggleFavourite } from '../model/favourites'
-import { KINDS } from '../model/kinds'
+import { KINDS, keptKind, keepKind } from '../model/kinds'
+import { itemNames, searchNamed } from '../model/prefabs'
 import { type CustomPrefab, customPrefabs, exportCustomPrefab, importCustomPrefab, readCustomPrefabs, removeCustomPrefab } from '../model/custom-prefabs'
 
 defineProps<{ thumbnails: Thumbnails | null; files: RustFiles }>()
@@ -19,15 +19,25 @@ const { place, prefabs } = editor
 void readCustomPrefabs()
 
 const tab = ref<'game' | 'favourites' | 'recent' | 'own'>('game')
-const kind = ref(0)
+const kind = ref(keptKind())
+/** Until somebody picks a kind, a search goes through all of them. */
+let isOwnKind = false
 const query = ref('')
 const known = computed(() => new Set(editor.placeable.value))
 const listed = computed(() => {
   if (tab.value === 'favourites') return favourites.value.filter((x) => known.value.has(x))
   if (tab.value === 'recent') return recent.value.filter((x) => known.value.has(x))
-  return editor.placeable.value.filter(KINDS[kind.value].has)
+  return recognisable(editor.placeable.value.filter(KINDS[kind.value].has))
 })
-const found = computed(() => search(listed.value, query.value))
+const found = computed(() => searchNamed(listed.value, query.value))
+watch(query, (value, before) => value && !before && !isOwnKind && (kind.value = 0))
+
+/** What the game has a name for comes first. Whole places and volumes have no picture, so they come last. */
+function recognisable(paths: string[]) {
+  const [named, others, bare]: string[][] = [[], [], []]
+  for (const x of paths) (itemNames.value[x] ? named : /\/autospawn\/|volumes_and_triggers/.test(x) ? bare : others).push(x)
+  return [...named, ...others, ...bare]
+}
 /** What is in the hand, or all that is scattered together. */
 const chosen = computed(() => new Set(place.isScatter ? place.mix.map((x) => x.path) : [place.path]))
 const isOwnChosen = (x: CustomPrefab) => (place.isScatter ? place.mix.some((y) => y.custom?.id === x.id) : place.custom?.id === x.id)
@@ -38,6 +48,8 @@ const ownFound = computed(() => customPrefabs.value.filter((x) => x.name.toLower
 function pickKind(index: number) {
   tab.value = 'game'
   kind.value = index
+  isOwnKind = true
+  keepKind(index)
 }
 
 const input = useTemplateRef('input')
@@ -86,7 +98,7 @@ function remove(x: CustomPrefab) {
       <div v-if="!prefabs.isKnown.value" class="empty"><p>{{ files.library.value || files.step.value ? 'Reading Rust’s prefabs' : 'Everything Rust has can be placed here: monuments, buildings, rocks, trees. The editor reads them from the folder Rust is installed in.' }}</p><button v-if="!files.library.value && !files.step.value" type="button" class="button small primary" @click="emit('open')"><FolderOpen :size="13" /> Open Rust’s folder</button></div>
       <PrefabGrid v-else-if="found.length" :paths="found" :chosen="chosen" :marked="marked" :thumbnails="thumbnails" @choose="(path) => editor.choose(path)" @mark="toggleFavourite" @grab="(path, event) => dragPrefab(event, editor, () => editor.take(path))" />
       <div v-else-if="tab !== 'game' && !query" class="empty"><p>{{ tab === 'recent' ? 'What you place shows up here.' : 'Point at a prefab and click its star. Those you mark are kept here, for every map.' }}</p></div>
-      <div v-else class="empty"><p>No prefab here has that in its path.</p><button type="button" class="button small" @click="(query = tab === 'game' ? '' : query), (kind = 0), (tab = 'game')">{{ tab === 'game' ? 'Show all' : 'Search all prefabs' }}</button></div>
+      <div v-else class="empty"><p>No prefab here has that in its path.</p><button type="button" class="button small" @click="(query = tab === 'game' ? '' : query), pickKind(0)">{{ tab === 'game' ? 'Show all' : 'Search all prefabs' }}</button></div>
     </template>
     <template v-else>
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
@@ -203,7 +215,7 @@ nav .small,
 }
 
 /* The kinds that don't fit next to each other become a list to pick from. */
-@container (max-width: 1300px) {
+@container (max-width: 1440px) {
   .search {
     width: 150px;
   }
@@ -213,7 +225,7 @@ nav .small,
   }
 }
 
-@container (max-width: 1120px) {
+@container (max-width: 1270px) {
   .kind {
     display: none;
   }

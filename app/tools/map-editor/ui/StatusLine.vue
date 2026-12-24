@@ -45,6 +45,13 @@ p {
   background: var(--panel);
   line-height: 26px;
   white-space: nowrap;
+  cursor: default;
+}
+
+/* Only the gap between the two ends lets the mouse through to the map. */
+p,
+.across {
+  pointer-events: auto;
 }
 
 .across p {

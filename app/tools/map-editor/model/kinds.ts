@@ -33,6 +33,27 @@ export function kindOf(path: string) {
   return kind
 }
 
+const KEPT = 'map-editor-prefab-kind'
+
+/** The kind that was looked at last. At first it is what players put down: everybody knows those. */
+export function keptKind() {
+  let name: string | null = null
+  try {
+    name = localStorage.getItem(KEPT)
+  } catch {
+    // Private windows may not keep anything.
+  }
+  return Math.max(0, KINDS.findIndex((x) => x.name === (name ?? 'Deployables')))
+}
+
+export function keepKind(index: number) {
+  try {
+    localStorage.setItem(KEPT, KINDS[index].name)
+  } catch {
+    // Then it starts with the same one next time.
+  }
+}
+
 /** What never belongs on a map. */
 const USELESS = /^assets\/(content\/ui|bundled\/prefabs\/ui|bundled\/prefabs\/fx|content\/effects|prefabs\/(clothing|weapons?|player|misc\/.*viewmodel))|\.(viewmodel|worldmodel|item|guide|skinnable|gib)s?\.prefab$|_gibs?\.prefab$|\/fx\/|\/effects\//
 export const isUseful = (path: string) => !USELESS.test(path)

@@ -35,7 +35,7 @@ onMounted(() => root.value?.focus({ preventScroll: true }))
 <style scoped>
 .map-editor .view.panel-body.panel-body {
   position: absolute;
-  z-index: 8;
+  z-index: 30;
   width: 262px;
   max-width: 100%;
   overflow-y: auto;

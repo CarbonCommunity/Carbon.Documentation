@@ -24,7 +24,7 @@ const facts = computed(() => {
 
 <template>
   <div class="panel-body">
-    <label class="named">Name <input v-model="document.name.value" class="field" maxlength="80" /></label>
+    <label class="named name">Name <input v-model="document.name.value" class="field" maxlength="80" /></label>
     <dl><div v-for="[name, value] in facts" :key="name"><dt>{{ name }}</dt><dd>{{ value }}</dd></div></dl>
     <HeightFiles />
     <section>
@@ -36,6 +36,11 @@ const facts = computed(() => {
 </template>
 
 <style scoped>
+/* Names of maps are long. */
+.panel-body .name {
+  --columns: 42px minmax(0, 1fr);
+}
+
 dl {
   display: grid;
   gap: 3px;

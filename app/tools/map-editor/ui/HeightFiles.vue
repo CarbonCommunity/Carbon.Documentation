@@ -114,11 +114,13 @@ const use = () => attempt('Making the land', async () => {
   <section>
     <h3>Height map</h3>
     <p v-if="!found" class="note">Take the land to World Machine, Gaea, Photoshop or Unity and back. For only a part of the map, use a picture as a stamp in Shape.</p>
-    <div v-if="!found" class="row">
-      <button type="button" class="button small" :disabled="!!busy" title="A PNG, or a RAW file with 16 bits" @click="input!.click()"><FileUp :size="15" /> Import</button>
+    <template v-if="!found">
+      <button type="button" class="button small main" :disabled="!!busy" title="A PNG, or a RAW file with 16 bits" @click="input!.click()"><FileUp :size="15" /> Import</button>
+      <div class="two">
       <button type="button" class="button small" :disabled="!!busy" title="A gray picture with 16 bits. Black is 500 m below the sea, white 500 m above it" @click="save(false)"><FileDown :size="15" /> Export PNG</button>
       <button type="button" class="button small" :disabled="!!busy" title="Plain numbers with 16 bits for Unity, from the south to the north. The lowest is 500 m below the sea, the highest 500 m above it" @click="save(true)"><FileDown :size="15" /> Export RAW</button>
-    </div>
+      </div>
+    </template>
     <input ref="input" type="file" accept=".png,.raw,.r16,.jpg,.jpeg,.webp" hidden @change="pick" />
     <template v-if="found && levels">
       <div class="found">

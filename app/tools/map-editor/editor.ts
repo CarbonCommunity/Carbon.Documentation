@@ -479,11 +479,25 @@ export class Editor {
     if (path) return this.focus(path.nodes[path.nodes.length >> 1], 200)
     if (route?.kind === 'cargo' || route?.kind === 'bradley') return this.focus(route.nodes[0], route.kind === 'cargo' ? 600 : 120)
     if (route?.kind === 'zone') return this.focus(route.position, Math.max(45, Math.sqrt(areaOf(outlineOf(route))) * 1.8, route.shape === 'sphere' ? 0 : (route.top - route.position[1]) * 1.6))
+    if (this.selected.value.length) void this.focusObjects()
+  }
+
+  /** From where all of them can be seen, by their size. */
+  private async focusObjects() {
     const { value: selected } = this.selected
-    if (!selected.length) return
+    const unknown = new Set(selected.length > MOST_TO_READ ? [] : selected.filter((x) => !this.knownBoundsOf(x)).flatMap((x) => this.prefabs.pathOf(x.prefab) ?? []))
+    // Most were read when they were drawn. The camera doesn't wait long for the others.
+    if (unknown.size) await Promise.race([this.readShapes(unknown), new Promise((resolve) => setTimeout(resolve, 400))])
+    if (this.selected.value !== selected) return
     const middle = middleOf(selected)
-    const far = Math.max(...selected.map((x) => Math.hypot(x.position[0] - middle[0], x.position[2] - middle[2])))
-    this.focus(middle, Math.max(selected.some((x) => x.category === 'Monument') ? 160 : 14, far * 2.5))
+    let far = 0
+    for (const x of selected) {
+      const away = Math.hypot(x.position[0] - middle[0], x.position[2] - middle[2])
+      const box = this.knownBoundsOf(x)
+      const reach = box ? Math.hypot(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z) / 2 : MONUMENT.test(this.prefabs.pathOf(x.prefab) ?? '') || x.category === 'Monument' ? 100 : 0
+      far = Math.max(far, away * 2.5 + reach * 1.6)
+    }
+    this.focus(middle, Math.max(14, far))
   }
 
   // ---------- Objects ----------
@@ -635,6 +649,8 @@ export interface BreakPlan {
 
 /** Copies made at once. */
 const MOST_REPEATED = 5000
+/** Of the shapes of more objects than this only the known ones count. */
+const MOST_TO_READ = 50
 const MARKER = 'assets/bundled/prefabs/modding/volumes_and_triggers/monument_marker.prefab'
 
 export function middleOf(objects: { position: Vec3 }[]): Vec3 {
