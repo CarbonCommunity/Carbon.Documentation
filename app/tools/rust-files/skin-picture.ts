@@ -1,3 +1,4 @@
+import { PAINTED } from './skin'
 import type { TextureData } from './unity/texture'
 
 const NORMAL = /BumpMap|NormalMap/
@@ -42,6 +43,22 @@ function halved(from: Uint8Array, width: number, height: number) {
   return out
 }
 
+/** The same for a picture with see-through parts, whose colour, mostly black, would get into the edges next to them. */
+function halvedSolid(from: Uint8Array, width: number, height: number) {
+  const out = halved(from, width, height)
+  const w = Math.max(1, width >> 1)
+  const right = width > 1 ? 4 : 0
+  const up = height > 1 ? width * 4 : 0
+  for (let o = 0; o < out.length; o += 4) {
+    const pixel = o / 4
+    const i = (Math.floor(pixel / w) * 2 * width + (pixel % w) * 2) * 4
+    const four = [i, i + right, i + up, i + right + up]
+    const solid = four.reduce((sum, x) => sum + from[x + 3], 0)
+    if (solid) for (let c = 0; c < 3; c++) out[o + c] = Math.round(four.reduce((sum, x) => sum + from[x + c] * from[x + 3], 0) / solid)
+  }
+  return out
+}
+
 /** A skin's picture, ready to be drawn with. `map` is what the material uses it as. */
 export async function readPicture(file: Blob, map: string, maxSize: number): Promise<TextureData> {
   const options = { premultiplyAlpha: 'none', colorSpaceConversion: 'none', imageOrientation: 'flipY' } as const
@@ -56,8 +73,9 @@ export async function readPicture(file: Blob, map: string, maxSize: number): Pro
   const mips = [pixelsOf(bitmap)]
   bitmap.close()
   const isNormal = NORMAL.test(map)
+  const isPainted = map === PAINTED
   // The game's own normal maps have a part of the direction in there.
   if (isNormal) for (let i = 3; i < mips[0].length; i += 4) mips[0][i] = 255
-  for (let w = width, h = height; w > 1 || h > 1; w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) mips.push(halved(mips.at(-1)!, w, h))
-  return { name: map, format: 'RGBA8', srgb: !LINEAR.test(map), width, height, fullWidth, fullHeight, depth: 1, mips, wrapU: 0, wrapV: 0 }
+  for (let w = width, h = height; w > 1 || h > 1; w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) mips.push((isPainted ? halvedSolid : halved)(mips.at(-1)!, w, h))
+  return { name: map, format: 'RGBA8', srgb: !LINEAR.test(map), width, height, fullWidth, fullHeight, depth: 1, mips, wrapU: isPainted ? 1 : 0, wrapV: isPainted ? 1 : 0 }
 }

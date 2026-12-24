@@ -1,6 +1,6 @@
 import { Matrix4, Vector3 } from 'three'
 import type { Vec3 } from '../format/world-file'
-import { type Connection, type DeviceSettings, type LogicItem, type ObjectOptions, WIRE_COLORS } from './logic'
+import { type Connection, type DeviceSettings, isPicture, type LogicItem, type ObjectOptions, WIRE_COLORS } from './logic'
 import type { MapObject } from './objects'
 import { matrixOf } from './transform'
 
@@ -54,12 +54,13 @@ export function readLogic(value: unknown, count: number): CarriedLogic {
   const minutes = (x: unknown) => (typeof x === 'number' && x >= 0 ? x : undefined)
   const text = (x: unknown) => (typeof x === 'string' ? x : undefined)
   const device = (x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? (Object.fromEntries(Object.entries(x).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v))) as DeviceSettings) : undefined)
+  const pictures = (x: unknown) => (Array.isArray(x) && x.some(isPicture) ? x.map((v) => (isPicture(v) ? v : null)) : undefined)
   const logic: CarriedLogic = []
   for (const x of value) {
     if (x?.kind === 'wire' && isObject(x.from) && isObject(x.to) && isSocket(x.output) && isSocket(x.input)) {
       logic.push({ kind: 'wire', from: x.from, output: x.output, to: x.to, input: x.input, color: WIRE_COLORS.includes(x.color) ? x.color : 'Gray', points: Array.isArray(x.points) ? x.points.filter(isPoint) : [] })
     } else if (x?.kind === 'options' && isObject(x.object)) {
-      logic.push({ kind: 'options', object: x.object, isInvincible: flag(x.isInvincible), isLocked: flag(x.isLocked), isOn: flag(x.isOn), isPowered: flag(x.isPowered), code: text(x.code), skin: text(x.skin), respawnMinutes: minutes(x.respawnMinutes), loot: text(x.loot), shop: text(x.shop), device: device(x.device) })
+      logic.push({ kind: 'options', object: x.object, isInvincible: flag(x.isInvincible), isLocked: flag(x.isLocked), isOn: flag(x.isOn), isPowered: flag(x.isPowered), code: text(x.code), skin: text(x.skin), pictures: pictures(x.pictures), respawnMinutes: minutes(x.respawnMinutes), loot: text(x.loot), shop: text(x.shop), device: device(x.device) })
     }
   }
   return logic

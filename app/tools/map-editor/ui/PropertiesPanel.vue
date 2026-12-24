@@ -7,7 +7,9 @@ import type { PrefabFacts } from '../../rust-files/catalog'
 import { readableName } from '../model/prefabs'
 import { MONUMENT, type MonumentSeat, seatOf } from '../terrain/monument-seat'
 import { shapeLand } from '../check/footing'
+import { HAS_NEXT_CARBON } from '../model/awaited'
 import ArrangeFields from './ArrangeFields.vue'
+import PictureFields from './PictureFields.vue'
 import SkinNote from './SkinNote.vue'
 import SkinsWindow from './SkinsWindow.vue'
 import VectorField from './VectorField.vue'
@@ -190,6 +192,8 @@ function saveAs() {
           <button type="submit" class="button small primary">Save</button>
         </form>
       </section>
+
+      <PictureFields v-if="HAS_NEXT_CARBON" />
 
       <section v-if="isSpawned && one">
         <h3>On a Carbon server</h3>

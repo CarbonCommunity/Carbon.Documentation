@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { shareTexture } from './gpu-textures'
+import { PAINTED } from '../skin'
 import { SIDE_STEP } from '../unity/builtin-meshes'
 import type { MaterialData, MaterialTexture } from '../unity/material'
 
@@ -69,13 +70,16 @@ export function createTerrainSharedUniforms(): TerrainSharedUniforms {
 
 const SKIP_SHADER = /^(Hidden\/|Particles\/|UI\/|Sprites\/|Skybox\/|TextMeshPro)|Decal|Water|Billboard|Impostor|Glass Refraction|Fog|Volumetric|Lightshaft|\/Flare$|\/Pixelate$|\/BRZone$/i
 
+/** Boards of signs and the like: whole surfaces with room for a picture, not decals. */
+const PAINTABLE_SHADER = /StandardWith(Two)?Decal/
+
 export function classifyMaterial(data: MaterialData): MaterialKind {
   const shader = data.shader
   // Mesh decals (DeferredMeshDecal): geometry laid just above a surface, e.g. monument roads and paving.
   if (shader?.startsWith('Rust/Standard Decal')) {
     return 'decal'
   }
-  if (!shader || SKIP_SHADER.test(shader)) {
+  if (!shader || (SKIP_SHADER.test(shader) && !PAINTABLE_SHADER.test(shader))) {
     return 'skip'
   }
   if (shader.startsWith('Nature/Cliff_LOD')) {
@@ -1346,6 +1350,28 @@ function furFamily(b: Builder) {
   b.line(`s.smoothness = 1.0 - ${b.float('_Roughness', 0.8)};`, `s.specular = vec3(0.08 * ${b.float('_Specular', 0.3)});`)
 }
 
+/** What somebody painted on a sign, over everything else. Its place is in the second set of UVs, and nothing goes past its edges. */
+function paintedLayer(b: Builder) {
+  const { floats, keywords } = b.data
+  const of = (...names: string[]) => names.find((x) => x in floats) ?? names[0]
+  const [glossiness, metallic] = keywords.includes('_DECAL_LAYER1AND2_ON')
+    ? [of('_DecalGlossiness2'), of('_DecalMetallic2')]
+    : [of('_DecalGlossiness', '_Decal2Glossiness'), of('_DecalMetalic', '_Decal2Metallic')]
+  b.line(
+    '{',
+    `  vec4 painted = ${b.tex(PAINTED, 'vRustUv.zw')};`,
+    '  vec2 off = abs(vRustUv.zw - 0.5);',
+    '  float cover = painted.a * step(max(off.x, off.y), 0.501);',
+    '  s.albedo = mix(s.albedo, painted.rgb, cover);',
+    `  s.smoothness = mix(s.smoothness, ${b.float(glossiness, 0)}, cover);`,
+    `  s.metallic = mix(s.metallic, ${b.float(metallic, 0)}, cover);`
+  )
+  if (keywords.includes('_ALPHAPREMULTIPLY_ON') || keywords.includes('_ALPHABLEND_ON')) {
+    b.line('  s.alpha = max(s.alpha, cover);')
+  }
+  b.line('}')
+}
+
 type Family = 'skin' | 'hair' | 'fur' | 'standard' | 'blendLayer' | 'fourWay' | 'foliage' | 'cliff' | 'cliffLod'
 
 function familyOf(data: MaterialData, kind: MaterialKind): Family {
@@ -1400,6 +1426,9 @@ function generate(data: MaterialData, family: Family, granted: Set<string> | nul
       break
     default:
       standardFamily(b)
+  }
+  if (b.has(PAINTED, 0)) {
+    paintedLayer(b)
   }
   return b
 }
