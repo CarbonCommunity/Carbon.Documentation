@@ -55,6 +55,10 @@ const CLICK = 4
 const GRAB = 11
 /** Objects that are drawn while they are being moved. More only show their boxes, which move as one. */
 const MOST_HELD = 4000
+/** What is larger than this (m) casts no shadow while it is held: it would be drawn over most of those there are, every frame. */
+const MOST_SHADOW = 20
+/** What was put down stays this long (ms) after the map has it, which draws it a moment later. */
+const LEFT_FOR = 400
 /** Prefabs whose shape is read at once, for the boxes around them. */
 const MOST_READ = 80
 /** How often what is under the pointer is looked up (ms). */
@@ -459,6 +463,9 @@ export class EditorView {
       if (this.isScattering) this.scattering.work(document, this.near!, spot, seconds)
       this.lastSpot = spot
     }
+    // What is held must not hide what it is being put on.
+    if (this.isOver || this.press) this.scene.occlusion.peephole.copy(this.pointer)
+    else this.scene.occlusion.peephole.set(Infinity, Infinity)
     this.showGhost(spot)
     this.showTape(spot)
     this.hover()
@@ -1144,13 +1151,18 @@ export class EditorView {
     return [x, this.isOnGround(spot) ? this.document!.heightAt(x, z) : spot[1], z]
   }
 
-  private async hold(path: string, showsZones = this.editor.view.zones): Promise<HeldShape | null> {
-    const shape = await this.shapes?.hold(path).catch(() => undefined)
+  private biomeAt([x, , z]: Vec3) {
+    return this.scene.field?.dominantBiome(x, z)
+  }
+
+  /** Without a place, it looks the way it would where the camera looks. */
+  private async hold(path: string, showsZones = this.editor.view.zones, biome = this.biomeAt([this.scene.controls.target.x, 0, -this.scene.controls.target.z])): Promise<HeldShape | null> {
+    const shape = await this.shapes?.hold(path, 1, biome).catch(() => undefined)
     // The rest is for what can't be seen anyway, not for what couldn't be read.
     const zones = this.objects?.zones
     if (shape === null) {
       const only = await zones?.hold(path)
-      return only ? { ...only, place: () => {} } : null
+      return only ? { ...only, casters: [], place: () => {} } : null
     }
     // Its volumes go along.
     const own = shape && showsZones && zones?.has(path) ? await zones.hold(path) : null
@@ -1286,6 +1298,7 @@ export class EditorView {
 
   private startMove() {
     if (this.editor.nodes.value.size) return this.startBend()
+    this.letGo()
     const { value: objects } = this.editor.selected
     const matrices = objects.map((x) => matrixOf(this.editor.prefabs.shown(x)))
     this.handle.updateMatrix()
@@ -1297,17 +1310,53 @@ export class EditorView {
     this.setHovered(null)
     if (isRough || !this.shapes) return
     const { shapes } = this
-    void Crowd.of(objects.map((x) => this.editor.prefabs.pathOf(x.prefab)), (path, count) => (count > 1 ? shapes.hold(path, count) : this.hold(path, true))).then((crowd) => {
+    void Crowd.of(objects.map((x) => this.editor.prefabs.pathOf(x.prefab)), (path, count, first) => {
+      const biome = this.biomeAt(objects[first].position)
+      return count > 1 ? shapes.hold(path, count, biome) : this.hold(path, true, biome)
+    }).then(async (crowd) => {
       if (this.moving !== moving) return crowd.release()
       moving.crowd = crowd
-      crowd.add(this.scene.root)
       crowd.place(moving.now)
+      this.castHeld()
+      await crowd.add(this.scene.root)
+      // Put down before it was all there.
+      if (this.moving !== moving) return
       // With Shift the originals stay where they are.
-      return isCopy ? undefined : this.objects!.lift(crowd.indices.map((i) => objects[i].key))
+      return isCopy ? undefined : this.objects!.lift(crowd.indices.map((i) => objects[i].key)).then(() => this.redrawShadows())
     }).catch(() => {}).then(() => {
       // They are gone from the picture a frame later.
       moving.wait = 2
     })
+  }
+
+  /** The shadow of what is held, which shows how high above the ground it is. */
+  private castHeld() {
+    const { moving } = this
+    const held = moving?.crowd?.only
+    const path = held && this.editor.prefabs.pathOf(moving!.objects[0].prefab)
+    const box = path && this.shapes!.peek(path)?.box
+    if (!held?.casters.length || !box) return
+    const { center, radius } = box.getBoundingSphere(new THREE.Sphere()).applyMatrix4(moving!.now[0])
+    if (radius > MOST_SHADOW) return
+    for (const part of held.casters) part.castShadow = true
+    this.scene.environment.movingShadows.move(held.object, center.setZ(-center.z), radius)
+  }
+
+  private redrawShadows() {
+    if (this.isDisposed) return
+    this.scene.props.version++
+    this.scene.environment.redrawShadows()
+  }
+
+  /** What was put down, until the map draws it itself. */
+  private left: Crowd | null = null
+
+  private letGo() {
+    const { left } = this
+    this.left = null
+    const held = left?.only
+    if (held) this.scene.environment.movingShadows.remove(held.object)
+    left?.release()
   }
 
   /** The box around everything that is moved, for sides to snap to. */
@@ -1428,6 +1477,7 @@ export class EditorView {
     })
     this.outline(this.boxes, moving.objects, moving.now)
     moving.crowd?.place(moving.now)
+    this.castHeld()
   }
 
   /** Turns something the way the ground goes where it is now. What stood straight up or already leaned keeps the way it looks. */
@@ -1584,7 +1634,12 @@ export class EditorView {
     })
     if (changed.length && moving.isCopy) this.editor.addCopies(changed)
     else if (changed.length) document!.edit(names[mode], () => document!.change('objects', changed))
-    void this.objects!.lift([]).then(() => moving.crowd?.release())
+    const { crowd } = moving
+    this.left = crowd
+    void this.objects!.lift([]).then(() => new Promise((resolve) => setTimeout(resolve, LEFT_FOR))).then(() => {
+      if (crowd && this.left === crowd) this.letGo()
+      this.redrawShadows()
+    })
     this.showSelection()
   }
 
@@ -2016,6 +2071,7 @@ export class EditorView {
     this.stopListening()
     this.ghost?.release()
     this.moving?.crowd?.release()
+    this.letGo()
     for (const boxes of [this.boxes, this.hoverBox, this.copyBoxes]) boxes.dispose()
     this.readout.dispose()
     this.tape.clear()
