@@ -19,6 +19,7 @@ export interface TileChange {
 /** Remembers what a stroke changes, in squares: `touch` keeps a square as it is before the first change to it. */
 export class TileRecorder {
   private readonly tiles = new Map<string, Tile>()
+  private readonly changed: TileChange = { tiles: [], bytes: 0 }
 
   constructor(private readonly grids: Grids) {}
 
@@ -43,8 +44,22 @@ export class TileRecorder {
 
   /** The squares that came out different. */
   done(): TileChange | null {
-    const tiles = [...this.tiles.values()].filter((x) => isChanged(this.grids[x.grid], x))
-    return tiles.length ? { tiles, bytes: tiles.reduce((sum, x) => sum + x.data.byteLength, 0) } : null
+    for (const _ of this.finishing());
+    return this.changed.tiles.length ? this.changed : null
+  }
+
+  /** The same with breaks, telling what changed on the way. `done` has nothing left to do then. */
+  *finishing(onChange?: (name: GridName, rect: Rect) => void) {
+    for (const [key, tile] of this.tiles) {
+      this.tiles.delete(key)
+      const grid = this.grids[tile.grid]
+      if (isChanged(grid, tile)) {
+        this.changed.tiles.push(tile)
+        this.changed.bytes += tile.data.byteLength
+        onChange?.(tile.grid, squareOf(grid, tile.x, tile.z, TILE))
+      }
+      yield
+    }
   }
 }
 

@@ -5,6 +5,7 @@ import { type Box3, Matrix4, Vector3 } from 'three'
 import type { PrefabFacts } from '../rust-files/catalog'
 import type { AssetClient } from '../rust-files/client'
 import type { PrefabPart } from '../rust-files/parts'
+import type { SpawnRule } from '../rust-files/spawn-rules'
 import { prefabId } from '../server/protocol'
 import type { Vec3 } from './format/world-file'
 import { align, type Axis, boundsIn, distribute, lineUp, mirror, type Repeat, shuffle, type Shuffle, stack, stepped, stepsOf } from './model/arrange'
@@ -25,6 +26,7 @@ import type { PaintLayer } from './terrain/paint'
 import type { Fill, SculptMode } from './terrain/sculpt'
 import { Stamps } from './model/stamps'
 import { Commands } from './ui/commands'
+import { MONUMENT, type MonumentSeat } from './terrain/monument-seat'
 
 export type ToolId = 'select' | 'place' | 'sculpt' | 'paint' | 'paths' | 'logic' | 'measure'
 export type LogicTab = 'cargo' | 'bradley' | 'wires' | 'loot' | 'shops' | 'zones' | 'rules'
@@ -116,8 +118,12 @@ export class Editor {
   readonly limits = reactive<Limits & { isShown: boolean }>({ isOn: false, minHeight: 0, maxHeight: 200, minSlope: 0, maxSlope: 90, fade: 0.2, isShown: true })
   readonly sculpt = reactive({ mode: 'raise' as SculptMode | 'ramp' | 'stamp', height: 10, movesObjects: true, followsSlope: false, fill: 'both' as Fill, step: 8, beach: 40 })
   readonly stamp = reactive(new Stamps())
-  readonly paint = reactive({ layer: 'splat' as PaintLayer | 'look', look: 'meadow', looksGround: true, looksBiome: true, looksTopology: true, looksFit: false, splat: 4, biome: 1, topology: 1 << 5, isErasing: false, waterLevel: 5, opacity: 0.55 })
-  readonly place = reactive({ path: '', custom: null as CustomPrefab | null, category: 'Decor', isScatter: false, randomTurn: true, leans: false, minScale: 1, maxScale: 1, offset: 0, turn: 0, spacing: 8, density: 0.5, spacesBySize: true, grounds: 0, biomes: 0, erasesAll: false, mix: shallowReactive<MixItem[]>([]) })
+  readonly paint = reactive({ layer: 'splat' as PaintLayer | 'look', look: 'meadow', looksGround: true, looksBiome: true, looksTopology: true, looksFit: false, splat: 4, biome: 1, topology: 1 << 5, isErasing: false, waterLevel: 5, opacity: 0.55, spawns: '' })
+  /** What comes up by itself on a server, and where. Empty without the game's files. */
+  readonly spawnRules = shallowRef<SpawnRule[]>([])
+  readonly place = reactive({ path: '', custom: null as CustomPrefab | null, category: 'Decor', isScatter: false, randomTurn: true, leans: false, minScale: 1, maxScale: 1, offset: 0, turn: 0, spacing: 8, density: 0.5, spacesBySize: true, grounds: 0, biomes: 0, erasesAll: false, shapes: true, mix: shallowReactive<MixItem[]>([]) })
+  /** How the monument that is about to be placed stands on the land. */
+  readonly seat = shallowRef<MonumentSeat | null>(null)
   readonly route = reactive({ kind: 'road' as Exclude<RouteKind, 'other' | 'powerline'>, key: null as number | null, isDrawing: false, points: 0, reach: 0, shape: true, ground: true, topology: true })
   readonly logic = reactive({ tab: 'cargo' as LogicTab, key: null as number | null, isDrawing: false, points: 0, object: null as number | null, from: null as { object: number; output: number } | null, color: 'Yellow' as WireColor })
   /** The shape zones are drawn in, and what they start with. */
@@ -629,7 +635,6 @@ export interface BreakPlan {
 
 /** Copies made at once. */
 const MOST_REPEATED = 5000
-const MONUMENT = /\/autospawn\/monument\//
 const MARKER = 'assets/bundled/prefabs/modding/volumes_and_triggers/monument_marker.prefab'
 
 export function middleOf(objects: { position: Vec3 }[]): Vec3 {

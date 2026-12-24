@@ -52,6 +52,8 @@ const UNDO_BYTES = 512 * 1024 * 1024
 const UNDO_STEPS = 400
 /** Steps of a series further apart than this are undone one by one (ms). */
 const SERIES_GAP = 1500
+/** For so long a slow step may hold up a frame (ms). */
+const SLICE = 8
 
 const NOWHERE: Step = { name: '', items: [], tiles: null, series: '', time: 0 }
 
@@ -73,7 +75,9 @@ export class MapDocument {
   private readonly past = shallowRef<Step[]>([])
   private readonly future = shallowRef<Step[]>([])
   private lastKey = 0
-  private open: { name: string; series: string; items: Map<string, ItemChange>; tiles: TileRecorder } | null = null
+  private open: { name: string; series: string; items: Map<string, ItemChange>; tiles: TileRecorder; rest?: Generator<void> | null } | null = null
+  /** Whether the step that goes on over several frames is having its turn. */
+  private isWorking = false
 
   /** Which parts changed since the copy beside the page got them. */
   readonly unsaved = { blocks: Object.fromEntries(GRID_NAMES.map((x) => [x, new Set<number>()])) as Record<GridName, Set<number>>, lists: false }
@@ -162,7 +166,7 @@ export class MapDocument {
 
   /** Runs one step from beginning to end. Inside another step it becomes part of that one. */
   edit(name: string, run: () => void, series = '') {
-    if (this.open) return run()
+    if (this.open && (!this.open.rest || this.isWorking)) return run()
     this.begin(name, series)
     try {
       run()
@@ -171,7 +175,52 @@ export class MapDocument {
     }
   }
 
+  /**
+   * One step that is done a little every frame, up to each `yield`, so the map never stands still. Whatever
+   * comes before it's done, like the next step or saving, gets the rest at once. What changed in the grids is
+   * found and told at the end: there is no need for `touched`.
+   */
+  async editSlowly(name: string, work: () => Generator<void>) {
+    this.begin(name)
+    const open = this.open!
+    open.rest = (function* (tell: (name: GridName, rect: Rect) => void) {
+      yield* work()
+      yield* open.tiles.finishing(tell)
+    })((name, rect) => this.tellGrid(name, rect))
+    try {
+      while (this.open === open && !this.workOn(performance.now() + SLICE)) {
+        // A page that can't be seen gets no frames.
+        await new Promise((resolve) => (requestAnimationFrame(resolve), setTimeout(resolve, 100)))
+      }
+    } finally {
+      if (this.open === open) this.commit()
+    }
+  }
+
+  /** Whether that was all of it. */
+  private workOn(until: number) {
+    const open = this.open!
+    this.isWorking = true
+    try {
+      let isDone = false
+      do isDone = !!open.rest!.next().done
+      while (!isDone && performance.now() < until)
+      if (isDone) open.rest = null
+      return isDone
+    } catch (ex) {
+      open.rest = null
+      throw ex
+    } finally {
+      this.isWorking = false
+    }
+  }
+
+  private finishRest() {
+    if (this.open?.rest && !this.isWorking) this.workOn(Infinity)
+  }
+
   commit() {
+    this.finishRest()
     const { open } = this
     if (!open) return
     this.open = null

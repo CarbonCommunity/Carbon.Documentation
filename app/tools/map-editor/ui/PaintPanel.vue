@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { PaintBucket } from '@lucide/vue'
-import { computed, inject, reactive } from 'vue'
+import { computed, inject, reactive, watch } from 'vue'
 import { editorKey } from '../editor'
 import { BIOMES, GROUNDS, TOPOLOGIES } from '../model/layers'
 import { LOOKS } from '../terrain/looks'
@@ -28,6 +28,13 @@ const choices = computed(() => (paint.layer === 'splat' ? GROUNDS : paint.layer 
 const isHard = computed(() => !['look', 'splat', 'biome'].includes(paint.layer))
 const auto = reactive({ ground: true, topology: true, tiers: false })
 const topology = computed(() => TOPOLOGIES.find((x) => 1 << x.index === paint.topology))
+
+// The colors stay the same while painting, so what changes shows at once.
+watch(editor.client, async (client) => {
+  const rules = (await client?.spawnRules().catch(() => [])) ?? []
+  if (editor.client.value === client) editor.spawnRules.value = rules
+}, { immediate: true })
+const animals = computed(() => [...new Set(editor.spawnRules.value.flatMap((x) => (x.group === 'animals' ? [x.name] : [])))].sort())
 
 function pickTopology(index: number, event: MouseEvent) {
   const bit = 1 << index
@@ -85,7 +92,15 @@ function runRules() {
 
     <label v-if="paint.layer !== 'look'" class="check"><input v-model="paint.isErasing" type="checkbox" /> Take away (Ctrl)</label>
     <BrushFields :is-hard="isHard" :is-full="isHard" :has-own-limits="paint.layer === 'look' && paint.looksFit" />
-    <RangeField v-if="['splat', 'biome', 'topology'].includes(paint.layer)" v-model="paint.opacity" label="Show the layer" :min="0" :max="1" :step="0.05" :scale="100" unit="%" />
+    <label v-if="editor.spawnRules.value.length" class="show" title="By the game’s own rules. How many there are is up to the server.">Show
+      <select v-model="paint.spawns" class="field">
+        <option value="">What I paint</option>
+        <option value="trees">Where trees can spawn</option>
+        <option value="ore">Where ore can spawn</option>
+        <optgroup label="Where animals can spawn"><option value="animals">All animals</option><option v-for="x in animals" :key="x" :value="x">{{ x }}</option></optgroup>
+      </select>
+    </label>
+    <RangeField v-if="paint.spawns || ['splat', 'biome', 'topology'].includes(paint.layer)" v-model="paint.opacity" :label="paint.spawns ? 'How strong it shows' : 'Show the layer'" :min="0" :max="1" :step="0.05" :scale="100" unit="%" />
     <p v-if="paint.layer !== 'look'" class="note">Alt and click picks up what is under the pointer.{{ isHard ? '' : ' Shift lets neighbours run into each other.' }}</p>
 
     <div v-if="paint.layer !== 'look'" class="row">
@@ -108,5 +123,17 @@ function runRules() {
 <style scoped>
 .panel-body .swatches {
   grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+}
+
+.show {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.show select {
+  flex: 1;
+  min-width: 0;
 }
 </style>

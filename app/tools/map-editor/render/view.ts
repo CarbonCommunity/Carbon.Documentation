@@ -31,6 +31,8 @@ import { reshaped } from '../model/zones'
 import { sample } from '../terrain/brush'
 import { applyRoadbed } from '../terrain/roadbed'
 import { LandMemory, moveRoadbed } from '../terrain/roadbed-move'
+import { shaping } from '../check/footing'
+import { MONUMENT, seatHeight, seatOf } from '../terrain/monument-seat'
 import { type Boxed, snapBox, snapTo } from './box-snap'
 import { Boxes } from './boxes'
 import { BrushTool } from './brush-tool'
@@ -262,7 +264,9 @@ export class EditorView {
       this.scene.setMarkersEnabled(editor.view.labels && !this.isWalking)
     })
     watchEffect(() => {
-      const { layer, topology, opacity } = editor.paint
+      const { layer, topology, opacity, spawns } = editor.paint
+      const rules = editor.spawnRules.value.filter((x) => x.group === spawns || x.name === spawns)
+      if (editor.tool.value === 'paint' && rules.length) return this.overlay.showSpawns(rules, opacity, SPAWN_COLORS[rules[0].group])
       if (editor.tool.value !== 'paint' || layer === 'alpha' || layer === 'water') return this.overlay.show('none', 0)
       if (layer === 'look') return this.overlay.show('none', 0)
       if (layer !== 'topology') return this.overlay.show(layer === 'splat' ? 'ground' : 'biome', opacity)
@@ -274,6 +278,11 @@ export class EditorView {
     })
     watch([() => editor.route.isDrawing, () => editor.logic.isDrawing, editor.tool], () => this.setPoints([]))
     watch([editor.tool, () => editor.place.path, () => editor.place.custom, () => editor.place.isScatter, editor.client], () => void this.loadGhost())
+    watch([() => editor.place.path, editor.client], async ([path, client]) => {
+      editor.seat.value = null
+      const seat = client && MONUMENT.test(path) ? await seatOf(client, path) : null
+      if (path === editor.place.path) editor.seat.value = seat
+    })
   }
 
   // ---------- The map ----------
@@ -1004,12 +1013,20 @@ export class EditorView {
     this.size = this.randomSize()
   }
 
+  /** How the monument that is about to be placed gets its land. Null for everything else. */
+  private get shapingSeat() {
+    const { place, seat } = this.editor
+    return place.shapes && !place.isScatter && !place.custom && seat.value?.path === place.path ? seat.value : null
+  }
+
   /** Where something would stand and which way it would look, with everything that pulls it into place. */
-  private aimed(spot: Vec3): { at: Vec3; turn: number; isOnGround: boolean } {
-    const { editor } = this
+  private aimed(spot: Vec3): { at: Vec3; turn: number; isOnGround: boolean; size?: number } {
+    const { editor, shapingSeat: seat } = this
     const isOnGround = this.isOnGround(spot)
     const at = this.snapped(spot)
     const turn = this.anchor?.facing ?? this.turn + editor.place.turn
+    // A monument with land of its own stands upright, as high as in the game.
+    if (seat) return { at: [at[0], seatHeight(this.document!, seat, at[0], at[2], turn), at[2]], turn, isOnGround: false, size: seat.stamp ? 1 : this.size }
     const { path } = editor.place
     const box = path && editor.snap.toObjects ? this.shapes?.peek(path)?.box : null
     if (!box) return { at, turn, isOnGround }
@@ -1083,14 +1100,21 @@ export class EditorView {
 
   private placeAt(spot: Vec3) {
     const { editor, document } = this
-    const { at, turn, isOnGround } = this.aimed(spot)
-    const objects = editor.objectsAt(at, turn, this.size, isOnGround)
+    const { at, turn, isOnGround, size = this.size } = this.aimed(spot)
+    const objects = editor.objectsAt(at, turn, size, isOnGround)
     this.readout.hide()
     if (!objects.length) return []
-    document!.edit('Place', () => {
+    const put = () => {
       document!.change('objects', objects)
       document!.change('logic', editor.logicAt(objects))
-    })
+    }
+    const stamp = this.shapingSeat?.stamp
+    if (stamp) {
+      void document!.editSlowly('Place', function* () {
+        put()
+        yield* shaping(document!, [{ object: objects[0], stamp }])
+      })
+    } else document!.edit('Place', put)
     noteUsed(editor.place.path)
     this.roll()
     this.placed = objects.map((x) => x.key)
@@ -1174,8 +1198,8 @@ export class EditorView {
     ghost.group.visible = !!from
     if (!from) return
     // One object with the place and turn a click would give it.
-    const { at, turn, isOnGround } = this.aimed(from)
-    const [object] = new GhostPlace(editor, this.document!).at(at, turn, this.size, isOnGround)
+    const { at, turn, isOnGround, size = this.size } = this.aimed(from)
+    const [object] = new GhostPlace(editor, this.document!).at(at, turn, size, isOnGround)
     if (object) matrixOf(object, ghost.group.matrix)
     ghost.group.matrixWorldNeedsUpdate = true
   }
@@ -2024,6 +2048,7 @@ class GhostPlace {
   }
 }
 
+const SPAWN_COLORS = { trees: '#4fd06a', ore: '#ffb43c', animals: '#ff6d8a' }
 const NONE: ReadonlySet<number> = new Set()
 /** What is around something counts for snapping when its middle is this close, besides half its own size (m). */
 const NEAREST = 12

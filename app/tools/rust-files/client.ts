@@ -175,6 +175,16 @@ export class AssetClient {
     return this.request(this.textures, { type: 'stamp', path })
   }
 
+  /** What a prefab's own scripts say about where it stands. */
+  placed(path: string) {
+    return this.request(this.textures, { type: 'placed', path })
+  }
+
+  /** Where the game lets trees, ore and animals come up. */
+  spawnRules() {
+    return this.request(this.textures, { type: 'spawnRules' })
+  }
+
   /** The particles and sounds a prefab starts by itself. */
   effect(path: string) {
     return this.request(this.geometry, { type: 'effect', path })

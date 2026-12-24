@@ -8,8 +8,10 @@ import BrushFields from './BrushFields.vue'
 import RangeField from './RangeField.vue'
 
 const editor = inject(editorKey)!
-const { place, snap } = editor
+const { place, seat, snap } = editor
 const name = computed(() => place.custom?.name ?? (place.path ? readableName(place.path) : ''))
+/** Its land only fits it upright and at its own size. */
+const isShaping = computed(() => place.shapes && !place.isScatter && !!seat.value?.stamp)
 watch(() => place.minScale, (value) => (place.maxScale = Math.max(place.maxScale, value)))
 watch(() => place.maxScale, (value) => (place.minScale = Math.min(place.minScale, value)))
 
@@ -57,11 +59,12 @@ const flip = (key: 'grounds' | 'biomes', index: number) => (place[key] ^= 1 << i
     </template>
     <label v-else class="check" title="Sides meet the sides of what is next to it, so walls and foundations fit together"><input v-model="snap.toObjects" type="checkbox" /> Snap to objects (J)</label>
     <label class="check"><input v-model="place.randomTurn" type="checkbox" /> Turn at random</label>
-    <label class="check"><input v-model="place.leans" type="checkbox" /> Lean with slope</label>
+    <label v-if="seat?.stamp && !place.isScatter" class="check" title="Heights, ground, topology and holes that come with it, like when the game makes a map"><input v-model="place.shapes" type="checkbox" /> Shape the land to it</label>
+    <label v-if="!isShaping" class="check"><input v-model="place.leans" type="checkbox" /> Lean with slope</label>
     <RangeField v-model="place.turn" label="Turn (R)" :min="0" :max="360" :step="5" unit="°" />
     <RangeField v-model="place.offset" label="Above ground" :min="-10" :max="10" :step="0.1" unit="m" />
-    <RangeField v-model="place.minScale" label="Smallest" :min="0.1" :max="5" :step="0.05" unit="×" />
-    <RangeField v-model="place.maxScale" label="Largest" :min="0.1" :max="5" :step="0.05" unit="×" />
+    <RangeField v-if="!isShaping" v-model="place.minScale" label="Smallest" :min="0.1" :max="5" :step="0.05" unit="×" />
+    <RangeField v-if="!isShaping" v-model="place.maxScale" label="Largest" :min="0.1" :max="5" :step="0.05" unit="×" />
   </div>
 </template>
 

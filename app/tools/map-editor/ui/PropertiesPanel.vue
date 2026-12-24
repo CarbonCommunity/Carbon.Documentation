@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { ArrowDownToLine, Boxes, Copy, Crosshair, Group, MousePointerClick, Replace, Save, Trash2, Ungroup, Unlink } from '@lucide/vue'
-import { computed, inject, ref, watch } from 'vue'
+import { ArrowDownToLine, Boxes, Copy, Crosshair, Group, Mountain, MousePointerClick, Replace, Save, Trash2, Ungroup, Unlink } from '@lucide/vue'
+import { computed, inject, ref, shallowRef, watch } from 'vue'
 import { editorKey } from '../editor'
 import type { Vec3 } from '../format/world-file'
 import type { Thumbnails } from '../../asset-explorer/thumbnails'
 import type { PrefabFacts } from '../../rust-files/catalog'
 import { readableName } from '../model/prefabs'
+import { MONUMENT, type MonumentSeat, seatOf } from '../terrain/monument-seat'
+import { shapeLand } from '../check/footing'
 import ArrangeFields from './ArrangeFields.vue'
 import VectorField from './VectorField.vue'
 
@@ -35,6 +37,21 @@ const title = computed(() => (one.value ? (path.value ? readableName(path.value)
 const isGroup = computed(() => selected.value.some((x) => x.group !== undefined))
 const category = computed(() => (selected.value.every((x) => x.category === selected.value[0].category) ? selected.value[0]?.category ?? '' : ''))
 const isMarker = computed(() => !!path.value?.includes('monument_marker'))
+
+const seat = shallowRef<MonumentSeat | null>(null)
+watch([path, editor.client], async ([value, client]) => {
+  seat.value = null
+  const found = value && client && MONUMENT.test(value) ? await seatOf(client, value) : null
+  if (path.value === value) seat.value = found
+}, { immediate: true })
+/** The land that comes with it can only be turned. */
+const fits = computed(() => !!one.value && Math.abs(one.value.rotation[0]) + Math.abs(one.value.rotation[2]) < 0.1 && one.value.scale.every((v) => Math.abs(v - 1) < 0.01))
+const isShaping = ref(false)
+async function fitLand() {
+  isShaping.value = true
+  await shapeLand(editor.document.value!, [{ object: one.value!, stamp: seat.value!.stamp! }])
+  isShaping.value = false
+}
 
 const facts = ref<PrefabFacts | null>(null)
 watch(path, async (value) => {
@@ -107,6 +124,7 @@ function saveAs() {
           <button type="button" class="button small" title="Duplicate (Ctrl D)" @click="editor.duplicate()"><Copy :size="15" /> Duplicate</button>
           <button type="button" class="button small" title="Drop to the ground (End)" @click="editor.drop()"><ArrowDownToLine :size="15" /> To ground</button>
           <button type="button" class="button small" title="Look at it (F)" @click="editor.focusSelection()"><Crosshair :size="15" /> Look at</button>
+          <button v-if="seat?.stamp" type="button" class="button small" :title="fits ? 'Puts the land that comes with it under it: heights, ground, topology and holes' : 'Its land only fits upright and at its own size'" :disabled="!fits || isShaping" @click="fitLand"><Mountain :size="15" /> Fit the land</button>
           <button type="button" class="button small danger" title="Delete (Del)" @click="editor.remove()"><Trash2 :size="15" /> Delete</button>
         </div>
       </section>
