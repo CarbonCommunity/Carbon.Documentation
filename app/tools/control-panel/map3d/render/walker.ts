@@ -53,10 +53,6 @@ const GROUND_THICK = 1.2
 /** Falling this long under the ground means there was nothing to land on. */
 const LOST_AFTER = 4
 const SPHERES = 4
-/** Knees give with this part of the speed of a fall, but not faster than that (m/s), and straighten again at this rate. */
-const DIP_PART = 0.38
-const DIP_MOST = 5
-const DIP_RATE = 12
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 const lerp = (a: number, b: number, t: number) => a + (b - a) * clamp(t, 0, 1)
@@ -99,11 +95,6 @@ export class Walker {
   private eyes = EYES
   /** What is left to smooth over of a step up or down. */
   private bump = 0
-  /** How far the knees give after a fall, and how fast. */
-  dip = 0
-  private dipSpeed = 0
-  /** How fast it came down so far (m/s). */
-  private fall = 0
 
   constructor(private readonly ground: WalkGround) {}
 
@@ -113,7 +104,6 @@ export class Walker {
     this.z = this.pz = z
     this.vx = this.vy = this.vz = 0
     this.rest = this.bump = this.groundAngle = this.ducking = this.forcedDuck = 0
-    this.dip = this.dipSpeed = this.fall = 0
     this.eyes = EYES
     this.isJumping = this.wasInAir = this.isSwimming = this.isOnLadder = false
     this.groundTime = this.time
@@ -140,16 +130,11 @@ export class Walker {
       this.step(input, world?.ready ? world : null)
       this.wantsJump = false
     }
-    this.eyes = lerp(this.eyes, lerp(EYES, EYES_DUCKED, this.ducking), 1 - Math.exp(-9 * dt))
+    this.eyes = lerp(this.eyes, lerp(EYES, EYES_DUCKED, this.ducking), towards(8, dt))
     this.bump *= Math.exp(-14 * dt)
-    // A spring that doesn't swing, worked out exactly, so it's the same at any frame rate.
-    const push = this.dipSpeed + DIP_RATE * this.dip
-    const left = Math.exp(-DIP_RATE * dt)
-    this.dip = (this.dip + push * dt) * left
-    this.dipSpeed = (this.dipSpeed - DIP_RATE * push * dt) * left
     const part = this.rest / STEP
     eye.x = lerp(this.px, this.x, part)
-    eye.y = lerp(this.py, this.y, part) + this.eyes + this.bump + this.dip
+    eye.y = lerp(this.py, this.y, part) + this.eyes + this.bump
     eye.z = lerp(this.pz, this.z, part)
   }
 
@@ -169,7 +154,7 @@ export class Walker {
     this.z = this.pz = this.z + this.vz * dt
     this.isSwimming = false
     this.eyes = lerp(this.eyes, EYES, towards(8, dt))
-    this.bump = this.dip = this.dipSpeed = 0
+    this.bump = 0
     eye.x = this.x
     eye.y = this.y + this.eyes
     eye.z = this.z
@@ -178,10 +163,10 @@ export class Walker {
   /** What the body does, for someone whose eyes are there. */
   movement(input: WalkInput, eye: { x: number; y: number; z: number }): Movement {
     const { x, y, z } = eye
-    const { eyes, dip, vx, vy, vz, isJumping, isOnLadder, isSwimming } = this
+    const { eyes, bump, vx, vy, vz, isJumping, isOnLadder, isSwimming } = this
     // Through the step itself, as falling off something is only known after it.
     const airTime = this.wasInAir ? this.time - this.groundTime : 0
-    return { x, y: y - eyes, z, eyes, bump: this.bump + dip, yaw: input.yaw, pitch: input.pitch, vx, vy, vz, isDucking: this.ducking > 0.5, isJumping, airTime, isOnLadder, isSwimming }
+    return { x, y: y - eyes, z, eyes, bump, yaw: input.yaw, pitch: input.pitch, vx, vy, vz, isDucking: this.ducking > 0.5, isJumping, airTime, isOnLadder, isSwimming }
   }
 
   private step(input: WalkInput, world: CollisionWorld | null) {
@@ -212,13 +197,12 @@ export class Walker {
     if (isTouching) {
       if (this.wasInAir && time - this.groundTime > 0.3) {
         this.landTime = time
-        this.dipSpeed -= Math.min(DIP_MOST, this.fall * DIP_PART)
+        // The knees give a little.
+        this.bump -= clamp(-this.vy * 0.012, 0, 0.16)
       }
       this.groundTime = time
     }
     this.wasInAir = !isTouching && !this.isSwimming && !this.isOnLadder
-    // From before the ground stops it.
-    this.fall = this.wasInAir ? Math.max(0, -this.vy) : 0
 
     // Only straight ahead can be run, and not in the moment after landing.
     const wantsRun = input.run && input.forward > 0 && input.right === 0 && time - this.landTime > 0.2

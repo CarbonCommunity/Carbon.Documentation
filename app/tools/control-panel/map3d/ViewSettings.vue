@@ -57,7 +57,7 @@ const megabytes = (bytes: number) => Math.round(bytes / 1024 / 1024).toLocaleStr
       <h3>On foot</h3>
       <label class="range">
         <span>Head movement</span><output>{{ Math.round(settings.headMotion * 100) }}%</output>
-        <input v-model.number="settings.headMotion" type="range" min="0" max="1" step="0.05" />
+        <input v-model.number="settings.headMotion" type="range" min="0" max="2" step="0.05" />
       </label>
       <p v-if="asksForCalm() && !settings.headMotion">Your computer asks for less motion, so this starts at 0%.</p>
       <label class="range">

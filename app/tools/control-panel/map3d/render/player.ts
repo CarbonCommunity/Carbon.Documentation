@@ -109,6 +109,11 @@ export class Player {
     return this.mode === 'own' && !this.isFlying && this.body ? (this.motion?.step ?? null) : null
   }
 
+  /** And how its head goes in them. */
+  get headWay() {
+    return this.step === null ? null : this.motion!.headWay
+  }
+
   /** There is a body, and it stays when walking ends. */
   get stays() {
     return this.isKept && this.body !== null

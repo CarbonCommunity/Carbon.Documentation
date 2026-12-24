@@ -1,5 +1,6 @@
 import type { FigureBone } from '../../../rust-files/figure'
 import type { ClipData } from '../../../rust-files/unity/clip'
+import { HEAD_WAVES } from './head-motion'
 
 /** What someone on foot is doing, in Unity space: metres, seconds and radians. */
 export interface Movement {
@@ -142,6 +143,8 @@ export class PlayerMotion {
   private isPlaced = false
   /** When the left foot comes down in clips that take steps, from 0 to 1. */
   private readonly starts = new Map<ClipData, number>()
+  /** How the head goes in them, from there on. */
+  private readonly headWays = new Map<ClipData, Float32Array>()
 
   constructor(
     bones: FigureBone[],
@@ -189,7 +192,10 @@ export class PlayerMotion {
     if (used.some((x) => !x.clip) || Object.values(this.bone).some((x) => x < 0) || this.legs.some((x) => x.hip < 0 || x.knee < 0 || x.foot < 0)) {
       throw new Error('These files don’t have what a player needs to move.')
     }
-    for (const { clip, at: [forward, right] } of [this.spots.stand, this.spots.crouch, this.spots.climb].flat()) if (forward || right) this.starts.set(clip, this.startOf(clip))
+    for (const { clip, at: [forward, right] } of [this.spots.stand, this.spots.crouch, this.spots.climb].flat()) if ((forward || right) && !this.starts.has(clip)) {
+      this.starts.set(clip, this.startOf(clip))
+      this.headWays.set(clip, this.headWayOf(clip, this.starts.get(clip)!))
+    }
   }
 
   /** Starts over at another place, facing a way. */
@@ -249,6 +255,52 @@ export class PlayerMotion {
     if (Math.hypot(x, y) < 0.05) return null
     const step = top.phase - Math.atan2(y, x) / (Math.PI * 2)
     return step - Math.floor(step)
+  }
+
+  /** How the head goes in the steps it takes now, for HeadMotion. Null when it takes none. */
+  get headWay(): Float32Array | null {
+    const { top } = this
+    if (!top || this.step === null) return null
+    const out = new Float32Array(HEAD_WAVES * 4)
+    let sum = 0
+    for (const { clip, weight } of top.parts) {
+      const way = this.headWays.get(clip)
+      if (!way) continue
+      sum += weight
+      for (let i = 0; i < out.length; i++) out[i] += way[i] * weight
+    }
+    return sum < 0.05 ? null : out.map((x) => x / sum)
+  }
+
+  /** The waves the head goes up and down and to the sides in, made as large as one is high. */
+  private headWayOf(clip: ClipData, start: number): Float32Array {
+    const own = [this.rotations, this.positions].map((x) => x.slice())
+    const last = clip.samples - 1
+    const out = new Float32Array(HEAD_WAVES * 4)
+    for (let i = 0; i < last; i++) {
+      for (const { path, kind, values } of clip.tracks) {
+        if (kind === 'rotation') this.rotations.set(values.subarray(i * 4, i * 4 + 4), path * 4)
+        else if (kind === 'position') this.positions.set(values.subarray(i * 3, i * 3 + 3), path * 3)
+      }
+      const [x, y] = this.find(this.bone.head).at
+      for (let wave = 1; wave <= HEAD_WAVES; wave++) {
+        const angle = (i / last - start) * wave * Math.PI * 2
+        const to = (wave - 1) * 2
+        out[to] += (y * Math.cos(angle) * 2) / last
+        out[to + 1] += (y * Math.sin(angle) * 2) / last
+        out[HEAD_WAVES * 2 + to] += (x * Math.cos(angle) * 2) / last
+        out[HEAD_WAVES * 2 + to + 1] += (x * Math.sin(angle) * 2) / last
+      }
+    }
+    this.rotations.set(own[0])
+    this.positions.set(own[1])
+    let high = 0
+    for (let i = 0; i < 48; i++) {
+      let up = 0
+      for (let wave = 1; wave <= HEAD_WAVES; wave++) up += out[wave * 2 - 2] * Math.cos((i / 48) * wave * Math.PI * 2) + out[wave * 2 - 1] * Math.sin((i / 48) * wave * Math.PI * 2)
+      high = Math.max(high, Math.abs(up))
+    }
+    return high > 0.001 ? out.map((x) => x / high) : out.fill(0)
   }
 
   /** A quarter of the way after the left foot was at its highest next to the right one. */

@@ -647,11 +647,11 @@ export class MapScene {
   /** The view goes along with the steps of the body, which has taken them already. */
   private moveHead(dt: number, move: Movement) {
     const { head, camera } = this
-    head.update(dt, this.isNoclip ? null : move, this.player.step, this.walker.dip, this.walkSettings.headMotion)
+    head.update(dt, this.isNoclip ? null : move, this.player.step, this.player.headWay, this.walkSettings.headMotion)
     camera.position.x += Math.cos(this.walkYaw) * head.side
     camera.position.y += head.up
     camera.position.z -= Math.sin(this.walkYaw) * head.side
-    camera.rotation.set(this.walkPitch + head.nod, this.walkYaw, head.roll, 'YXZ')
+    camera.rotation.set(this.walkPitch, this.walkYaw, 0, 'YXZ')
     camera.updateMatrixWorld()
     this.footsteps?.listen(camera)
   }
