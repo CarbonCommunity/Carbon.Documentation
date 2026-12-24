@@ -243,7 +243,7 @@ async function showNew(file: WorldFile) {
 const isRefused = ref(false)
 /** The browser's own picker refused a map before, so the <input> is asked right away. */
 const isPlain = ref(false)
-onMounted(() => (isPlain.value = needsPlainPicker('map')))
+onMounted(() => (isPlain.value = !!needsPlainPicker('map')))
 
 const open = (picked: File | null, isFromInput = false) => mayLeave() && attempt('Reading the map', async () => {
   isRefused.value = false

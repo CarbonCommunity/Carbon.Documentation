@@ -34,8 +34,8 @@ function takeFiles() {
       <button type="button" @click="input?.click()">Pick it the other way</button> and choose Rust’s folder there. The browser may call it an upload, but the files stay on this computer. From then on this button opens that way at once.
     </p>
     <p v-else-if="isPlain && !library && !remembered" class="refused">
-      The browser can’t remember a folder in Program Files, so you pick it on each visit. Is Rust somewhere else now?
-      <button type="button" @click="pick">Pick it so it’s remembered</button>
+      The browser may call it an upload, but the files stay on this computer. It can’t remember a folder in Program Files. If Rust is somewhere else,
+      <button type="button" @click="pick">pick it here</button> and it’s remembered.
     </p>
     <input ref="input" type="file" webkitdirectory multiple hidden @change="takeFiles" />
   </div>
