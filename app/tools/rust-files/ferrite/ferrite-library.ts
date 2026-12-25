@@ -1,7 +1,7 @@
 import type { AssetFile, AssetObject, AssetSource, ResolvedAsset } from '../asset-source'
 import { type Catalog, emptyCatalog, isInterfacePath, isSkinPath, type Sound, sortCatalog } from '../catalog'
 import { type FontData, isTextMeshFont, readTextMeshFont } from '../font'
-import { AssetLibrary, type FoundTexture, type LibraryInfo } from '../library'
+import { AssetLibrary, type FoundTexture, type LibraryInfo, pictureOf } from '../library'
 import { type AssetKey, assetKey } from '../unity/asset-database'
 import { builtinMesh } from '../unity/builtin-meshes'
 import { shapeCable } from '../unity/cable-mesh'
@@ -36,6 +36,8 @@ const PLAYED: [Kind, number][] = [
 ]
 /** The GUID of the script TMP_FontAsset, which is the same in every project. */
 const TEXTMESH_FONT = '71c1514a6bd24e1e882cebbe1904ce04'
+/** No icon is larger. */
+const ICON_SIZE = 512
 const ITEM_SUFFIX = '.item.prefab'
 const SKINNABLE_SUFFIX = '.skinnable.asset'
 const LEVEL_FOLDER = 'assets/scenes/release/'
@@ -170,6 +172,8 @@ export class FerriteLibrary extends AssetLibrary {
   private drawn: Promise<Map<string, number>> | null = null
   /** The clips of every file that has any. */
   private animated: Promise<Map<string, number[]>> | null = null
+  /** The texture of each item's icon, by short name. */
+  private icons: Promise<Map<string, AssetKey>> | null = null
 
   private constructor(private readonly pack: ContentPack) {
     super()
@@ -389,6 +393,33 @@ export class FerriteLibrary extends AssetLibrary {
   async itemAssets(): Promise<AssetKey[]> {
     const items = await this.pack.withSuffix(Kind.Prefab, ITEM_SUFFIX)
     return items.map((x) => assetKey({ name: this.pack.guidOf(x) }, 0n))
+  }
+
+  override async itemIcon(shortName: string) {
+    this.icons ??= this.readIcons()
+    this.icons.catch(() => (this.icons = null))
+    const key = (await this.icons).get(shortName)
+    const texture = key ? await this.texture(key, ICON_SIZE) : null
+    return pictureOf(texture && { texture, border: null })
+  }
+
+  private async readIcons() {
+    const out = new Map<string, AssetKey>()
+    const read = async (key: AssetKey) => {
+      const item = await this.db.resolveKey(key)
+      for (const { component } of item ? ((await item.file.read(item.info)).m_Component ?? []) : []) {
+        const script = await this.db.resolve(item!.file, component)
+        if (script?.info.classID !== CLASS_MONOBEHAVIOUR || (await this.db.scriptName(script.file, script.info)) !== 'ItemDefinition') {
+          continue
+        }
+        const { shortname, iconSprite } = await script.file.read(script.info)
+        const sprite = await this.db.resolve(script.file, iconSprite)
+        if (sprite) out.set(shortname, assetKey(sprite.file, sprite.info.pathID))
+      }
+    }
+    // One that can't be read is just missing.
+    await Promise.all((await this.itemAssets()).map((x) => read(x).catch(() => {})))
+    return out
   }
 
   protected async skinnableAssets(): Promise<AssetKey[]> {

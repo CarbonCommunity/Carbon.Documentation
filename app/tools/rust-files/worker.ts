@@ -163,8 +163,9 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
       return { result: await figures.placedNames(), transfer }
     case 'catalog':
       return { result: await library.catalog(), transfer }
+    case 'itemIcon':
     case 'picture': {
-      const picture = await library.picture(message.path, message.maxSize)
+      const picture = await (message.type === 'picture' ? library.picture(message.path, message.maxSize) : library.itemIcon(message.shortName))
       if (picture) {
         expandPicture(picture)
         transfer.push(picture.pixels.buffer as ArrayBuffer)

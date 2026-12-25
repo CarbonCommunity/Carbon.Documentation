@@ -17,14 +17,21 @@ export interface PickedFolder {
   files: BundleFile[]
   /** Only for a Ferrite client. */
   store?: ContentFolder
+  icons: IconFolder | null
 }
+
+/**
+ * Where the pictures of the game's items are. Rust has each as a file of its own, by the item's short name, so they can be
+ * seen without opening the bundles. Ferrite's are in its pack.
+ */
+export type IconFolder = FileSystemDirectoryHandle | Map<string, File> | 'pack'
 
 /** Called while a folder is walked: bundle files found so far, and the picked folder's name. */
 export type ScanProgress = (found: number, folderName: string) => void
 
 export const supportsDirectoryPicker = typeof window !== 'undefined' && 'showDirectoryPicker' in window
 
-/** Only the files the viewer reads; Bundles also holds thousands of item icons and metadata files. */
+/** Only the files the workers read; Bundles also holds thousands of item icons and metadata files. */
 function isWanted(path: string) {
   const lower = path.toLowerCase()
   return lower.endsWith('.bundle') || lower.endsWith('assetscenemanifest.json')
@@ -99,6 +106,8 @@ function ferriteFiles(list: BundleFile[]): Pick<PickedFolder, 'files' | 'store'>
   return store.length ? { files: [{ path: CONTENT_PACK, file: pack.file }], store } : null
 }
 
+const iconsIn = (bundles: FileSystemDirectoryHandle): Promise<IconFolder | null> => bundles.getDirectoryHandle('items').catch(() => null)
+
 async function folderFromHandle(handle: any, onScan?: ScanProgress): Promise<PickedFolder> {
   const files: BundleFile[] = []
   onScan?.(0, handle.name)
@@ -108,11 +117,11 @@ async function folderFromHandle(handle: any, onScan?: ScanProgress): Promise<Pic
     root = await handle.getDirectoryHandle('Bundles').catch(() => null)
     const ferrite = root ? null : await ferriteContent(handle)
     if (ferrite) {
-      return { name: handle.name, files: [{ path: CONTENT_PACK, file: ferrite.pack }], store: ferrite.content }
+      return { name: handle.name, files: [{ path: CONTENT_PACK, file: ferrite.pack }], store: ferrite.content, icons: 'pack' }
     }
   }
   await collect(root ?? handle, '', files, () => onScan?.(files.length, handle.name))
-  return { name: handle.name, files }
+  return { name: handle.name, files, icons: await iconsIn(root ?? handle) }
 }
 
 function openDb(): Promise<IDBDatabase> {
@@ -172,6 +181,7 @@ export async function pickWithDirectoryPicker(onScan?: ScanProgress): Promise<Pi
 export function folderFromFileList(list: FileList): PickedFolder {
   const files: BundleFile[] = []
   const all: BundleFile[] = []
+  const icons = new Map<string, File>()
   let name = ''
   for (const file of Array.from(list)) {
     const relative = (file as any).webkitRelativePath || file.name
@@ -180,8 +190,11 @@ export function folderFromFileList(list: FileList): PickedFolder {
     if (isWanted(relative)) {
       files.push({ path: normalize(relative), file })
     }
+    const icon = /^items\/([^/]+\.png)$/i.exec(normalize(relative))?.[1]
+    if (icon) icons.set(icon, file)
   }
-  return { name, ...((!files.length && ferriteFiles(all)) || { files }) }
+  const ferrite = files.length ? null : ferriteFiles(all)
+  return ferrite ? { name, ...ferrite, icons: 'pack' } : { name, files, icons: icons.size ? icons : null }
 }
 
 export interface RememberedFolder {
@@ -190,6 +203,8 @@ export interface RememberedFolder {
   granted: boolean
   /** Re-requests read access (needs a user gesture unless already granted) and lists the files. */
   open(onScan?: ScanProgress): Promise<PickedFolder | null>
+  /** Only once it is granted. Doesn't list the files. */
+  icons(): Promise<IconFolder | null>
 }
 
 /** The folder picked on a previous visit, if the browser kept its handle. */
@@ -216,6 +231,11 @@ export async function rememberedFolder(): Promise<RememberedFolder | null> {
         await storeHandle(null)
         return null
       }
+    },
+    async icons() {
+      const bundles = handle.name.toLowerCase() === 'bundles' ? handle : await handle.getDirectoryHandle('Bundles').catch(() => null)
+      if (bundles) return iconsIn(bundles)
+      return (await ferriteContent(handle)) ? 'pack' : null
     },
   }
 }

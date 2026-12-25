@@ -162,6 +162,11 @@ export class AssetClient {
     return this.request(this.textures, { type: 'picture', path, maxSize })
   }
 
+  /** Only for a Ferrite client: Rust has these as files of their own. */
+  itemIcon(shortName: string) {
+    return this.request(this.textures, { type: 'itemIcon', shortName })
+  }
+
   sound(path: string) {
     return this.request(this.textures, { type: 'sound', path })
   }

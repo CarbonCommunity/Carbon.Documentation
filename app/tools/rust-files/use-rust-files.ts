@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, ref, shallowRef } from 'vue'
 import { AssetClient } from './client'
-import { folderFromFileList, forgetFolder, pickWithDirectoryPicker, rememberedFolder, supportsDirectoryPicker, validate, type PickedFolder, type RememberedFolder } from './folder'
+import { folderFromFileList, forgetFolder, type IconFolder, pickWithDirectoryPicker, rememberedFolder, supportsDirectoryPicker, validate, type PickedFolder, type RememberedFolder } from './folder'
 import type { LibraryInfo } from './library'
 import { isWindows, needsPlainPicker, setPlainPicker } from './plain-picker'
 
@@ -27,6 +27,8 @@ const client = shallowRef<AssetClient | null>(null)
 
 /** Files picked in a browser that can't remember folders: they last until the page is reloaded. */
 const held = shallowRef<PickedFolder | null>(null)
+/** Undefined until someone looked for a folder, null without one that can be read. Stays when the workers stop. */
+const icons = shallowRef<IconFolder | null>()
 /** The name of the folder that is open, or would be once a page needs it. */
 const known = computed(() => folder.value || remembered.value?.name || held.value?.name || '')
 /** The name of a folder that is closed, but can be opened without picking it. */
@@ -42,6 +44,14 @@ const messageOf = (ex: unknown) => (ex instanceof Error ? ex.message : String(ex
 const onScan = (count: number, name: string) => {
   if (count === 0) begin(name)
   found.value = count
+}
+
+/** Icons that were read stay when a page opens the folder they are from. */
+async function setIcons(next: IconFolder | null, current: number) {
+  const now = icons.value
+  const isHandle = (x: typeof now): x is FileSystemDirectoryHandle => !!x && x !== 'pack' && 'isSameEntry' in x
+  if (isHandle(next) && isHandle(now) && (await next.isSameEntry(now))) return
+  if (current === opening) icons.value = next
 }
 
 function begin(name: string) {
@@ -90,6 +100,7 @@ async function open(picked: PickedFolder) {
     openName = picked.name
     remembered.value = null
     held.value = picked
+    void setIcons(picked.icons, current)
     step.value = null
     library.value = info
   } catch (ex) {
@@ -136,6 +147,7 @@ async function forget() {
   close()
   remembered.value = null
   held.value = null
+  icons.value = null
   await forgetFolder()
 }
 
@@ -153,21 +165,40 @@ async function wake(isOpening: boolean) {
   }
 }
 
+let looking: Promise<void> | undefined
+
+/** Finds the icons of the folder of last time, unless a page opened one already. */
+function findIcons() {
+  looking ??= (async () => {
+    const value = await rememberedFolder()
+    const found = value?.granted ? await value.icons().catch(() => null) : null
+    if (icons.value === undefined) icons.value = found
+  })()
+}
+
 /**
  * Uses the folder for as long as the calling component lives. The workers hold on to a lot of memory, so
  * they stop when nothing uses them anymore, `linger` milliseconds later. Without `isOpening` a folder that
  * isn't open yet stays closed.
  */
 export function useRustFiles(linger = 0, isOpening = true) {
+  onScopeDispose(holdFolder(linger, isOpening))
+  return { folder, step, found, indexed, library, known, closed, error, remembered, refused, isPlain, client, pick, pickFromInput, reopen, unload, forget }
+}
+
+/** The same for what isn't tied to one component. Returns what lets go of it, to call once. */
+function holdFolder(linger: number, isOpening: boolean) {
   users++
   clearTimeout(resting)
   if (!client.value && !step.value) void wake(isOpening)
-  onScopeDispose(() => {
+  return () => {
     if (--users > 0) return
     if (linger) resting = setTimeout(close, linger)
     else close()
-  })
-  return { folder, step, found, indexed, library, known, closed, error, remembered, refused, isPlain, client, pick, pickFromInput, reopen, unload, forget }
+  }
 }
+
+/** What item-icons.ts needs, which reads icons without opening the bundles. */
+export const iconFiles = { icons, client, library, step, error, find: findIcons, hold: () => holdFolder(30_000, true) }
 
 export type RustFiles = ReturnType<typeof useRustFiles>

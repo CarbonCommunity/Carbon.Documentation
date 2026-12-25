@@ -278,13 +278,12 @@ export abstract class AssetLibrary {
 
   /** A picture by its path, no larger than `maxSize` where it has smaller levels. */
   async picture(path: string, maxSize: number): Promise<Picture | null> {
-    const found = await this.findTexture(path, maxSize)
-    if (!found) {
-      return null
-    }
-    const { format, width, height, mips, fullWidth, fullHeight } = found.texture
-    // Of an array of pictures only the first.
-    return { pixels: mips[0].subarray(0, mipByteSize(format, width, height)), format, width, height, fullWidth, fullHeight, border: found.border }
+    return pictureOf(await this.findTexture(path, maxSize))
+  }
+
+  /** The picture of an item. Rust's own client has these as files next to its bundles, so only Ferrite's are read here. */
+  async itemIcon(_shortName: string): Promise<Picture | null> {
+    return null
   }
 
   /** What a prefab emits and plays by itself. */
@@ -622,6 +621,15 @@ export abstract class AssetLibrary {
     }
     return { albedo: await load(albedoPaths), normal: await load(normalPaths) }
   }
+}
+
+export function pictureOf(found: FoundTexture | null): Picture | null {
+  if (!found) {
+    return null
+  }
+  const { format, width, height, mips, fullWidth, fullHeight } = found.texture
+  // Of an array of pictures only the first.
+  return { pixels: mips[0].subarray(0, mipByteSize(format, width, height)), format, width, height, fullWidth, fullHeight, border: found.border }
 }
 
 function multiply(a: number[], b: number[]): number[] {

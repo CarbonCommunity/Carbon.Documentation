@@ -1,4 +1,5 @@
 import { computed, ref, shallowRef } from 'vue'
+import { itemIcon } from '../../rust-files/item-icons'
 
 export interface Item {
   Id: number
@@ -30,4 +31,8 @@ export const visibleItems = computed(() => items.value.filter((x) => !x.Hidden).
 
 export const itemById = (id: number) => byId.value.get(id)
 export const itemByName = (name: string) => items.value.find((x) => x.ShortName === name)
-export const itemIcon = (item: Item | undefined) => (item?.ShortName ? `https://cdn.carbonmod.gg/items/${item.ShortName}.png` : null)
+/** The picture of an item, null while there is none. What uses it calls `useItemIcons` too. */
+export const iconOfId = (id: number) => {
+  const item = itemById(id)
+  return (item?.ShortName && itemIcon(item.ShortName)) || null
+}

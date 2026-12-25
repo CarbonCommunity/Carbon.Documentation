@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
 import { computed, onMounted, ref, watch } from 'vue'
+import { useItemIcons } from '../../rust-files/item-icons'
 import { canvasDisplay, canvasHeight, canvasWidth } from '../model/geometry'
 import { onWindow, trackPointer, useSize } from '../state/browser'
 import { canvas, currentLayoutId, elements, gridSize, guides, openContextMenu, rectOf, rootElements, select, selectedIds } from '../state/document'
@@ -133,11 +134,9 @@ const isBackdropOn = computed(() => !!stream.value && asBackdrop.value)
 watch([stream, video], () => video.value && (video.value.srcObject = stream.value))
 onMounted(() => video.value && (video.value.srcObject = stream.value))
 // Only layouts with item icons need the list of items.
-watch(
-  elements,
-  () => elements.value.some((x) => x.type === 'panel' && x.props.image?.kind === 'itemicon') && void loadItems(),
-  { immediate: true, deep: 1 }
-)
+const hasIcons = () => elements.value.some((x) => x.type === 'panel' && x.props.image?.kind === 'itemicon')
+useItemIcons(hasIcons)
+watch(elements, () => hasIcons() && void loadItems(), { immediate: true, deep: 1 })
 
 /** Cuts off the edges and stretches what is left over the whole screen. */
 const videoStyle = computed(() => {

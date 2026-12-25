@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watchEffect } from 'vue'
+import { useItemIcons } from '../../rust-files/item-icons'
 import type { LayoutData } from '../model/layout'
 import { paintTree } from '../model/paint'
 import { useSize } from '../state/browser'
-import { itemById, itemIcon, loadItems } from '../state/items'
+import { iconOfId, loadItems } from '../state/items'
 import { measureText } from '../state/measure'
 import PreviewNode from './PreviewNode.vue'
 
@@ -13,11 +14,13 @@ const props = defineProps<{ data: LayoutData; label: string; crop?: boolean }>()
 const frame = ref<HTMLElement | null>(null)
 const { width, height } = useSize(frame)
 
+const hasIcons = computed(() => props.data.elements.some((x) => x.type === 'panel' && x.props.image?.kind === 'itemicon'))
+useItemIcons(hasIcons)
 watchEffect(() => {
-  if (props.data.elements.some((x) => x.type === 'panel' && x.props.image?.kind === 'itemicon')) void loadItems()
+  if (hasIcons.value) void loadItems()
 })
 
-const painted = computed(() => paintTree(props.data, (id) => itemIcon(itemById(id)), measureText))
+const painted = computed(() => paintTree(props.data, iconOfId, measureText))
 
 const view = computed(() => {
   const { size, nodes } = painted.value

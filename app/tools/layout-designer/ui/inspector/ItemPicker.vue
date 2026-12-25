@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId } from 'vue'
-import { itemById, itemIcon, itemsState, loadItems, visibleItems, type Item } from '../../state/items'
+import ItemIcon from '../../../rust-files/ItemIcon.vue'
+import { itemById, itemsState, loadItems, visibleItems, type Item } from '../../state/items'
 
 const props = defineProps<{ value: number; label?: string }>()
 const emit = defineEmits<{ change: [value: number] }>()
@@ -57,7 +58,7 @@ function onKey(e: KeyboardEvent) {
 
 <template>
   <div class="picker">
-    <img v-if="itemIcon(picked)" :src="itemIcon(picked)!" alt="" />
+    <ItemIcon v-if="picked?.ShortName" class="icon" :short-name="picked.ShortName" />
     <input
       ref="input"
       type="text"
@@ -81,7 +82,7 @@ function onKey(e: KeyboardEvent) {
       <p v-else-if="itemsState === 'failed'">The item list didn’t load. An item’s number still works.</p>
       <p v-else-if="!results.length">No item is called that.</p>
       <div v-for="(item, i) in results" :id="`${id}-${i}`" :key="item.Id" class="item" role="option" :aria-selected="i === active" @pointerdown.prevent="pick(item)" @pointermove="active = i">
-        <img :src="itemIcon(item)!" alt="" loading="lazy" /><span>{{ item.DisplayName }}</span><small>{{ item.ShortName }}</small>
+        <ItemIcon class="icon" :short-name="item.ShortName" /><span>{{ item.DisplayName }}</span><small>{{ item.ShortName }}</small>
       </div>
     </div>
   </div>
@@ -96,11 +97,10 @@ function onKey(e: KeyboardEvent) {
   min-width: 0;
 }
 
-img {
+.icon {
   flex: none;
   width: 26px;
   height: 26px;
-  object-fit: contain;
 }
 
 input {
@@ -150,7 +150,7 @@ p {
   background: var(--raised);
 }
 
-.item span {
+.item span:not(.icon) {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;

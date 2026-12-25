@@ -50,6 +50,7 @@ export type AssetRequest =
   | { type: 'merge'; request: MergeRequest }
   | { type: 'catalog' }
   | { type: 'picture'; path: string; maxSize: number }
+  | { type: 'itemIcon'; shortName: string }
   | { type: 'materialKey'; path: string }
   | { type: 'sound'; path: string }
   | { type: 'font'; path: string }
@@ -91,6 +92,7 @@ export interface AssetResults {
   merge: MergeResult
   catalog: Catalog
   picture: Picture | null
+  itemIcon: Picture | null
   materialKey: string | null
   sound: Sound | null
   font: FontData | null
