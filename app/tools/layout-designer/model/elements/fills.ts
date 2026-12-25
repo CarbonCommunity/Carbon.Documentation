@@ -3,9 +3,10 @@
 // `color` is the image tint for every kind. URL fills use the raw-image element form; sprite/png/item
 // icon use the CuiPanel `Image` form (a sprite/png/item is just an Image with a different source).
 
-import { color, cuiPanelLines, cuiRawImageLines, esc, nameRef, offExpr, parentRef, posExpr } from './emit'
+import { color, cuiPanelLines, cuiRawImageLines, esc, lf, nameRef, offExpr, parentRef, posExpr } from './emit'
 import type { EmitContext } from './emit'
-import type { CuiComponent, ImageFill, PanelElement } from '../types'
+import { takesMaterial } from '../types'
+import type { CuiComponent, CuiImageComponent, ImageFill, PanelElement } from '../types'
 
 /**
  * AddUi wire-component types that carry an image SOURCE (sprite/png/item/url/steam avatar), as emitted
@@ -15,6 +16,33 @@ import type { CuiComponent, ImageFill, PanelElement } from '../types'
  */
 export const IMAGE_COMPONENT_TYPE = 'UnityEngine.UI.Image'
 export const RAW_IMAGE_COMPONENT_TYPE = 'UnityEngine.UI.RawImage'
+
+/** What a panel adds to its Image component: the material, and how a picture fills the box. */
+function imageStyle({ props }: PanelElement): Pick<CuiImageComponent, 'material' | 'imagetype' | 'slice' | 'ppuMultiplier'> {
+  const { image, material, imageType, slice, pixelsPerUnit } = props
+  const isPicture = image?.kind === 'sprite' || image?.kind === 'png' || image?.kind === 'imagedb'
+  return {
+    ...(material && takesMaterial(props) ? { material } : {}),
+    ...(isPicture && imageType ? { imagetype: imageType } : {}),
+    ...(isPicture && image.kind !== 'sprite' && imageType === 'Sliced' && slice ? { slice: Array(4).fill(slice).join(' ') } : {}),
+    ...(isPicture && imageType && pixelsPerUnit ? { ppuMultiplier: pixelsPerUnit } : {}),
+  }
+}
+
+// UnityEngine.UI is written out, because the generated file doesn't import it.
+export function oxideImageStyle(el: PanelElement): string[] {
+  const { material, imagetype, slice, ppuMultiplier } = imageStyle(el)
+  return [...(material ? [`Material = "${esc(material)}"`] : []), ...(imagetype ? [`ImageType = UnityEngine.UI.Image.Type.${imagetype}`] : []), ...(slice ? [`Slice = "${slice}"`] : []), ...(ppuMultiplier ? [`PixelsPerUnitMultiplier = ${lf(ppuMultiplier, 2)}`] : [])]
+}
+
+export function carbonImageStyle(el: PanelElement): string {
+  const { material, imagetype, slice, ppuMultiplier } = imageStyle(el)
+  return (material ? `.SetMaterial("${esc(material)}")` : '') + (imagetype ? `.SetImageType(UnityEngine.UI.Image.Type.${imagetype})` : '') + (slice ? `.SetImageSlice("${slice}")` : '') + (ppuMultiplier ? `.SetPpuMultiplier(${lf(ppuMultiplier, 2)})` : '')
+}
+
+export function withImageStyle(el: PanelElement, component: CuiComponent): CuiComponent {
+  return component.type === IMAGE_COMPONENT_TYPE ? { ...component, ...imageStyle(el) } : component
+}
 
 /** Oxide CUI lines for a panel whose fill is `fill` (the panel color is the tint). */
 export function oxideImageFill(el: PanelElement, ctx: EmitContext, fill: ImageFill): string[] {

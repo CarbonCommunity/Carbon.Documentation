@@ -152,6 +152,28 @@ export function cuiRawImageLines(el: DesignerElement, ctx: EmitContext, rawInner
   ]
 }
 
+/**
+ * Adds C# fields to the component that draws the element. Every emitter writes that component's `Color`
+ * first, on a line of its own or in a one-line initializer, so the fields go right behind it.
+ */
+export function addFields(lines: string[], fields: string[]): string[] {
+  if (!fields.length) return lines
+  const own = lines.findIndex((x) => /^\s*Color = "/.test(x))
+  const at = own >= 0 ? own : lines.findIndex((x) => /\bColor = "[^"]*" \}/.test(x))
+  if (at < 0) return lines
+  if (own < 0) return lines.with(at, lines[at].replace(/(\bColor = "[^"]*") \}/, (_, c: string) => `${[c, ...fields].join(', ')} }`))
+  const pad = /^\s*/.exec(lines[at])![0]
+  const isLast = !lines[at].endsWith(',')
+  const added = fields.map((x, i) => `${pad}${x}${isLast && i === fields.length - 1 ? '' : ','}`)
+  return [...lines.slice(0, at), isLast ? `${lines[at]},` : lines[at], ...added, ...lines.slice(at + 1)]
+}
+
+/** Puts fluent calls (`.AddCursor()…`) before the `;` that ends a Create call. */
+export function chain(lines: string[], calls: string): string[] {
+  const at = calls ? lines.findLastIndex((x) => x.endsWith(';')) : -1
+  return at < 0 ? lines : lines.with(at, `${lines[at].slice(0, -1)}${calls};`)
+}
+
 /** This element's parent reference: a named sibling, else the supplied root parent (raw). */
 export function parentRef(el: DesignerElement, ctx: EmitContext): string {
   return el.parentId ? ctx.names.get(el.parentId) ?? ctx.rootParent : ctx.rootParent

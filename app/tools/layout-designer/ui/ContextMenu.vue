@@ -2,7 +2,7 @@
 import { ArrowDownToLine, ArrowUpToLine, AlignCenter, Copy, Group, Layers, LogOut, Maximize, Pencil, Plus, Trash2, Type, Ungroup } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { onWindow } from '../state/browser'
-import { byId, childrenOf, closeContextMenu, contextMenu, select } from '../state/document'
+import { byId, childrenOf, closeContextMenu, contextMenu, isInStack, select } from '../state/document'
 import { addLabel, addTabButton, addTabPage, alignSelection, bringToFront, canGroup, duplicate, fill, groupSelection, remove, reparent, requestTextEdit, sendToBack, ungroup } from '../state/edit'
 import { bindingFor, comboLabel } from '../state/keybinds'
 import { addItems } from './addItems'
@@ -50,7 +50,7 @@ const items = computed<MenuItem[]>(() => {
         { label: 'Bottom', run: () => alignSelection('bottom') },
       ],
     },
-    { label: 'Fill the parent', icon: Maximize, run: () => fill(el.id, 'both') },
+    !isInStack(el) && { label: 'Fill the parent', icon: Maximize, run: () => fill(el.id, 'both') },
     { label: 'Bring to front', icon: ArrowUpToLine, run: () => bringToFront(el.id) },
     { label: 'Send to back', icon: ArrowDownToLine, run: () => sendToBack(el.id) },
     el.parentId ? { label: 'Move out of its parent', icon: LogOut, run: () => reparent(el.id, grandparent) } : undefined,

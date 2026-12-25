@@ -2,7 +2,7 @@
 // client asset under both frameworks (see types.ts TEXT_FONTS); Oxide emits the filename, Carbon
 // chains .SetTextFont only for a non-default font. A bound `text` prop emits a field reference.
 
-import { anchorPair, color, esc, intNum, intStr, nameRef, offExpr, offsetPair, parentRef, posExpr, staggeredBox, textExpr } from './emit'
+import { addFields, anchorPair, chain, color, esc, intNum, intStr, nameRef, offExpr, offsetPair, parentRef, posExpr, staggeredBox, textExpr } from './emit'
 import type { CreateArgs, ElementDefinition, EmitContext } from './emit'
 import { DEFAULT_TEXT_FONT, fontDef } from '../types'
 import type { CuiComponent, TextElement } from '../types'
@@ -13,7 +13,7 @@ function oxide(el: TextElement, ctx: EmitContext): string[] {
   const t = el.props
   // CuiLabel bundles a CuiTextComponent (Text) + RectTransform. Font is the same Rust client asset
   // Carbon's FontTypes maps to, emitted as the filename here. A bound Text references its field.
-  return [
+  const lines = [
     'container.Add(new CuiLabel',
     '{',
     '    Text =',
@@ -34,6 +34,7 @@ function oxide(el: TextElement, ctx: EmitContext): string[] {
     `}, "${parent}", "${name}");`,
     '',
   ]
+  return addFields(lines, t.overflow ? ['VerticalOverflow = VerticalWrapMode.Overflow'] : [])
 }
 
 function carbon(el: TextElement, ctx: EmitContext): string[] {
@@ -49,16 +50,17 @@ function carbon(el: TextElement, ctx: EmitContext): string[] {
     `    ${offExpr(el)},`,
     `    ${intStr(t.fontSize)}, "${color(t.color)}", ${textExpr(el, ctx)}, TextAnchor.${t.align}, "${name}")`,
   ]
+  const overflow = t.overflow ? '.SetTextOverflow(VerticalWrapMode.Overflow)' : ''
   if ((t.font ?? DEFAULT_TEXT_FONT) === DEFAULT_TEXT_FONT) {
     head[head.length - 1] += ';'
-    return [...head, '']
+    return chain([...head, ''], overflow)
   }
-  return [...head, `    .SetTextFont(CUI.Handler.FontTypes.${fontDef(t.font).id});`, '']
+  return chain([...head, `    .SetTextFont(CUI.Handler.FontTypes.${fontDef(t.font).id});`, ''], overflow)
 }
 
 function adduiComponents(el: TextElement): CuiComponent[] {
   const t = el.props
-  return [{ type: 'UnityEngine.UI.Text', text: t.text, fontSize: intNum(t.fontSize), font: fontDef(t.font).oxide, align: t.align, color: color(t.color) }]
+  return [{ type: 'UnityEngine.UI.Text', text: t.text, fontSize: intNum(t.fontSize), font: fontDef(t.font).oxide, align: t.align, color: color(t.color), ...(t.overflow ? { verticalOverflow: 'Overflow' as const } : {}) }]
 }
 
 export const textDefinition: ElementDefinition<TextElement> = {

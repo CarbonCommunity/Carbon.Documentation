@@ -35,7 +35,7 @@ const frameStyle = computed(() => ({
   width: `${display.value.displayW * zoom.value}px`,
   height: `${display.value.displayH * zoom.value}px`,
   transform: `translate(${pan.x}px, ${pan.y}px)`,
-  '--design-opacity': isBackdropOn.value ? layoutOpacity.value : 1,
+  '--layout-opacity': isBackdropOn.value ? layoutOpacity.value : 1,
 }))
 
 const gridStyle = computed(() => {
@@ -160,7 +160,7 @@ const videoStyle = computed(() => {
     <div ref="frame" class="frame" :style="frameStyle" @pointerdown.stop="onFramePress">
       <video v-show="isBackdropOn" ref="video" :style="videoStyle" autoplay muted playsinline />
       <div class="grid" :style="gridStyle" />
-      <CanvasElement v-for="el in rootElements" :key="el.id" :element="el" :parent-w="gameW" :parent-h="gameH" :scale="scale" />
+      <CanvasElement v-for="el in rootElements" :key="el.id" :element="el" :scale="scale" />
       <div v-if="verticalGuide" class="guide vertical" :style="verticalGuide" />
       <div v-if="horizontalGuide" class="guide horizontal" :style="horizontalGuide" />
       <div v-if="band" class="band" :style="{ left: `${band.x}px`, top: `${band.y}px`, width: `${band.w}px`, height: `${band.h}px` }" />

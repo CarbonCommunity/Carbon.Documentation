@@ -1,8 +1,11 @@
 import { computed, reactive, ref } from 'vue'
-import { resolveRect, rootRect } from '../model/geometry'
+import { rootRect } from '../model/geometry'
 import { getDefinition } from '../model/elements/registry'
 import { copy, defaultCanvas, type LayoutData } from '../model/layout'
+import { rowsOf } from '../model/paint'
+import { isStacked, ownBox, placeChildren, type Box, type PlacementContext } from '../model/stack'
 import type { CanvasConfig, ColorRGBA, DataSource, DesignerElement, ElementType, Provider, Rect } from '../model/types'
+import { measureText } from './measure'
 import { stored } from './storage'
 
 // The layout on screen, and everything that can be read from it.
@@ -95,23 +98,41 @@ export function isSelected(id: string): boolean {
   return selectedIds.value.includes(id)
 }
 
-export const resolvedRects = computed<Map<string, Rect>>(() => {
-  const map = new Map<string, Rect>()
-  const root = rootRect(canvas)
-  const walk = (parentId: string | null, parentRect: Rect) => {
-    for (const el of childrenOf(parentId)) {
-      const rect = resolveRect(el, parentRect)
-      map.set(el.id, rect)
-      walk(el.id, rect)
+const placement: PlacementContext = {
+  get sources() {
+    return dataSources.value
+  },
+  childrenOf,
+  measure: measureText,
+}
+
+/** `box` is where the element is in its parent, `rect` where it is on the screen. */
+const resolved = computed(() => {
+  const map = new Map<string, { box: Box; rect: Rect }>()
+  const walk = (parent: DesignerElement | null, around: Rect, row?: Record<string, string>) => {
+    const placed = parent && placeChildren(parent, around, placement, row)
+    for (const el of childrenOf(parent?.id ?? null)) {
+      const box = placed?.get(el.id) ?? ownBox(el, around.w, around.h, placement, row)
+      const rect = { x: around.x + box.x, y: around.y + around.h - box.y - box.h, w: box.w, h: box.h }
+      map.set(el.id, { box, rect })
+      // Inside a repeated template the real elements show the first row.
+      walk(el, rect, rowsOf(el, dataSources.value)?.[0] ?? row)
     }
   }
-  walk(null, root)
+  walk(null, rootRect(canvas))
   return map
 })
 
 export function rectOf(id: string): Rect | undefined {
-  return resolvedRects.value.get(id)
+  return resolved.value.get(id)?.rect
 }
+
+export function boxInParent(id: string): Box | undefined {
+  return resolved.value.get(id)?.box
+}
+
+/** Whether a row or column of the game places it. */
+export const isInStack = (el: DesignerElement) => isStacked(el, el.parentId ? byId.value.get(el.parentId) : undefined)
 
 export function descendantIds(id: string): string[] {
   const out: string[] = []

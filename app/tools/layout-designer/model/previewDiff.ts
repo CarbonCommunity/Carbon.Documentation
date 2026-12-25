@@ -43,15 +43,34 @@ function imageSourceKey(el: CuiElement): string | null {
   return null
 }
 
+/**
+ * If something was taken off the element since the last push: a component, or a field of one. An update
+ * only changes what it mentions, so a removed tooltip or rotation would stay on the player's screen.
+ */
+function hasLost(el: CuiElement, last: string | undefined): boolean {
+  if (!last) return false
+  const before = JSON.parse(last) as Pick<CuiElement, 'activeSelf' | 'components'>
+  if (before.activeSelf !== undefined && el.activeSelf === undefined) return true
+  return before.components.some((old) => {
+    const now = el.components.find((x) => x.type === old.type)
+    return !now || Object.keys(old).some((key) => (now as unknown as Record<string, unknown>)[key] === undefined)
+  })
+}
+
+/** An update without the fades. They would start over with every change. */
+function toUpdate({ fadeOut: _, ...el }: CuiElement): CuiElement {
+  return { ...el, update: true, components: el.components.map((x) => ('fadeIn' in x ? { ...x, fadeIn: undefined } : x)) }
+}
+
 /** Identity-relevant content (parent + components) for change detection. Excludes the `update` flag. */
 function contentKey(el: CuiElement): string {
-  return JSON.stringify({ parent: el.parent, components: el.components })
+  return JSON.stringify({ parent: el.parent, activeSelf: el.activeSelf, components: el.components })
 }
 
 export interface PreviewDiff {
   /** Elements to AddUi, `update:true` set on in-place patches. Unchanged dynamics are omitted. */
   payload: CuiElement[]
-  /** Names to DestroyUi BEFORE the AddUi: reparented subtrees + changed/recreated dynamic elements. */
+  /** Names to DestroyUi BEFORE the AddUi: reparented subtrees, changed dynamics, and elements that lost something. */
   destroys: string[]
   /** Every name on screen after this push (payload ∪ untouched dynamics) — drives the vanished check. */
   liveNames: Set<string>
@@ -63,8 +82,7 @@ export interface PreviewDiff {
 
 /**
  * Decide per element: patch in place, recreate, or leave running. `lastNames`/`lastParents`/
- * `lastContent`/`lastImageSource` describe the previous push. Mutates the `update` flag on emitted
- * `payload` elements.
+ * `lastContent`/`lastImageSource` describe the previous push.
  */
 export function diffPreview(all: CuiElement[], lastNames: Set<string>, lastParents: Map<string, string>, lastContent: Map<string, string>, lastImageSource: Map<string, string>): PreviewDiff {
   // children index over the tree, for subtree (cascade) expansion.
@@ -120,16 +138,33 @@ export function diffPreview(all: CuiElement[], lastNames: Set<string>, lastParen
     }
   }
 
-  const payload = all.filter((el) => !untouched.has(el.name))
-  for (const el of payload) {
-    if (lastNames.has(el.name) && !mustCreate.has(el.name)) el.update = true
-    else delete el.update // a recreated element must NOT carry a stale update flag
+  const lossDestroys: string[] = []
+  for (const el of all) {
+    if (untouched.has(el.name) || !lastNames.has(el.name) || mustCreate.has(el.name) || !hasLost(el, lastContent.get(el.name))) continue
+    expand(el.name)
+    lossDestroys.push(el.name)
   }
+  // The game lines things up in the order they were made, so a new one in the middle needs all of them again.
+  const orderDestroys: string[] = []
+  for (const el of all) {
+    if (!lastNames.has(el.name) || mustCreate.has(el.name) || !el.components.some((x) => /LayoutGroup$/.test(x.type))) continue
+    const now = (childrenOf.get(el.name) ?? []).map((x) => x.name)
+    const stays = new Set(now.filter((x) => lastNames.has(x) && !mustCreate.has(x)))
+    const after = [...[...lastNames].filter((x) => stays.has(x)), ...now.filter((x) => !stays.has(x))]
+    if (after.every((x, i) => x === now[i])) continue
+    for (const name of now) expand(name)
+    orderDestroys.push(...stays)
+  }
+  // Taking an element away takes what is inside along, so a running widget in there has to come back too.
+  for (const name of mustCreate) untouched.delete(name)
+
+  const changed = all.filter((el) => !untouched.has(el.name))
+  const payload = changed.map((el) => (lastNames.has(el.name) && !mustCreate.has(el.name) ? toUpdate(el) : el))
 
   const liveNames = new Set(all.map((e) => e.name))
   const content = new Map<string, string>()
   const imageSource = new Map<string, string>()
-  for (const el of payload) {
+  for (const el of changed) {
     content.set(el.name, contentKey(el))
     const key = imageSourceKey(el)
     if (key != null) imageSource.set(el.name, key)
@@ -140,7 +175,7 @@ export function diffPreview(all: CuiElement[], lastNames: Set<string>, lastParen
     if (prev !== undefined) imageSource.set(n, prev)
   }
 
-  return { payload, destroys: [...reparented, ...dynamicDestroys, ...imageDestroys], liveNames, content, imageSource }
+  return { payload, destroys: [...reparented, ...dynamicDestroys, ...imageDestroys, ...lossDestroys, ...orderDestroys], liveNames, content, imageSource }
 }
 
 /** Carbon 2.0 drops a call whose text is over 256,000 bytes without saying so, so this stays well under it. */

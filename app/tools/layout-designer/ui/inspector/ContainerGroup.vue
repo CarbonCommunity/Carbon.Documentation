@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { ContainerElement, ContainerLayout } from '../../model/elements/container'
+import { DEFAULT_BAR_SIZE, type ContainerElement, type ContainerLayout, type ScrollStyle } from '../../model/elements/container'
 import { childrenOf, dataSources, rectOf } from '../../state/document'
 import { showPane } from '../../state/dock'
 import { update } from '../../state/edit'
 import { addDataSource, setRepeat } from '../../state/sources'
 import CheckInput from './CheckInput.vue'
+import ColorField from './ColorField.vue'
 import FieldRow from './FieldRow.vue'
 import InspectorGroup from './InspectorGroup.vue'
 import NumberInput from './NumberInput.vue'
@@ -26,6 +27,9 @@ function setLayout(isOn: boolean) {
 
 const patch = (values: Partial<ContainerLayout>) => layout.value && update(props.element.id, { props: { layout: { ...layout.value, ...values } } })
 
+const style = computed<ScrollStyle>(() => layout.value?.scrollStyle ?? {})
+const setStyle = (values: ScrollStyle) => patch({ scrollStyle: { ...style.value, ...values } })
+
 function addList() {
   setRepeat(props.element.id, addDataSource('list').id)
   showPane('dataSources')
@@ -33,8 +37,8 @@ function addList() {
 </script>
 
 <template>
-  <InspectorGroup title="Container">
-    <CheckInput :value="!!layout" label="Line up what is inside" hint="In a column, a row or a grid. The order comes from the element list." @change="setLayout" />
+  <InspectorGroup v-if="!element.modifiers?.stack" title="Container">
+    <CheckInput :value="!!layout" label="Line up what is inside" hint="In a grid where everything has the same size. The order comes from the element list." @change="setLayout" />
     <template v-if="layout">
       <FieldRow label="Direction">
         <SelectInput
@@ -68,6 +72,18 @@ function addList() {
           @change="patch({ scroll: $event || null })"
         />
       </FieldRow>
+      <CheckInput v-if="!layout.scroll" :value="!!layout.isLive" label="The game lines them up too" hint="Closes the gap when the plugin hides or removes one." @change="patch({ isLive: $event || undefined })" />
+      <template v-else>
+        <FieldRow label="Wheel" hint="How far one turn of the mouse wheel goes."><NumberInput :value="style.sensitivity ?? 1" :min="0" @change="setStyle({ sensitivity: $event > 0 && $event !== 1 ? $event : undefined })" /></FieldRow>
+        <CheckInput :value="!!style.inertia" label="Keeps going after a drag" @change="setStyle({ inertia: $event || undefined })" />
+        <CheckInput :value="!!style.elastic" label="Gives a little at the end" @change="setStyle({ elastic: $event || undefined })" />
+        <FieldRow label="Bar" hint="How wide it is. 0 for none."><NumberInput :value="style.barSize ?? DEFAULT_BAR_SIZE" :min="0" @change="setStyle({ barSize: $event === DEFAULT_BAR_SIZE ? undefined : $event })" /></FieldRow>
+        <CheckInput v-if="style.barSize !== 0" :value="!!(style.handleColor || style.trackColor)" label="Colors for the bar" @change="setStyle($event ? { handleColor: { r: 0.75, g: 0.75, b: 0.75, a: 0.6 }, trackColor: { r: 0, g: 0, b: 0, a: 0.3 } } : { handleColor: undefined, trackColor: undefined })" />
+        <template v-if="style.barSize !== 0 && style.handleColor && style.trackColor">
+          <ColorField label="Bar" :value="style.handleColor" @change="setStyle({ handleColor: $event })" />
+          <ColorField label="Behind it" :value="style.trackColor" @change="setStyle({ trackColor: $event })" />
+        </template>
+      </template>
       <FieldRow v-if="lists.length" label="Repeat for" hint="Draws the first thing inside once for every row of a list.">
         <SelectInput :value="element.repeat?.source ?? ''" :options="[{ value: '', label: 'Nothing' }, ...lists.map((x) => ({ value: x.id, label: `${x.name}, ${x.items.length} rows` }))]" @change="setRepeat(element.id, $event || null)" />
       </FieldRow>

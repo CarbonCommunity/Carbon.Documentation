@@ -3,10 +3,9 @@
 // CuiInputFieldComponent. Carbon: cui.v2.CreateInput (color = text color, no background — put a panel
 // behind it for a visible box). The `color` prop is the text color.
 //
-// NOTE: the Carbon signature is exact (from the LUI docs); the Oxide CuiInputFieldComponent field
-// names (CharsLimit / IsPassword) are the documented Oxide names — verify in-game.
+// The field names are the ones in Oxide's RustCui.cs, which Carbon's CuiCore.cs shares.
 
-import { anchorPair, color, esc, intNum, intStr, nameRef, offExpr, offsetPair, parentRef, posExpr, staggeredBox } from './emit'
+import { addFields, anchorPair, chain, color, esc, intNum, intStr, nameRef, offExpr, offsetPair, parentRef, posExpr, staggeredBox } from './emit'
 import type { CreateArgs, ElementDefinition, EmitContext } from './emit'
 import { fontDef } from '../types'
 import type { BaseElement, ColorRGBA, CuiComponent, TextAlign, TextFont } from '../types'
@@ -28,7 +27,19 @@ export interface InputProps {
   isProtected: boolean
   /** Mask the typed value. */
   password: boolean
+  /** Can be selected and copied, not changed. */
+  readOnly?: boolean
+  /** Ready to type in as soon as it shows up. */
+  autofocus?: boolean
+  /** More than one line. Enter either sends it or starts a new line. */
+  lines?: 'submit' | 'newline' | null
+  /** Takes the keyboard while someone types in it, unlike the modifier, which takes it all the time. */
+  needsKeyboard?: boolean
+  /** The same for interfaces on the inventory and the game's other menus. */
+  hudMenuInput?: boolean
 }
+
+const LINE_TYPES = { submit: 'MultiLineSubmit', newline: 'MultiLineNewline' } as const
 
 export interface InputElement extends BaseElement {
   type: 'input'
@@ -41,7 +52,14 @@ function oxide(el: InputElement, ctx: EmitContext): string[] {
   const parent = esc(parentRef(el, ctx))
   const name = esc(nameRef(el, ctx))
   const t = el.props
-  return [
+  const extra = [
+    ...(t.readOnly ? ['ReadOnly = true'] : []),
+    ...(t.autofocus ? ['Autofocus = true'] : []),
+    ...(t.lines ? [`LineType = UnityEngine.UI.InputField.LineType.${LINE_TYPES[t.lines]}`] : []),
+    ...(t.needsKeyboard ? ['NeedsKeyboard = true'] : []),
+    ...(t.hudMenuInput ? ['HudMenuInput = true'] : []),
+  ]
+  const lines = [
     'container.Add(new CuiElement',
     '{',
     `    Name = "${name}",`,
@@ -70,6 +88,7 @@ function oxide(el: InputElement, ctx: EmitContext): string[] {
     '});',
     '',
   ]
+  return addFields(lines, extra)
 }
 
 function carbon(el: InputElement, ctx: EmitContext): string[] {
@@ -78,14 +97,20 @@ function carbon(el: InputElement, ctx: EmitContext): string[] {
   const t = el.props
   // CreateInput(parent, pos, off, color, text, fontSize, command, charLimit, isProtected, font, alignment, name).
   // Password isn't a CreateInput parameter — LUI exposes it as the chainable .SetInputPassword(bool) modifier.
-  const passwordChain = t.password ? '.SetInputPassword(true)' : ''
-  return [
+  const calls =
+    (t.password ? '.SetInputPassword(true)' : '') +
+    (t.readOnly ? '.SetInputReadOnly(true)' : '') +
+    (t.autofocus ? '.SetInputAutoFocus(true)' : '') +
+    (t.lines ? `.SetInputLineType(UnityEngine.UI.InputField.LineType.${LINE_TYPES[t.lines]})` : '') +
+    (t.needsKeyboard || t.hudMenuInput ? `.SetInputKeyboard(${!!t.needsKeyboard}, ${!!t.hudMenuInput})` : '')
+  const lines = [
     `cui.v2.CreateInput("${parent}",`,
     `    ${posExpr(el)},`,
     `    ${offExpr(el)},`,
-    `    "${color(t.color)}", "${esc(t.text)}", ${intStr(t.fontSize)}, "${esc(t.command)}", ${clampInt(t.charLimit)}, ${t.isProtected}, CUI.Handler.FontTypes.${fontDef(t.font).id}, TextAnchor.${t.align}, "${name}")${passwordChain};`,
+    `    "${color(t.color)}", "${esc(t.text)}", ${intStr(t.fontSize)}, "${esc(t.command)}", ${clampInt(t.charLimit)}, ${t.isProtected}, CUI.Handler.FontTypes.${fontDef(t.font).id}, TextAnchor.${t.align}, "${name}");`,
     '',
   ]
+  return chain(lines, calls)
 }
 
 function adduiComponents(el: InputElement): CuiComponent[] {
@@ -101,6 +126,11 @@ function adduiComponents(el: InputElement): CuiComponent[] {
       characterLimit: clampInt(t.charLimit),
       command: t.command,
       ...(t.password ? { password: true } : {}),
+      ...(t.readOnly ? { readOnly: true } : {}),
+      ...(t.autofocus ? { autofocus: true } : {}),
+      ...(t.lines ? { lineType: LINE_TYPES[t.lines] } : {}),
+      ...(t.needsKeyboard ? { needsKeyboard: true } : {}),
+      ...(t.hudMenuInput ? { hudMenuInput: true } : {}),
     },
   ]
 }
@@ -115,7 +145,7 @@ export const inputDefinition: ElementDefinition<InputElement> = {
       parentId,
       type: 'input',
       ...staggeredBox(index, 90, 16),
-      props: { color: { r: 1, g: 1, b: 1, a: 1 }, text: '', fontSize: 14, font: 'RobotoCondensedBold', align: 'MiddleLeft', command: '', charLimit: 0, isProtected: true, password: false },
+      props: { color: { r: 1, g: 1, b: 1, a: 1 }, text: '', fontSize: 14, font: 'RobotoCondensedBold', align: 'MiddleLeft', command: '', charLimit: 0, isProtected: true, password: false, needsKeyboard: true },
     }
   },
   cloneProps(el) {

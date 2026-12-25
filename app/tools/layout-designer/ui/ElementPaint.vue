@@ -9,6 +9,7 @@ const textStyle = computed(() => (props.paint.textStyle ? { ...props.paint.textS
 </script>
 
 <template>
+  <div v-if="paint.isBlurred" class="layer" :style="{ backdropFilter: `blur(${6 * scale}px)` }" />
   <div v-if="paint.color" class="layer" :style="{ backgroundColor: paint.color }" />
   <div v-if="paint.image" class="layer" :style="{ opacity: `calc(${paint.image.alpha} * var(--design-opacity, 1))` }">
     <svg v-if="paint.image.tint" class="filter" aria-hidden="true">
@@ -17,7 +18,7 @@ const textStyle = computed(() => (props.paint.textStyle ? { ...props.paint.textS
     <img :src="paint.image.url" :style="{ objectFit: paint.image.isIcon ? 'contain' : 'fill', filter: paint.image.tint ? `url(#${filterId})` : undefined }" alt="" draggable="false" loading="lazy" />
   </div>
   <div v-if="paint.placeholder" class="layer placeholder">{{ paint.placeholder }}</div>
-  <div v-if="paint.text !== null" class="layer text" :style="textStyle">{{ paint.text }}</div>
+  <div v-if="paint.text !== null" class="layer text" :class="{ overflows: paint.overflows }" :style="textStyle">{{ paint.text }}</div>
 </template>
 
 <style scoped>
@@ -57,5 +58,9 @@ img {
   line-height: 1.1;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.overflows {
+  overflow: visible;
 }
 </style>

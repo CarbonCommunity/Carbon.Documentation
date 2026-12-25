@@ -69,16 +69,7 @@ export function canvasDisplay(containerW: number, containerH: number, cfg: Canva
 
 // --- resolving rects -----------------------------------------------------------------
 
-/** Resolve an element's rect (CUI space) given its parent's resolved rect. */
-export function resolveRect(el: DesignerElement, parent: Rect): Rect {
-  const left = parent.x + el.anchorMin.x * parent.w + el.offsetMin.x
-  const right = parent.x + el.anchorMax.x * parent.w + el.offsetMax.x
-  const bottom = parent.y + el.anchorMin.y * parent.h + el.offsetMin.y
-  const top = parent.y + el.anchorMax.y * parent.h + el.offsetMax.y
-  return { x: left, y: bottom, w: right - left, h: top - bottom }
-}
-
-/** Inverse of {@link resolveRect} on one axis: the offsets that place the element's min edge (left or
+/** The offsets on one axis that place the element's min edge (left or
  *  bottom, CUI space) at `pos` with `size`, given its anchors and the parent rect. */
 export function offsetsForAxis(el: DesignerElement, parent: Rect, axis: 'x' | 'y', pos: number, size: number): { min: number; max: number } {
   const pPos = axis === 'x' ? parent.x : parent.y
@@ -89,7 +80,7 @@ export function offsetsForAxis(el: DesignerElement, parent: Rect, axis: 'x' | 'y
   }
 }
 
-/** Inverse of {@link resolveRect} on both axes: the offsets that resolve `rect` under `parent`. */
+/** The offsets that put an element at `rect` in `parent`. */
 export function offsetsForRect(el: DesignerElement, parent: Rect, rect: Rect): OffsetPatch {
   const x = offsetsForAxis(el, parent, 'x', rect.x, rect.w)
   const y = offsetsForAxis(el, parent, 'y', rect.y, rect.h)

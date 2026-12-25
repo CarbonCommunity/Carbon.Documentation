@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { applyAnchorPreset, canvasHeight, canvasWidth, round } from '../../model/geometry'
-import type { DesignerElement, Vec2 } from '../../model/types'
-import { canvas, rectOf } from '../../state/document'
-import { fill, layoutOf, snapSelection, update } from '../../state/edit'
+import { hasOwnWish, SIZING } from '../../model/stack'
+import type { DesignerElement, ItemModifier, Vec2 } from '../../model/types'
+import { byId, canvas, isInStack, rectOf } from '../../state/document'
+import { fill, layoutOf, setIgnored, setItem, snapSelection, update } from '../../state/edit'
+import CheckInput from './CheckInput.vue'
 import FieldRow from './FieldRow.vue'
 import InspectorGroup from './InspectorGroup.vue'
 import NumberInput from './NumberInput.vue'
@@ -39,6 +41,33 @@ function hold(axis: Axis, { min, max }: { min: number; max: number }) {
 const isPlaced = computed(() => !!layoutOf(props.element.parentId))
 const rect = computed(() => rectOf(props.element.id))
 
+// In a row or column, an element says what it would like and the game does the rest.
+const stack = computed(() => (props.element.parentId ? byId.value.get(props.element.parentId)?.modifiers?.stack : undefined))
+const isStacked = computed(() => isInStack(props.element))
+const item = computed<ItemModifier>(() => props.element.modifiers?.item ?? {})
+const patchItem = (patch: ItemModifier) => setItem(props.element.id, { ...item.value, ...patch })
+
+const sides = computed(() =>
+  (['x', 'y'] as const).map((axis) => {
+    const isSized = !!stack.value && SIZING[axis === 'x' ? stack.value.widths : stack.value.heights].isSized
+    const isFixed = !!(axis === 'x' ? item.value.fixedWidth : item.value.fixedHeight)
+    const isFitted = !isSized && !!(axis === 'x' ? props.element.modifiers?.fit?.width : props.element.modifiers?.fit?.height)
+    const canFix = isSized && hasOwnWish(props.element)
+    return { axis, isSized, isFixed, canFix, hasSize: !isFitted && (!canFix || isFixed), size: round(props.element.offsetMax[axis] - props.element.offsetMin[axis], 1) }
+  })
+)
+
+function setSize(axis: Axis, size: number) {
+  const { offsetMin, offsetMax } = props.element
+  // Its size there is what is between the offsets.
+  update(props.element.id, axis === 'x' ? { offsetMax: { ...offsetMax, x: offsetMin.x + size } } : { offsetMin: { ...offsetMin, y: offsetMax.y - size } })
+}
+
+function setFixed(axis: Axis, isFixed: boolean) {
+  if (isFixed && rect.value) setSize(axis, Math.round(axis === 'x' ? rect.value.w : rect.value.h))
+  patchItem(axis === 'x' ? { fixedWidth: isFixed } : { fixedHeight: isFixed })
+}
+
 const summary = computed(() => {
   const { anchorMin, anchorMax } = props.element
   const wide = anchorMin.x !== anchorMax.x
@@ -56,6 +85,17 @@ const set = (corner: Corner, axis: Axis, value: number) => update(props.element.
 <template>
   <InspectorGroup title="Position and size">
     <p v-if="isPlaced" class="note">Its container places it. Resizing it here or on the canvas changes every item in the container.</p>
+    <template v-else-if="isStacked">
+      <p class="note">{{ stack?.direction === 'horizontal' ? 'The row' : 'The column' }} it is in places it.</p>
+      <template v-for="side in sides" :key="side.axis">
+        <CheckInput v-if="side.canFix" :value="side.isFixed" :label="side.axis === 'x' ? 'A width of its own' : 'A height of its own'" hint="Instead of the size of its content." @change="setFixed(side.axis, $event)" />
+        <FieldRow v-if="side.hasSize" :label="side.axis === 'x' ? 'Width' : 'Height'"><NumberInput :value="side.size" :min="0" @change="setSize(side.axis, $event)" /></FieldRow>
+        <template v-if="side.isSized">
+          <FieldRow label="At least"><NumberInput :value="(side.axis === 'x' ? item.minWidth : item.minHeight) ?? 0" :min="0" :label="side.axis === 'x' ? 'Smallest width' : 'Smallest height'" @change="patchItem(side.axis === 'x' ? { minWidth: $event } : { minHeight: $event })" /></FieldRow>
+          <FieldRow label="Share" hint="Of the room that is left. With 2 it gets twice as much as one with 1."><NumberInput :value="(side.axis === 'x' ? item.growWidth : item.growHeight) ?? 0" :min="0" :label="side.axis === 'x' ? 'Share of the width that is left' : 'Share of the height that is left'" @change="patchItem(side.axis === 'x' ? { growWidth: $event } : { growHeight: $event })" /></FieldRow>
+        </template>
+      </template>
+    </template>
     <template v-else>
       <div class="place">
         <div class="spots" role="group" aria-label="Move to">
@@ -78,6 +118,7 @@ const set = (corner: Corner, axis: Axis, value: number) => update(props.element.
       </div>
       <p class="note">{{ summary }} Pick another screen above the canvas to see it.</p>
     </template>
+    <CheckInput v-if="stack" :value="!!item.ignore" :label="`Not part of the ${stack.direction === 'horizontal' ? 'row' : 'column'}`" hint="For backgrounds and badges. It keeps its own place." @change="setIgnored(element.id, $event)" />
     <p v-if="rect" class="size">{{ round(rect.w, 1) }} × {{ round(rect.h, 1) }} px on a 1280 × 720 screen</p>
   </InspectorGroup>
 

@@ -3,28 +3,28 @@
 // subpanels are plain color panels, so they emit through this same definition. Image-fill *variants*
 // (sprite / png / item icon / …) extend `ImageFill.kind` and slot into the switches below.
 
-import { color, cuiPanelLines, esc, fullStretch, nameRef, offExpr, parentRef, posExpr, staggeredBox } from './emit'
+import { addFields, chain, color, cuiPanelLines, esc, fullStretch, nameRef, offExpr, parentRef, posExpr, staggeredBox } from './emit'
 import type { CreateArgs, ElementDefinition, EmitContext } from './emit'
 import type { CuiComponent, PanelElement } from '../types'
-import { adduiImageFill, carbonImageFill, oxideImageFill } from './fills'
+import { adduiImageFill, carbonImageFill, carbonImageStyle, oxideImageFill, oxideImageStyle, withImageStyle } from './fills'
 
 /** Oxide: an image fill emits via its kind (see fills.ts); a plain panel is a CuiPanel (Image.Color). */
 function oxide(el: PanelElement, ctx: EmitContext): string[] {
-  if (el.props.image) return oxideImageFill(el, ctx, el.props.image)
-  return cuiPanelLines(el, ctx, `Color = "${color(el.props.color)}"`)
+  const lines = el.props.image ? oxideImageFill(el, ctx, el.props.image) : cuiPanelLines(el, ctx, `Color = "${color(el.props.color)}"`)
+  return addFields(lines, oxideImageStyle(el))
 }
 
 /** Carbon: an image fill emits via its kind (see fills.ts); a plain panel is CreatePanel. */
 function carbon(el: PanelElement, ctx: EmitContext): string[] {
-  if (el.props.image) return carbonImageFill(el, ctx, el.props.image)
+  if (el.props.image) return chain(carbonImageFill(el, ctx, el.props.image), carbonImageStyle(el))
   const parent = esc(parentRef(el, ctx))
   const name = esc(nameRef(el, ctx))
-  return [`cui.v2.CreatePanel("${parent}",`, `    ${posExpr(el)},`, `    ${offExpr(el)},`, `    "${color(el.props.color)}", "${name}");`, '']
+  return chain([`cui.v2.CreatePanel("${parent}",`, `    ${posExpr(el)},`, `    ${offExpr(el)},`, `    "${color(el.props.color)}", "${name}");`, ''], carbonImageStyle(el))
 }
 
 function adduiComponents(el: PanelElement): CuiComponent[] {
-  if (el.props.image) return [adduiImageFill(el.props.image, color(el.props.color))]
-  return [{ type: 'UnityEngine.UI.Image', color: color(el.props.color) }]
+  const c = color(el.props.color)
+  return [withImageStyle(el, el.props.image ? adduiImageFill(el.props.image, c) : { type: 'UnityEngine.UI.Image', color: c })]
 }
 
 export const panelDefinition: ElementDefinition<PanelElement> = {

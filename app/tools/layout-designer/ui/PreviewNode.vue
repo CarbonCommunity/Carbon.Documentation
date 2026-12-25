@@ -1,10 +1,17 @@
 <script setup lang="ts">
-import type { Box, PaintNode } from '../model/paint'
+import type { PaintedBox, PaintNode } from '../model/paint'
 import ElementPaint from './ElementPaint.vue'
 
 const props = defineProps<{ node: PaintNode; scale: number }>()
 
-const place = ({ x, y, w, h }: Box) => ({ left: `${x * props.scale}px`, top: `${y * props.scale}px`, width: `${w * props.scale}px`, height: `${h * props.scale}px` })
+const place = ({ x, y, w, h, turn, opacity }: PaintedBox) => ({
+  left: `${x * props.scale}px`,
+  top: `${y * props.scale}px`,
+  width: `${w * props.scale}px`,
+  height: `${h * props.scale}px`,
+  rotate: turn ? `${turn}deg` : undefined,
+  '--design-opacity': opacity,
+})
 </script>
 
 <template>
@@ -14,7 +21,7 @@ const place = ({ x, y, w, h }: Box) => ({ left: `${x * props.scale}px`, top: `${
       <PreviewNode v-for="child in node.children" :key="child.key" :node="child" :scale="scale" />
       <div v-for="box in node.repeated" :key="box.key" class="node" :style="place(box)"><ElementPaint :paint="box.paint" :scale="scale" /></div>
     </div>
-    <div v-if="node.paint.border" class="children" :style="{ boxShadow: `inset 0 0 0 ${node.paint.border.width * scale}px ${node.paint.border.color}` }" />
+    <div v-if="node.paint.border" class="children border" :style="{ boxShadow: `inset 0 0 0 ${node.paint.border.width * scale}px ${node.paint.border.color}` }" />
   </div>
 </template>
 
@@ -30,5 +37,9 @@ const place = ({ x, y, w, h }: Box) => ({ left: `${x * props.scale}px`, top: `${
 
 .clips {
   overflow: hidden;
+}
+
+.border {
+  opacity: var(--design-opacity);
 }
 </style>

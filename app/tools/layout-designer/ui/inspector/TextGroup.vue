@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import type { CountdownElement } from '../../model/elements/countdown'
 import type { InputElement } from '../../model/elements/input'
 import { DEFAULT_TEXT_FONT, fontDef, TEXT_ALIGNS, TEXT_FONTS, type TextAlign, type TextElement } from '../../model/types'
-import { dataSources } from '../../state/document'
+import { byId, dataSources } from '../../state/document'
 import { textEditSignal, update } from '../../state/edit'
 import { repeatSourceOf, setBinding, setItemBinding } from '../../state/sources'
 import CheckInput from './CheckInput.vue'
@@ -18,6 +18,8 @@ const props = defineProps<{ element: TextElement | InputElement | CountdownEleme
 
 const set = (patch: Record<string, unknown>) => update(props.element.id, { props: patch })
 const LABELS = { text: 'Text', input: 'Starts with', countdown: 'Text' }
+
+const isInInput = computed(() => !!props.element.parentId && byId.value.get(props.element.parentId)?.type === 'input')
 
 // ---------- Where the text comes from ----------
 
@@ -64,6 +66,8 @@ const alignName = (align: TextAlign) => align.replace(/(?!^)([A-Z])/, ' $1').toL
     <FieldRow v-if="element.type === 'text' && sources.length" label="Comes from"><SelectInput :value="source" :options="[{ value: '', label: 'What I type here' }, ...sources]" @change="setSource" /></FieldRow>
     <FieldRow v-if="!source" :label="LABELS[element.type]" :hint="element.type === 'countdown' ? '%TIME_LEFT% becomes the time that is left.' : undefined"><TextInput ref="field" :value="element.props.text" :lines="isLong ? 3 : undefined" @change="set({ text: $event })" /></FieldRow>
     <CheckInput v-if="element.type === 'text' && !source" :value="isLong" label="More than one line" @change="setLong" />
+    <CheckInput v-if="element.type === 'text'" :value="!!element.props.overflow" label="Lines can go past the box" hint="Off leaves out the ones that don’t fit." @change="set({ overflow: $event || undefined })" />
+    <CheckInput v-if="element.type === 'text' && isInInput" :value="!!element.modifiers?.placeholder" label="Only while nothing is typed" hint="Makes it the hint of the input." @change="update(element.id, { modifiers: { placeholder: $event } })" />
     <FieldRow label="Font" :hint="fontDef(element.props.font).isExact ? undefined : 'The game has this font, this page doesn’t. The canvas shows a similar one.'">
       <SelectInput :value="element.props.font ?? DEFAULT_TEXT_FONT" :options="TEXT_FONTS.map((x) => ({ value: x.id, label: x.label }))" @change="set({ font: $event })" />
     </FieldRow>

@@ -16,18 +16,22 @@
 // scaffolding: the remaining `el.type` branches are panel machinery (border expansion, image-DB
 // preloads) and text data-source bindings, plus import recognition in parseCuiJson.
 
-import { countdownDefinition } from './elements/countdown'
-import { anchorPair, color as cuiColor, esc, lf, luiOff, nameRef, num, offExpr, offsetPair, parentRef } from './elements/emit'
+import { countdownDefinition, TIMER_FORMATS } from './elements/countdown'
+import { anchorPair, chain, color as cuiColor, esc, lf, luiOff, nameRef, num, offExpr, offsetPair, parentRef } from './elements/emit'
 import type { EmitContext } from './elements/emit'
 import { inputDefinition } from './elements/input'
-import { adduiModifierComponents, carbonModifierChain, oxideModifierLines } from './elements/modifiers'
+import { adduiModifierComponents, carbonModifierChain, carbonStatements, oxideModifierLines, withOxideFields, withWireFields } from './elements/modifiers'
 import { definitionOf } from './elements/registry'
 import { CLOSE_ROOT } from './elements/button'
+import type { ButtonProps } from './elements/button'
 import type { TabsElement } from './elements/tabs'
-import { layoutContentSize, layoutSlot, scrollContentRect } from './elements/container'
-import type { ContainerLayout } from './elements/container'
-import { applyItemBindings, CLIENT_PANELS, resolveText, TEXT_ALIGNS, TEXT_FONTS } from './types'
-import type { ClientPanel, ClientPanelDef, ColorRGBA, CuiElement, DataSource, DesignerElement, ElementModifiers, ImageFill, ListColumn, ListDataSource, PanelElement, PanelProps, PluginInfo, Provider, TextAlign, TextFont, Vec2 } from './types'
+import { DEFAULT_BAR_SIZE, layoutContentSize, layoutSlot, scrollContentRect } from './elements/container'
+import type { ContainerLayout, ScrollStyle } from './elements/container'
+import { rootRect } from './geometry'
+import { defaultCanvas } from './layout'
+import { boxOf, hasOwnWish, isStacked, SIZING, type Box } from './stack'
+import { applyItemBindings, CLIENT_PANELS, resolveText, TEXT_ALIGNS, TEXT_FONTS, TOOLTIP_POSITIONS, TOOLTIP_TYPES } from './types'
+import type { ClientPanel, ClientPanelDef, ColorRGBA, CuiElement, DataSource, DesignerElement, ElementModifiers, ImageFill, ItemModifier, ListColumn, ListDataSource, PanelElement, PanelProps, PluginInfo, Provider, TextAlign, TextFont, Vec2 } from './types'
 
 // --- data-source fields --------------------------------------------------------------
 //
@@ -171,6 +175,9 @@ function treeOrder(elements: DesignerElement[]): DesignerElement[] {
 
 /** One edge subpanel of a panel's border (a child of the panel, anchored to the given edge). */
 function borderStrip(el: PanelElement, side: string, color: ColorRGBA, anchorMin: Vec2, anchorMax: Vec2, offsetMin: Vec2, offsetMax: Vec2): PanelElement {
+  // A strip is an element of its own, so it has to turn and fade in like its panel, and stay out of its row.
+  const { rotation, fade, stack } = el.modifiers ?? {}
+  const modifiers: ElementModifiers | undefined = rotation || fade?.in || stack ? { ...(stack ? { item: { ignore: true } } : {}), ...(rotation ? { rotation } : {}), ...(fade?.in ? { fade: { in: fade.in } } : {}) } : undefined
   return {
     id: `${el.id}.border-${side}`,
     name: `${el.name}.border-${side}`,
@@ -181,6 +188,7 @@ function borderStrip(el: PanelElement, side: string, color: ColorRGBA, anchorMin
     offsetMax,
     type: 'panel',
     props: { color: { ...color }, image: null },
+    ...(modifiers ? { modifiers } : {}),
   }
 }
 
@@ -291,7 +299,25 @@ function annotateScroll(elements: DesignerElement[], dataSources: DataSource[]):
     changed = true
     return { ...el, props: { ...el.props, layout: { ...el.props.layout, content: layoutContentSize(el.props.layout, count) } } }
   })
-  return changed ? out : elements
+  return annotateItems(changed ? out : elements)
+}
+
+/**
+ * What a row or column sizes by content and has no content the game could measure is sent with the size it
+ * was drawn in. Otherwise the game takes the size of the background picture, which is a few pixels.
+ */
+function annotateItems(elements: DesignerElement[]): DesignerElement[] {
+  if (!elements.some((x) => x.modifiers?.stack)) return elements
+  const byId = new Map(elements.map((x) => [x.id, x]))
+  return elements.map((el) => {
+    const stack = el.parentId ? byId.get(el.parentId)?.modifiers?.stack : undefined
+    const item = el.modifiers?.item
+    if (!stack || item?.ignore) return el
+    const width = SIZING[stack.widths].isSized && (item?.fixedWidth || !hasOwnWish(el)) ? el.offsetMax.x - el.offsetMin.x : 0
+    const height = SIZING[stack.heights].isSized && (item?.fixedHeight || !hasOwnWish(el)) ? el.offsetMax.y - el.offsetMin.y : 0
+    if (width <= 0 && height <= 0) return el
+    return { ...el, modifiers: { ...el.modifiers, item: { ...item, ...(width > 0 ? { width } : {}), ...(height > 0 ? { height } : {}) } } }
+  })
 }
 
 /**
@@ -582,9 +608,7 @@ function genLoopLines(
   for (const el of loop.subtree) loopNames.set(el.id, `${names.get(el.id) ?? el.name}${LOOP_NAME_MARK}`)
   const loopCtx: EmitContext = { ...ctx, names: loopNames }
   const emitOne = (el: DesignerElement): string[] =>
-    provider === 'oxide'
-      ? [...definitionOf(el).oxide(el, loopCtx), ...oxideModifierLines(el, nameRef(el, loopCtx))]
-      : withCarbonChain(definitionOf(el).carbon(el, loopCtx), carbonModifierChain(el))
+    provider === 'oxide' ? emitOxide(el, loopCtx) : emitCarbon(el, loopCtx)
   // The root's offsets become expressions; it emits first, and the subs' from-strings are its own
   // exact literals, so substituting on the root's lines alone can't touch a coincidental twin.
   let rootLines = emitOne(els[0])
@@ -634,6 +658,12 @@ function rootContainerName(names: Map<string, string>, preferred?: string, alsoT
   return name
 }
 
+/**
+ * The game only fades the element it is told to remove, with everything inside. That is the root, so it
+ * takes the longest fade of what is directly in it.
+ */
+const rootFadeOut = (elements: DesignerElement[]) => Math.max(0, ...elements.map((x) => (x.parentId ? 0 : (x.modifiers?.fade?.out ?? 0))))
+
 // --- Oxide CUI -----------------------------------------------------------------------
 
 function genOxide(
@@ -652,6 +682,7 @@ function genOxide(
     '{',
     `    Name = "${esc(rootDecl.name)}",`,
     `    Parent = "${esc(rootDecl.layer)}",`,
+    ...(rootFadeOut(elements) ? [`    FadeOut = ${lf(rootFadeOut(elements), 2)},`] : []),
     '    Components =',
     '    {',
     '        new CuiRectTransformComponent { AnchorMin = "0 0", AnchorMax = "1 1" }',
@@ -660,26 +691,22 @@ function genOxide(
     '',
   ]
   for (const el of elements) {
-    const lines = definitionOf(el).oxide(el, ctx)
+    const lines = emitOxide(el, ctx)
     out.push(...(transformEl ? transformEl(el, lines) : lines))
-    out.push(...oxideModifierLines(el, nameRef(el, ctx))) // cursor/keyboard as standalone child elements
     if (emitAfter) out.push(...emitAfter(el, ctx)) // a repeating container's for-loop follows it
   }
   out.push('CuiHelper.AddUi(player, container);')
   return out.join('\n')
 }
 
-/** Splice a Carbon fluent modifier chain (`.AddCursor()…`) before the `;` of an element's Create call. */
-function withCarbonChain(lines: string[], chain: string): string[] {
-  if (!chain) return lines
-  const out = [...lines]
-  for (let i = out.length - 1; i >= 0; i--) {
-    if (out[i].endsWith(';')) {
-      out[i] = `${out[i].slice(0, -1)}${chain};`
-      break
-    }
-  }
-  return out
+// --- one element, with its modifiers -------------------------------------------------
+
+const emitOxide = (el: DesignerElement, ctx: EmitContext): string[] => [...withOxideFields(el, ctx, definitionOf(el).oxide(el, ctx)), ...oxideModifierLines(el, nameRef(el, ctx))]
+
+function emitCarbon(el: DesignerElement, ctx: EmitContext): string[] {
+  const lines = chain(definitionOf(el).carbon(el, ctx), carbonModifierChain(el))
+  const after = carbonStatements(el, ctx)
+  return after.length ? [...lines.slice(0, -1), ...after, ''] : lines
 }
 
 // --- Carbon LUI ----------------------------------------------------------------------
@@ -698,11 +725,11 @@ function genCarbon(
   const out: string[] = [
     'using var cui = new CUI(CuiHandler);',
     '',
-    `cui.v2.CreateParent(CUI.ClientPanels.${layer.carbon}, LuiPosition.Full, "${esc(root)}");`,
+    `cui.v2.CreateParent(CUI.ClientPanels.${layer.carbon}, LuiPosition.Full, "${esc(root)}")${rootFadeOut(elements) ? `.SetFadeOut(${lf(rootFadeOut(elements), 2)})` : ''};`,
     '',
   ]
   for (const el of elements) {
-    const lines = withCarbonChain(definitionOf(el).carbon(el, ctx), carbonModifierChain(el))
+    const lines = emitCarbon(el, ctx)
     out.push(...(transformEl ? transformEl(el, lines) : lines))
     if (emitAfter) out.push(...emitAfter(el, ctx)) // a repeating container's for-loop follows it
   }
@@ -727,7 +754,7 @@ function adduiElement(el: DesignerElement, ctx: EmitContext): CuiElement {
     offsetmin: offsetPair(el.offsetMin),
     offsetmax: offsetPair(el.offsetMax),
   }
-  return {
+  return withWireFields(el, ctx, {
     name: nameRef(el, ctx),
     parent: parentRef(el, ctx),
     // RectTransform FIRST — Carbon's LUI builds every element as an empty container (RectTransform)
@@ -735,7 +762,7 @@ function adduiElement(el: DesignerElement, ctx: EmitContext): CuiElement {
     // (item icons) need that ordering: with the Image first the client sizes the icon against a
     // not-yet-present RectTransform and null-refs the AddUi RPC. Color panels are order-agnostic.
     components: [rect, ...definitionOf(el).adduiComponents(el, ctx), ...adduiModifierComponents(el)],
-  }
+  })
 }
 
 /**
@@ -768,6 +795,7 @@ export function generateAddUiJson(
   const rootEl: CuiElement = {
     name: root,
     parent: rootParent,
+    ...(rootFadeOut(ordered) ? { fadeOut: rootFadeOut(ordered) } : {}),
     components: [{ type: 'RectTransform', anchormin: '0 0', anchormax: '1 1', offsetmin: '0 0', offsetmax: '0 0' }],
   }
   // JSON inlines bound values (resolveBindings above) — no fields needed in the wire format.
@@ -874,10 +902,7 @@ export function generateCode(
         const pageOrdered = treeOrder(expandBorders(pageEls.filter((e2) => !subtreeIds.has(e2.id))))
         const lines: string[] = []
         for (const pe of pageOrdered) {
-          const raw =
-            provider2 === 'oxide'
-              ? [...definitionOf(pe).oxide(pe, ctx), ...oxideModifierLines(pe, nameRef(pe, ctx))]
-              : withCarbonChain(definitionOf(pe).carbon(pe, ctx), carbonModifierChain(pe))
+          const raw = provider2 === 'oxide' ? emitOxide(pe, ctx) : emitCarbon(pe, ctx)
           lines.push(...transform(pe, raw))
           const loop = loops.get(pe.id)
           if (loop) lines.push(...genLoopLines(loop, names, ctx, provider2, idents.get(loop.ds.id)!.list, countProp))
@@ -1229,8 +1254,8 @@ export function generateSelected(elements: DesignerElement[], selectedIds: strin
   const head = decls.length ? [...decls, ''] : []
   const oxideCtx: EmitContext = { names, rootParent: root, sources: dataSources, fields }
   const carbonCtx: EmitContext = { names, rootParent: root, sources: dataSources, fields }
-  const oxide = () => chosen.flatMap((el) => [...definitionOf(el).oxide(el, oxideCtx), ...oxideModifierLines(el, nameRef(el, oxideCtx))]).join('\n').trimEnd()
-  const carbon = () => chosen.flatMap((el) => withCarbonChain(definitionOf(el).carbon(el, carbonCtx), carbonModifierChain(el))).join('\n').trimEnd()
+  const oxide = () => chosen.flatMap((el) => emitOxide(el, oxideCtx)).join('\n').trimEnd()
+  const carbon = () => chosen.flatMap((el) => emitCarbon(el, carbonCtx)).join('\n').trimEnd()
   if (provider === 'oxide') return [...head, oxide()].join('\n')
   if (provider === 'carbon' || provider === 'vanilla') return [...head, carbon()].join('\n')
   return [...head, '#if CARBON', carbon(), '#else', oxide(), '#endif'].join('\n')
@@ -1259,8 +1284,19 @@ function fontFromOxide(file: unknown): TextFont | undefined {
   return TEXT_FONTS.find((d) => d.oxide.toLowerCase() === file.toLowerCase())?.id
 }
 
-/** The inverse of adduiModifierComponents. */
-function parseModifiers(comps: Array<Record<string, unknown>>): ElementModifiers | undefined {
+const oneOf = <T extends string>(values: readonly T[], value: unknown): T | undefined => values.find((x) => x === value)
+
+interface RawElement {
+  name?: unknown
+  parent?: unknown
+  activeSelf?: unknown
+  fadeOut?: unknown
+  components: Array<Record<string, unknown>>
+}
+
+/** The inverse of adduiModifierComponents and withWireFields. */
+function parseModifiers(raw: RawElement): ElementModifiers | undefined {
+  const comps = raw.components
   const of = (type: string) => comps.find((c) => c.type === type)
   const flag = (v: unknown) => (typeof v === 'boolean' ? v : undefined)
   const filterOf = (c: Record<string, unknown>) => (typeof c.filter === 'string' && c.filter ? { filter: c.filter } : {})
@@ -1283,13 +1319,237 @@ function parseModifiers(comps: Array<Record<string, unknown>>): ElementModifiers
       if (value !== undefined) m.draggable[key] = value
     }
     if (typeof drag.maxDistance === 'number') m.draggable.maxDistance = drag.maxDistance
+    if (typeof drag.dragAlpha === 'number') m.draggable.dragAlpha = drag.dragAlpha
   }
 
   const slot = of('Slot')
   if (slot) m.slot = filterOf(slot)
   if (of('NeedsCursor')) m.cursor = true
   if (of('NeedsKeyboard')) m.keyboard = true
+
+  const tooltip = of('Tooltip')
+  if (tooltip && typeof tooltip.text === 'string') {
+    const type = oneOf(TOOLTIP_TYPES, tooltip.tooltipType)
+    const position = oneOf(TOOLTIP_POSITIONS, tooltip.position)
+    const delay = oneOf(['Short', 'Long'] as const, tooltip.delay)
+    m.tooltip = { text: tooltip.text, ...(type ? { type } : {}), ...(position ? { position } : {}), ...(delay ? { delay } : {}), ...(typeof tooltip.offset === 'string' ? { offset: parseVec(tooltip.offset, { x: 8, y: 8 }) } : {}), ...(tooltip.useCentre === true ? { fromMiddle: true } : {}) }
+  }
+
+  Object.assign(m, parsePlacement(comps))
+
+  const group = of('UnityEngine.UI.CanvasGroup')
+  if (group) m.group = { alpha: typeof group.alpha === 'number' ? group.alpha : 1, ...(group.blocksRaycasts === false ? { clickThrough: true } : {}), ...(group.interactable === false ? { disabled: true } : {}) }
+
+  const mask = of('UnityEngine.UI.Mask')
+  if (mask) m.mask = mask.showMaskGraphic === false ? { hideShape: true } : {}
+
+  const rotation = of('RectTransform')?.rotation
+  if (typeof rotation === 'number' && rotation) m.rotation = rotation
+  const fadeIn = comps.find((c) => typeof c.fadeIn === 'number' && c.fadeIn > 0)?.fadeIn as number | undefined
+  const fadeOut = typeof raw.fadeOut === 'number' && raw.fadeOut > 0 ? raw.fadeOut : undefined
+  if (fadeIn || fadeOut) m.fade = { ...(fadeIn ? { in: fadeIn } : {}), ...(fadeOut ? { out: fadeOut } : {}) }
+  if (raw.activeSelf === false) m.hidden = true
+  if (comps.some((c) => c.blocksRaycast === false)) m.clickThrough = true
+  if (typeof raw.parent === 'string' && comps.some((c) => c.type === 'UnityEngine.UI.Text' && c.placeholderParentId === raw.parent)) m.placeholder = true
   return Object.keys(m).length ? m : undefined
+}
+
+/** Rows, columns and sizes. One padding for all sides is what the designer has, so four become the first. */
+function parsePlacement(comps: Array<Record<string, unknown>>): Pick<ElementModifiers, 'stack' | 'fit' | 'item'> {
+  const out: Pick<ElementModifiers, 'stack' | 'fit' | 'item'> = {}
+  const group = comps.find((c) => c.type === 'UnityEngine.UI.HorizontalLayoutGroup' || c.type === 'UnityEngine.UI.VerticalLayoutGroup')
+  if (group) {
+    const sizing = (axis: 'Width' | 'Height') => (group[`childControl${axis}`] === true ? (group[`childForceExpand${axis}`] === false ? 'content' : 'fill') : group[`childForceExpand${axis}`] === false ? 'keep' : 'spread')
+    out.stack = {
+      direction: group.type === 'UnityEngine.UI.HorizontalLayoutGroup' ? 'horizontal' : 'vertical',
+      gap: typeof group.spacing === 'number' ? group.spacing : 0,
+      padding: typeof group.padding === 'string' ? Number.parseInt(group.padding, 10) || 0 : 0,
+      align: oneOf(TEXT_ALIGNS, group.childAlignment) ?? 'UpperLeft',
+      widths: sizing('Width'),
+      heights: sizing('Height'),
+    }
+  }
+
+  const fitter = comps.find((c) => c.type === 'UnityEngine.UI.ContentSizeFitter')
+  if (fitter) {
+    const fit = { ...(fitter.horizontalFit === 'PreferredSize' ? { width: true } : {}), ...(fitter.verticalFit === 'PreferredSize' ? { height: true } : {}) }
+    if (Object.keys(fit).length) out.fit = fit
+  }
+
+  const element = comps.find((c) => c.type === 'UnityEngine.UI.LayoutElement')
+  if (element) {
+    const amount = (key: string, name: keyof ItemModifier) => (typeof element[key] === 'number' && element[key] > 0 ? { [name]: element[key] } : {})
+    const item: ItemModifier = {
+      ...amount('preferredWidth', 'width'),
+      ...amount('preferredHeight', 'height'),
+      ...amount('minWidth', 'minWidth'),
+      ...amount('minHeight', 'minHeight'),
+      ...amount('flexibleWidth', 'growWidth'),
+      ...amount('flexibleHeight', 'growHeight'),
+      ...(element.ignoreLayout === true ? { ignore: true } : {}),
+    }
+    if (Object.keys(item).length) out.item = item
+  }
+  return out
+}
+
+/** The designer keeps the size of an item in its box, so what a LayoutElement asks for goes there. */
+function drawItemSizes(elements: DesignerElement[]) {
+  const byId = new Map(elements.map((x) => [x.id, x]))
+  for (const el of elements) {
+    const { width, height, ...item } = el.modifiers?.item ?? {}
+    if (isStacked(el, el.parentId ? byId.get(el.parentId) : undefined)) {
+      const w = width ?? Math.max(0, el.offsetMax.x - el.offsetMin.x)
+      const h = height ?? Math.max(0, el.offsetMax.y - el.offsetMin.y)
+      Object.assign(el, { anchorMin: { x: 0, y: 1 }, anchorMax: { x: 0, y: 1 }, offsetMin: { x: 0, y: -h }, offsetMax: { x: w, y: 0 } })
+      if (hasOwnWish(el)) Object.assign(item, width ? { fixedWidth: true } : {}, height ? { fixedHeight: true } : {})
+    }
+    if (el.modifiers?.item) {
+      el.modifiers.item = item
+      if (!Object.keys(item).length) delete el.modifiers.item
+      if (!Object.keys(el.modifiers).length) delete el.modifiers
+    }
+  }
+}
+
+/** The part of a scroll view that is the designer's, and the size of what scrolls. */
+function parseScroll(comps: Array<Record<string, unknown>>) {
+  const view = comps.find((c) => c.type === 'UnityEngine.UI.ScrollView')
+  if (!view) return null
+  // Without a setting, the game doesn't scroll that way.
+  const scroll = view.vertical === true ? (view.horizontal === true ? ('both' as const) : ('vertical' as const)) : view.horizontal === true ? ('horizontal' as const) : ('vertical' as const)
+  const bar = (scroll === 'horizontal' ? view.horizontalScrollbar : view.verticalScrollbar) as Record<string, unknown> | undefined
+  const size = !bar || bar.enabled === false ? 0 : typeof bar.size === 'number' ? bar.size : 20
+  const white = { r: 1, g: 1, b: 1, a: 1 }
+  const scrollStyle: ScrollStyle = {
+    ...(view.movementType === 'Elastic' ? { elastic: true } : {}),
+    ...(view.inertia === true ? { inertia: true } : {}),
+    ...(typeof view.scrollSensitivity === 'number' && view.scrollSensitivity !== 1 ? { sensitivity: view.scrollSensitivity } : {}),
+    ...(size !== DEFAULT_BAR_SIZE ? { barSize: size } : {}),
+    ...(typeof bar?.handleColor === 'string' ? { handleColor: parseColor(bar.handleColor, white) } : {}),
+    ...(typeof bar?.trackColor === 'string' ? { trackColor: parseColor(bar.trackColor, white) } : {}),
+  }
+  const content = (view.contentTransform ?? {}) as Record<string, unknown>
+  return {
+    scroll,
+    ...(Object.keys(scrollStyle).length ? { scrollStyle } : {}),
+    content: {
+      anchorMin: parseVec(content.anchormin, { x: 0, y: 0 }),
+      anchorMax: parseVec(content.anchormax, { x: 1, y: 1 }),
+      offsetMin: parseVec(content.offsetmin, { x: 0, y: 0 }),
+      offsetMax: parseVec(content.offsetmax, { x: 0, y: 0 }),
+    },
+  }
+}
+
+type ParsedScroll = NonNullable<ReturnType<typeof parseScroll>>
+
+/** The slots that put every box exactly where it is, or null when they follow no pattern. */
+function slotsFrom(boxes: Box[], content: { w: number; h: number }): ContainerLayout | null {
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.6
+  const [first] = boxes
+  if (!first || boxes.some((x) => !near(x.w, first.w) || !near(x.h, first.h))) return null
+  const steps = (values: number[]) => [...new Set(values.map((x) => Math.round(x)))].sort((a, b) => a - b)
+  const xs = steps(boxes.map((x) => x.x))
+  const ys = steps(boxes.map((x) => x.y))
+  const gapX = xs.length > 1 ? xs[1] - xs[0] - first.w : 0
+  const gapY = ys.length > 1 ? ys[1] - ys[0] - first.h : 0
+  if (first.w < 1 || first.h < 1 || gapX < 0 || gapY < 0 || first.x < 0) return null
+  for (const direction of ['vertical', 'horizontal'] as const) {
+    const layout: ContainerLayout = { direction, itemsPerLine: direction === 'vertical' ? xs.length : ys.length, itemWidth: first.w, itemHeight: first.h, gapX, gapY, padding: first.x }
+    const size = layoutContentSize(layout, boxes.length)
+    const isSame = boxes.every((box, i) => {
+      const slot = layoutSlot(layout, i)
+      return near(slot.offsetMin.x, box.x) && near(-slot.offsetMax.y, box.y)
+    })
+    // With more than one item it is a list, and room behind the last one doesn’t matter.
+    if (isSame && (boxes.length > 1 || (near(size.w, content.w) && near(size.h, content.h)))) return layout
+  }
+  return null
+}
+
+/**
+ * Turns scroll views into containers with slots. The JSON has no slots, so they come from where the items
+ * are. Content without a pattern goes into one large item, which keeps everything in its place.
+ */
+function fillScrollViews(elements: DesignerElement[], views: Map<string, ParsedScroll>) {
+  const screen = rootRect(defaultCanvas())
+  const byId = new Map(elements.map((x) => [x.id, x]))
+  const rectOf = (el: DesignerElement): { w: number; h: number } => {
+    const parent = el.parentId ? byId.get(el.parentId) : undefined
+    const view = parent ? views.get(parent.id) : undefined
+    const outer = parent ? rectOf(parent) : screen
+    const inner = view ? boxOf(view.content, outer.w, outer.h) : outer
+    return boxOf(el, inner.w, inner.h)
+  }
+
+  const sizes = [...views].map(([id, view]) => {
+    const size = rectOf(byId.get(id)!)
+    return { id, view, size, content: boxOf(view.content, size.w, size.h) }
+  })
+  let added = elements.length
+  for (const { id, view, size, content } of sizes) {
+    const el = byId.get(id)!
+    if (el.type !== 'container') continue
+    const children = elements.filter((x) => x.parentId === id)
+    // The side that doesn't scroll has the size of the view, whatever the items take.
+    const boxes = children.map((x) => boxOf(x, content.w, content.h))
+    const needed = { w: Math.max(0, ...boxes.map((x) => x.x + x.w)), h: Math.max(0, ...boxes.map((x) => x.y + x.h)) }
+    const pad = boxes[0]?.x ?? 0
+    const layout = slotsFrom(boxes, { w: view.scroll === 'vertical' ? needed.w + pad : content.w, h: view.scroll === 'horizontal' ? needed.h + pad : content.h })
+    const { scroll, scrollStyle } = view
+    const slots = layout ?? { direction: 'vertical' as const, itemsPerLine: 1, itemWidth: Math.max(1, content.w || size.w), itemHeight: Math.max(1, content.h || size.h), gapX: 0, gapY: 0, padding: 0 }
+    el.props = { layout: { ...slots, scroll, ...(scrollStyle ? { scrollStyle } : {}) } }
+
+    let items = children
+    if (!layout && children.length) {
+      const inner: DesignerElement = { id: `el-${++added}`, name: `${el.name} Content`, parentId: id, type: 'container', anchorMin: { x: 0, y: 1 }, anchorMax: { x: 0, y: 1 }, offsetMin: { x: 0, y: 0 }, offsetMax: { x: 0, y: 0 }, props: {} }
+      for (const child of children) child.parentId = inner.id
+      elements.splice(elements.indexOf(el) + 1, 0, inner)
+      items = [inner]
+    }
+    items.forEach((x, i) => Object.assign(x, { anchorMin: { x: 0, y: 1 }, anchorMax: { x: 0, y: 1 }, ...layoutSlot(slots, i) }))
+  }
+}
+
+/** The game multiplies the button's color with the one of its state. The designer has the results. */
+function parseButtonColors(btn: Record<string, unknown>): Pick<ButtonProps, 'color' | 'states'> {
+  const white = { r: 1, g: 1, b: 1, a: 1 }
+  const image = parseColor(btn.color, white)
+  const state = (key: string): ColorRGBA | undefined => {
+    if (typeof btn[key] !== 'string') return undefined
+    const c = parseColor(btn[key], white)
+    return { r: image.r * c.r, g: image.g * c.g, b: image.b * c.b, a: image.a * c.a }
+  }
+  const hover = state('highlightedColor')
+  const pressed = state('pressedColor')
+  const disabled = state('disabledColor')
+  const states = { ...(hover ? { hover } : {}), ...(pressed ? { pressed } : {}), ...(disabled ? { disabled } : {}) }
+  return { color: state('normalColor') ?? image, ...(Object.keys(states).length ? { states } : {}) }
+}
+
+/** The game's own grid is what the designer calls lining up. */
+function parseGrid(comps: Array<Record<string, unknown>>): ContainerLayout | null {
+  const grid = comps.find((c) => c.type === 'UnityEngine.UI.GridLayoutGroup')
+  if (!grid) return null
+  const cell = parseVec(grid.cellSize, { x: 100, y: 100 })
+  const gap = parseVec(grid.spacing, { x: 0, y: 0 })
+  return {
+    direction: grid.startAxis === 'Vertical' ? 'horizontal' : 'vertical',
+    itemsPerLine: typeof grid.constraintCount === 'number' ? Math.max(1, grid.constraintCount) : 1,
+    itemWidth: cell.x,
+    itemHeight: cell.y,
+    gapX: gap.x,
+    gapY: gap.y,
+    padding: typeof grid.padding === 'string' ? Number.parseInt(grid.padding, 10) || 0 : 0,
+    isLive: true,
+  }
+}
+
+const pictureStyle = (img: Record<string, unknown>): Pick<PanelProps, 'material' | 'imageType' | 'slice' | 'pixelsPerUnit'> => {
+  const imageType = oneOf(['Sliced', 'Tiled'] as const, img.imagetype)
+  const slice = typeof img.slice === 'string' ? Number.parseFloat(img.slice) : 0
+  return { ...(typeof img.material === 'string' && img.material ? { material: img.material } : {}), ...(imageType ? { imageType } : {}), ...(slice ? { slice } : {}), ...(typeof img.ppuMultiplier === 'number' && img.ppuMultiplier > 0 && img.ppuMultiplier !== 1 ? { pixelsPerUnit: img.ppuMultiplier } : {}) }
 }
 
 interface ParsedCui {
@@ -1311,7 +1571,7 @@ interface ParsedCui {
 export function parseCuiJson(data: unknown): ParsedCui | null {
   if (!Array.isArray(data) || !data.length) return null
   if (!data.every((e) => e && typeof e === 'object' && Array.isArray((e as { components?: unknown }).components))) return null
-  const arr = data as Array<{ name?: unknown; parent?: unknown; components: Array<Record<string, unknown>> }>
+  const arr = data as RawElement[]
 
   // Pass 1: assign ids + map names so parent strings can resolve to parentIds.
   const nameToId = new Map<string, string>()
@@ -1325,6 +1585,7 @@ export function parseCuiJson(data: unknown): ParsedCui | null {
   const layerVotes = new Map<string, number>()
   const layerParented: string[] = [] // ids whose parent was a layer string, not another element
   const elements: DesignerElement[] = []
+  const views = new Map<string, ParsedScroll>()
   for (const { id, name, raw } of recs) {
     const comps = raw.components
     const rect = comps.find((c) => c.type === 'RectTransform')
@@ -1337,7 +1598,8 @@ export function parseCuiJson(data: unknown): ParsedCui | null {
       offsetMin: parseVec(rect?.offsetmin, { x: 0, y: 0 }),
       offsetMax: parseVec(rect?.offsetmax, { x: 0, y: 0 }),
     }
-    const parent = typeof raw.parent === 'string' ? raw.parent : ''
+    // What scrolls is an element of the game's own, which plugins can name too.
+    const parent = typeof raw.parent === 'string' ? raw.parent.replace(/___Content$/, '') : ''
     if (nameToId.has(parent) && nameToId.get(parent) !== id) {
       base.parentId = nameToId.get(parent)!
     } else if (parent) {
@@ -1345,15 +1607,17 @@ export function parseCuiJson(data: unknown): ParsedCui | null {
       layerParented.push(id)
     }
 
-    const modifiers = parseModifiers(comps)
+    const modifiers = parseModifiers(raw)
     if (modifiers) Object.assign(base, { modifiers })
 
+    const view = parseScroll(comps)
     const btn = comps.find((c) => c.type === 'UnityEngine.UI.Button')
     const inputField = comps.find((c) => c.type === 'UnityEngine.UI.InputField')
     const countdown = comps.find((c) => c.type === 'Countdown')
     const text = comps.find((c) => c.type === 'UnityEngine.UI.Text')
     const rawImg = comps.find((c) => c.type === 'UnityEngine.UI.RawImage')
     const img = comps.find((c) => c.type === 'UnityEngine.UI.Image')
+    if (view) views.set(id, view)
     if (btn) {
       // A button node carries the command + color; any bundled label is dropped (we model labels as
       // child Text elements). Checked first so a CuiButton's own image doesn't read as a plain panel.
@@ -1363,7 +1627,9 @@ export function parseCuiJson(data: unknown): ParsedCui | null {
         ...base,
         type: 'button',
         props: {
-          color: parseColor(btn.color, { r: 1, g: 1, b: 1, a: 1 }),
+          ...parseButtonColors(btn),
+          ...(btn.interactable === false ? { disabled: true } : {}),
+          ...(typeof btn.material === 'string' && btn.material ? { material: btn.material } : {}),
           command: typeof btn.command === 'string' ? btn.command : '',
           isProtected: true,
           ...(typeof btn.close === 'string' && btn.close ? { close: nameToId.get(btn.close) ?? btn.close } : {}),
@@ -1388,12 +1654,18 @@ export function parseCuiJson(data: unknown): ParsedCui | null {
           charLimit: typeof inputField.characterLimit === 'number' ? inputField.characterLimit : defaults.charLimit,
           // Oxide serializes IsPassword as `password`; older exports omit it → keep the default.
           password: typeof inputField.password === 'boolean' ? inputField.password : defaults.password,
+          needsKeyboard: inputField.needsKeyboard === true,
+          ...(inputField.hudMenuInput === true ? { hudMenuInput: true } : {}),
+          ...(inputField.readOnly === true ? { readOnly: true } : {}),
+          // The game only looks if it is there.
+          ...('autofocus' in inputField ? { autofocus: true } : {}),
+          ...(inputField.lineType === 'MultiLineSubmit' ? { lines: 'submit' as const } : inputField.lineType === 'MultiLineNewline' ? { lines: 'newline' as const } : {}),
         },
       })
     } else if (countdown) {
       // Text + Countdown pair: the Text sibling supplies the label/styling, the Countdown the timer.
-      // Checked before the plain-Text branch (a countdown always carries a Text too). `interval` and
-      // isProtected aren't in the wire, so they fall back to the create() defaults.
+      // Checked before the plain-Text branch (a countdown always carries a Text too). isProtected isn't
+      // in the wire, so it falls back to the create() default. The game takes the step as the interval.
       const defaults = countdownDefinition.create({ id, n: 0, parentId: null, index: 0, color: { r: 1, g: 1, b: 1, a: 1 } }).props
       const align = text?.align as TextAlign
       elements.push({
@@ -1409,6 +1681,10 @@ export function parseCuiJson(data: unknown): ParsedCui | null {
           startTime: typeof countdown.startTime === 'number' ? countdown.startTime : defaults.startTime,
           endTime: typeof countdown.endTime === 'number' ? countdown.endTime : defaults.endTime,
           step: typeof countdown.step === 'number' ? countdown.step : defaults.step,
+          interval: typeof countdown.interval === 'number' ? countdown.interval : typeof countdown.step === 'number' ? countdown.step : defaults.interval,
+          format: oneOf(TIMER_FORMATS, countdown.timerFormat),
+          numberFormat: typeof countdown.numberFormat === 'string' ? countdown.numberFormat : undefined,
+          stays: countdown.destroyIfDone === false,
           command: typeof countdown.command === 'string' ? countdown.command : defaults.command,
         },
       })
@@ -1423,6 +1699,7 @@ export function parseCuiJson(data: unknown): ParsedCui | null {
           align: TEXT_ALIGNS.includes(align) ? align : 'MiddleCenter',
           color: parseColor(text.color, { r: 1, g: 1, b: 1, a: 1 }),
           font: fontFromOxide(text.font),
+          ...(text.verticalOverflow === 'Overflow' ? { overflow: true } : {}),
         },
       })
     } else if (rawImg && typeof rawImg.url === 'string') {
@@ -1436,12 +1713,26 @@ export function parseCuiJson(data: unknown): ParsedCui | null {
       if (typeof img.sprite === 'string' && img.sprite) image = { kind: 'sprite', sprite: img.sprite }
       else if (typeof img.png === 'string' && img.png) image = { kind: 'png', png: img.png }
       else if (img.itemid !== undefined) image = { kind: 'itemicon', itemId: Number(img.itemid) || 0, skinId: Number(img.skinid) || 0 }
-      elements.push({ ...base, type: 'panel', props: { color: parseColor(img.color, { r: 1, g: 1, b: 1, a: 1 }), image } })
+      elements.push({ ...base, type: 'panel', props: { color: parseColor(img.color, { r: 1, g: 1, b: 1, a: 1 }), image, ...pictureStyle(img) } })
     } else {
       // No graphic component — a RectTransform-only node is an empty container / section.
-      elements.push({ ...base, type: 'container', props: {} })
+      const layout = parseGrid(comps)
+      elements.push({ ...base, type: 'container', props: layout ? { layout } : {} })
     }
   }
+
+  // What a scroll view draws itself becomes the panel around the container that scrolls.
+  for (const { id } of recs) {
+    const el = elements.find((x) => x.id === id)!
+    if (!views.has(id) || el.type === 'container') continue
+    const inner = `el-${elements.length + 1}`
+    for (const child of elements) if (child.parentId === id) child.parentId = inner
+    elements.splice(elements.indexOf(el) + 1, 0, { id: inner, name: `${el.name} Scroll`, parentId: id, type: 'container', anchorMin: { x: 0, y: 0 }, anchorMax: { x: 1, y: 1 }, offsetMin: { x: 0, y: 0 }, offsetMax: { x: 0, y: 0 }, props: {} })
+    views.set(inner, views.get(id)!)
+    views.delete(id)
+  }
+  fillScrollViews(elements, views)
+  drawItemSizes(elements)
 
   // Strip a synthetic full-bleed root wrapper — our own exports emit one (and many plugins hand-roll
   // the same pattern): a rect-only, full-stretch, zero-offset container parented to the layer, with
@@ -1454,6 +1745,8 @@ export function parseCuiJson(data: unknown): ParsedCui | null {
       (el) =>
         el.id === layerParented[0] &&
         el.type === 'container' &&
+        !el.props.layout &&
+        !el.modifiers?.stack &&
         el.anchorMin.x === 0 &&
         el.anchorMin.y === 0 &&
         el.anchorMax.x === 1 &&

@@ -3,9 +3,9 @@
 // cui.v2.CreateEmptyContainer, positioned via a chained SetAnchorAndOffset (the create method itself
 // takes no position). AddUi: a node with just the RectTransform (no primary component).
 
-import { anchorPair, esc, fullStretch, luiOff, luiPos, nameRef, offExpr, offsetPair, parentRef, posExpr, staggeredBox } from './emit'
+import { anchorPair, color, esc, num, fullStretch, luiOff, luiPos, nameRef, offExpr, offsetPair, parentRef, posExpr, staggeredBox } from './emit'
 import type { CreateArgs, ElementDefinition, EmitContext } from './emit'
-import type { BaseElement, CuiComponent } from '../types'
+import type { BaseElement, ColorRGBA, CuiComponent, CuiGridLayoutGroupComponent } from '../types'
 
 /**
  * Editor-side auto-arrangement of a container's children. NOT a CUI component — no layout-group is
@@ -35,9 +35,31 @@ export interface ContainerLayout {
    * {@link layoutContentSize}), scrollable along the chosen axis. Absent/null => plain container.
    */
   scroll?: 'vertical' | 'horizontal' | 'both' | null
+  scrollStyle?: ScrollStyle
+  /**
+   * Also send the game's own grid (GridLayoutGroup), with the same slots. It closes the gap when the
+   * plugin hides or removes an item. Doesn't go together with scrolling: the game keeps what is inside a
+   * scroll view in an element of its own, which the grid would not reach.
+   */
+  isLive?: boolean
   /** Injected at emit time (codegen's annotateScroll) — never persisted or edited. */
   content?: { w: number; h: number }
 }
+
+export interface ScrollStyle {
+  /** Gives a little at the end instead of stopping. */
+  elastic?: boolean
+  /** Keeps going after a drag. */
+  inertia?: boolean
+  /** How far one turn of the mouse wheel goes. The game starts with 1. */
+  sensitivity?: number
+  /** Width of the bar, 0 for none. */
+  barSize?: number
+  handleColor?: ColorRGBA
+  trackColor?: ColorRGBA
+}
+
+export const DEFAULT_BAR_SIZE = 12
 
 /** The rect the slots span for `count` children — the scroll content size. */
 export function layoutContentSize(l: ContainerLayout, count: number): { w: number; h: number } {
@@ -91,10 +113,40 @@ function scrollOf(el: ContainerElement): { axis: 'vertical' | 'horizontal' | 'bo
   return l?.scroll && l.content ? { axis: l.scroll, content: l.content } : null
 }
 
+/** The scrollbar's fields, or null for none. */
+function barOf(l: ContainerLayout) {
+  const { barSize = DEFAULT_BAR_SIZE, handleColor, trackColor } = l.scrollStyle ?? {}
+  return barSize > 0 ? { autoHide: true, size: barSize, ...(handleColor ? { handleColor: color(handleColor) } : {}), ...(trackColor ? { trackColor: color(trackColor) } : {}) } : null
+}
+
+/** The same bar as a C# initializer. Oxide's names start with a capital, LUI's don't. */
+function barCode(type: string, bar: NonNullable<ReturnType<typeof barOf>>, isPascal: boolean): string {
+  const fields = Object.entries(bar).map(([key, value]) => `${isPascal ? key[0].toUpperCase() + key.slice(1) : key} = ${typeof value === 'string' ? `"${value}"` : typeof value === 'number' ? `${num(value, 2)}f` : value}`)
+  return `new ${type} { ${fields.join(', ')} }`
+}
+
+function gridOf(el: ContainerElement): CuiGridLayoutGroupComponent | null {
+  const l = el.props.layout
+  if (!l?.isLive || l.scroll) return null
+  return {
+    type: 'UnityEngine.UI.GridLayoutGroup',
+    cellSize: `${num(l.itemWidth, 2)} ${num(l.itemHeight, 2)}`,
+    spacing: `${num(l.gapX, 2)} ${num(l.gapY, 2)}`,
+    startAxis: l.direction === 'vertical' ? 'Horizontal' : 'Vertical',
+    constraint: l.direction === 'vertical' ? 'FixedColumnCount' : 'FixedRowCount',
+    constraintCount: Math.max(1, Math.floor(l.itemsPerLine)),
+    // The game reads whole numbers here.
+    ...(l.padding ? { padding: String(Math.round(l.padding)) } : {}),
+  }
+}
+
 function oxide(el: ContainerElement, ctx: EmitContext): string[] {
   const parent = esc(parentRef(el, ctx))
   const name = esc(nameRef(el, ctx))
   const scroll = scrollOf(el)
+  const grid = gridOf(el)
+  const style = el.props.layout?.scrollStyle ?? {}
+  const bar = el.props.layout ? barOf(el.props.layout) : null
   const scrollLines = scroll
     ? (() => {
         const r = scrollContentRect(scroll.axis, scroll.content)
@@ -103,7 +155,9 @@ function oxide(el: ContainerElement, ctx: EmitContext): string[] {
           '        {',
           `            Vertical = ${scroll.axis !== 'horizontal'},`,
           `            Horizontal = ${scroll.axis !== 'vertical'},`,
-          '            MovementType = ScrollRect.MovementType.Clamped,',
+          `            MovementType = ScrollRect.MovementType.${style.elastic ? 'Elastic' : 'Clamped'},`,
+          ...(style.inertia ? ['            Inertia = true,'] : []),
+          ...(style.sensitivity ? [`            ScrollSensitivity = ${num(style.sensitivity, 2)}f,`] : []),
           '            ContentTransform = new CuiRectTransform',
           '            {',
           `                AnchorMin = "${anchorPair(r.anchorMin)}",`,
@@ -111,8 +165,8 @@ function oxide(el: ContainerElement, ctx: EmitContext): string[] {
           `                OffsetMin = "${offsetPair(r.offsetMin)}",`,
           `                OffsetMax = "${offsetPair(r.offsetMax)}"`,
           '            },',
-          ...(scroll.axis !== 'horizontal' ? ['            VerticalScrollbar = new CuiScrollbar { AutoHide = true, Size = 12 },'] : []),
-          ...(scroll.axis !== 'vertical' ? ['            HorizontalScrollbar = new CuiScrollbar { AutoHide = true, Size = 12 },'] : []),
+          ...(bar && scroll.axis !== 'horizontal' ? [`            VerticalScrollbar = ${barCode('CuiScrollbar', bar, true)},`] : []),
+          ...(bar && scroll.axis !== 'vertical' ? [`            HorizontalScrollbar = ${barCode('CuiScrollbar', bar, true)},`] : []),
           '        },',
         ]
       })()
@@ -125,6 +179,19 @@ function oxide(el: ContainerElement, ctx: EmitContext): string[] {
     '    Components =',
     '    {',
     ...scrollLines,
+    ...(grid
+      ? [
+          '        new CuiGridLayoutGroupComponent',
+          '        {',
+          `            CellSize = "${grid.cellSize}",`,
+          `            Spacing = "${grid.spacing}",`,
+          `            StartAxis = UnityEngine.UI.GridLayoutGroup.Axis.${grid.startAxis},`,
+          `            Constraint = UnityEngine.UI.GridLayoutGroup.Constraint.${grid.constraint},`,
+          `            ConstraintCount = ${grid.constraintCount}${grid.padding ? ',' : ''}`,
+          ...(grid.padding ? [`            Padding = "${grid.padding}"`] : []),
+          '        },',
+        ]
+      : []),
     '        new CuiRectTransformComponent',
     '        {',
     `            AnchorMin = "${anchorPair(el.anchorMin)}",`,
@@ -144,14 +211,21 @@ function carbon(el: ContainerElement, ctx: EmitContext): string[] {
     const r = scrollContentRect(scroll.axis, scroll.content)
     const contentPos = luiPos(r.anchorMin, r.anchorMax)
     const contentOff = luiOff(r.offsetMin, r.offsetMax)
-    const bar = 'new LuiScrollbar { autoHide = true, size = 12 }'
+    const style = el.props.layout!.scrollStyle ?? {}
+    const bar = barOf(el.props.layout!)
+    const barExpr = bar ? barCode('LuiScrollbar', bar, false) : 'new LuiScrollbar { disabled = true }'
     const bars = [
-      ...(scroll.axis !== 'horizontal' ? [`verticalScrollOptions: ${bar}`] : []),
-      ...(scroll.axis !== 'vertical' ? [`horizontalScrollOptions: ${bar}`] : []),
+      ...(scroll.axis !== 'horizontal' ? [`verticalScrollOptions: ${barExpr}`] : []),
+      ...(scroll.axis !== 'vertical' ? [`horizontalScrollOptions: ${barExpr}`] : []),
     ].join(', ')
+    const move = [
+      ...(style.elastic ? ['movementType: UnityEngine.UI.ScrollRect.MovementType.Elastic'] : []),
+      ...(style.inertia ? ['inertia: true'] : []),
+      ...(style.sensitivity ? [`scrollSensitivity: ${num(style.sensitivity, 2)}f`] : []),
+    ].map((x) => `${x}, `)
     return [
       `cui.v2.CreateScrollView("${esc(parentRef(el, ctx))}", ${posExpr(el)}, ${offExpr(el)},`,
-      `    ${scroll.axis !== 'horizontal'}, ${scroll.axis !== 'vertical'}, ${bars}, name: "${esc(nameRef(el, ctx))}")`,
+      `    ${scroll.axis !== 'horizontal'}, ${scroll.axis !== 'vertical'}, ${move.join('')}${bars}, name: "${esc(nameRef(el, ctx))}")`,
       `    .SetScrollContent(${contentPos}, ${contentOff});`,
       '',
     ]
@@ -160,31 +234,47 @@ function carbon(el: ContainerElement, ctx: EmitContext): string[] {
   // Create* — does NOT add itself to the build unless `add: true` is passed (LUI.cs: `if (add)
   // elements.Add(cont)`; the no-add form is a handle for referencing EXISTING panels). Omitting it
   // silently drops the container and everything parented inside from the payload.
+  const grid = gridOf(el)
+  const vector = (pair: string) => `new Vector2(${pair.split(' ').map((x) => `${x}f`).join(', ')})`
   return [
     `cui.v2.CreateEmptyContainer("${esc(parentRef(el, ctx))}", "${esc(nameRef(el, ctx))}", true)`,
-    `    .SetAnchorAndOffset(${posExpr(el)}, ${offExpr(el)});`,
+    `    .SetAnchorAndOffset(${posExpr(el)}, ${offExpr(el)})${grid ? '' : ';'}`,
+    ...(grid
+      ? [
+          `    .SetCellSize(${vector(grid.cellSize)}).SetCellSpacing(${vector(grid.spacing)})`,
+          `    .SetStartAxis(UnityEngine.UI.GridLayoutGroup.Axis.${grid.startAxis})`,
+          `    .SetContraint(UnityEngine.UI.GridLayoutGroup.Constraint.${grid.constraint}).SetContraintCount(${grid.constraintCount})${grid.padding ? `.SetGridLayoutPadding("${grid.padding}")` : ''};`,
+        ]
+      : []),
     '',
   ]
 }
 
 function adduiComponents(el: ContainerElement): CuiComponent[] {
   const scroll = scrollOf(el)
-  if (!scroll) return [] // rect-only: codegen appends the RectTransform, no primary component
+  if (!scroll) {
+    const grid = gridOf(el)
+    return grid ? [grid] : [] // rect-only: codegen appends the RectTransform
+  }
+  const style = el.props.layout?.scrollStyle ?? {}
+  const bar = barOf(el.props.layout!)
   const r = scrollContentRect(scroll.axis, scroll.content)
   return [
     {
       type: 'UnityEngine.UI.ScrollView',
       vertical: scroll.axis !== 'horizontal',
       horizontal: scroll.axis !== 'vertical',
-      movementType: 'Clamped',
+      movementType: style.elastic ? 'Elastic' : 'Clamped',
+      ...(style.inertia ? { inertia: true } : {}),
+      ...(style.sensitivity ? { scrollSensitivity: style.sensitivity } : {}),
       contentTransform: {
         anchormin: anchorPair(r.anchorMin),
         anchormax: anchorPair(r.anchorMax),
         offsetmin: offsetPair(r.offsetMin),
         offsetmax: offsetPair(r.offsetMax),
       },
-      ...(scroll.axis !== 'horizontal' ? { verticalScrollbar: { autoHide: true, size: 12 } } : {}),
-      ...(scroll.axis !== 'vertical' ? { horizontalScrollbar: { autoHide: true, size: 12 } } : {}),
+      ...(bar && scroll.axis !== 'horizontal' ? { verticalScrollbar: bar } : {}),
+      ...(bar && scroll.axis !== 'vertical' ? { horizontalScrollbar: bar } : {}),
     },
   ]
 }

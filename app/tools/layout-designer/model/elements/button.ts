@@ -4,9 +4,9 @@
 // bundle a label, but we keep the child-label model so both frameworks render identically and every
 // designer element maps to exactly one wire node.
 
-import { anchorPair, color, esc, nameRef, offExpr, offsetPair, parentRef, posExpr, staggeredBox } from './emit'
+import { addFields, anchorPair, chain, color, esc, nameRef, offExpr, offsetPair, parentRef, posExpr, staggeredBox } from './emit'
 import type { ChildFactory, CreateArgs, ElementDefinition, EmitContext } from './emit'
-import type { BaseElement, ColorRGBA, CuiComponent } from '../types'
+import type { BaseElement, ColorRGBA, CuiButtonComponent, CuiComponent } from '../types'
 
 export interface ButtonProps {
   /** Button background color (and the Oxide button image tint). */
@@ -30,7 +30,45 @@ export interface ButtonProps {
   /** Color while this button's page is the active one (only with tabSwitch). Alpha 0 = invisible
    *  when selected. Absent/null => no active styling. */
   activeColor?: ColorRGBA | null
+  /** Other colors while the mouse is on it or holds it down. */
+  states?: ButtonStates | null
+  /** Shown, but can't be clicked. */
+  disabled?: boolean
+  /** Material asset path, like on a panel. */
+  material?: string
 }
+
+/** The colors as they look in the game. A missing one is the button's own color. */
+export interface ButtonStates {
+  hover?: ColorRGBA
+  pressed?: ColorRGBA
+  disabled?: ColorRGBA
+}
+
+/** Seconds from one color to the next, which is what the game uses by itself. */
+const STATE_FADE = 0.1
+
+/**
+ * The game multiplies the button's color with the color of the state, which can only make it darker. So
+ * with states the button itself is white, and its own color is the one for the normal state. Selected is
+ * what a button stays after a click. The fade is always written, or the button flashes white when it opens.
+ */
+function look({ props }: ButtonElement): Pick<CuiButtonComponent, 'color' | 'normalColor' | 'highlightedColor' | 'pressedColor' | 'selectedColor' | 'disabledColor' | 'fadeDuration'> {
+  const { states } = props
+  const own = color(props.color)
+  if (!states) return { color: own }
+  return {
+    color: '1 1 1 1',
+    normalColor: own,
+    highlightedColor: states.hover ? color(states.hover) : own,
+    pressedColor: color(states.pressed ?? states.hover ?? props.color),
+    selectedColor: own,
+    ...(states.disabled ? { disabledColor: color(states.disabled) } : {}),
+    fadeDuration: STATE_FADE,
+  }
+}
+
+const STATE_KEYS = ['normalColor', 'highlightedColor', 'pressedColor', 'selectedColor', 'disabledColor'] as const
 
 /** props.close sentinel: close the transparent root wrapper codegen creates (the whole menu). */
 export const CLOSE_ROOT = '__root__'
@@ -52,14 +90,21 @@ function oxide(el: ButtonElement, ctx: EmitContext): string[] {
   const name = esc(nameRef(el, ctx))
   // CuiButton's Button block carries the command + color; the label is a separate child element.
   const close = closeRef(el, ctx)
-  return [
+  const style = look(el)
+  const extra = [
+    ...STATE_KEYS.flatMap((x) => (style[x] ? [`${x[0].toUpperCase()}${x.slice(1)} = "${style[x]}"`] : [])),
+    ...(style.fadeDuration ? [`FadeDuration = ${style.fadeDuration}f`] : []),
+    ...(el.props.disabled ? ['Interactable = false'] : []),
+    ...(el.props.material ? [`Material = "${esc(el.props.material)}"`] : []),
+  ]
+  const lines = [
     'container.Add(new CuiButton',
     '{',
     '    Button =',
     '    {',
     `        Command = "${esc(el.props.command)}",`,
     ...(close ? [`        Close = "${esc(close)}",`] : []),
-    `        Color = "${color(el.props.color)}"`,
+    `        Color = "${style.color}"`,
     '    },',
     '    RectTransform =',
     '    {',
@@ -71,24 +116,32 @@ function oxide(el: ButtonElement, ctx: EmitContext): string[] {
     `}, "${parent}", "${name}");`,
     '',
   ]
+  return addFields(lines, extra)
 }
 
 function carbon(el: ButtonElement, ctx: EmitContext): string[] {
   // CreateButton(parent, pos, offset, command, color, isProtected, name); close chains SetButtonClose.
   const close = closeRef(el, ctx)
-  return [
+  const style = look(el)
+  const states = STATE_KEYS.flatMap((x) => (style[x] ? [`${x}: "${style[x]}"`] : []))
+  const calls =
+    (states.length ? `.SetButtonColors(${states.join(', ')}, fadeDuration: ${style.fadeDuration}f)` : '') +
+    (el.props.disabled ? '.SetButtonInteractable(false)' : '') +
+    (el.props.material ? `.SetButtonMaterial("${esc(el.props.material)}")` : '')
+  const lines = [
     `cui.v2.CreateButton("${esc(parentRef(el, ctx))}",`,
     `    ${posExpr(el)},`,
     `    ${offExpr(el)},`,
-    `    "${esc(el.props.command)}", "${color(el.props.color)}", ${el.props.isProtected}, "${esc(nameRef(el, ctx))}")${close ? `` : `;`}`,
+    `    "${esc(el.props.command)}", "${style.color}", ${el.props.isProtected}, "${esc(nameRef(el, ctx))}")${close ? `` : `;`}`,
     ...(close ? [`    .SetButtonClose("${esc(close)}");`] : []),
     '',
   ]
+  return chain(lines, calls)
 }
 
 function adduiComponents(el: ButtonElement, ctx: EmitContext): CuiComponent[] {
   const close = closeRef(el, ctx)
-  return [{ type: 'UnityEngine.UI.Button', command: el.props.command, ...(close ? { close } : {}), color: color(el.props.color) }]
+  return [{ type: 'UnityEngine.UI.Button', command: el.props.command, ...(close ? { close } : {}), ...look(el), ...(el.props.disabled ? { interactable: false } : {}), ...(el.props.material ? { material: el.props.material } : {}) }]
 }
 
 /** Seed a centered child Text label filling the button (reuses the Text element wholesale). */
@@ -117,6 +170,7 @@ export const buttonDefinition: ElementDefinition<ButtonElement> = {
       color: { ...el.props.color },
       ...(el.props.tabSwitch ? { tabSwitch: { ...el.props.tabSwitch } } : {}),
       ...(el.props.activeColor ? { activeColor: { ...el.props.activeColor } } : {}),
+      ...(el.props.states ? { states: { ...el.props.states } } : {}),
     }
   },
   seedChildren,

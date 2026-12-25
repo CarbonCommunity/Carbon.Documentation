@@ -1,36 +1,54 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import type { ResizeEdge } from '../model/geometry'
-import { boxOf, hasText, paintOf, repeatedBoxes, rowsOf, visibleChildren, type Box } from '../model/paint'
+import { clipsChildren, hasText, opacityOf, paintOf, repeatedBoxes, rowsOf, scrollbarOf, turnOf, visibleChildren } from '../model/paint'
+import type { Box } from '../model/stack'
 import type { DesignerElement } from '../model/types'
-import { byId, childrenOf, dataSources, isSelected, openContextMenu, select, selectedId } from '../state/document'
+import { boxInParent, byId, childrenOf, dataSources, isInStack, isSelected, openContextMenu, select, selectedId } from '../state/document'
 import { elementsUnder, useElementDrag } from '../state/drag'
 import { inlineEditId, update } from '../state/edit'
 import { paintContext } from '../state/paintContext'
 import { repeatSourceOf } from '../state/sources'
 import ElementPaint from './ElementPaint.vue'
 
-/** `scale` is how many pixels on this page one pixel of the game takes. */
-const props = defineProps<{ element: DesignerElement; parentW: number; parentH: number; scale: number }>()
+/** `scale` is how many pixels on this page one pixel of the game takes, `opacity` what the groups around it leave. */
+const props = withDefaults(defineProps<{ element: DesignerElement; scale: number; opacity?: number }>(), { opacity: 1 })
 
 const { isBlocked, startMove, startResize } = useElementDrag(
   () => props.element,
   () => props.scale
 )
 
-const box = computed(() => boxOf(props.element, props.parentW, props.parentH))
-const place = ({ x, y, w, h }: Box) => ({ left: `${x * props.scale}px`, top: `${y * props.scale}px`, width: `${w * props.scale}px`, height: `${h * props.scale}px` })
+// The same object as long as nothing moved, so a change elsewhere doesn’t draw every element again.
+const box = computed<Box>((old) => {
+  const next = boxInParent(props.element.id) ?? { x: 0, y: 0, w: 0, h: 0 }
+  return old && old.x === next.x && old.y === next.y && old.w === next.w && old.h === next.h ? old : next
+})
+const turn = computed(() => turnOf(props.element, props.element.parentId ? byId.value.get(props.element.parentId) : undefined))
+const ownOpacity = computed(() => props.opacity * opacityOf(props.element))
+const place = ({ x, y, w, h }: Box, degrees: number, opacity: number) => ({
+  left: `${x * props.scale}px`,
+  top: `${y * props.scale}px`,
+  width: `${w * props.scale}px`,
+  height: `${h * props.scale}px`,
+  rotate: degrees ? `${degrees}deg` : undefined,
+  '--design-opacity': `calc(var(--layout-opacity, 1) * ${opacity})`,
+})
 
 // Inside a repeated template the real elements show the first row.
 const paint = computed(() => paintOf(props.element, paintContext, props.element.itemBindings ? repeatSourceOf(props.element.id)?.items[0] : undefined))
 const children = computed(() => visibleChildren(props.element, childrenOf))
-const repeated = computed(() => repeatedBoxes(props.element, box.value, childrenOf, paintContext))
+const repeated = computed(() => repeatedBoxes(props.element, box.value, paintContext))
 const rowCount = computed(() => rowsOf(props.element, dataSources.value)?.length)
 const scroll = computed(() => (props.element.type === 'container' && props.element.props.layout?.scroll) || null)
+
+const scrollbar = computed(() => scrollbarOf(props.element))
+const barStyle = (side: 'width' | 'height') => ({ [side]: `${scrollbar.value!.size * props.scale}px`, background: scrollbar.value!.track ?? undefined })
 
 const isOnlySelected = computed(() => selectedId.value === props.element.id)
 
 /** The part of the parent this element is held to, seen from the element itself. */
+const isStacked = computed(() => isInStack(props.element))
 const anchors = computed(() => {
   const { offsetMin, offsetMax } = props.element
   const { w, h } = box.value
@@ -92,14 +110,14 @@ function onEditorKey(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="element" :class="{ selected: isSelected(element.id) }" :style="place(box)" :data-element-id="element.id" @pointerdown="startMove($event)" @dblclick.stop="onDoubleClick" @contextmenu.prevent.stop="onContextMenu">
+  <div class="element" :class="{ selected: isSelected(element.id) }" :style="place(box, turn, ownOpacity)" :data-element-id="element.id" @pointerdown="startMove($event)" @dblclick.stop="onDoubleClick" @contextmenu.prevent.stop="onContextMenu">
     <ElementPaint v-if="!isEditing" :paint="paint" :scale="scale" />
     <textarea
       v-else
       ref="editor"
       :aria-label="`Text of ${element.name}`"
       :style="{ ...paint.textStyle, fontSize: `${paint.fontSize * scale}px` }"
-      :value="paint.text ?? ''"
+      :value="hasText(element) ? (element.props as { text: string }).text : ''"
       spellcheck="false"
       @pointerdown.stop
       @dblclick.stop
@@ -107,24 +125,26 @@ function onEditorKey(e: KeyboardEvent) {
       @blur="finishEdit"
     />
 
-    <div class="children" :class="{ clips: scroll }">
-      <CanvasElement v-for="child in children" :key="child.id" :element="child" :parent-w="box.w" :parent-h="box.h" :scale="scale" />
-      <div v-for="row in repeated" :key="row.key" class="repeated" :style="place(row)"><ElementPaint :paint="row.paint" :scale="scale" /></div>
+    <div class="children" :class="{ clips: clipsChildren(element) }">
+      <CanvasElement v-for="child in children" :key="child.id" :element="child" :scale="scale" :opacity="ownOpacity" />
+      <div v-for="row in repeated" :key="row.key" class="repeated" :style="place(row, row.turn, row.opacity * ownOpacity)"><ElementPaint :paint="row.paint" :scale="scale" /></div>
     </div>
 
-    <div v-if="scroll && scroll !== 'horizontal'" class="scrollbar vertical" />
-    <div v-if="scroll && scroll !== 'vertical'" class="scrollbar horizontal" />
+    <div v-if="scrollbar && scroll !== 'horizontal'" class="scrollbar vertical" :style="barStyle('width')"><span :style="{ background: scrollbar.handle ?? undefined }" /></div>
+    <div v-if="scrollbar && scroll !== 'vertical'" class="scrollbar horizontal" :style="barStyle('height')"><span :style="{ background: scrollbar.handle ?? undefined }" /></div>
     <!-- After the children, because the game draws borders over them too. -->
     <div v-if="paint.border" class="border" :style="{ boxShadow: `inset 0 0 0 ${paint.border.width * scale}px ${paint.border.color}` }" />
 
     <span v-if="rowCount" class="rows">{{ rowCount }} rows</span>
     <template v-if="isOnlySelected">
       <span class="name" title="Drag to move it" @pointerdown="startMove($event, true)">{{ element.name }}</span>
-      <div class="anchor-area" :style="anchors.area" />
-      <span v-for="(corner, i) in anchors.corners" :key="i" class="anchor" :style="corner" />
+      <template v-if="!isStacked">
+        <div class="anchor-area" :style="anchors.area" />
+        <span v-for="(corner, i) in anchors.corners" :key="i" class="anchor" :style="corner" />
+      </template>
       <span v-for="edge in EDGES" :key="edge" class="handle" :class="edge" @pointerdown="startResize($event, edge)" />
     </template>
-    <p v-if="isBlocked" class="note">The container places this one. Change the order in the element list, or the gaps in the container’s properties.</p>
+    <p v-if="isBlocked" class="note">{{ isStacked ? 'The row or column it is in' : 'The container' }} places this one. Change the order in the element list, or the gaps in the properties of what it is in.</p>
   </div>
 </template>
 
@@ -184,19 +204,32 @@ textarea {
 
 .scrollbar {
   position: absolute;
-  border-radius: 2px;
-  background: rgb(255 255 255 / calc(0.16 * var(--design-opacity, 1)));
+  opacity: var(--design-opacity, 1);
+  background: rgb(255 255 255 / 0.06);
   pointer-events: none;
 }
 
 .scrollbar.vertical {
-  inset: 2px 1px 2px auto;
-  width: 4px;
+  inset: 0 0 0 auto;
 }
 
 .scrollbar.horizontal {
-  inset: auto 2px 1px;
-  height: 4px;
+  inset: auto 0 0;
+}
+
+/* How much there is to scroll depends on the list in the plugin, so its length means nothing. */
+.scrollbar span {
+  display: block;
+  background: rgb(255 255 255 / 0.16);
+}
+
+.scrollbar.vertical span {
+  height: 60%;
+}
+
+.scrollbar.horizontal span {
+  width: 60%;
+  height: 100%;
 }
 
 .name,

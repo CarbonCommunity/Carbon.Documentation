@@ -2,12 +2,9 @@
 // counting client-side from Start to End seconds; optionally runs a command at the end. Oxide: a
 // CuiElement with a CuiTextComponent (the text) + a CuiCountdownComponent (the timer). Carbon:
 // cui.v2.CreateCountdown (bundles both). The `color` prop is the text color.
-//
-// NOTE: the Carbon signature is exact (from the LUI docs). The Oxide CuiCountdownComponent field names
-// (StartTime / EndTime / Step) and the AddUi "Countdown" component type are best-effort — verify
-// in-game. `interval` is a Carbon-only client-refresh rate (no Oxide equivalent).
+// The timer itself is CommunityEntity.UI.Countdown.cs in Facepunch/Rust.Community.
 
-import { anchorPair, color, esc, intStr, lf, nameRef, offExpr, offsetPair, parentRef, posExpr, staggeredBox } from './emit'
+import { anchorPair, chain, color, esc, intStr, lf, nameRef, offExpr, offsetPair, parentRef, posExpr, staggeredBox } from './emit'
 import type { CreateArgs, ElementDefinition, EmitContext } from './emit'
 import { fontDef } from '../types'
 import type { BaseElement, ColorRGBA, CuiComponent, TextAlign, TextFont } from '../types'
@@ -25,12 +22,64 @@ export interface CountdownProps {
   endTime: number
   /** Seconds decremented per tick. */
   step: number
-  /** Client refresh interval in seconds (Carbon-only). */
+  /** Seconds between two ticks. */
   interval: number
+  /** How the time is written. Absent => plain seconds. */
+  format?: TimerFormat
+  /** The .NET format for plain seconds and for `Custom`. */
+  numberFormat?: string
+  /** Stays on screen at the end. Without it the game removes the element. */
+  stays?: boolean
   /** Optional command run when the countdown ends. */
   command: string
   /** Carbon command protection (Carbon-only). */
   isProtected: boolean
+}
+
+export const TIMER_FORMATS = [
+  'None',
+  'SecondsHundreth',
+  'MinutesSeconds',
+  'MinutesSecondsHundreth',
+  'HoursMinutes',
+  'HoursMinutesSeconds',
+  'HoursMinutesSecondsMilliseconds',
+  'HoursMinutesSecondsTenths',
+  'DaysHoursMinutes',
+  'DaysHoursMinutesSeconds',
+  'Custom',
+] as const
+export type TimerFormat = (typeof TIMER_FORMATS)[number]
+
+/** The time as the game writes it. .NET formats of one's own aren't read, so those show plain seconds. */
+export function formatTime(seconds: number, format: TimerFormat = 'None'): string {
+  const pad = (v: number, length = 2) => String(Math.floor(v)).padStart(length, '0')
+  const t = Math.abs(seconds)
+  const [d, h, m, s] = [Math.floor(t / 86400), pad((t / 3600) % 24), pad((t / 60) % 60), pad(t % 60)]
+  const total = Math.floor(t / 3600)
+  const ms = Math.round((t % 1) * 1000)
+  switch (format) {
+    case 'SecondsHundreth':
+      return `${s}.${pad(ms / 10)}`
+    case 'MinutesSeconds':
+      return `${m}:${s}`
+    case 'MinutesSecondsHundreth':
+      return `${m}:${s}.${pad(ms / 10)}`
+    case 'HoursMinutes':
+      return `${total}:${m}`
+    case 'HoursMinutesSeconds':
+      return `${total}:${m}:${s}`
+    case 'HoursMinutesSecondsMilliseconds':
+      return `${total}:${m}:${s}:${pad(ms, 3)}`
+    case 'HoursMinutesSecondsTenths':
+      return `${total}:${m}:${s}.${Math.floor(ms / 100)}`
+    case 'DaysHoursMinutes':
+      return `${d}.${h}:${m}`
+    case 'DaysHoursMinutesSeconds':
+      return `${d}.${h}:${m}:${s}`
+    default:
+      return String(Math.round(seconds * 10000) / 10000)
+  }
 }
 
 export interface CountdownElement extends BaseElement {
@@ -62,6 +111,11 @@ function oxide(el: CountdownElement, ctx: EmitContext): string[] {
     `            StartTime = ${lf(t.startTime, 2)},`,
     `            EndTime = ${lf(t.endTime, 2)},`,
     `            Step = ${lf(t.step, 2)},`,
+    `            Interval = ${lf(t.interval, 2)},`,
+    ...(t.format && t.format !== 'None' ? [`            TimerFormat = TimerFormat.${t.format},`] : []),
+    ...(t.numberFormat ? [`            NumberFormat = "${esc(t.numberFormat)}",`] : []),
+    // Always written. Carbon's class starts with false, Oxide's and the game with true.
+    `            DestroyIfDone = ${!t.stays},`,
     `            Command = "${esc(t.command)}"`,
     '        },',
     '        new CuiRectTransformComponent',
@@ -83,20 +137,36 @@ function carbon(el: CountdownElement, ctx: EmitContext): string[] {
   const t = el.props
   // CreateCountdown(parent, pos, off, fontSize, color, text, alignment, startTime, endTime, step, interval, command, isProtected, name).
   const command = t.command ? `"${esc(t.command)}"` : 'null'
-  return [
+  const calls =
+    (t.format && t.format !== 'None' ? `.SetCountdownTimerFormat(TimerFormat.${t.format})` : '') +
+    // SetCountdown keeps the start and end it is given, and CreateCountdown has no argument for the format.
+    (t.numberFormat ? `.SetCountdown(${lf(t.startTime, 2)}, ${lf(t.endTime, 2)}, numberFormat: "${esc(t.numberFormat)}")` : '') +
+    (t.stays ? '.SetCountdownDestroy(false)' : '')
+  const lines = [
     `cui.v2.CreateCountdown("${parent}",`,
     `    ${posExpr(el)},`,
     `    ${offExpr(el)},`,
     `    ${intStr(t.fontSize)}, "${color(t.color)}", "${esc(t.text)}", TextAnchor.${t.align}, ${lf(t.startTime, 2)}, ${lf(t.endTime, 2)}, ${lf(t.step, 2)}, ${lf(t.interval, 2)}, ${command}, ${t.isProtected}, "${name}");`,
     '',
   ]
+  return chain(lines, calls)
 }
 
 function adduiComponents(el: CountdownElement): CuiComponent[] {
   const t = el.props
   return [
     { type: 'UnityEngine.UI.Text', text: t.text, fontSize: Math.max(1, Math.round(t.fontSize)), font: fontDef(t.font).oxide, align: t.align, color: color(t.color) },
-    { type: 'Countdown', startTime: t.startTime, endTime: t.endTime, step: t.step, command: t.command },
+    {
+      type: 'Countdown',
+      startTime: t.startTime,
+      endTime: t.endTime,
+      step: t.step,
+      interval: t.interval,
+      ...(t.format && t.format !== 'None' ? { timerFormat: t.format } : {}),
+      ...(t.numberFormat ? { numberFormat: t.numberFormat } : {}),
+      ...(t.stays ? { destroyIfDone: false } : {}),
+      command: t.command,
+    },
   ]
 }
 

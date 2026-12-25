@@ -7,11 +7,13 @@ import ButtonGroup from './ButtonGroup.vue'
 import CheckInput from './CheckInput.vue'
 import ContainerGroup from './ContainerGroup.vue'
 import CountdownGroup from './CountdownGroup.vue'
+import EffectsGroup from './EffectsGroup.vue'
 import FieldRow from './FieldRow.vue'
 import FillGroup from './FillGroup.vue'
 import InputGroup from './InputGroup.vue'
 import PlacementGroup from './PlacementGroup.vue'
 import SelectInput from './SelectInput.vue'
+import StackGroup from './StackGroup.vue'
 import TabsGroup from './TabsGroup.vue'
 import TextGroup from './TextGroup.vue'
 import TextInput from './TextInput.vue'
@@ -61,7 +63,9 @@ const parents = computed(() => {
     <ContainerGroup v-else-if="selected.type === 'container'" :element="selected" />
     <TabsGroup v-else-if="selected.type === 'tabs'" :element="selected" />
     <FillGroup v-else-if="selected.type === 'panel'" :element="selected" />
+    <StackGroup :element="selected" />
     <PlacementGroup :element="selected" />
+    <EffectsGroup :element="selected" />
     <BehaviorGroup :element="selected" />
   </div>
 </template>

@@ -4,6 +4,7 @@ import type { LayoutData } from '../model/layout'
 import { paintTree } from '../model/paint'
 import { useSize } from '../state/browser'
 import { itemById, itemIcon, loadItems } from '../state/items'
+import { measureText } from '../state/measure'
 import PreviewNode from './PreviewNode.vue'
 
 /** `crop` zooms in on what is on the screen, so small windows can be read in a small picture. */
@@ -16,7 +17,7 @@ watchEffect(() => {
   if (props.data.elements.some((x) => x.type === 'panel' && x.props.image?.kind === 'itemicon')) void loadItems()
 })
 
-const painted = computed(() => paintTree(props.data, (id) => itemIcon(itemById(id))))
+const painted = computed(() => paintTree(props.data, (id) => itemIcon(itemById(id)), measureText))
 
 const view = computed(() => {
   const { size, nodes } = painted.value

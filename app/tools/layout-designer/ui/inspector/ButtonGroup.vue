@@ -1,18 +1,30 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { CLOSE_ROOT, type ButtonElement } from '../../model/elements/button'
+import { CLOSE_ROOT, type ButtonElement, type ButtonStates } from '../../model/elements/button'
+import { clamp01 } from '../../model/geometry'
 import { childrenOf, elements } from '../../state/document'
 import { update } from '../../state/edit'
 import CheckInput from './CheckInput.vue'
 import ColorField from './ColorField.vue'
 import FieldRow from './FieldRow.vue'
 import InspectorGroup from './InspectorGroup.vue'
+import MaterialField from './MaterialField.vue'
 import SelectInput from './SelectInput.vue'
 import TextInput from './TextInput.vue'
 
 const props = defineProps<{ element: ButtonElement }>()
 
 const set = (patch: Partial<ButtonElement['props']>) => update(props.element.id, { props: patch })
+const states = computed(() => props.element.props.states ?? null)
+const setState = (patch: ButtonStates) => set({ states: { ...states.value, ...patch } })
+
+/** Starts with a bit lighter and a bit darker, to have something to see. */
+function setStates(isOn: boolean) {
+  const { r, g, b, a } = props.element.props.color
+  const shift = (by: number) => ({ r: clamp01(r + by), g: clamp01(g + by), b: clamp01(b + by), a })
+  set({ states: isOn ? { hover: shift(0.08), pressed: shift(-0.05) } : null })
+}
+
 const views = computed(() => elements.value.filter((x) => x.type === 'tabs'))
 const pages = computed(() => (props.element.props.tabSwitch ? childrenOf(props.element.props.tabSwitch.target) : []))
 const others = computed(() => elements.value.filter((x) => x.id !== props.element.id))
@@ -32,6 +44,14 @@ const others = computed(() => elements.value.filter((x) => x.id !== props.elemen
       <SelectInput v-if="element.props.tabSwitch" :value="String(element.props.tabSwitch.page)" :options="pages.map((x, i) => ({ value: String(i), label: x.name }))" label="Page" @change="set({ tabSwitch: { ...element.props.tabSwitch, page: Number($event) } })" />
     </FieldRow>
     <ColorField label="Color" :value="element.props.color" @change="set({ color: $event })" />
+    <CheckInput :value="!!states" label="Other colors for the mouse" @change="setStates" />
+    <template v-if="states">
+      <ColorField label="Mouse on it" :value="states.hover ?? element.props.color" @change="setState({ hover: $event })" />
+      <ColorField label="Held down" :value="states.pressed ?? states.hover ?? element.props.color" @change="setState({ pressed: $event })" />
+    </template>
+    <CheckInput :value="!!element.props.disabled" label="Can’t be clicked" hint="Gray until the plugin turns it on." @change="set({ disabled: $event || undefined })" />
+    <ColorField v-if="element.props.disabled && states" label="Turned off" :value="states.disabled ?? { r: 0.78, g: 0.78, b: 0.78, a: 0.5 }" @change="setState({ disabled: $event })" />
+    <MaterialField :value="element.props.material" @change="set({ material: $event })" />
     <template v-if="element.props.tabSwitch">
       <CheckInput :value="!!element.props.activeColor" label="Another color while its page is open" @change="set({ activeColor: $event ? { r: 0.99, g: 0.35, b: 0.23, a: 1 } : null })" />
       <ColorField v-if="element.props.activeColor" label="While open" :value="element.props.activeColor" @change="set({ activeColor: $event })" />

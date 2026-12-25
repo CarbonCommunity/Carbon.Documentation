@@ -7,8 +7,8 @@ import { definitionOf, getDefinition } from '../model/elements/registry'
 import { tabsPageRect, type TabsProps } from '../model/elements/tabs'
 import { offsetsForAxis, offsetsForRect, rootRect } from '../model/geometry'
 import { copy } from '../model/layout'
-import type { CanvasConfig, DesignerElement, ElementModifiers, ElementType, PanelProps, TextProps } from '../model/types'
-import { byId, canvas, childrenOf, createByType, descendantIds, elements, isAncestor, nextId, rectOf, selectedIds } from './document'
+import type { CanvasConfig, DesignerElement, ElementModifiers, ElementType, ItemModifier, PanelProps, Rect, StackModifier, TextProps } from '../model/types'
+import { byId, canvas, childrenOf, createByType, descendantIds, elements, isAncestor, isInStack, nextId, rectOf, selectedIds } from './document'
 import { ensureLayout } from './layouts'
 
 // Everything that changes the elements of the open layout.
@@ -45,9 +45,19 @@ export function addElement(type: ElementType, parentId: string | null = null): D
 export function addLabel(parentId: string): DesignerElement {
   const parent = byId.value.get(parentId)
   const label = addElement('text', parentId) // selects the new label
-  fill(label.id, 'both')
+  if (!parent?.modifiers?.stack) fill(label.id, 'both')
   update(label.id, { name: parent ? `${parent.name} Label` : 'Label', passthrough: true, props: { text: 'Label' } })
   return label
+}
+
+/** A text on an input that shows while nothing is typed, in the input's own style. */
+export function addInputHint(inputId: string) {
+  const input = byId.value.get(inputId)
+  if (input?.type !== 'input') return
+  const hint = addElement('text', inputId)
+  fill(hint.id, 'both')
+  const { font, fontSize, align, color } = input.props
+  update(hint.id, { name: `${input.name} Hint`, passthrough: true, modifiers: { placeholder: true }, props: { text: 'Type here…', font, fontSize, align, color: { ...color, a: color.a / 2 } } })
 }
 
 /** "Text + background": a panel with a filled Text child — a captioned box in one action. The panel is
@@ -95,8 +105,11 @@ export function reparent(id: string, newParentId: string | null) {
   const curRect = rectOf(id)
   const newParentRect = newParentId ? rectOf(newParentId) : rootRect(canvas)
   el.parentId = newParentId
+  // Only an input can have a hint.
+  if (el.modifiers?.placeholder && (!newParentId || byId.value.get(newParentId)?.type !== 'input')) update(id, { modifiers: { placeholder: null } })
 
   if (curRect && newParentRect) {
+    if (isInStack(el)) pin(el)
     const o = offsetsForRect(el, newParentRect, curRect)
     el.offsetMin = o.offsetMin
     el.offsetMax = o.offsetMax
@@ -138,6 +151,51 @@ export function layoutOf(id: string | null): ContainerLayout | null {
   return el?.type === 'container' ? (el.props.layout ?? null) : null
 }
 
+function pin(el: DesignerElement) {
+  el.anchorMin = { x: 0, y: 1 }
+  el.anchorMax = { x: 0, y: 1 }
+}
+
+/** Gives an element that size, where it is now. */
+function holdSize(el: DesignerElement, rect: Rect) {
+  const parent = (el.parentId && rectOf(el.parentId)) || rootRect(canvas)
+  pin(el)
+  Object.assign(el, offsetsForRect(el, parent, rect))
+}
+
+/** Turns an element into a row or column, or back. What is inside keeps the size it has, and its place when it is turned off. */
+export function setStack(id: string, stack: StackModifier | null) {
+  const el = byId.value.get(id)
+  if (!el) return
+  const isSwitched = !el.modifiers?.stack !== !stack
+  if (isSwitched) for (const { kid, rect } of childrenOf(id).map((kid) => ({ kid, rect: rectOf(kid.id) }))) if (rect && !kid.modifiers?.item?.ignore) holdSize(kid, rect)
+  // Without a row there is no content to take a size from, so it stays as large as it is.
+  const rect = rectOf(id)
+  if (!stack && el.modifiers?.fit && rect) {
+    const parent = (el.parentId && rectOf(el.parentId)) || rootRect(canvas)
+    Object.assign(el, offsetsForRect(el, parent, rect))
+  }
+  update(id, { modifiers: stack ? { stack } : { stack: null, fit: null } })
+  // The game only takes one of the two.
+  if (stack && el.type === 'container' && el.props.layout) el.props = { ...el.props, layout: null }
+}
+
+/** Takes an element out of the row it is in, or puts it back. It stays where it is until something moves it. */
+export function setIgnored(id: string, isIgnored: boolean) {
+  const el = byId.value.get(id)
+  const rect = rectOf(id)
+  if (!el || !rect) return
+  holdSize(el, rect)
+  const { ignore: _, ...item } = el.modifiers?.item ?? {}
+  setItem(id, isIgnored ? { ...item, ignore: true } : item)
+}
+
+/** An item that asks for nothing isn’t worth a component. */
+export function setItem(id: string, item: ItemModifier) {
+  const used = Object.fromEntries(Object.entries(item).filter(([, x]) => x)) as ItemModifier
+  update(id, { modifiers: { item: Object.keys(used).length ? used : null } })
+}
+
 /** Slam `id`'s children into their layout slots, in tree (sibling) order. No-op without an active
  *  layout. Runs after every structural change — add, remove, reorder, reparent, duplicate, param
  *  edit — so slots are law: a hand-moved child snaps back on the next reflow. A TABS parent is the
@@ -150,6 +208,15 @@ export function applyContainerLayout(id: string | null) {
     for (const kid of childrenOf(id)) Object.assign(kid, { anchorMin: { ...rect.anchorMin }, anchorMax: { ...rect.anchorMax }, offsetMin: { ...rect.offsetMin }, offsetMax: { ...rect.offsetMax } })
     // deleting/reordering pages can strand the active index past the end
     if (parent.props.activeTab >= childrenOf(id).length) parent.props.activeTab = Math.max(0, childrenOf(id).length - 1)
+    return
+  }
+  // A stretched element has no size of its own there.
+  if (parent?.modifiers?.stack) {
+    for (const kid of childrenOf(id)) {
+      const isStretched = kid.anchorMin.x !== kid.anchorMax.x || kid.anchorMin.y !== kid.anchorMax.y
+      const rect = rectOf(kid.id)
+      if (isStretched && rect && isInStack(kid)) holdSize(kid, rect)
+    }
     return
   }
   const l = layoutOf(id)
@@ -310,7 +377,7 @@ type AlignMode = 'left' | 'centerH' | 'right' | 'top' | 'centerV' | 'bottom'
 export function alignSelection(mode: AlignMode) {
   for (const id of selectedIds.value) {
     const el = byId.value.get(id)
-    if (!el) continue
+    if (!el || isInStack(el)) continue
     const pr = el.parentId ? rectOf(el.parentId) : rootRect(canvas)
     const er = rectOf(id)
     if (!pr || !er) continue
@@ -343,7 +410,7 @@ type VPlace = 'top' | 'middle' | 'bottom'
 export function snapSelection(h: HPlace, v: VPlace, pad = 0) {
   for (const id of selectedIds.value) {
     const el = byId.value.get(id)
-    if (!el) continue
+    if (!el || isInStack(el)) continue
     const pr = el.parentId ? rectOf(el.parentId) : rootRect(canvas)
     const er = rectOf(id)
     if (!pr || !er) continue
@@ -414,7 +481,7 @@ export function setCanvas(patch: Partial<CanvasConfig>) {
 export function nudge(dx: number, dy: number) {
   for (const id of selectedIds.value) {
     const el = byId.value.get(id)
-    if (!el) continue
+    if (!el || isInStack(el)) continue
     el.offsetMin = { x: el.offsetMin.x + dx, y: el.offsetMin.y + dy }
     el.offsetMax = { x: el.offsetMax.x + dx, y: el.offsetMax.y + dy }
   }
@@ -485,7 +552,7 @@ export function duplicateSelected() {
 /** Make an element fill its parent on the given axis/axes (stretch + zero offsets). */
 export function fill(id: string, mode: 'both' | 'x' | 'y' = 'both') {
   const el = byId.value.get(id)
-  if (!el) return
+  if (!el || isInStack(el)) return
   if (mode === 'both' || mode === 'x') {
     el.anchorMin = { ...el.anchorMin, x: 0 }
     el.anchorMax = { ...el.anchorMax, x: 1 }

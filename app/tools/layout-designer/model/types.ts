@@ -126,7 +126,21 @@ export interface PanelProps {
   image?: ImageFill | null
   /** Optional inset border, rendered as four edge subpanels at codegen time. */
   border?: PanelBorder | null
+  /** Material asset path, e.g. {@link BLUR_MATERIAL}. The game ignores it on item icons, links and avatars. */
+  material?: string
+  /** How a sprite or stored image fills the box. Absent => stretched. */
+  imageType?: 'Sliced' | 'Tiled'
+  /** Width of the edges a sliced stored image keeps, in pixels of the image. Sprites carry their own. */
+  slice?: number
+  /** Pixels of the image per pixel of the box, for edges and tiles. 2 draws them half as large. */
+  pixelsPerUnit?: number
 }
+
+/** Blurs what is behind the element. */
+export const BLUR_MATERIAL = 'assets/content/ui/uibackgroundblur.mat'
+
+/** Fills that end up in a `UnityEngine.UI.Image`, where a material does something. */
+export const takesMaterial = ({ image }: PanelProps) => !image || image.kind === 'sprite' || image.kind === 'png' || image.kind === 'imagedb'
 
 /** Unity `TextAnchor` members — the alignment of text within its box (vertical × horizontal). */
 export type TextAlign =
@@ -226,6 +240,8 @@ export interface TextProps {
   align: TextAlign
   /** Font asset (shared by both frameworks). Optional for legacy layouts → resolves to the default. */
   font?: TextFont
+  /** Lines that don't fit are drawn below the box instead of being left out. */
+  overflow?: boolean
 }
 
 /** Fields shared by every element regardless of type. Extended by each element module's type. */
@@ -293,6 +309,103 @@ export interface ElementModifiers {
   draggable?: DraggableModifier
   /** Slot — an inventory-style drop target (Carbon `.SetSlot` / CuiSlotComponent). */
   slot?: SlotModifier
+  /**
+   * Degrees, counterclockwise. The game sets it in world space for every element it creates, so what is
+   * inside a turned element moves with it but stays upright unless it is turned as well.
+   */
+  rotation?: number
+  fade?: FadeModifier
+  tooltip?: TooltipModifier
+  /** CanvasGroup — opacity and clicks for the element and everything inside it. */
+  group?: GroupModifier
+  /** Mask — cuts everything inside to the shape of the element's own graphic. */
+  mask?: MaskModifier
+  /** Sent with `activeSelf: false`, for the plugin to show later. */
+  hidden?: boolean
+  /** The graphic doesn't catch the mouse (`blocksRaycast: false`). */
+  clickThrough?: boolean
+  /** On a text inside an input: shows while nothing is typed. */
+  placeholder?: boolean
+  stack?: StackModifier
+  fit?: FitModifier
+  item?: ItemModifier
+}
+
+/** Seconds. Fading in is for the element's own graphic, fading out takes everything inside along. */
+export interface FadeModifier {
+  in?: number
+  out?: number
+}
+
+export const TOOLTIP_TYPES = ['Default', 'AlwaysOnTop', 'AlwaysOnTopEmoji'] as const
+export const TOOLTIP_POSITIONS = ['Auto', 'Top', 'Bottom', 'Left', 'Right', 'TopLeft'] as const
+
+export interface TooltipModifier {
+  text: string
+  type?: (typeof TOOLTIP_TYPES)[number]
+  position?: (typeof TOOLTIP_POSITIONS)[number]
+  delay?: 'Short' | 'Long'
+  /** Pixels between the element and the tooltip. The game starts with 8 and 8. */
+  offset?: Vec2
+  /** Counts from the middle of the element instead of its edge. */
+  fromMiddle?: boolean
+}
+
+/** What a row or column does with the width or height of its items. */
+export type ItemSizing =
+  /** As they are drawn. */
+  | 'keep'
+  /** As they are drawn, with the room that is left between them. */
+  | 'spread'
+  /** As large as what is in them. */
+  | 'content'
+  /** They share all the room there is. */
+  | 'fill'
+
+/** HorizontalLayoutGroup or VerticalLayoutGroup — the game lines up what is inside, each with a size of its own. */
+export interface StackModifier {
+  direction: 'horizontal' | 'vertical'
+  gap: number
+  padding: number
+  align: TextAlign
+  widths: ItemSizing
+  heights: ItemSizing
+}
+
+/** ContentSizeFitter — takes the size of its text, or of the row or column in it. */
+export interface FitModifier {
+  width?: boolean
+  height?: boolean
+}
+
+/** LayoutElement — what an item in a row or column asks for. */
+export interface ItemModifier {
+  minWidth?: number
+  minHeight?: number
+  /** Its share of the room that is left. */
+  growWidth?: number
+  growHeight?: number
+  /** Texts and rows: the size they are drawn in counts, not their content. */
+  fixedWidth?: boolean
+  fixedHeight?: boolean
+  /** Not part of the row, so it keeps its own place. */
+  ignore?: boolean
+  /** Injected at emit time (codegen's annotateItems) — never persisted or edited. */
+  width?: number
+  height?: number
+}
+
+export interface GroupModifier {
+  alpha: number
+  /** Nothing inside catches the mouse. */
+  clickThrough?: boolean
+  /** Buttons and inputs inside don't react. */
+  disabled?: boolean
+}
+
+export interface MaskModifier {
+  /** Only cut, don't draw the shape itself. */
+  hideShape?: boolean
 }
 
 /** Outline modifier: a colored offset outline (Carbon `.SetOutline` / Oxide `CuiOutlineComponent`). */
@@ -318,6 +431,8 @@ export interface DraggableModifier {
   maxDistance?: number
   /** Swap positions with the element dropped onto instead of stacking. */
   allowSwapping?: boolean
+  /** Opacity while it is dragged. */
+  dragAlpha?: number
 }
 
 /** Slot modifier — a drop target; `filter` gates which draggables it accepts. */
@@ -459,6 +574,14 @@ export interface CuiRectTransform {
   anchormax: string
   offsetmin: string
   offsetmax: string
+  rotation?: number
+}
+
+/** Fields the client reads on every component that draws something. */
+export interface CuiGraphicFields {
+  fadeIn?: number
+  blocksRaycast?: boolean
+  placeholderParentId?: string
 }
 
 /**
@@ -466,7 +589,7 @@ export interface CuiRectTransform {
  * image tint); the optional fields select a non-color source (sprite / stored png / item icon). Absent
  * fields are omitted by JSON.stringify, so a plain color panel still serialises as `{ type, color }`.
  */
-export interface CuiImageComponent {
+export interface CuiImageComponent extends CuiGraphicFields {
   type: 'UnityEngine.UI.Image'
   color: string
   sprite?: string
@@ -475,12 +598,17 @@ export interface CuiImageComponent {
   // Image with no resolvable source can null-ref the client's AddUi RPC).
   itemid?: number
   skinid?: number
+  material?: string
+  imagetype?: 'Sliced' | 'Tiled'
+  /** Left, bottom, right, top. */
+  slice?: string
+  ppuMultiplier?: number
 }
 
 /** URL/raw image fill — `color` is the image tint. Exactly one of the source fields (`url`,
  *  `steamid`, `png`, `sprite`) supplies the texture; the designer emits only url/steamid, but
  *  imported/diffed payloads may carry the others (Oxide's CuiRawImageComponent has all four). */
-export interface CuiRawImageComponent {
+export interface CuiRawImageComponent extends CuiGraphicFields {
   type: 'UnityEngine.UI.RawImage'
   url?: string
   steamid?: string
@@ -490,26 +618,35 @@ export interface CuiRawImageComponent {
 }
 
 /** Text component (a CuiLabel expands to this + a RectTransform). */
-export interface CuiTextComponent {
+export interface CuiTextComponent extends CuiGraphicFields {
   type: 'UnityEngine.UI.Text'
   text: string
   fontSize: number
   font: string
   align: TextAlign
   color: string
+  verticalOverflow?: 'Overflow'
 }
 
 /** Clickable button — `color` is the button image color; `command` runs on click. */
-export interface CuiButtonComponent {
+export interface CuiButtonComponent extends CuiGraphicFields {
   type: 'UnityEngine.UI.Button'
   command: string
   /** Element name destroyed client-side on click (CuiButton.Close) — no server round-trip. */
   close?: string
   color: string
+  material?: string
+  interactable?: boolean
+  normalColor?: string
+  highlightedColor?: string
+  pressedColor?: string
+  selectedColor?: string
+  disabledColor?: string
+  fadeDuration?: number
 }
 
 /** Editable input field. `command` runs on submit with the typed value appended. */
-export interface CuiInputFieldComponent {
+export interface CuiInputFieldComponent extends CuiGraphicFields {
   type: 'UnityEngine.UI.InputField'
   text: string
   fontSize: number
@@ -520,6 +657,11 @@ export interface CuiInputFieldComponent {
   command: string
   /** Mask the typed value. Omitted when false (matches the LUI/Oxide wire default). */
   password?: boolean
+  readOnly?: boolean
+  autofocus?: boolean
+  lineType?: 'MultiLineSubmit' | 'MultiLineNewline'
+  needsKeyboard?: boolean
+  hudMenuInput?: boolean
 }
 
 /** Client-side countdown timer (pairs with a Text component whose `%TIME_LEFT%` it replaces). */
@@ -528,6 +670,10 @@ export interface CuiCountdownComponent {
   startTime: number
   endTime: number
   step: number
+  interval?: number
+  timerFormat?: string
+  numberFormat?: string
+  destroyIfDone?: boolean
   command: string
 }
 
@@ -552,10 +698,67 @@ export interface CuiDraggableComponent {
   limitToParent?: boolean
   maxDistance?: number
   allowSwapping?: boolean
+  dragAlpha?: number
 }
 export interface CuiSlotComponent {
   type: 'Slot'
   filter?: string
+}
+export interface CuiTooltipComponent {
+  type: 'Tooltip'
+  text: string
+  tooltipType?: string
+  offset?: string
+  useCentre?: boolean
+  position?: string
+  delay?: string
+}
+export interface CuiCanvasGroupComponent {
+  type: 'UnityEngine.UI.CanvasGroup'
+  alpha: number
+  blocksRaycasts?: boolean
+  interactable?: boolean
+}
+export interface CuiMaskComponent {
+  type: 'UnityEngine.UI.Mask'
+  showMaskGraphic?: boolean
+}
+export interface CuiLayoutGroupComponent {
+  type: 'UnityEngine.UI.HorizontalLayoutGroup' | 'UnityEngine.UI.VerticalLayoutGroup'
+  spacing?: number
+  childAlignment: TextAlign
+  /** The game starts with true for both. */
+  childForceExpandWidth: boolean
+  childForceExpandHeight: boolean
+  childControlWidth: boolean
+  childControlHeight: boolean
+  padding?: string
+}
+export interface CuiContentSizeFitterComponent {
+  type: 'UnityEngine.UI.ContentSizeFitter'
+  horizontalFit?: 'PreferredSize'
+  verticalFit?: 'PreferredSize'
+}
+export interface CuiLayoutElementComponent {
+  type: 'UnityEngine.UI.LayoutElement'
+  preferredWidth?: number
+  preferredHeight?: number
+  minWidth?: number
+  minHeight?: number
+  flexibleWidth?: number
+  flexibleHeight?: number
+  ignoreLayout?: boolean
+}
+/** Left out: `startCorner` and `childAlignment`, which start in the upper left like the designer. */
+export interface CuiGridLayoutGroupComponent {
+  type: 'UnityEngine.UI.GridLayoutGroup'
+  cellSize: string
+  spacing: string
+  startAxis: 'Horizontal' | 'Vertical'
+  constraint: 'FixedColumnCount' | 'FixedRowCount'
+  constraintCount: number
+  /** One number for all sides, or "left top right bottom". */
+  padding?: string
 }
 
 /** Scrollbar options nested in a scroll view (CuiCore's CuiScrollbar serialization). */
@@ -573,6 +776,8 @@ export interface CuiScrollViewComponent {
   vertical: boolean
   horizontal: boolean
   movementType?: 'Unrestricted' | 'Elastic' | 'Clamped'
+  inertia?: boolean
+  scrollSensitivity?: number
   contentTransform: { anchormin: string; anchormax: string; offsetmin: string; offsetmax: string }
   verticalScrollbar?: CuiScrollbarWire
   horizontalScrollbar?: CuiScrollbarWire
@@ -590,6 +795,13 @@ export type CuiComponent =
   | CuiOutlineComponent
   | CuiDraggableComponent
   | CuiSlotComponent
+  | CuiTooltipComponent
+  | CuiCanvasGroupComponent
+  | CuiMaskComponent
+  | CuiGridLayoutGroupComponent
+  | CuiLayoutGroupComponent
+  | CuiContentSizeFitterComponent
+  | CuiLayoutElementComponent
   | CuiScrollViewComponent
   | CuiRectTransform
 
@@ -603,6 +815,8 @@ export interface CuiElement {
   parent: string
   components: CuiComponent[]
   update?: boolean
+  activeSelf?: boolean
+  fadeOut?: number
 }
 
 /** A resolved rectangle in CUI space (x,y = bottom-left corner, +y up). */
