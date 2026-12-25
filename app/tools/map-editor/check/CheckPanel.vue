@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleAlert, CircleCheck, Crosshair, Info, ListChecks, Replace, TriangleAlert, Wrench } from '@lucide/vue'
+import { Check, CircleAlert, CircleCheck, Crosshair, Info, ListChecks, Replace, TriangleAlert, Wrench, X } from '@lucide/vue'
 import { computed, inject, onMounted, ref } from 'vue'
 import { editorKey } from '../editor'
 import { KINDS } from '../model/kinds'
@@ -18,10 +18,11 @@ const shown = ref<Record<string, number>>({})
 
 onMounted(() => props.check.glance())
 
-const placesOf = (x: Finding) => x.keys?.filter((key) => editor.document.value?.objects.has(key)).length ?? x.places?.length ?? 0
+type Places = Pick<Finding, 'id' | 'keys' | 'places'>
+const placesOf = (x: Places) => x.keys?.filter((key) => editor.document.value?.objects.has(key)).length ?? x.places?.length ?? 0
 
 /** One place after the other with each click. */
-function go(x: Finding) {
+function go(x: Places) {
   const count = placesOf(x)
   if (!count) return
   const at = ((shown.value[x.id] ?? -1) + 1) % count
@@ -89,6 +90,13 @@ async function fix(x: Finding) {
         <div>
           <h4>{{ x.title }}</h4>
           <p>{{ x.text }}</p>
+          <div v-for="list in x.lists" :key="list.title" class="list" :class="{ good: list.isGood }">
+            <h5>{{ list.title }}</h5>
+            <template v-for="(row, i) in list.rows" :key="i">
+              <button v-if="placesOf({ id: '', keys: row.keys ?? [] })" type="button" title="Each click goes to the next one" @click="go({ id: `${x.id} ${list.title} ${i}`, keys: row.keys })"><component :is="list.isGood ? Check : X" :size="13" /><span>{{ row.text }}</span><b v-if="row.count">{{ row.count.toLocaleString('en-US') }}</b><Crosshair :size="13" /></button>
+              <p v-else><component :is="list.isGood ? Check : X" :size="13" /><span>{{ row.text }}</span><b v-if="row.count">{{ row.count.toLocaleString('en-US') }}</b></p>
+            </template>
+          </div>
           <div v-if="x.fix || placesOf(x)" class="row">
             <button v-if="placesOf(x)" type="button" class="button small" :title="placesOf(x) > 1 ? 'Each click goes to the next one' : 'Go to where it is'" @click="go(x)"><Crosshair :size="13" /> Go there<small v-if="placesOf(x) > 1">{{ shown[x.id] === undefined ? '' : `${shown[x.id] + 1} of ` }}{{ placesOf(x).toLocaleString('en-US') }}</small></button>
             <button v-if="x.keys && placesOf(x) > 1" type="button" class="button small" @click="selectAll(x)">Select all</button>
@@ -176,6 +184,62 @@ li p {
   margin: 1px 0 5px;
   color: var(--muted);
   line-height: 1.42;
+}
+
+.list {
+  margin: 4px 0 8px;
+}
+
+h5 {
+  margin: 0 0 2px;
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 620;
+}
+
+.list p,
+.list button {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+  padding: 2px 4px 2px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  line-height: 1.42;
+  text-align: left;
+}
+
+.list button {
+  cursor: pointer;
+}
+
+.list button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.list span {
+  flex: 1;
+  min-width: 0;
+}
+
+.list svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--faint);
+}
+
+.list b {
+  color: var(--text);
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+}
+
+.good svg:first-child {
+  color: var(--good);
 }
 
 small {

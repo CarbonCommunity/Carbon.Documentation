@@ -53,6 +53,8 @@ export interface WorldFile {
   maps: FileMap[]
   objects: FileObjects
   paths: FilePath[]
+  /** The names of what is in the file and isn't known here. */
+  unknown?: string[]
 }
 
 const FIELDS = 9

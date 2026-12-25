@@ -1,56 +1,72 @@
 import { itemByName, itemsState, loadItems } from '../../layout-designer/state/items'
-import type { MapDocument } from '../model/document'
-import { countOld, takeOver } from '../model/rustedit-convert'
+import { isCoded } from '../format/old-names'
 import { HAS_NEXT_CARBON } from '../model/awaited'
-import type { CheckSource } from './checks'
+import type { MapDocument } from '../model/document'
+import { countOld, isClosed, type MoveReport, planMove } from '../model/rustedit-convert'
+import type { CheckSource, Finding } from './checks'
 
-/** What a map was left without when its data was taken over. Taking it back brings the data back, and this isn't said then. */
-const leftOf = new WeakMap<MapDocument, string[]>()
+/** What happened when a map was converted. Taking it back brings the old data back, and this isn't said then. */
+const reports = new WeakMap<MapDocument, MoveReport>()
 
-const count = (n: number, one: string, many: string) => (n ? [`${n.toLocaleString('en-US')} ${n === 1 ? one : many}`] : [])
-const listed = (parts: string[]) => (parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] ?? '')
-
-async function use({ document, prefabs }: CheckSource) {
+async function hasItems() {
   await loadItems()
   for (let i = 0; itemsState.value === 'loading' && i < 100; i++) await new Promise((resolve) => setTimeout(resolve, 100))
-  if (itemsState.value !== 'ready') throw new Error('The list of Rust’s items couldn’t be loaded. Check your internet connection and try again.')
-  leftOf.set(document, takeOver(document, (name) => itemByName(name)?.Id, (id) => prefabs.pathOf(id)))
+  return itemsState.value === 'ready'
 }
 
-/** Maps made with RustEdit have wires, loot and more in a form only its extension reads. */
-export function checkRustEdit(source: CheckSource) {
+const planOf = ({ document, prefabs }: CheckSource, itemOf: (name: string) => number | undefined) => planMove(document, itemOf, (id) => prefabs.pathOf(id))
+
+async function convert(source: CheckSource) {
+  if (!(await hasItems())) throw new Error('The list of Rust’s items couldn’t be loaded. Check your internet connection and try again.')
+  const { run, ...report } = planOf(source, (name) => itemByName(name)?.Id)
+  run()
+  reports.set(source.document, report)
+}
+
+/** What the editor has no idea of, such as RustScape's pictures on signs, outfits and patrols. */
+function strangersOf({ unknown }: MapDocument) {
+  const names = unknown.filter((name) => !isCoded({ name, data: new Uint8Array() })).map((x) => `“${x}”`)
+  if (names.length < unknown.length) names.push(`${unknown.length - names.length} without a readable name`)
+  return names.length ? [{ text: `Data of another editor or plugin, which stays in the map: ${names.join(', ')}.`, keys: [] }] : []
+}
+
+function listsOf(document: MapDocument, { moved, left }: MoveReport, good: string, bad: string): Finding['lists'] {
+  const lists = [
+    { title: good, isGood: true, rows: moved.map(({ name, count, keys }) => ({ text: name, count, keys })) },
+    { title: bad, isGood: false, rows: [...left, ...strangersOf(document)].map(({ text, keys }) => ({ text, keys: [...new Set(keys)] })) },
+  ]
+  return lists.filter((x) => x.rows.length)
+}
+
+/** Maps made with RustEdit have wires, loot and more in a form only its extension reads. RustScape writes most of it the same way. */
+export async function checkRustEdit(source: CheckSource) {
   const { document, onFinding } = source
+  if (isClosed(document)) {
+    onFinding({ id: 'rustedit-locked', level: 'info', title: 'Part of this map is locked', text: 'It has a password, or is written in a way the Map Editor can’t read, so it can’t be converted to Carbon. It stays as it is, and a server needs RustEdit’s or RustScape’s extension for it.' })
+    return
+  }
   const old = countOld(document)
   if (!old) {
-    const left = leftOf.get(document)
-    if (left?.length && document.logic.size) onFinding({ id: 'rustedit-left', level: 'warn', title: 'Not everything from RustEdit came along', text: left.join(' ') })
+    const report = reports.get(document)
+    if (report) onFinding({ id: 'converted', level: 'info', isFirst: true, title: 'This map was converted to Carbon', text: 'It no longer needs RustEdit’s or RustScape’s extension for what was converted. Save it under a new name to keep the old file.', lists: listsOf(document, report, 'Converted', 'Not converted') })
+    else if (document.unknown.length) onFinding({ id: 'unknown-data', level: 'info', title: 'Some of this map can’t be read here', text: strangersOf(document)[0].text })
     return
   }
-  const { wires, devices, bradleys, ship, loot, shops, npcs, objects, isLocked } = old
-  const kinds = [...(wires || devices ? ['wiring'] : []), ...(bradleys || ship ? ['routes'] : []), ...(loot ? ['loot'] : []), ...(shops ? ['shops'] : []), ...(npcs ? ['NPCs'] : []), ...(objects ? ['objects'] : [])]
-  if (!kinds.length) {
-    if (isLocked) onFinding({ id: 'rustedit-locked', level: 'info', title: 'RustEdit locked part of this map', text: 'Its doors, wires and NPCs can’t be read here, so you don’t see them. They stay as they are, and a server needs RustEdit’s extension for them.' })
-    return
-  }
-  const parts = [
-    ...count(wires, 'wire', 'wires'),
-    ...(wires ? [] : count(devices, 'device with settings', 'devices with settings')),
-    ...count(bradleys, 'Bradley route', 'Bradley routes'),
-    ...(ship ? ['a route for the cargo ship'] : []),
-    ...count(loot, 'loot list', 'loot lists'),
-    ...count(shops, 'shop', 'shops'),
-    ...count(npcs, 'NPC', 'NPCs'),
-    ...count(objects, 'object that isn’t shown yet', 'objects that aren’t shown yet'),
-  ]
+  const title = 'This map was made for RustEdit or RustScape'
   if (!HAS_NEXT_CARBON) {
-    onFinding({ id: 'rustedit', level: 'info', title: `This map has ${listed(kinds)} made with RustEdit`, text: `${listed(parts)}. They stay in the map and follow what you move, copy or delete. A server needs RustEdit’s extension for them.` })
+    onFinding({ id: 'rustedit', level: 'info', title, text: 'Its wires, loot, NPCs and the like stay in the map and follow what you move, copy or delete. A server needs RustEdit’s or RustScape’s extension for them.' })
     return
   }
+  const isReady = await hasItems()
+  // Without the list of items this can't tell which are gone.
+  const plan = planOf(source, isReady ? (name) => itemByName(name)?.Id : () => 0)
   onFinding({
     id: 'rustedit',
     level: 'warn',
-    title: `This map has ${listed(kinds)} made with RustEdit`,
-    text: `${listed(parts)}. Only RustEdit’s extension runs them. Carbon can do it instead, and you can change them here. RustEdit’s own data then leaves the map, so nothing happens twice. You can undo it.`,
-    fix: { name: 'Use it with Carbon', run: () => use(source) },
+    isFirst: true,
+    title,
+    text: `What is listed here needs their extensions. Once it is converted, Carbon runs it and you can change it here. You can undo it.${isReady && !plan.left.length && !document.unknown.length ? ' Nothing in it has to stay behind.' : ''}`,
+    lists: listsOf(document, plan, 'Can be converted', 'Can’t be converted'),
+    fix: { name: 'Convert to Carbon', run: () => convert(source) },
   })
 }

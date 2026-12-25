@@ -76,7 +76,7 @@ export class MapCopy {
     const maps = GRID_NAMES.map((name) => ({ name: name === 'height' ? 'terrain' : name, data: bytesOf(this.grids[name].data).slice() }))
     // Copies, as the page gets the bytes themselves.
     const old = this.lists.old.map(({ name, data }) => ({ name, data: data.slice() }))
-    return { ...this.head(), maps: logic ? [...maps, ...old, logic] : [...maps, ...old] }
+    return { ...this.head(), maps: logic ? [...maps, ...old, logic] : [...maps, ...old], unknown: this.rest.map((x) => x.name) }
   }
 
   get land() {

@@ -879,6 +879,7 @@ const { menus, searchable } = useMenus(editor, workspace, guide, {
   openFiles: () => (showsFiles.value = true),
   openVersions: () => (showsVersions.value = true),
   search: () => (isSearching.value = true),
+  check: () => (workspace.open('check'), void check.start()),
   walk: () => walk(true),
   toggleFull: () => void toggleFull(),
 })
