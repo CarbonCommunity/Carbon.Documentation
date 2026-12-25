@@ -42,6 +42,10 @@ interface Zone {
 /** Triangles are gathered this far around the walker, and re-gathered once it strays half as far. */
 const GATHER_RADIUS = 60
 const REGATHER_DISTANCE = 25
+/** While things around the walker are still being read, what came in meanwhile is looked for this often (ms). */
+const LOOK_WAIT = 500
+/** A gather goes on without the meshes that take longer than this (ms). The next one picks them up. */
+const MESH_WAIT = 1000
 /** Grid cell size of the triangle index (m). */
 const CELL = 2
 /** Triangles bigger than this many cells a side go in a list every query checks instead. */
@@ -214,8 +218,9 @@ function set(x: number, y: number, z: number) {
 
 /**
  * Prefab collision for walking: the colliders of the loaded prefabs around the walker,
- * as triangles in a grid (Unity space). Gathering runs in the background; until the first gather
- * is in, queries find nothing and the walker stands on the terrain only.
+ * as triangles in a grid (Unity space). Gathering runs in the background, and goes on as more is read:
+ * each thing is solid as soon as it is known. Until the first gather is in, queries find nothing and
+ * the walker stands on the terrain only.
  */
 export class CollisionWorld {
   private grid: TriangleGrid | null = null
@@ -223,15 +228,15 @@ export class CollisionWorld {
   private ladders: Zone[] = []
   private readonly gatherCenter = { x: Infinity, z: Infinity }
   private readonly known = { x: Infinity, z: Infinity }
-  /** Where only roads and rails were gathered, as the rest was still being read. */
-  private readonly early = { x: Infinity, z: Infinity }
+  /** Something was still being read at the last gather. */
+  private isPartial = false
+  /** How many prefabs the last gather had, or -1 to gather again whatever there is. */
+  private gathered = -1
+  private lookAt = 0
   private gathering = false
   private gatherCount = 0
   private disposed = false
   private readonly meshCache = new Map<string, { mesh: Promise<MeshData | null>; used: number }>()
-
-  /** Whether the door of a placed prefab is shut, where doors can be opened. Without it none is in the way. */
-  isShut: ((matrix: ArrayLike<number>) => boolean) | null = null
 
   constructor(
     private readonly source: CollisionSource,
@@ -250,33 +255,35 @@ export class CollisionWorld {
 
   /** Re-gathers once the walker has moved far enough from the last gather. */
   update(x: number, z: number) {
-    if (this.gathering || Math.hypot(x - this.gatherCenter.x, z - this.gatherCenter.z) < REGATHER_DISTANCE) {
+    if (this.gathering) return
+    const isNear = Math.hypot(x - this.gatherCenter.x, z - this.gatherCenter.z) < REGATHER_DISTANCE
+    if (isNear && (!this.isPartial || performance.now() < this.lookAt)) {
       return
     }
-    // A floor that is still to come would be missing until the next look. Roads don't wait for it.
     const isSettled = this.source.isSettledAt(x, z)
-    if (!isSettled && Math.hypot(x - this.early.x, z - this.early.z) < REGATHER_DISTANCE) {
-      return
-    }
-    // What was gathered around here before is worth more than roads alone.
-    if (!isSettled && this.covers(x, z)) {
+    if (isNear && !isSettled && this.source.collisionSources(x, z, GATHER_RADIUS).length === this.gathered) {
+      this.lookAt = performance.now() + LOOK_WAIT
       return
     }
     this.gathering = true
     // Set first, so that what changes meanwhile has it look again.
-    Object.assign(isSettled ? this.gatherCenter : this.early, { x, z })
-    this.gather(x, z, isSettled)
-      // The walker then keeps to the terrain, and the next move tries again.
+    Object.assign(this.gatherCenter, { x, z })
+    this.gather(x, z)
+      .then((hasAll) => {
+        this.isPartial = !isSettled || !hasAll
+        if (!this.isPartial) Object.assign(this.known, { x, z })
+      })
+      // The walker then keeps to what was there before, and the next update tries again.
       .catch(() => this.invalidate())
       .finally(() => {
-        if (isSettled) Object.assign(this.known, { x, z })
+        this.lookAt = performance.now() + LOOK_WAIT
         this.gathering = false
       })
   }
 
   /** Forgets what was gathered (e.g. after new content streamed in) so the next update re-gathers. */
   invalidate() {
-    this.gatherCenter.x = this.early.x = Infinity
+    this.gatherCenter.x = Infinity
   }
 
   private mesh(key: string) {
@@ -289,12 +296,10 @@ export class CollisionWorld {
     return entry.mesh
   }
 
-  private async gather(x: number, z: number, hasPrefabs: boolean) {
+  /** Returns whether every mesh it needed was there in time. */
+  private async gather(x: number, z: number): Promise<boolean> {
     this.gatherCount++
-    const sources = (hasPrefabs ? this.source.collisionSources(x, z, GATHER_RADIUS) : []).map((s) => {
-      const isOpen = s.colliders.some((c) => c.isDoor) && !this.isShut?.(s.matrix)
-      return isOpen ? { ...s, colliders: s.colliders.filter((c) => !c.isDoor) } : s
-    })
+    const sources = this.source.collisionSources(x, z, GATHER_RADIUS)
     const meshes = new Map<string, MeshData | null>()
     const wanted = new Set<string>()
     for (const s of sources) {
@@ -302,8 +307,12 @@ export class CollisionWorld {
         if (c.kind === 'mesh' && c.mesh) wanted.add(c.mesh)
       }
     }
-    await Promise.all([...wanted].map(async (key) => meshes.set(key, await this.mesh(key))))
-    if (this.disposed) return
+    const reads = Promise.all([...wanted].map(async (key) => meshes.set(key, await this.mesh(key))))
+    await Promise.race([reads, new Promise((r) => setTimeout(r, MESH_WAIT))])
+    if (this.disposed) return false
+    const hasAll = meshes.size === wanted.size
+    // Without all of them it has to gather again, even if no prefab is added.
+    this.gathered = hasAll ? sources.length : -1
     for (const [key, entry] of this.meshCache) {
       if (this.gatherCount - entry.used > MESH_KEEP_GATHERS) this.meshCache.delete(key)
     }
@@ -398,7 +407,7 @@ export class CollisionWorld {
         if (work > 40000) {
           work = 0
           await new Promise((r) => setTimeout(r, 0))
-          if (this.disposed) return
+          if (this.disposed) return false
         }
       }
     }
@@ -415,7 +424,7 @@ export class CollisionWorld {
       }
       // Each is bent along its path right here.
       await new Promise((r) => setTimeout(r, 0))
-      if (this.disposed) return
+      if (this.disposed) return false
     }
     const grid = new TriangleGrid(tris, count, materials)
     for (let t = 0; t < count; t++) {
@@ -424,6 +433,7 @@ export class CollisionWorld {
     this.grid = grid
     this.openings = openings
     this.ladders = ladders
+    return hasAll
   }
 
   /**

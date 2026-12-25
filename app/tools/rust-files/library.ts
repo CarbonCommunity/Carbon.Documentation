@@ -4,7 +4,7 @@ import type { AssetFile, AssetObject, AssetSource } from './asset-source'
 import { type AnimationInfo, fitClip, movesAny, pathsOfRig, pointsAlike, readAnimators } from './animations'
 import type { Catalog, Picture, PrefabFacts, Socket, Sound } from './catalog'
 import { type AssetKey, assetKey } from './unity/asset-database'
-import { backwards, endsOpen, type DoorData, type DoorMove, pickDoorClips, readDoorEffects } from './door'
+import { backwards, endsOpen, type DoorData, type DoorMove, pickDoorClips, readDoorEffects, readSlidingDoor } from './door'
 import { type EffectData, type EffectSound, readEffect } from './effect'
 import type { FontData } from './font'
 import type { Skinnable } from './skin'
@@ -306,9 +306,13 @@ export abstract class AssetLibrary {
     const lower = path.toLowerCase()
     const clips = await this.animations(lower)
     const { open, close } = pickDoorClips(clips)
-    const found = open && (await this.prefabRoot(lower))
+    const found = await this.prefabRoot(lower)
     if (!found) {
       return null
+    }
+    if (!open) {
+      const clip = await readSlidingDoor(this.db, found.file, found.root)
+      return clip && { below: '', open: { clip, sounds: [] }, close: { clip: backwards(clip), sounds: [] } }
     }
     const effects = await readDoorEffects(this.db, found.file, found.root)
     const sounds = new Map<string, EffectSound[]>()

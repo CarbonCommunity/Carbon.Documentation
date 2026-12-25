@@ -575,6 +575,8 @@ export class EditorView {
     this.growth?.update(this.scene.camera.position.x, -this.scene.camera.position.z)
     this.spawns?.update(this.scene.camera.position.x, -this.scene.camera.position.z)
     this.objects?.update()
+    // What the server puts there may only be known later.
+    if (this.doors && this.doorsVersion !== (this.spawns?.version ?? 0)) this.dropDoors()
     if (this.isWalking && !this.doors) this.findDoors()
     this.doors?.update(seconds)
     const { camera } = this.scene
@@ -613,6 +615,8 @@ export class EditorView {
   // ---------- Walking ----------
 
   private doors: Doors | null = null
+  /** Of what the server puts there, when its doors were looked for. */
+  private doorsVersion = 0
   private wasLocked = false
 
   get isWalking() {
@@ -646,7 +650,26 @@ export class EditorView {
       const path = prefabs.pathOf(object.prefab)
       if (path && isDoorPath(path)) doors.push({ key: object.key, path, look: () => this.editor.skins.lookOf(object.key, path), position: object.position, matrix: () => matrixOf(prefabs.shown(object)) })
     }
-    this.doors = new Doors(doors, scene, client, (keys) => objects.lift(keys), shapes, this.events.onAim)
+    // Those a server puts into monuments have no key in the map: they get one below zero here.
+    const { spawns } = this
+    const spawned = [...(spawns?.some(isDoorPath) ?? [])]
+    spawned.forEach(({ path, placement: { matrix } }, i) => {
+      const own = new THREE.Matrix4().fromArray(matrix as number[])
+      doors.push({ key: -1 - i, path, position: [matrix[12], matrix[13], matrix[14]], matrix: () => own })
+    })
+    this.doorsVersion = spawns?.version ?? 0
+    const lift = (keys: Iterable<number>) => {
+      const all = [...keys]
+      const lifted = all.filter((x) => x < 0).map((x) => spawned[-1 - x])
+      if (this.spawns === spawns) spawns?.lift(lifted)
+      return Promise.all([objects.lift(all.filter((x) => x >= 0)), objects.settle([...new Set(spawned.map((x) => x.path))])])
+    }
+    this.doors = new Doors(doors, scene, client, lift, shapes, this.events.onAim)
+  }
+
+  private dropDoors() {
+    this.doors?.dispose()
+    this.doors = null
   }
 
   private showZones() {
@@ -657,8 +680,7 @@ export class EditorView {
   private readonly onWalk = (isOn: boolean) => {
     this.isOver = this.wasLocked = false
     this.editor.spot.value = null
-    this.doors?.dispose()
-    this.doors = null
+    this.dropDoors()
     // On foot the map looks the way it does in the game, without names and what only helps editing.
     this.scene.setMarkersEnabled(this.editor.view.labels && !isOn)
     this.showZones()

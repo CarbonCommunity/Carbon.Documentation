@@ -1,6 +1,6 @@
 import type { AssetFile, AssetObject, AssetSource } from './asset-source'
 import type { EffectSound } from './effect'
-import type { ClipData } from './unity/clip'
+import { type ClipData, crc32 } from './unity/clip'
 
 /** One way a door moves, and what is heard at which time (s). */
 export interface DoorMove {
@@ -48,6 +48,27 @@ export async function readDoorEffects(db: AssetSource, file: AssetFile, root: As
   }
   await visit(root)
   return out
+}
+
+/** Metres a second one without a clip slides. */
+const SLIDE_SPEED = 1.5
+
+/** The way a door moves that the game slides by itself, without a clip: up as a wheel is turned. */
+export async function readSlidingDoor(db: AssetSource, file: AssetFile, root: AssetObject): Promise<ClipData | null> {
+  const transform = await file.read(root)
+  const owner = file.getObject(transform.m_GameObject.m_PathID)
+  for (const { component } of (owner && (await file.read(owner)).m_Component) ?? []) {
+    const part = component.m_FileID === 0 ? file.getObject(component.m_PathID) : undefined
+    if (part?.classID !== CLASS_MONOBEHAVIOUR || (await db.scriptName(file, part)) !== 'SlidingProgressDoor') continue
+    const { openPosition: open, closedPosition: shut, doorObject } = await file.read(part)
+    const slides = doorObject?.m_FileID === 0 && file.getObject(doorObject.m_PathID)
+    if (!slides || !open || !shut) return null
+    // Right below the root, where both positions are measured from.
+    const { m_Name: name } = await file.read(slides)
+    const duration = Math.hypot(open.x - shut.x, open.y - shut.y, open.z - shut.z) / SLIDE_SPEED
+    return { duration, samples: 2, tracks: [{ path: crc32(name), kind: 'position', values: new Float32Array([shut.x, shut.y, shut.z, open.x, open.y, open.z]) }] }
+  }
+  return null
 }
 
 /** Whether a clip leaves things where opening does, so it has to play the other way to close them. */

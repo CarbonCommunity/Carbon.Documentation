@@ -78,8 +78,6 @@ export interface ColliderData {
   matrix: number[]
   mesh?: AssetKey
   length?: number
-  /** Part of a door: only solid where something can open it. */
-  isDoor?: boolean
   /** What it's made of, for the sound of steps. */
   material?: string
 }
@@ -148,14 +146,12 @@ const CLASS_BOXCOLLIDER = 65
 const CLASS_SPHERECOLLIDER = 135
 const CLASS_CAPSULECOLLIDER = 136
 /**
- * Rust layers a player collides with: Default, Deployed, Player_Movement, Vehicle_World, World,
- * Construction, Vehicle_Large, Prevent_Movement, Tree. Triggers, clutter, debris, AI and
- * Prevent_Building volumes are walked through.
+ * Rust layers a player collides with: Default, Deployed, Player_Movement, Vehicle_Detailed, Vehicle_World,
+ * World, Construction, Terrain (islands that are models), Transparent (chainlink fences, glass), Clutter (rocks),
+ * Vehicle_Large, Prevent_Movement, Tree. Triggers, debris, AI and Prevent_Building volumes are walked through.
  */
-const SOLID_LAYERS = new Set([0, 8, 12, 15, 16, 21, 27, 28, 30])
+const SOLID_LAYERS = new Set([0, 8, 12, 13, 15, 16, 21, 23, 24, 25, 27, 28, 30])
 const LAYER_TRIGGER = 18
-/** Doors and hatches: they are shut in the files, so where nobody can open them they are walked through. */
-const DOORS = new Set(['Door', 'Gate', 'LadderHatch', 'DoorWithLock', 'GestureDoor', 'ApartmentDoor', 'DoorOneWayHandOpen', 'SiegeTowerDoor'])
 const NO_ROTATION = { x: 0, y: 0, z: 0, w: 1 }
 const CLASS_LODGROUP = 205
 const CLASS_LIGHT = 108
@@ -334,7 +330,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     return info ? { info, data: await file.read(info) } : null
   }
 
-  const visit = async (transformInfo: AssetObject, parent: Mat4, biome: number, biomeCenter: [number, number, number], isRoot: boolean, dormant: boolean, above = -1, isInDoor = false) => {
+  const visit = async (transformInfo: AssetObject, parent: Mat4, biome: number, biomeCenter: [number, number, number], isRoot: boolean, dormant: boolean, above = -1) => {
     if (transformInfo.classID === CLASS_RECTTRANSFORM) {
       return // UI
     }
@@ -390,7 +386,6 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     let isLadder = false
     let lamp: any = null
     let flicker: any = null
-    const solidBefore = colliders.length
 
     for (const entry of go.data.m_Component ?? []) {
       const pptr: PPtr = entry.component
@@ -459,7 +454,6 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
         case CLASS_MONOBEHAVIOUR: {
           componentNodes.set(info.pathID, node)
           const script = await db.scriptName(file, info)
-          isInDoor ||= DOORS.has(script)
           switch (script) {
             case 'RendererLOD':
             case 'TreeLOD':
@@ -573,9 +567,6 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
       lights.push(light)
       lightPlaces.push({ light, chain: [...chain] })
     }
-    if (isInDoor) {
-      for (const collider of colliders.slice(solidBefore)) collider.isDoor = true
-    }
     if (!dormant) {
       const unit = (of: any) => Array.from(mat4Multiply(matrix, mat4FromTRS(of.Center ?? { x: 0, y: 0, z: 0 }, NO_ROTATION, of.Size ?? { x: 1, y: 1, z: 1 })))
       if (volume?.Type || drain) {
@@ -597,7 +588,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     for (const child of transform.m_Children ?? []) {
       const info = child.m_FileID === 0 ? file.getObject(child.m_PathID) : undefined
       if (info && (info.classID === CLASS_TRANSFORM || info.classID === CLASS_RECTTRANSFORM)) {
-        await visit(info, matrix, biome, biomeCenter, false, dormant, place, isInDoor)
+        await visit(info, matrix, biome, biomeCenter, false, dormant, place)
       }
     }
     chain.pop()

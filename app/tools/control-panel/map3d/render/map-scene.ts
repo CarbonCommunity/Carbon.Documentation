@@ -455,14 +455,6 @@ export class MapScene {
   private readonly head = new HeadMotion()
   /** Prefab colliders around the walker; built from the loaded props. */
   private collision: CollisionWorld | null = null
-  private isShut: CollisionWorld['isShut'] = null
-
-  /** Says which placed prefabs have a door that is shut. With null people walk through all of them. */
-  setDoors(isShut: CollisionWorld['isShut']) {
-    this.isShut = isShut
-    if (this.collision) this.collision.isShut = isShut
-    this.refreshCollision()
-  }
 
   /** What is solid around the walker changed. */
   refreshCollision() {
@@ -1081,7 +1073,6 @@ export class MapScene {
     const loader = new PropLoader(client, this.props, field, this.caps, this.shared, this.settings.textureSize, this.memoryBudget, this.renderer, this.budget, this.warmup, onProgress)
     this.loader = loader
     this.collision = new CollisionWorld(loader, (x, z, radius) => this.paths?.solidsNear(x, z, radius) ?? [])
-    this.collision.isShut = this.isShut
     this.player.setFiles(client, loader)
     this.others.setFiles(client, loader)
 

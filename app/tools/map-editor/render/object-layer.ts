@@ -278,7 +278,7 @@ export class ObjectLayer {
   }
 
   /** Resolves once the scene shows the last changes of these prefabs. */
-  private async settle(paths: string[]) {
+  async settle(paths: string[]) {
     for (;;) {
       this.flush(Infinity)
       const waits = paths.flatMap((x) => this.busy.get(x) ?? [])
