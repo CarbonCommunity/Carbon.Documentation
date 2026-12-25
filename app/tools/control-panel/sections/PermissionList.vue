@@ -81,8 +81,8 @@ function parts(permission: string) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 10px 20px;
+  gap: 6px;
+  padding: 7px 12px;
   border-bottom: 1px solid var(--line);
   background: var(--bg);
 }
@@ -93,20 +93,20 @@ function parts(permission: string) {
 }
 
 .none {
-  padding: 14px 20px;
+  padding: 10px 12px;
 }
 
 h3 {
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
 .choices-name p {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 10px;
+  gap: 0 8px;
   color: var(--faint);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 400;
 }
 

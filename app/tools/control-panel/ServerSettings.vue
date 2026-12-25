@@ -81,10 +81,10 @@ async function drop() {
 
 <style scoped>
 .kind {
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 
 .save {
-  margin-top: 16px;
+  margin-top: 12px;
 }
 </style>

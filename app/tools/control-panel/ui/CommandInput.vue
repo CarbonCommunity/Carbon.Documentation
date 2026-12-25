@@ -162,7 +162,7 @@ input {
   border: 0;
   outline: 0;
   background: none;
-  font: 14px var(--mono);
+  font: 13px var(--mono);
 }
 
 .step {
@@ -186,7 +186,7 @@ ul {
   z-index: 5;
   max-height: min(320px, 45vh);
   margin: 0;
-  padding: 6px 0;
+  padding: 4px 0;
   overflow-y: auto;
   border-top: 1px solid var(--line-strong);
   background: var(--surface);
@@ -197,10 +197,10 @@ ul {
 li {
   display: grid;
   grid-template-columns: minmax(200px, max-content) minmax(0, 1fr) auto;
-  gap: 20px;
+  gap: 14px;
   align-items: center;
-  min-height: 32px;
-  padding: 4px 20px 4px 39px;
+  min-height: 26px;
+  padding: 4px 12px 4px 39px;
   cursor: pointer;
 }
 
@@ -211,7 +211,7 @@ li[aria-selected='true'] {
 
 .name {
   color: var(--muted);
-  font: 13.5px var(--mono);
+  font: 12.5px var(--mono);
 }
 
 b {
@@ -226,7 +226,7 @@ li[aria-selected='true'] .name {
 .help {
   overflow: hidden;
   color: var(--faint);
-  font-size: 13.5px;
+  font-size: 12.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

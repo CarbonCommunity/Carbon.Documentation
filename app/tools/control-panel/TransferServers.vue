@@ -64,7 +64,7 @@ async function submit() {
 <style scoped>
 form {
   display: grid;
-  gap: 16px;
+  gap: 12px;
 }
 
 small {

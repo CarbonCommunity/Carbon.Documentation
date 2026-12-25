@@ -60,7 +60,7 @@ const picked = computed(() => data.value?.clans.find((x) => x.id === detail.valu
       </select>
     </div>
 
-    <VirtualList v-if="shown.length" :items="shown" :row-height="59" label="Clans">
+    <VirtualList v-if="shown.length" :items="shown" :row-height="43" label="Clans">
       <template #default="{ item: clan }">
         <button type="button" class="row-button clan" :aria-pressed="clan.id === detail" @click="pick(clan.id === detail ? '' : clan.id)">
           <span class="numbers place">{{ places.get(clan.id) }}</span>
@@ -91,13 +91,13 @@ const picked = computed(() => data.value?.clans.find((x) => x.id === detail.valu
   display: grid;
   grid-template-columns: 26px 36px minmax(0, 1fr) 110px 96px 76px;
   align-items: center;
-  gap: 14px;
-  min-height: 59px;
+  gap: 10px;
+  min-height: 42px;
 }
 
 .place {
   color: var(--faint);
-  font-size: 14px;
+  font-size: 13px;
   text-align: right;
 }
 
@@ -112,12 +112,12 @@ b {
 
 small {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .cell {
   color: var(--muted);
-  font-size: 14px;
+  font-size: 13px;
   text-align: right;
 }
 

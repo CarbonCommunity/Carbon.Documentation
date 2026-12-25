@@ -79,7 +79,7 @@ dialog::backdrop {
 }
 
 .inner {
-  padding: 0 20px 28px;
+  padding: 0 12px 18px;
 }
 
 header {
@@ -89,16 +89,16 @@ header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin: 0 -20px;
-  padding: 12px 12px 12px 20px;
+  gap: 8px;
+  margin: 0 -12px;
+  padding: 8px 8px 8px 12px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
 
 h2 {
   overflow: hidden;
-  font-size: 18px;
+  font-size: 15px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -108,11 +108,11 @@ h2 {
   align-items: center;
   gap: 6px;
   flex: none;
-  min-height: 32px;
-  padding: 0 8px;
+  min-height: 26px;
+  padding: 0 6px;
   border-radius: var(--radius);
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 @media (pointer: coarse) {

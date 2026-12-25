@@ -21,6 +21,6 @@ onMounted(() => {
 
 <style scoped>
 .small-text {
-  margin: 12px 0 0;
+  margin: 8px 0 0;
 }
 </style>

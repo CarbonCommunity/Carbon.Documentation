@@ -129,8 +129,8 @@ async function removeAll(author: Content['authors'][number]) {
 <style scoped>
 .pictures {
   display: grid;
-  gap: 8px;
-  margin-top: 16px;
+  gap: 6px;
+  margin-top: 12px;
 }
 
 .picture {
@@ -144,14 +144,14 @@ audio {
 }
 
 .note {
-  margin-top: 10px;
+  margin-top: 7px;
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 14px 0 18px;
+  margin: 10px 0 12px;
 }
 
 .with-copy {
@@ -162,17 +162,17 @@ audio {
 }
 
 section {
-  margin-top: 24px;
+  margin-top: 16px;
 }
 
 h3 {
-  font-size: 15px;
+  font-size: 13px;
 }
 
 ul {
   display: grid;
-  gap: 12px;
-  margin: 8px 0 0;
+  gap: 8px;
+  margin: 6px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -186,8 +186,8 @@ b {
 .links {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 14px;
-  font-size: 14px;
+  gap: 2px 10px;
+  font-size: 13px;
 }
 
 .bad {

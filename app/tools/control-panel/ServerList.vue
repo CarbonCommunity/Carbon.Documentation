@@ -103,7 +103,7 @@ const statusOf = (entry: ServerEntry) => STATUS[isSlow(entry) ? 'slow' : isBooti
 .page {
   max-width: 940px;
   margin: 0 auto;
-  padding: 40px 20px 64px;
+  padding: 24px 12px 40px;
 }
 
 header {
@@ -111,34 +111,34 @@ header {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
 }
 
 h1 {
-  font-size: 30px;
+  font-size: 22px;
 }
 
 .first {
   max-width: 60ch;
-  margin-top: 16px;
+  margin-top: 12px;
   color: var(--muted);
-  font-size: 16.5px;
+  font-size: 14px;
 }
 
 .first p + p {
-  margin-top: 12px;
+  margin-top: 8px;
 }
 
 .count {
   margin-top: 4px;
   color: var(--muted);
-  font-size: 14.5px;
+  font-size: 13px;
 }
 
 ul {
   display: grid;
   gap: 6px;
-  margin-top: 24px;
+  margin-top: 16px;
   padding: 0;
   list-style: none;
 }
@@ -151,9 +151,9 @@ li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(104px, auto);
   align-items: center;
-  gap: 4px 24px;
-  min-height: 68px;
-  padding: 11px 12px 11px 18px;
+  gap: 4px 16px;
+  min-height: 50px;
+  padding: 7px 8px 7px 12px;
   background: var(--surface);
   box-shadow: inset 3px 0 var(--status);
   transition: background 0.12s;
@@ -181,7 +181,7 @@ li:hover {
 
 .name {
   display: block;
-  font-size: 16.5px;
+  font-size: 14px;
   font-weight: 620;
   line-height: 1.4;
 }
@@ -205,9 +205,9 @@ li:hover {
 .facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 14px;
+  gap: 0 10px;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 .status {
@@ -238,15 +238,15 @@ li:not(.good, .warn, .bad) .status {
 .reason {
   margin-top: 4px;
   color: var(--text);
-  font-size: 13.5px;
+  font-size: 12.5px;
   line-height: 1.45;
 }
 
 .live {
   display: flex;
-  gap: 18px;
+  gap: 12px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 13px;
   white-space: nowrap;
 }
 
@@ -277,12 +277,12 @@ li:not(.good, .warn, .bad) .status {
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 20px;
+  gap: 6px;
+  margin-top: 12px;
 }
 
 .foot {
-  margin-top: 32px;
+  margin-top: 20px;
   color: var(--muted);
 }
 

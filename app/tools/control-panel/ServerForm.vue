@@ -55,28 +55,28 @@ const warnings = computed(() => warningsFor(model.value))
 <style scoped>
 .fields {
   display: grid;
-  gap: 14px;
+  gap: 10px;
 }
 
 .secret {
   display: flex;
-  gap: 8px;
+  gap: 6px;
 }
 
 .secret .button {
   flex: none;
-  min-height: 34px;
+  min-height: 28px;
 }
 
 small {
   display: block;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 .warning {
-  padding-left: 14px;
+  padding-left: 10px;
   border-left: 2px solid var(--warn);
-  font-size: 14.5px;
+  font-size: 13px;
 }
 </style>

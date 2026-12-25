@@ -29,13 +29,13 @@ const WHERE = { online: 'Online', sleeping: 'Sleeping', away: 'Not on the map' }
 li {
   display: grid;
   grid-template-columns: 8px minmax(0, 1fr);
-  gap: 10px;
+  gap: 8px;
 }
 
 i {
   width: 8px;
   height: 8px;
-  margin-top: 8px;
+  margin-top: 6px;
   border-radius: 50%;
   background: var(--line-strong);
 }
@@ -51,7 +51,7 @@ i.sleeping {
 .top {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .name {
@@ -69,7 +69,7 @@ button.name:hover {
 
 .steam {
   margin-left: auto;
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 .small-text {

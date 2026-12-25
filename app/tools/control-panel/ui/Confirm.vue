@@ -41,14 +41,14 @@ watch(question, (next) => {
 <style scoped>
 p {
   color: var(--muted);
-  font-size: 15.5px;
+  font-size: 14px;
 }
 
 label {
   display: grid;
   gap: 6px;
-  margin-top: 16px;
-  font-size: 14px;
+  margin-top: 12px;
+  font-size: 13px;
   font-weight: 540;
 }
 
@@ -59,7 +59,7 @@ b {
 .actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 24px;
+  gap: 6px;
+  margin-top: 16px;
 }
 </style>

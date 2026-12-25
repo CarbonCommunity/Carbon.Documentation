@@ -89,7 +89,7 @@ async function send() {
     </div>
 
     <div class="output">
-      <VirtualList v-if="messages.length" ref="list" :items="messages" :row-height="30" label="Chat" follows-end>
+      <VirtualList v-if="messages.length" ref="list" :items="messages" :row-height="25" label="Chat" follows-end>
         <template #default="{ item }">
           <p class="message">
             <time class="numbers">{{ clock(item.time) }}</time>
@@ -128,15 +128,15 @@ async function send() {
 .channels {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 16px;
-  margin-left: 8px;
+  gap: 6px 12px;
+  margin-left: 6px;
 }
 
 .channels label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 14px;
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -156,19 +156,19 @@ async function send() {
 }
 
 .output :deep(.virtual) {
-  padding: 8px 0;
+  padding: 6px 0;
 }
 
 .message {
   display: grid;
   grid-template-columns: 66px 74px minmax(0, 1fr);
-  padding: 4px 20px;
+  padding: 4px 12px;
   overflow-wrap: anywhere;
 }
 
 time {
   color: var(--faint);
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 22px;
 }
 
@@ -189,13 +189,13 @@ button.name:hover {
 .entry {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 6px 8px;
-  padding: 12px 20px;
+  gap: 6px 6px;
+  padding: 8px 12px;
   border-top: 1px solid var(--line);
 }
 
 .entry .button {
-  min-height: 34px;
+  min-height: 28px;
 }
 
 .entry p {

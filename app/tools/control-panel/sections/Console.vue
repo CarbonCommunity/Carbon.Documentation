@@ -77,7 +77,7 @@ function save() {
     </div>
 
     <div class="output">
-      <VirtualList v-if="lines.length" ref="list" :items="lines" :row-height="22" label="Console" follows-end>
+      <VirtualList v-if="lines.length" ref="list" :items="lines" :row-height="20" label="Console" follows-end>
         <template #default="{ item }">
           <div v-if="item.isRestart" class="restart" :class="{ old: item.id < currentRun }"><span>{{ item.message }} <time>{{ clock(item.time) }}</time></span></div>
           <div v-else class="line" :class="{ old: item.id < currentRun, warning: item.type === 'Warning', error: isError(item), input: item.isInput }">
@@ -112,14 +112,14 @@ function save() {
 }
 
 .output :deep(.virtual) {
-  padding: 8px 0;
+  padding: 6px 0;
 }
 
 .line {
   display: grid;
   grid-template-columns: 68px 14px minmax(0, 1fr);
-  padding: 1px 20px;
-  font: 13px/20px var(--mono);
+  padding: 1px 12px;
+  font: 12.5px/18px var(--mono);
 }
 
 .line:hover {
@@ -138,10 +138,10 @@ function save() {
 .restart {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 20px;
+  gap: 8px;
+  padding: 7px 12px;
   color: var(--muted);
-  font: 13px/20px var(--mono);
+  font: 12.5px/18px var(--mono);
 }
 
 .restart::before,
@@ -185,9 +185,9 @@ time {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 52px;
-  padding: 8px 12px 8px 20px;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 8px 6px 12px;
   border-top: 1px solid var(--line);
 }
 
@@ -202,7 +202,7 @@ time {
 
 .long {
   color: var(--warn);
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 @media (max-width: 800px) {

@@ -58,7 +58,7 @@ const shown = computed(() => {
       </select>
     </div>
 
-    <VirtualList v-if="shown.length" :items="shown" :row-height="57" label="Players">
+    <VirtualList v-if="shown.length" :items="shown" :row-height="33" label="Players">
       <template #default="{ item: { player } }">
         <button type="button" class="row-button player" :aria-pressed="player.steamId === detail" @click="pick(player.steamId === detail ? '' : player.steamId)">
           <span class="who">
@@ -91,14 +91,14 @@ const shown = computed(() => {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 72px 84px 110px;
   align-items: center;
-  gap: 16px;
-  min-height: 57px;
+  gap: 12px;
+  min-height: 32px;
 }
 
 .who {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -114,16 +114,16 @@ const shown = computed(() => {
 
 .cell {
   color: var(--muted);
-  font-size: 14px;
+  font-size: 13px;
   text-align: right;
 }
 
 .health {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 .health > i {

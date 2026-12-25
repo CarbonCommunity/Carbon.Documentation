@@ -151,7 +151,7 @@ const labelOf = (position: number) => (props.count > 1 ? `${props.label} ${posit
   position: absolute;
   right: 5px;
   bottom: 2px;
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.3;
   text-shadow: 0 0 3px #000, 0 1px 2px #000;
 }

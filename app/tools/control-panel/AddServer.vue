@@ -128,7 +128,7 @@ onUnmounted(cancel)
 .page {
   max-width: 660px;
   margin: 0 auto;
-  padding: 28px 20px 64px;
+  padding: 18px 12px 40px;
 }
 
 .back {
@@ -136,7 +136,7 @@ onUnmounted(cancel)
   align-items: center;
   gap: 4px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .back:hover {
@@ -144,27 +144,27 @@ onUnmounted(cancel)
 }
 
 h1 {
-  margin-top: 12px;
-  font-size: 28px;
+  margin-top: 8px;
+  font-size: 22px;
 }
 
 h2 {
-  margin-bottom: 8px;
-  font-size: 18px;
+  margin-bottom: 6px;
+  font-size: 15px;
 }
 
 .kinds {
   display: grid;
-  gap: 8px;
-  margin: 20px 0 0;
+  gap: 6px;
+  margin: 12px 0 0;
   padding: 0;
   border: 0;
 }
 
 .kinds label {
   display: flex;
-  gap: 12px;
-  padding: 12px 14px;
+  gap: 8px;
+  padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   color: var(--muted);
@@ -192,17 +192,17 @@ h2 {
 
 section,
 form {
-  margin-top: 32px;
+  margin-top: 20px;
 }
 
 section p {
-  margin-top: 10px;
+  margin-top: 7px;
   color: var(--muted);
 }
 
 section code {
   color: var(--text);
-  font-size: 13.5px;
+  font-size: 12.5px;
   overflow-wrap: anywhere;
 }
 
@@ -210,18 +210,18 @@ section code {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 8px;
-  padding: 4px 6px 4px 14px;
+  margin-top: 6px;
+  padding: 4px 4px 4px 10px;
   border-radius: var(--radius);
   background: var(--bg-sunken);
 }
 
 .owner {
-  margin-top: 10px;
+  margin-top: 7px;
 }
 
 .help {
-  margin-top: 28px;
+  margin-top: 18px;
 }
 
 .help :deep(section) {
@@ -230,13 +230,13 @@ section code {
 }
 
 .small-text {
-  margin-top: 14px;
+  margin-top: 10px;
 }
 
 .actions {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin-top: 18px;
+  gap: 10px;
+  margin-top: 12px;
 }
 </style>

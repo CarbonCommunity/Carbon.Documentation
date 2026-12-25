@@ -108,13 +108,13 @@ svg:not([class]) {
 .shop {
   display: grid;
   justify-items: center;
-  gap: 8px;
+  gap: 6px;
   max-height: 100%;
-  padding: 12px;
+  padding: 8px;
   overflow: hidden;
   overflow-wrap: anywhere;
   color: var(--text);
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 560;
   line-height: 1.35;
   text-align: center;

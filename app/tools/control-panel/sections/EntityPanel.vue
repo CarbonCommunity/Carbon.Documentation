@@ -439,9 +439,9 @@ header {
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  padding: 6px 16px 6px 8px;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 12px 4px 6px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
@@ -451,11 +451,11 @@ header {
   align-items: center;
   gap: 6px;
   flex: none;
-  min-height: 32px;
-  padding: 0 8px;
+  min-height: 26px;
+  padding: 0 6px;
   border-radius: var(--radius);
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 .back:hover {
@@ -465,16 +465,16 @@ header {
 
 h2 {
   flex: 1;
-  font-size: 17px;
+  font-size: 14.5px;
 }
 
 form {
-  padding: 0 16px 28px;
+  padding: 0 12px 18px;
 }
 
 .look,
 .figure {
-  margin: 0 -16px;
+  margin: 0 -12px;
 }
 
 .figure {
@@ -485,18 +485,18 @@ form {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
-  margin: 14px 0;
+  margin: 10px 0;
 }
 
 .finders button {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 0 11px;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 7px;
   border-radius: var(--radius);
   background: var(--raised);
-  font-size: 13.5px;
+  font-size: 12.5px;
   font-weight: 540;
   text-align: left;
 }
@@ -516,30 +516,30 @@ form {
 
 .vitals {
   gap: 7px;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .edit {
-  gap: 8px;
-  margin-top: 18px;
-  padding-top: 14px;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 10px;
   border-top: 1px solid var(--line);
 }
 
 .edit h3:not(:first-child) {
-  margin-top: 12px;
+  margin-top: 8px;
 }
 
 .heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  min-height: 32px;
+  gap: 8px;
+  min-height: 26px;
 }
 
 .heading:not(:first-child) {
-  margin-top: 8px;
+  margin-top: 6px;
 }
 
 .heading h3:not(:first-child) {
@@ -553,8 +553,8 @@ form {
 .state {
   display: grid;
   justify-items: start;
-  gap: 12px;
-  margin: 20px 16px;
+  gap: 8px;
+  margin: 12px 12px;
 }
 
 .with-copy {
@@ -569,7 +569,7 @@ form {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 14px;
+  margin-top: 10px;
 }
 
 fieldset {
@@ -598,8 +598,8 @@ fieldset:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 20px -16px -28px;
-  padding: 12px 16px;
+  margin: 12px -12px -18px;
+  padding: 8px 12px;
   border-top: 1px solid var(--line-strong);
   background: var(--raised);
 }
@@ -617,11 +617,11 @@ fieldset:disabled {
 .save li {
   display: flex;
   align-items: center;
-  padding-left: 9px;
+  padding-left: 6px;
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .save li b {
@@ -642,20 +642,20 @@ fieldset:disabled {
 }
 
 .problem {
-  margin-top: 12px;
+  margin-top: 8px;
   color: var(--bad);
 }
 
 form > section {
-  margin-top: 24px;
+  margin-top: 16px;
 }
 
 h3 {
-  font-size: 15px;
+  font-size: 13px;
 }
 
 ul {
-  margin-top: 6px;
+  margin-top: 4px;
   padding: 0;
   list-style: none;
 }

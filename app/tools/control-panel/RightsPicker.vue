@@ -49,12 +49,12 @@ const hint = (right: Permission) => (from[right] ? `${WHAT[right]}, from ${from[
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 16px;
-  margin: 22px 0 10px;
+  gap: 6px 12px;
+  margin: 22px 0 7px;
 }
 
 h3 {
-  font-size: 15px;
+  font-size: 13px;
 }
 
 .rights {
@@ -67,7 +67,7 @@ h3 {
 }
 
 .rights .choices {
-  padding: 6px 8px 6px 14px;
+  padding: 4px 6px 4px 10px;
 }
 
 .rights .choices:last-child {
@@ -91,8 +91,8 @@ h3 {
 
 .note {
   display: flex;
-  gap: 8px;
-  margin-top: 10px;
+  gap: 6px;
+  margin-top: 7px;
 }
 
 .note .full {

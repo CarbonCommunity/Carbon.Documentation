@@ -122,16 +122,16 @@ const authorOf = (content: Content) => content.authors[0]?.name || content.autho
 ul {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
-  gap: 12px;
+  gap: 8px;
   margin: 0;
-  padding: 16px 20px;
+  padding: 12px 12px;
   list-style: none;
 }
 
 .creation {
   display: block;
   width: 100%;
-  padding: 6px 6px 8px;
+  padding: 4px 4px 6px;
   border-radius: var(--radius);
   text-align: left;
 }
@@ -154,8 +154,8 @@ ul {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 6px;
+  margin-top: 6px;
 }
 
 b {
@@ -165,14 +165,14 @@ b {
 small {
   display: block;
   color: var(--faint);
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .more {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 4px 20px 24px;
+  gap: 8px;
+  padding: 4px 12px 16px;
 }
 
 @media (max-width: 520px) {

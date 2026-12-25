@@ -89,30 +89,30 @@ async function save() {
 .person {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
-  gap: 14px 16px;
+  gap: 10px 12px;
 }
 
 .groups {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 20px;
-  margin-top: 20px;
+  gap: 6px 14px;
+  margin-top: 12px;
 }
 
 h3 {
   width: 100%;
-  font-size: 15px;
+  font-size: 13px;
 }
 
 .given {
-  margin-bottom: 10px;
+  margin-bottom: 7px;
 }
 
 .warning {
-  margin-top: 14px;
-  padding-left: 14px;
+  margin-top: 10px;
+  padding-left: 10px;
   border-left: 2px solid var(--warn);
-  font-size: 14.5px;
+  font-size: 13px;
 }
 
 /* Stays in view when the dialog is taller than the screen. */
@@ -121,9 +121,9 @@ footer {
   bottom: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 14px -24px -24px;
-  padding: 14px 24px;
+  gap: 6px;
+  margin: 10px -16px -16px;
+  padding: 10px 16px;
   border-top: 1px solid var(--line);
   background: var(--surface);
 }
@@ -135,6 +135,6 @@ footer p {
 
 .problem {
   color: var(--bad);
-  font-size: 14px;
+  font-size: 13px;
 }
 </style>

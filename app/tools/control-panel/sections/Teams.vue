@@ -83,7 +83,7 @@ const sizeOf = (team: Team) => `${team.members.length}${data.value?.maxSize ? ` 
       </select>
     </div>
 
-    <VirtualList v-if="shown.length" :items="shown" :row-height="59" label="Teams">
+    <VirtualList v-if="shown.length" :items="shown" :row-height="43" label="Teams">
       <template #default="{ item: { id, team, leader, online } }">
         <button type="button" class="row-button team" :aria-pressed="id === detail" @click="pick(id === detail ? '' : id)">
           <span class="who">
@@ -134,8 +134,8 @@ const sizeOf = (team: Team) => `${team.members.length}${data.value?.maxSize ? ` 
   display: grid;
   grid-template-columns: minmax(0, 1fr) 120px 84px;
   align-items: center;
-  gap: 16px;
-  min-height: 59px;
+  gap: 12px;
+  min-height: 42px;
 }
 
 .who {
@@ -149,12 +149,12 @@ b {
 
 small {
   color: var(--faint);
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .cell {
   color: var(--muted);
-  font-size: 14px;
+  font-size: 13px;
   text-align: right;
 }
 
@@ -163,7 +163,7 @@ small {
 }
 
 .facts {
-  margin-top: 16px;
+  margin-top: 12px;
 }
 
 .with-copy {
@@ -174,23 +174,23 @@ small {
 }
 
 section {
-  margin-top: 24px;
+  margin-top: 16px;
 }
 
 h3 {
-  font-size: 15px;
+  font-size: 13px;
 }
 
 ul {
   display: grid;
-  gap: 12px;
-  margin: 8px 0 0;
+  gap: 8px;
+  margin: 6px 0 0;
   padding: 0;
   list-style: none;
 }
 
 .older {
-  margin-top: 24px;
+  margin-top: 16px;
 }
 
 @media (max-width: 800px) {
