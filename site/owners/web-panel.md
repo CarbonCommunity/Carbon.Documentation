@@ -79,7 +79,7 @@ Started Carbon.Bridge on port 28507 (WebControlPanel)
 ID of this server: abcdefghijklmnopqrstuvwxyz234567
 ```
 
-In the Control Panel, choose **Directly**. What the address is depends on where your server runs. The port and the relay can both be on.
+In the Control Panel, choose **Direct**. What the address is depends on where your server runs. The port and the relay can both be on.
 
 The first time you connect, the panel shows the server's ID. If you're on a network you don't trust, check that it's the one from the console.
 

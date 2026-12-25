@@ -3,7 +3,7 @@ import { usesRelay, type Target } from './address'
 import { duration, plural } from './format'
 
 /** How it connects. The ID a server has on the relay says nothing to a person, so only its settings show that. */
-const wayTo = (target: Target) => (usesRelay(target) ? 'Through the relay' : target.Address)
+const wayTo = (target: Target) => (usesRelay(target) ? 'Relay' : target.Address)
 
 function lastSeen({ LastSeen: seen }: SavedServer) {
   if (!seen) return ''

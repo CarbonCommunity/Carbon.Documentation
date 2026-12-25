@@ -82,8 +82,8 @@ onUnmounted(cancel)
     <section v-if="target.Bridge" aria-labelledby="setup">
       <h2 id="setup">Turn the panel on</h2>
       <div class="segments" role="group" aria-label="How to reach it">
-        <button type="button" :aria-pressed="target.Relay" @click="target.Relay = true">Through the relay</button>
-        <button type="button" :aria-pressed="!target.Relay" @click="target.Relay = false">Directly</button>
+        <button type="button" :aria-pressed="target.Relay" @click="target.Relay = true">Relay</button>
+        <button type="button" :aria-pressed="!target.Relay" @click="target.Relay = false">Direct</button>
       </div>
       <p v-if="target.Relay">The server connects out to Carbon’s relay and so does this page. You don’t need an open port or a certificate. What they send each other is encrypted, and the relay can’t read it.</p>
       <p v-else>This page connects to a port on your server. The port has to be open, and a page on https can only do it when the server has a certificate.</p>

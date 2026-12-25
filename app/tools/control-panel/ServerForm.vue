@@ -21,8 +21,8 @@ const warnings = computed(() => warningsFor(model.value))
 <template>
   <div class="fields">
     <div v-if="model.Bridge && !isReachPicked" class="segments" role="group" aria-label="How to reach it">
-      <button type="button" :aria-pressed="model.Relay" @click="model.Relay = true">Through the relay</button>
-      <button type="button" :aria-pressed="!model.Relay" @click="model.Relay = false">Directly</button>
+      <button type="button" :aria-pressed="model.Relay" @click="model.Relay = true">Relay</button>
+      <button type="button" :aria-pressed="!model.Relay" @click="model.Relay = false">Direct</button>
     </div>
     <label v-if="usesRelay(model)" class="labeled">
       Server ID
