@@ -107,6 +107,8 @@ function option(change: Parameters<typeof editor.setOptions>[1]) {
 
 const { breaking } = editor
 const canBreak = computed(() => !!editor.client.value && selected.value.length <= 50 && selected.value.some((x) => prefabs.pathOf(x.prefab)))
+/** Also what the server would put there. */
+const withSpawned = ref(true)
 const MOST_NAMES = 8
 const lost = computed(() => {
   const all = breaking.value?.lost ?? []
@@ -181,8 +183,9 @@ function saveAs() {
           <template v-else>
             <p>It becomes {{ breaking.count.toLocaleString('en-US') }} objects you can change one by one.</p>
             <p v-if="lost">These have no prefab of their own and will be gone: {{ lost }}.</p>
-            <p v-if="breaking.hasMonument">Its loot, guards and puzzles don’t come along. The land stays as it is.</p>
-            <div class="two"><button type="button" class="button small primary" @click="editor.breakApart()">Break apart</button><button type="button" class="button small" @click="breaking = null">Cancel</button></div>
+            <p v-if="breaking.hasMonument">Its guards don’t come along, and its puzzles aren’t wired. The land stays as it is.</p>
+            <label v-if="breaking.spawnedCount" class="check" title="A server puts them there by itself while it’s one piece. Without the rules of a Carbon server, crates and barrels are only there once"><input v-model="withSpawned" type="checkbox" /> Doors, crates and the like ({{ breaking.spawnedCount.toLocaleString('en-US') }})</label>
+            <div class="two"><button type="button" class="button small primary" @click="editor.breakApart(withSpawned)">Break apart</button><button type="button" class="button small" @click="breaking = null">Cancel</button></div>
           </template>
         </div>
         <div class="two">

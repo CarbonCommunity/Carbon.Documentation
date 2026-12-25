@@ -28,6 +28,7 @@ import type { Fill, SculptMode } from './terrain/sculpt'
 import { Stamps } from './model/stamps'
 import { Commands } from './ui/commands'
 import type { LandParts } from './terrain/monument-land'
+import { spawnedIn, type SpawnedPart } from './model/spawned'
 import { MONUMENT, type MonumentSeat } from './terrain/monument-seat'
 
 export type ToolId = 'select' | 'place' | 'sculpt' | 'paint' | 'paths' | 'logic' | 'measure'
@@ -419,18 +420,23 @@ export class Editor {
     const { value: client } = this.client
     const objects = this.selected.value.filter((x) => this.prefabs.pathOf(x.prefab))
     if (!client || !objects.length) return
-    const plan: BreakPlan = { objects, parts: new Map(), lost: [], count: 0, isReading: true, hasMonument: false, problem: '' }
+    const plan: BreakPlan = { objects, parts: new Map(), lost: [], count: 0, spawned: new Map(), spawnedCount: 0, isReading: true, hasMonument: false, problem: '' }
     this.breaking.value = plan
     try {
       const lost = new Map<string, number>()
       for (const path of new Set(objects.map((x) => this.prefabs.pathOf(x.prefab)!))) {
         const found = await client.parts(path)
-        if (found.parts.length > 1) plan.parts.set(path, found.parts)
+        if (found.parts.length > 1) {
+          plan.parts.set(path, found.parts)
+          // Only what is in the game now can be placed.
+          plan.spawned.set(path, (await spawnedIn(path, found.parts)).filter((x) => this.prefabs.pathOf(prefabId(x.path))))
+        }
         for (const { name, count } of found.parts.length > 1 ? found.lost : []) lost.set(name, (lost.get(name) ?? 0) + count)
       }
       plan.lost = [...lost].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }))
       plan.hasMonument = [...plan.parts.keys()].some((x) => MONUMENT.test(x))
-      plan.count = this.piecesOf(plan).length
+      plan.count = this.piecesOf(plan, false).length
+      plan.spawnedCount = this.piecesOf(plan, true).length - plan.count
     } catch (ex) {
       plan.problem = `It couldn’t be read. ${(ex as Error).message}`
     }
@@ -438,7 +444,7 @@ export class Editor {
   }
 
   /** The objects a plan puts in the place of others, without keys. */
-  private piecesOf({ objects, parts }: BreakPlan): Omit<MapObject, 'key'>[] {
+  private piecesOf({ objects, parts, spawned }: BreakPlan, withSpawned: boolean): Omit<MapObject, 'key'>[] {
     const document = this.document.value!
     const at = new Vector3()
     return objects.flatMap((object) => {
@@ -453,6 +459,9 @@ export class Editor {
         }
         return [{ prefab: prefabId(part.path), category: 'Decor', isScaled: object.isScaled, ...placeOfMatrix(new Matrix4().fromArray(part.matrix).premultiply(place)) }]
       })
+      if (withSpawned) {
+        for (const part of spawned.get(path) ?? []) pieces.push({ prefab: prefabId(part.path), category: 'Decor', ...placeOfMatrix(new Matrix4().fromArray(part.matrix).premultiply(place)), scale: [1, 1, 1] })
+      }
       // The map only has a name for whole monuments.
       if (MONUMENT.test(path)) pieces.push({ prefab: prefabId(MARKER), category: readableName(path), position: object.position, rotation: [0, 0, 0], scale: [1, 1, 1] })
       return pieces
@@ -460,12 +469,12 @@ export class Editor {
   }
 
   /** Puts the prefabs something is made of in its place, to be changed one by one. */
-  breakApart() {
+  breakApart(withSpawned: boolean) {
     const { value: plan } = this.breaking
     const { value: document } = this.document
     this.breaking.value = null
     if (!plan || !document || !plan.count) return
-    const pieces = this.piecesOf(plan).map((x): MapObject => ({ ...x, key: document.nextKey() }))
+    const pieces = this.piecesOf(plan, withSpawned).map((x): MapObject => ({ ...x, key: document.nextKey() }))
     const gone = plan.objects.filter((x) => plan.parts.has(this.prefabs.pathOf(x.prefab)!)).map((x) => x.key)
     document.edit('Break apart', () => document.change('objects', pieces, gone))
     this.selection.value = new Set(pieces.map((x) => x.key))
@@ -661,6 +670,10 @@ export interface BreakPlan {
   lost: { name: string; count: number }[]
   /** How many objects there would be. */
   count: number
+  /** By path, what a server would put there. */
+  spawned: Map<string, SpawnedPart[]>
+  /** How many more it would be with those. */
+  spawnedCount: number
   isReading: boolean
   hasMonument: boolean
   problem: string

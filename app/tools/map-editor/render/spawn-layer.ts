@@ -8,7 +8,7 @@ import { randomFrom } from '../terrain/noise'
 import { GrowthLayer } from './growth-layer'
 
 /** The numbers of a place in `spawn-places.json`: where it is, and how it is turned. */
-const PLACE = 7
+export const PLACE = 7
 /** Something that comes with a place can have places of its own, like the crates of a junk pile in a monument. */
 const DEPTH = 3
 /** Metres above or below the ground a place may be to count as standing on it. */
@@ -16,12 +16,12 @@ const GROUND = 3
 
 const MANNEQUINS = 'assets/content/props/mannequin/models/merged/mannequin_'
 /** The game dresses people as it spawns them, so mannequins stand in for them: for those who shoot, and for the others. */
-const GUARD = /^(scientist|npc_|scarecrow|murderer)/
+export const GUARD = /^(scientist|npc_|scarecrow|murderer)/
 const TRADER = /^(\w+_shopkeeper|missionprovider_\w+|livestockvendor_\w+|apartment_(vendor|security)|\w+_conversationalist)\.prefab$/
 /** What lies around to be picked up only has a model as an item. */
 const PICKUP = /^(.+\/)(keycard_\w+?|blueprintpage|blueprintbook)_(?:single)?pickup\.entity\.prefab$/
 
-const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+export const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 
 /** The prefab that shows what something looks like. */
 function looksOf(path: string) {
@@ -43,7 +43,7 @@ interface Group {
   falls?: boolean
 }
 
-interface Table {
+export interface SpawnTable {
   prefabs: string[]
   places: Record<string, Group[]>
 }
@@ -55,7 +55,7 @@ type Emit = (path: string, placement: Placement) => void
  * monuments those are the game's own places, everywhere else what is likely by its rules. They aren't in the map.
  */
 export class SpawnLayer {
-  private table: Table | null = null
+  private table: SpawnTable | null = null
   private isShown = false
   /** What came with each object, by where it is drawn. */
   private readonly cells = new Map<string, Map<number, Placement[]>>()
@@ -79,7 +79,7 @@ export class SpawnLayer {
 
   /** Has it read what it needs, the first time it is shown. */
   async load(rules: () => Promise<GrowthRule[]>, isCurrent: () => boolean) {
-    const [table, found] = await Promise.all([import('../spawn-places.json').then((x) => x.default as Table), rules()])
+    const [table, found] = await Promise.all([import('../spawn-places.json').then((x) => x.default as SpawnTable), rules()])
     if (!isCurrent()) return
     this.table = table
     this.spread.setRules(found)
@@ -202,7 +202,7 @@ const FULL = new THREE.Vector3(1, 1, 1)
 const seedOf = (x: number, z: number) => (Math.round(x * 10) * 73856093) ^ (Math.round(z * 10) * 19349663)
 
 /** Which one it is, from pairs of a number and how likely it is. */
-function pick(of: number[], at: number) {
+export function pick(of: number[], at: number) {
   let left = 0
   for (let i = 1; i < of.length; i += 2) left += of[i]
   left *= at
