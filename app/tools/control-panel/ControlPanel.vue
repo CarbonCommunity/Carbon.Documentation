@@ -6,6 +6,7 @@ import ServerList from './ServerList.vue'
 import ServerView from './ServerView.vue'
 import './panel.css'
 import { usePoll } from './panel'
+import { useKeyboard } from './phone'
 import { followAddress, go, place, slugOf } from './route'
 import { sessionOf } from './session'
 import Confirm from './ui/Confirm.vue'
@@ -14,6 +15,7 @@ import Toasts from './ui/Toasts.vue'
 
 const { list, select, addDemo } = useServers()
 const isReady = ref(false)
+const keyboard = useKeyboard()
 
 followAddress()
 onMounted(() => (isReady.value = true))
@@ -38,7 +40,7 @@ usePoll(() => {
 </script>
 
 <template>
-  <div v-if="isReady" class="panel">
+  <div v-if="isReady" class="panel" :class="{ typing: keyboard.isOpen }" :style="keyboard.isOpen ? { top: `${keyboard.top}px`, height: `${keyboard.height}px` } : undefined">
     <ServerView v-if="entry" :key="entry.key" :entry="entry" />
     <Notice v-else-if="place.server === 'demo'" title="Starting the demo server" is-loading />
     <AddServer v-else-if="place.server === 'add'" />
@@ -55,5 +57,16 @@ usePoll(() => {
 .panel {
   height: calc(100dvh - var(--bar));
   overflow-y: auto;
+}
+
+/* Fills what the keyboard leaves free. */
+.typing {
+  position: fixed;
+  right: 0;
+  left: 0;
+}
+
+.typing :deep(.phone-bar) {
+  display: none;
 }
 </style>

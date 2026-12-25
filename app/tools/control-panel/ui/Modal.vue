@@ -70,6 +70,20 @@ h2 {
   color: var(--faint);
 }
 
+@media (pointer: coarse) {
+  .close {
+    width: 44px;
+    height: 44px;
+    margin: -10px -14px 0 0;
+  }
+}
+
+@media (max-width: 800px) {
+  .box {
+    padding: 16px 16px 20px;
+  }
+}
+
 .close:hover {
   background: var(--raised);
   color: var(--text);

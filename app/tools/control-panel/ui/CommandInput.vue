@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ChevronDown, ChevronUp } from '@lucide/vue'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { commandSuggester, type Suggestion } from '../command-suggestions'
 import { usePanel } from '../panel'
@@ -10,6 +11,8 @@ const text = defineModel<string>({ required: true })
 const { session } = usePanel()
 const suggest = commandSuggester(session)
 const input = useTemplateRef('input')
+/** On-screen keyboards have no arrow keys. */
+const hasArrows = !matchMedia('(pointer: coarse)').matches
 
 // ---------- Suggestions ----------
 
@@ -121,9 +124,11 @@ onMounted(() => {
       :id="id"
       ref="input"
       v-model="text"
-      placeholder="Type a command, Up for earlier ones"
+      :placeholder="hasArrows ? 'Type a command, Up for earlier ones' : 'Type a command'"
       autocomplete="off"
       autocapitalize="off"
+      autocorrect="off"
+      enterkeyhint="send"
       spellcheck="false"
       role="combobox"
       aria-autocomplete="list"
@@ -135,22 +140,38 @@ onMounted(() => {
       @focus="isFocused = true"
       @blur="isFocused = false"
     />
+    <!-- Without taking the focus, so the keyboard stays. -->
+    <template v-if="!hasArrows && history.length">
+      <button type="button" class="step" aria-label="Earlier command" @pointerdown.prevent @click="close(), browse(1)"><ChevronUp :size="20" /></button>
+      <button type="button" class="step" aria-label="Later command" @pointerdown.prevent @click="close(), browse(-1)"><ChevronDown :size="20" /></button>
+    </template>
   </div>
 </template>
 
 <style scoped>
 .command {
+  display: flex;
   flex: 1;
   min-width: 0;
 }
 
 input {
-  width: 100%;
-  height: 36px;
+  flex: 1;
+  min-width: 0;
+  height: 40px;
   border: 0;
   outline: 0;
   background: none;
   font: 14px var(--mono);
+}
+
+.step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 40px;
+  color: var(--muted);
 }
 
 input::placeholder {
@@ -210,7 +231,7 @@ li[aria-selected='true'] .name {
   white-space: nowrap;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 800px) {
   input {
     font-size: 16px;
   }
@@ -218,7 +239,7 @@ li[aria-selected='true'] .name {
   li {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
-    padding: 7px 14px;
+    padding: 9px 14px;
   }
 
   .name {

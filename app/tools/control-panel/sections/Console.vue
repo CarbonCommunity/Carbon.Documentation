@@ -71,9 +71,9 @@ function save() {
         <button type="button" :aria-pressed="level === 'warnings'" @click="level = 'warnings'">Warnings <span class="numbers">{{ number(counts.warnings) }}</span></button>
         <button type="button" :aria-pressed="level === 'errors'" @click="level = 'errors'">Errors <span class="numbers">{{ number(counts.errors) }}</span></button>
       </div>
-      <input v-model="search" type="search" class="field" placeholder="Find in the console" aria-label="Find in the console" />
-      <button type="button" class="button small quiet end" :disabled="lines.length === 0" @click="save"><Download :size="15" />Save</button>
-      <button type="button" class="button small quiet" :disabled="session.logs.value.length === 0" title="Only empties this view, not the server’s log" @click="session.clearLogs()"><Eraser :size="15" />Clear</button>
+      <input v-model="search" type="search" class="field own-row" placeholder="Find in the console" aria-label="Find in the console" />
+      <button type="button" class="button small quiet end" aria-label="Save" :disabled="lines.length === 0" @click="save"><Download :size="15" /><span class="extra-words">Save</span></button>
+      <button type="button" class="button small quiet" :disabled="session.logs.value.length === 0" aria-label="Clear" title="Only empties this view, not the server’s log" @click="session.clearLogs()"><Eraser :size="15" /><span class="extra-words">Clear</span></button>
     </div>
 
     <div class="output">
@@ -205,16 +205,37 @@ time {
   font-size: 13px;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 800px) {
+  .toolbar {
+    gap: 8px 0;
+  }
+
+  .toolbar .button {
+    width: 40px;
+    padding: 0;
+  }
+
+  .segments > button {
+    padding-inline: 9px;
+  }
+
+  /* The message goes on below its time, over the whole width. */
   .line {
-    grid-template-columns: 62px 12px minmax(0, 1fr);
-    padding-inline: 12px;
+    display: block;
+    padding: 3px 12px;
     font-size: 12px;
+    line-height: 18px;
+  }
+
+  .line time,
+  .level:not(:empty) {
+    margin-right: 8px;
   }
 
   .entry {
     flex-wrap: wrap;
-    padding-left: 14px;
+    gap: 6px;
+    padding: 6px 8px 6px 14px;
   }
 }
 </style>

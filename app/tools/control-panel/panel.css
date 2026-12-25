@@ -214,17 +214,63 @@
   outline-offset: -2px;
 }
 
-@media (max-width: 700px) {
-  .panel .toolbar,
-  .panel .block,
-  .panel .row-button {
+/* Large enough for a finger. */
+@media (pointer: coarse) {
+  .panel :is(button, a, label, select) {
+    touch-action: manipulation;
+  }
+
+  .panel :is(.button.small, .field) {
+    min-height: 40px;
+  }
+
+  .panel .segments > button {
+    padding-block: 7px;
+  }
+
+  .panel .check input {
+    width: 20px;
+    height: 20px;
+    margin-top: 1px;
+  }
+}
+
+/* The same width as in phone.ts. */
+@media (max-width: 800px) {
+  .panel .toolbar {
+    padding: 8px 12px;
+  }
+
+  .panel :is(.block, .row-button) {
     padding-inline: 14px;
   }
 
+  .panel .block {
+    padding-block: 16px;
+  }
+
   .panel .toolbar .field {
+    flex-basis: 150px;
+    min-width: 0;
     max-width: none;
   }
 
+  .panel .toolbar select.field {
+    flex-basis: 120px;
+  }
+
+  /* Its own row, below what filters and sorts. */
+  .panel .toolbar .own-row {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  /* Words that an icon beside them or the list below says too. */
+  .panel .toolbar .extra-words {
+    display: none;
+  }
+
+  /* Smaller, and iOS zooms in on it. */
   .panel .field {
     font-size: 16px;
   }
@@ -239,6 +285,6 @@
   }
 
   .panel .choices .check {
-    padding-block: 6px;
+    padding-block: 8px;
   }
 }

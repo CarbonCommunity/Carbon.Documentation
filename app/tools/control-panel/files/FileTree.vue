@@ -14,7 +14,7 @@ import { folderOfPath, isInside, nameOfPath, type FileStore } from './store'
 const props = defineProps<{ store: FileStore; active: string }>()
 const emit = defineEmits<{ open: [path: string]; moved: [from: string, to: string]; removed: [path: string] }>()
 
-const ROW = 27
+const ROW = matchMedia('(pointer: coarse)').matches ? 42 : 27
 /** Rows get swapped this many at a time, so most of the scrolling redraws nothing. */
 const STEP = 8
 
@@ -353,7 +353,7 @@ async function refresh() {
 </script>
 
 <template>
-  <div class="tree">
+  <div class="tree" :style="{ '--row': `${ROW}px` }">
     <div class="top">
       <input v-model="search" type="search" class="field" placeholder="Find a file" aria-label="Find a file in the folders that are open" @keydown.down.prevent="box?.focus(), needle && step(1)" @keydown.up.prevent="needle && step(-1)" @keydown.enter.prevent="pressFound" @keydown.esc="search = ''" />
       <button v-if="store.mayEdit" type="button" class="tool" :title="`New file in ${placeOf(folderHere)}`" aria-label="New file" @click="startNew('file')"><FilePlus :size="16" /></button>
@@ -485,7 +485,7 @@ async function refresh() {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 27px;
+  height: var(--row);
   padding: 0 10px 0 calc(8px + var(--depth) * 14px);
   /* A line for every folder it is in. */
   background-image: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px 14px);
@@ -628,6 +628,27 @@ mark {
   height: 8px;
   border-radius: 50%;
   background: var(--ember);
+}
+
+@media (pointer: coarse) {
+  .row {
+    font-size: 15px;
+  }
+
+  .tool,
+  .more {
+    width: 38px;
+    height: 40px;
+  }
+
+  .more {
+    margin-right: -10px;
+  }
+
+  .top .field,
+  .naming .field {
+    font-size: 16px;
+  }
 }
 
 @media (max-width: 800px) {
