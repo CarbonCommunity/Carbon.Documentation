@@ -1,7 +1,7 @@
 import { computed, type InjectionKey, reactive, ref, shallowReactive, shallowRef } from 'vue'
 import type { FrameStats } from '../control-panel/map3d/render/map-scene'
 import { loadSettings } from '../control-panel/map3d/settings'
-import { type Box3, Matrix4, Vector3 } from 'three'
+import { Box3, Matrix4, Vector3 } from 'three'
 import type { PrefabFacts } from '../rust-files/catalog'
 import type { AssetClient } from '../rust-files/client'
 import type { PrefabPart } from '../rust-files/parts'
@@ -508,15 +508,16 @@ export class Editor {
     // Most were read when they were drawn. The camera doesn't wait long for the others.
     if (unknown.size) await Promise.race([this.readShapes(unknown), new Promise((resolve) => setTimeout(resolve, 400))])
     if (this.selected.value !== selected) return
-    const middle = middleOf(selected)
-    let far = 0
+    const all = new Box3()
     for (const x of selected) {
-      const away = Math.hypot(x.position[0] - middle[0], x.position[2] - middle[2])
-      const box = this.knownBoundsOf(x)
-      const reach = box ? Math.hypot(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z) / 2 : MONUMENT.test(this.prefabs.pathOf(x.prefab) ?? '') || x.category === 'Monument' ? 100 : 0
-      far = Math.max(far, away * 2.5 + reach * 1.6)
+      const isLarge = MONUMENT.test(this.prefabs.pathOf(x.prefab) ?? '') || x.category === 'Monument'
+      all.union(this.knownBoundsOf(x) ?? boundsIn(this.prefabs.shown(x), isLarge ? LIKELY_MONUMENT : LIKELY_OBJECT))
     }
-    this.focus(middle, Math.max(14, far))
+    const middle = all.getCenter(new Vector3())
+    // The camera looks at the ground or the sea over what is below it, so it needs to see that much farther.
+    const depth = Math.max(0, this.document.value!.heightAt(middle.x, middle.z)) - middle.y
+    const reach = all.getSize(new Vector3()).length() / 2
+    this.focus([middle.x, middle.y, middle.z], Math.max(NEAREST_LOOK, reach * 1.6 + Math.max(0, depth)))
   }
 
   // ---------- Objects ----------
@@ -687,6 +688,11 @@ export interface BreakPlan {
 const MOST_REPEATED = 5000
 /** Of the shapes of more objects than this only the known ones count. */
 const MOST_TO_READ = 50
+/** The camera doesn't go closer than this to look at something, in meters. */
+const NEAREST_LOOK = 4
+/** What the camera looks at where a shape isn't known. */
+const LIKELY_OBJECT = new Box3(new Vector3(-1.1, 0, -1.1), new Vector3(1.1, 2.6, 1.1))
+const LIKELY_MONUMENT = new Box3(new Vector3(-60, 0, -60), new Vector3(60, 30, 60))
 const MARKER = 'assets/bundled/prefabs/modding/volumes_and_triggers/monument_marker.prefab'
 
 export function middleOf(objects: { position: Vec3 }[]): Vec3 {
