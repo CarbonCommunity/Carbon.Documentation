@@ -1065,6 +1065,13 @@ function blendLayerFamily(b: Builder) {
   }
 }
 
+/** Whether a layer is on and its paint and mask fit. Without one of them it would cover everything in one colour. */
+function hasLayer(b: Builder, n: number, paint: number, mask: number) {
+  const { textures } = b.data
+  const fits = (prop: string, priority: number) => !textures[prop] || b.has(prop, priority)
+  return b.hasKeyword(`_BLENDLAYER${n}_ON`) && fits(`_BlendLayer${n}_AlbedoMap`, paint) && fits(`_BlendLayer${n}_BlendMaskMap`, mask)
+}
+
 /** Rust/Standard Blend 4-Way: up to three extra layers, each masked by a vertex colour channel. */
 function fourWayFamily(b: Builder) {
   const st = standardBase(b)
@@ -1073,11 +1080,11 @@ function fourWayFamily(b: Builder) {
     detailLayer(b, DETAIL, st, 8, false)
   }
   for (const n of [1, 2, 3]) {
-    if (!b.hasKeyword(`_BLENDLAYER${n}_ON`)) {
+    const priority = 1 + n
+    if (!hasLayer(b, n, priority, priority)) {
       continue
     }
     const p = `_BlendLayer${n}_`
-    const priority = 1 + n
     const color = b.color(`${p}Color`, [1, 1, 1, 1])
     b.line('{', `  vec2 luv = rustUvSet(${b.float(`${p}UVSet`, 0)});`)
     b.line(b.has(`${p}AlbedoMap`, priority) ? `  vec4 la = ${b.tex(`${p}AlbedoMap`, 'luv')};` : '  vec4 la = vec4(1.0);')
@@ -1146,7 +1153,7 @@ function packedMaskFamily(b: Builder) {
   // Packed mask: R, G and B where each layer goes, A occlusion.
   b.line(b.has('_MacroPackedMaskMap', 1) ? `vec4 spots = ${b.tex('_MacroPackedMaskMap', macroUv, { placeholder: 'black' })};` : 'vec4 spots = vec4(0.0, 0.0, 0.0, 1.0);')
   for (const n of [1, 2, 3]) {
-    if (!b.hasKeyword(`_BLENDLAYER${n}_ON`)) {
+    if (!hasLayer(b, n, 2, 4)) {
       continue
     }
     const p = `_BlendLayer${n}_`
@@ -1196,9 +1203,7 @@ function packedMaskFamily(b: Builder) {
   if (b.hasKeyword('_BIOMELAYER_ON')) {
     biomeLayer(b, st)
   }
-  if (b.hasKeyword('_TERRAINLAYER_ON')) {
-    terrainLayer(b)
-  }
+  // No terrain layer: the ground's own textures would leave no room for the masks. Only the ziggurat's pipes have one, for the soil at their foot.
   if (b.hasKeyword('_SHOREWETNESSLAYER_ON')) {
     shoreWetness(b)
   }
