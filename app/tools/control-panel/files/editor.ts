@@ -9,6 +9,7 @@ import { Decoration, drawSelection, dropCursor, EditorView, gutter, GutterMarker
 import { tags as t } from '@lezer/highlight'
 import { foldMembers, toggleAll, toggleBlock } from './folding'
 import { logTags } from './languages'
+import { scrollMarks } from './scroll-marks'
 
 // ---------- Looks ----------
 
@@ -367,6 +368,7 @@ export function createState(options: { text: string; language: Extension; canEdi
       search({ top: true }),
       guides,
       errorLines,
+      scrollMarks,
       keymap.of([
         { key: 'Mod-s', preventDefault: true, run: () => (options.onSave(), true) },
         ...closeBracketsKeymap,

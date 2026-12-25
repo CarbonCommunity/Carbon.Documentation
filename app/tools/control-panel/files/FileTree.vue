@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { ChevronRight, ChevronsDownUp, Copy, Ellipsis, FilePlus, FileText, Folder, FolderInput, FolderOpen, FolderPlus, Pencil, RotateCw, Trash2 } from '@lucide/vue'
-import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { ChevronRight, ChevronsDownUp, CircleAlert, Copy, Ellipsis, FilePlus, FileText, Folder, FolderInput, FolderOpen, FolderPlus, Pencil, RotateCw, Trash2 } from '@lucide/vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import type { CompileError } from '../../server/calls'
 import type { FileEntry } from '../../server/files'
 import { copyText } from '../../layout-designer/model/clipboard'
 import { ask } from '../ask'
-import { bytes, date } from '../format'
+import { bytes, date, plural } from '../format'
 import { messageOf, toast } from '../toasts'
 import FileMenu, { type MenuItem } from './FileMenu.vue'
 import { lookOf } from './icons'
+import { trackOf, type Track } from './scroll-track'
 import { folderOfPath, isInside, nameOfPath, type FileStore } from './store'
 
 /** The folders of the server. Loads each one when it is unfolded, and only draws the rows on screen. */
-const props = defineProps<{ store: FileStore; active: string }>()
+const props = defineProps<{ store: FileStore; active: string; /** The errors of the plugins that didn't compile, by the path of their file. */ failed: Map<string, CompileError[]> }>()
 const emit = defineEmits<{ open: [path: string]; moved: [from: string, to: string]; removed: [path: string] }>()
 
 const ROW = matchMedia('(pointer: coarse)').matches ? 42 : 27
@@ -62,6 +64,17 @@ const openFiles = computed(() => new Map(props.store.files.map((x) => [x.path, x
 /** Folders with a changed file in them, so it can be found when they are closed. */
 const changedFolders = computed(() => new Set(props.store.files.filter((x) => x.isDirty).flatMap((x) => props.store.parentsOf(x.path))))
 
+/** Folders with a plugin in them that didn't compile, for the same reason. */
+const failedFolders = computed(() => new Set([...props.failed.keys()].flatMap((x) => props.store.parentsOf(x))))
+
+function failureOf(entry: FileEntry) {
+  if (entry.kind === 'folder') return !isOpen(entry) && failedFolders.value.has(entry.path) ? 'A plugin in here didn’t compile' : ''
+  const errors = props.failed.get(entry.path)
+  if (!errors) return ''
+  const [first] = errors
+  return first ? `Didn’t compile, ${plural(errors.length, 'error')}\nLine ${first.line}: ${first.message}` : 'Didn’t compile'
+}
+
 /** Parts of a name, to show what was found in it. */
 function partsOf(name: string) {
   const at = needle.value ? name.toLowerCase().indexOf(needle.value) : -1
@@ -69,7 +82,7 @@ function partsOf(name: string) {
 }
 
 const KIND_NOTES = { folder: '', text: '', binary: 'Not text, so it doesn’t open here', link: 'A link to somewhere else, which isn’t followed', closed: 'Holds the keys of the panel, so it doesn’t open here' }
-const titleOf = (x: FileEntry) => [x.name, KIND_NOTES[x.kind], props.store.isStart(x.path) ? 'A folder of Carbon, outside of the server’s folder' : '', x.kind === 'folder' ? '' : bytes(x.size), x.modified ? `Changed ${date(x.modified / 1000)}` : ''].filter(Boolean).join('\n')
+const titleOf = (x: FileEntry) => [x.name, failureOf(x), KIND_NOTES[x.kind], props.store.isStart(x.path) ? 'A folder of Carbon, outside of the server’s folder' : '', x.kind === 'folder' ? '' : bytes(x.size), x.modified ? `Changed ${date(x.modified / 1000)}` : ''].filter(Boolean).join('\n')
 
 // ---------- What is on screen ----------
 
@@ -81,9 +94,28 @@ const spare = computed(() => Math.ceil(height.value / ROW))
 const first = computed(() => Math.max(0, Math.floor((top.value / ROW - spare.value) / STEP) * STEP))
 const last = computed(() => Math.ceil(((top.value + height.value) / ROW + spare.value) / STEP) * STEP)
 const visible = computed(() => rows.value.slice(first.value, last.value).map((row, i) => ({ row, index: first.value + i })))
-const size = new ResizeObserver(([entry]) => (height.value = entry.contentRect.height))
+const track = shallowRef<Track | null>(null)
+const measure = () => (track.value = box.value ? trackOf(box.value) : null)
+const size = new ResizeObserver(([entry]) => {
+  height.value = entry.contentRect.height
+  measure()
+})
+watch(() => rows.value.length, measure, { flush: 'post' })
 onMounted(() => size.observe(box.value!))
 onUnmounted(() => size.disconnect())
+
+/** Above the first row. */
+const PADDING = 6
+/** The plugins that didn't compile, on the scrollbar. */
+const marks = computed(() => {
+  const bar = track.value
+  if (!bar || !props.failed.size) return []
+  return rows.value.flatMap(({ entry }, index) => (entry && failureOf(entry) ? [{ index, path: entry.path, name: entry.name, y: bar.at(PADDING + (index + 0.5) * ROW) }] : []))
+})
+function goToMark(index: number) {
+  cursor.value = rows.value[index].path
+  box.value!.scrollTop = (index + 0.5) * ROW - box.value!.clientHeight / 2
+}
 
 function show(index: number) {
   if (!box.value || index < 0) return
@@ -385,7 +417,7 @@ async function refresh() {
               v-else
               :id="`file-${index}`"
               class="row"
-              :class="[`is-${row.entry.kind}`, { active: row.path === active, cursor: row.path === cursor, open: openFiles.has(row.path), target: isTarget(row), dragged: row.path === dragged?.path }]"
+              :class="[`is-${row.entry.kind}`, { active: row.path === active, cursor: row.path === cursor, open: openFiles.has(row.path), failed: failed.has(row.path), target: isTarget(row), dragged: row.path === dragged?.path }]"
               role="treeitem"
               :aria-level="row.depth + 1"
               :aria-expanded="row.entry.kind === 'folder' ? isOpen(row.entry) : undefined"
@@ -410,19 +442,40 @@ async function refresh() {
               </template>
               <span class="name ellipsis">{{ partsOf(row.entry.name)[0] }}<mark v-if="partsOf(row.entry.name)[1]">{{ partsOf(row.entry.name)[1] }}</mark>{{ partsOf(row.entry.name)[2] }}</span>
               <span v-if="openFiles.get(row.path)?.isDirty || (!isOpen(row.entry) && changedFolders.has(row.path))" class="dot" title="Not saved" />
-              <span v-else-if="row.entry.kind !== 'folder'" class="size numbers">{{ bytes(row.entry.size) }}</span>
+              <span v-else-if="row.entry.kind !== 'folder' && !failed.has(row.path)" class="size numbers">{{ bytes(row.entry.size) }}</span>
+              <span v-if="failureOf(row.entry)" class="failure numbers" role="img" :aria-label="failureOf(row.entry)">{{ failed.get(row.path)?.length || '' }}<CircleAlert :size="14" /></span>
               <button type="button" class="more" tabindex="-1" :aria-label="`What to do with ${row.entry.name}`" @click.stop="openMenuBelow($event, row.entry)"><Ellipsis :size="15" /></button>
             </div>
           </template>
         </div>
       </div>
     </div>
+    <div v-if="track && marks.length" class="marks" aria-hidden="true" :style="{ top: `${track.top}px`, width: `${track.width}px`, height: `${track.height}px` }">
+      <button v-for="mark in marks" :key="mark.path" type="button" tabindex="-1" :title="`${mark.name} didn’t compile`" :style="{ top: `${mark.y}px` }" @click="goToMark(mark.index)" />
+    </div>
     <FileMenu v-if="menu" :key="`${menu.x} ${menu.y}`" v-bind="menu" @close="menu = null" />
   </div>
 </template>
 
 <style scoped>
+.marks {
+  position: absolute;
+  right: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.marks button {
+  position: absolute;
+  inset-inline: 2px;
+  height: 3px;
+  margin-top: -1.5px;
+  background: var(--bad);
+  pointer-events: auto;
+}
+
 .tree {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -520,6 +573,19 @@ async function refresh() {
   background-color: var(--raised);
   box-shadow: inset 2px 0 var(--ember);
   color: var(--text);
+}
+
+.row.failed .name,
+.failure {
+  color: var(--bad);
+}
+
+.failure {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
 }
 
 .rows:focus-visible .cursor {

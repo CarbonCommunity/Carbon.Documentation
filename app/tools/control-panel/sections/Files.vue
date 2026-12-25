@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ArrowLeft, ChevronRight, Copy, Download, FileDiff, FolderTree, LoaderCircle, Save, Search, Undo2, WrapText, X } from '@lucide/vue'
+import { ArrowLeft, ChevronRight, CircleAlert, Copy, Download, FileDiff, FolderTree, LoaderCircle, Save, Search, Undo2, WrapText, X } from '@lucide/vue'
 import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { downloadText } from '../../lib/download'
 import { copyText } from '../../layout-designer/model/clipboard'
+import type { CompileError } from '../../server/calls'
 import { ask } from '../ask'
 import FileTree from '../files/FileTree.vue'
 import { lookOf } from '../files/icons'
@@ -16,7 +17,7 @@ import Notice from '../ui/Notice.vue'
 const TextEditor = defineAsyncComponent(() => import('../files/TextEditor.vue'))
 const CompareView = defineAsyncComponent(() => import('../files/CompareView.vue'))
 
-const { entry, session, detail, pick } = usePanel()
+const { entry, session, can, detail, pick } = usePanel()
 const store = storeOf(entry, session)
 const editor = useTemplateRef<InstanceType<typeof import('../files/TextEditor.vue').default>>('editor')
 const tabs = useTemplateRef('tabs')
@@ -92,6 +93,27 @@ const isTwin = (x: OpenFile) => store.files.some((y) => y !== x && y.name === x.
 const isPlugin = computed(() => !!file.value && /\.cs$/i.test(file.value.name) && folderOfPath(file.value.path) === store.placeOf('plugins'))
 const plugin = computed(() => (isPlugin.value ? session.data.plugins?.loaded.find((x) => withoutExtension(x.file) === withoutExtension(file.value!.name)) : undefined))
 const errors = computed(() => (isPlugin.value ? (session.data.plugins?.failed.find((x) => withoutExtension(x.file) === withoutExtension(file.value!.name))?.errors ?? []) : null))
+
+/** The paths of the plugins that didn't compile. The server only says the names of their files. */
+const failed = computed(() => {
+  const found = new Map<string, CompileError[]>()
+  const folder = store.placeOf('plugins')
+  const failures = session.data.plugins?.failed ?? []
+  if (folder === undefined || !failures.length) return found
+  const nameOf = (file: string) => withoutExtension(file).toLowerCase()
+  // The folders that were opened. Carbon can look for plugins in the ones inside too, but those can also hold old copies.
+  const files = [...store.folders].filter(([path]) => isInside(path, folder)).flatMap(([, x]) => x.entries ?? []).filter((x) => x.kind === 'text' && /\.cs$/i.test(x.name))
+  for (const { file, errors } of failures) {
+    const same = files.filter((x) => nameOf(x.name) === nameOf(file))
+    const direct = same.filter((x) => folderOfPath(x.path) === folder)
+    // Before the folder was opened, where it usually is, so that the folder can be marked.
+    const paths = (direct.length ? direct : same).map((x) => x.path)
+    for (const path of paths.length ? paths : [`${folder}/${withoutExtension(file)}.cs`]) found.set(path, errors)
+  }
+  return found
+})
+// Older versions of Carbon don't announce failed ones.
+usePoll(() => (isOnline.value && can('plugins_view') && !session.busyPlugins.size ? session.refreshPlugins() : undefined), 15_000)
 
 const otherPlugins = computed(() => (session.data.plugins?.loaded ?? []).map((x) => withoutExtension(x.file)).filter((x) => x !== withoutExtension(file.value?.name ?? '')))
 /** Those in the text right now, when the server looks at it while typing. */
@@ -207,7 +229,7 @@ function resizeByKey(event: KeyboardEvent) {
       <button type="button" class="button" @click="store.refreshFolders()">Try again</button>
     </Notice>
     <template v-else>
-      <FileTree class="folders" :store="store" :active="detail" @open="open" @moved="onMoved" @removed="onRemoved" />
+      <FileTree class="folders" :store="store" :active="detail" :failed="failed" @open="open" @moved="onMoved" @removed="onRemoved" />
       <div class="handle" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the folders" :aria-valuenow="Math.round(width)" aria-valuemin="180" aria-valuemax="560" @pointerdown.prevent="startResize" @keydown="resizeByKey" @dblclick="width = 280" />
 
       <div v-if="!file" class="start">
@@ -229,10 +251,11 @@ function resizeByKey(event: KeyboardEvent) {
         <div class="tabs">
           <button type="button" class="back icon-button" aria-label="Back to the folders" @click="showsTree = true"><ArrowLeft :size="18" /></button>
           <div ref="tabs" role="tablist" aria-label="Open files">
-            <div v-for="(x, i) in store.files" :key="x.path" class="tab" :class="{ active: x === file, dirty: x.isDirty }" :title="x.path" @mousedown.middle.prevent @auxclick.middle="close(x)">
+            <div v-for="(x, i) in store.files" :key="x.path" class="tab" :class="{ active: x === file, dirty: x.isDirty, failed: failed.has(x.path) }" :title="failed.has(x.path) ? `${x.path}\nDidn’t compile` : x.path" @mousedown.middle.prevent @auxclick.middle="close(x)">
               <button type="button" role="tab" :aria-selected="x === file" :tabindex="x === file ? 0 : -1" @click="pick(x.path)" @keydown="onTabKey($event, i)">
                 <component :is="lookOf({ name: x.name, kind: 'text' }).icon" :size="15" :style="{ color: lookOf({ name: x.name, kind: 'text' }).color }" />
-                <span>{{ x.name }}</span>
+                <span class="tab-name">{{ x.name }}</span>
+                <CircleAlert v-if="failed.has(x.path)" class="failure" :size="13" aria-label="Didn’t compile" />
                 <span v-if="isTwin(x)" class="twin">{{ nameOfPath(folderOfPath(x.path)) }}</span>
               </button>
               <button type="button" class="close" :aria-label="x.isDirty ? `Close ${x.name}, which isn’t saved` : `Close ${x.name}`" @click="close(x)"><span class="dot" /><X :size="14" /></button>
@@ -302,6 +325,11 @@ function resizeByKey(event: KeyboardEvent) {
 </template>
 
 <style scoped>
+.tab.failed .tab-name,
+.failure {
+  color: var(--bad);
+}
+
 .files {
   display: grid;
   grid-template-columns: var(--tree) 0 minmax(0, 1fr);
