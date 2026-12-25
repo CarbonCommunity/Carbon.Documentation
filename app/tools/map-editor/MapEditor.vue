@@ -832,6 +832,21 @@ onBeforeUnmount(() => {
   view?.dispose()
 })
 
+// What the app has to know before it restarts for a new version.
+defineExpose({
+  hasMap: computed(() => !!document.value),
+  isFree: computed(() => !busy.value && !isSaving.value && shared.role.value === 'none'),
+  isShared: computed(() => shared.role.value !== 'none'),
+  /** Keeps the newest changes. Gives whether nothing is lost if the page goes now. */
+  keep: async () => {
+    if (busy.value || isSaving.value) return false
+    document.value?.commit()
+    await keeping.keep()
+    const map = document.value
+    return !map?.isChanged.value || (!map.hasUnsaved && !keeping.problem.value)
+  },
+})
+
 const { menus, searchable } = useMenus(editor, workspace, guide, {
   isSaving, isWalking, isFull, kept, free, seeAll, breakApart, findPrefab, keepView, goToView, toggleDark, openMap: () => toggleMap(true),
   hasFiles: computed(() => !!library.value),

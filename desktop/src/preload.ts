@@ -1,8 +1,12 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { DesktopApp } from '../../app/tools/map-editor/model/desktop'
+import type { AppUpdate, DesktopApp } from '../../app/tools/map-editor/model/desktop'
 
 const desktop: DesktopApp = {
-  onUpdate: (listener) => void ipcRenderer.on('update-ready', (_event, version: string, isReady: boolean) => listener(version, isReady)),
+  onUpdate: (listener) => {
+    ipcRenderer.on('update', (_event, update: AppUpdate | null) => listener(update))
+    // It may have been found before the page was there.
+    ipcRenderer.send('watch-update')
+  },
   checkForUpdate: () => ipcRenderer.send('check-for-update'),
   restart: () => ipcRenderer.send('restart'),
   onOpen: (listener) => {

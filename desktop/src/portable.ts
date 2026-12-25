@@ -23,9 +23,13 @@ export class CantWrite extends Error {
   }
 }
 
-interface Release {
+export interface Release {
   version: string
   sha512: string
+  /** Of the zip, in bytes. */
+  size?: number
+  /** What changed in this version and the ones before it, the newest first. */
+  news?: { version: string; changes: string[] }[]
 }
 
 const { promises: fs } = files
@@ -58,16 +62,21 @@ async function clean() {
   isClean = true
 }
 
-/** Downloads the newest release and unpacks it beside the app. Gives its version once it only has to be put in place, null if there is none. */
-export async function prepare(): Promise<string | null> {
-  await clean().catch(() => {})
-  const { releases } = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')) as { releases: string }
-  const answer = await load(`${releases}/latest/download/latest-portable.json`)
+const releases = () => (JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')) as { releases: string }).releases
+
+/** The newest release. Null when this is it. */
+export async function newest(): Promise<Release | null> {
+  const answer = await load(`${releases()}/latest/download/latest-portable.json`)
   if (!answer.ok) throw new Error(`Looking for a new version: ${answer.status}`)
-  const { version, sha512 } = (await answer.json()) as Release
-  if (!/^\d+\.\d+\.\d+$/.test(version) || !isNewer(version, app.getVersion())) return null
+  const release = (await answer.json()) as Release
+  return /^\d+\.\d+\.\d+$/.test(release.version) && isNewer(release.version, app.getVersion()) ? release : null
+}
+
+/** Downloads a release and unpacks it beside the app. After that it only has to be put in place. */
+export async function prepare({ version, sha512, size }: Release, onPart: (part: number) => void) {
+  await clean().catch(() => {})
   // Left from last time, when it couldn't be put in place.
-  if (readyVersion() === version) return version
+  if (readyVersion() === version) return
 
   try {
     await remove(work)
@@ -75,14 +84,17 @@ export async function prepare(): Promise<string | null> {
   } catch {
     throw new CantWrite(version)
   }
-  const response = await load(`${releases}/download/map-editor-v${version}/Carbon-Map-Editor.zip`)
+  const response = await load(`${releases()}/download/map-editor-v${version}/Carbon-Map-Editor.zip`)
   if (!response.ok || !response.body) throw new Error(`Downloading ${version}: ${response.status}`)
+  const all = size || Number(response.headers.get('content-length'))
+  let loaded = 0
   const hash = createHash('sha512')
   const zip = await fs.open(at.zip, 'w')
   try {
     for await (const part of response.body as unknown as AsyncIterable<Uint8Array>) {
       hash.update(part)
       await zip.write(part)
+      if (all) onPart(Math.min(1, (loaded += part.length) / all))
     }
   } finally {
     await zip.close()
@@ -96,7 +108,6 @@ export async function prepare(): Promise<string | null> {
   await remove(at.zip)
   // Last: only a version that is all there counts as ready.
   await fs.writeFile(at.ready, JSON.stringify({ version }))
-  return version
 }
 
 /** Windows has had a tar that reads zip files since 2018. */

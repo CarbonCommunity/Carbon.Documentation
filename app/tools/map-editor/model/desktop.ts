@@ -3,10 +3,25 @@ import { isWindows } from '../../rust-files/plain-picker'
 /** The newest version of the app, zipped. The Desktop app workflow puts it in every release under this name. */
 export const DOWNLOAD = 'https://github.com/CarbonCommunity/Carbon.Documentation/releases/latest/download/Carbon-Map-Editor.zip'
 
+/** A newer version of the app. */
+export interface AppUpdate {
+  version: string
+  /** The one that runs now. */
+  current: string
+  /** Blocked: the app may not write into its own folder, as in Program Files. */
+  state: 'loading' | 'ready' | 'blocked'
+  /** How much is downloaded, from 0 to 1. */
+  part: number
+  /** Of the download, in bytes. 0 when it isn't known. */
+  size: number
+  /** What is new since the one that runs now, the newest version first. */
+  news: { version: string; changes: string[] }[]
+}
+
 /** All the editor can ask of the Windows app. Its preload script puts it on the window. */
 export interface DesktopApp {
-  /** Called when a newer version is downloaded, or when there is one that the app can't put in place itself. */
-  onUpdate(listener: (version: string, isReady: boolean) => void): void
+  /** Called when there is a newer version, and with every step of its download. Null when the download failed. */
+  onUpdate(listener: (update: AppUpdate | null) => void): void
   checkForUpdate(): void
   restart(): void
   /** Called for maps opened from outside, by a double click or from the list of the taskbar. Also for one that came before this was called. */

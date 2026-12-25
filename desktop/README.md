@@ -23,7 +23,14 @@ git push origin map-editor-v1.2.3
 
 The Desktop app workflow builds that version and publishes it on the releases page of this repository. The version is only in the tag.
 
-Installed apps look at the newest release when they start, every four hours, and when the internet comes back. They download it in the background and offer a restart. Whoever says "Later" gets it when they close the app.
+Installed apps look at the newest release when they start, every four hours, and when the internet comes back. They download it in the background, show how far that is, and list what is new. Then they have to restart (`page/UpdateNotice.vue`):
+
+- On the start screen the app restarts by itself after a few seconds.
+- With a map open there are ten minutes to finish something. The time stands still while a map is made, opened or saved, and while it is shared with others. The app only restarts once the newest changes are kept on the computer.
+- Whoever closes the app before that has the new version the next time.
+- If a version couldn't be put in place, the app doesn't restart for it by itself again, and offers the download.
+
+What is new comes from the commits since the last version that start with `Map Editor:`, `Map Editor app:` or `Rust files:`. People read these, so write them for them.
 
 There are two kinds of apps, and each release has the files for both:
 
