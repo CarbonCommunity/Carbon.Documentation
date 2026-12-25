@@ -10,8 +10,7 @@ const { folder, library, forget } = files
 </script>
 
 <template>
-  <section class="files" aria-labelledby="map3d-files">
-    <h3 id="map3d-files">Rust’s models</h3>
+  <section class="files panel-body" aria-label="Rust’s models">
     <template v-if="library">
       <p>
         {{ library.prefabCount.toLocaleString('en') }} prefabs from <strong>{{ folder }}</strong>
@@ -34,20 +33,12 @@ const { folder, library, forget } = files
 <style scoped>
 .files {
   display: grid;
-  flex: none;
-  gap: 10px;
-  padding: 14px 16px 16px;
-  border-top: 1px solid var(--line);
-}
-
-h3 {
-  font-size: 14.5px;
+  gap: 7px;
+  padding: 2px 11px 11px;
 }
 
 p {
   color: var(--muted);
-  font-size: 13.5px;
-  line-height: 1.5;
 }
 
 strong {
@@ -55,14 +46,9 @@ strong {
   font-weight: 560;
 }
 
-code {
-  color: var(--text);
-  font-size: 0.92em;
-}
-
 .where {
   color: var(--faint);
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .problem {

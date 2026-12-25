@@ -1,3 +1,5 @@
+import type { Commands } from './commands'
+
 /**
  * The list in the Keys panel. Commands with a key are added to it by themselves (see commands.ts),
  * so this only has what isn't one: the mouse, and keys the editor handles in its own way.
@@ -5,6 +7,19 @@
 export interface KeyGroup {
   name: string
   keys: [key: string, what: string][]
+  note?: string
+}
+
+/** The keys of commands go to the group of what they are about, after the ones that are always there. */
+export function withCommands(commands: Commands): KeyGroup[] {
+  const out = new Map(KEY_GROUPS.map((x) => [x.name, { ...x, keys: [...x.keys] }]))
+  for (const { key, kind, name, about } of commands.all.value) {
+    if (!key) continue
+    const group = kind === 'Tool' ? 'Tools' : kind
+    if (!out.has(group)) out.set(group, { name: group, keys: [] })
+    out.get(group)!.keys.push([key, about ? `${name}. ${about}` : name])
+  }
+  return [...out.values()]
 }
 
 export const KEY_GROUPS: KeyGroup[] = [

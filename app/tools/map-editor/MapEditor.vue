@@ -56,7 +56,9 @@ import ContextMenu from './ui/ContextMenu.vue'
 import ContextPanel from './ui/ContextPanel.vue'
 import DockWindow from './ui/DockWindow.vue'
 import { useHints } from './ui/hints'
+import { withCommands } from './ui/keys'
 import KeysPanel from './ui/KeysPanel.vue'
+import { fromAbove } from './ui/map-from-above'
 import MapPanel from './ui/MapPanel.vue'
 import MainMenu from './ui/MainMenu.vue'
 import { useMenus } from './ui/menus'
@@ -67,11 +69,13 @@ import { showsSelected } from './ui/selected-row'
 import SharePanel from './ui/SharePanel.vue'
 import StartScreen from './ui/StartScreen.vue'
 import StatusLine from './ui/StatusLine.vue'
-import { PANELS, TOOLS, VIEWS } from './ui/tools'
+import { settingGroups } from './ui/settings-list'
+import { PANELS, TOOLS } from './ui/tools'
 import ToolStrip from './ui/ToolStrip.vue'
 import ToolTips from './ui/ToolTips.vue'
 import TopBar from './ui/TopBar.vue'
 import ViewPanel from './ui/ViewPanel.vue'
+import { VIEWS } from './ui/views'
 import { useKeeping } from './ui/use-keeping'
 import { useWindow } from './ui/use-window'
 import WorldMap from './ui/WorldMap.vue'
@@ -602,7 +606,7 @@ const seeAll = () => view?.seeAll()
 const isMapOpen = ref(false)
 const worldMap = useTemplateRef('worldMap')
 const whereabouts = () => view?.whereabouts ?? null
-const isSea = (x: number, z: number) => view?.isSea(x, z) ?? true
+const seenFromAbove = fromAbove(editor, (x, z) => view?.isSea(x, z) ?? true)
 
 function toggleMap(isOpen = !isMapOpen.value) {
   if (isOpen) {
@@ -654,7 +658,7 @@ function goToView(number: number) {
 
 /** Shift and a letter, for what is shown. Gives whether it was one of them. */
 function onShifted(code: string) {
-  const found = VIEWS.find((x) => code === `Key${x.key}`)
+  const found = VIEWS.find((x) => code === `Key${x.key.at(-1)}`)
   if (found) editor.view[found.id] = !editor.view[found.id]
   else if (code === 'KeyD') toggleDark()
   else if (code === 'KeyM') workspace.toggle('map')
@@ -908,6 +912,8 @@ const { menus, searchable } = useMenus(editor, workspace, guide, {
   toggleFull: () => void toggleFull(),
 })
 const hints = useHints(editor, isWalking, isNoclip)
+const settings = settingGroups(editor, workspace, 'The 3D map in the Control Panel')
+const keys = computed(() => withCommands(editor.commands))
 
 function toggleMenu() {
   isMenuOpen.value = !isMenuOpen.value
@@ -925,10 +931,10 @@ function toggleMenu() {
         <template v-if="!workspace.isHidden.value">
           <TopBar :workspace="workspace" :is-menu-open="isMenuOpen" :is-view-open="isViewOpen" :is-camera-open="isCameraOpen" @camera="isCameraOpen = !isCameraOpen" :is-walking="isWalking" :is-full="isFull" :is-saving="isSaving" :saved-part="savedPart" :keep-problem="keepProblem" :saved-note="savedNote" :people="shared.role.value === 'none' ? 0 : shared.people.value.length" :unread="shared.unread.value" @menu="toggleMenu" @view="isViewOpen = !isViewOpen" @save="save" @search="isSearching = true" @map="toggleMap(true)" @walk="walk(!isWalking)" @full="toggleFull" />
           <ToolStrip :workspace="workspace" :bad="check.bad.value" :warnings="check.warnings.value" :reports="reports.open.value.length" @pick="pickTool" />
-          <StatusLine :hints="hints" :loading="loading" :is-across="workspace.hasDrawer.value || isFitted" />
+          <StatusLine :hints="hints" :loading="loading" :is-across="workspace.hasDrawer.value || isFitted" :spot="editor.spot.value" :size="document.size" />
           <MainMenu v-if="isMenuOpen" :menus="menus" @close="isMenuOpen = false" />
-          <ViewPanel v-if="isViewOpen" v-model:is-fitted="isFitted" :style="{ top: `${room.y}px`, right: `${workspace.area.width - workspace.edge.value}px`, maxHeight: `${room.height}px` }" :kept="kept" :free="free" @close="isViewOpen = false" @keep="keepView" @go="goToView" @all="seeAll" />
-          <CameraPanel v-if="isCameraOpen" :style="{ top: `${room.y}px`, right: `${workspace.area.width - workspace.edge.value}px`, maxHeight: `${room.height}px` }" :is-walking="isWalking" @close="isCameraOpen = false" />
+          <ViewPanel v-if="isViewOpen" v-model:is-fitted="isFitted" v-model:hour="editor.view.hour" :views="VIEWS" :view="editor.view" :graphics="editor.graphics" dark-key="Shift D" :style="{ top: `${room.y}px`, right: `${workspace.area.width - workspace.edge.value}px`, maxHeight: `${room.height}px` }" :kept="kept" :free="free" @close="isViewOpen = false" @keep="keepView" @go="goToView" @all="seeAll" />
+          <CameraPanel v-if="isCameraOpen" :style="{ top: `${room.y}px`, right: `${workspace.area.width - workspace.edge.value}px`, maxHeight: `${room.height}px` }" :graphics="editor.graphics" :is-walking="isWalking" @close="isCameraOpen = false" />
         </template>
         <button v-else type="button" class="bring-back" title="Bring the panels back (Tab)" @click="workspace.isHidden.value = false"><PanelsTopLeft :size="16" /> Show panels</button>
         <Compass v-if="!isWalking" ref="compass" :style="{ left: `${workspace.edge.value - 88 - (isViewOpen || isCameraOpen ? 263 : 0)}px`, top: `${workspace.isHidden.value ? 46 : room.y + 9}px` }" @look="(side) => view?.lookTo(side)" />
@@ -941,13 +947,13 @@ function toggleMenu() {
         <DockWindow id="prefabs" title="Prefabs" hotkey="O" :workspace="workspace"><PrefabsPanel :thumbnails="thumbnails" :files="files" @open="showsFiles = true" /></DockWindow>
         <DockWindow id="map" title="Map settings" hotkey="Shift M" :workspace="workspace"><MapPanel @check="(workspace.open('check'), check.start())" /></DockWindow>
         <DockWindow id="tool" :title="current.name" :hotkey="current.key" :workspace="workspace"><template #actions><button type="button" class="show-me" :title="lessonFor(tool) ? 'Show me how, step by step' : 'First steps'" @pointerdown.stop @dblclick.stop @click="guide.start(lessonFor(tool)?.id ?? 'first')"><GraduationCap :size="15" /> Show me</button></template><ContextPanel :tool="current" :thumbnails="thumbnails" @fit="fit" /></DockWindow>
-        <DockWindow id="graphics" title="Settings" hotkey="," :workspace="workspace"><GraphicsPanel :workspace="workspace" /></DockWindow>
+        <DockWindow id="graphics" title="Settings" hotkey="," :workspace="workspace"><GraphicsPanel :groups="settings" :stats="editor.stats.value" elsewhere="Ctrl K searches everything else." /></DockWindow>
         <DockWindow id="clothes" title="Clothes" hotkey="C" :workspace="workspace"><ClothingPanel :client="editor.client.value" :state="player" /></DockWindow>
-        <DockWindow id="keys" title="Keys" hotkey="?" :workspace="workspace"><KeysPanel /></DockWindow>
+        <DockWindow id="keys" title="Keys" hotkey="?" :workspace="workspace"><KeysPanel :groups="keys" elsewhere="Ctrl K finds commands without one too." /></DockWindow>
         <DockWindow id="check" title="Map check" :workspace="workspace"><CheckPanel :check="check" /></DockWindow>
         <DockWindow v-if="HAS_NEXT_CARBON" id="reports" title="Reports" :workspace="workspace"><ReportsPanel :reports="reports" @go="goToReport" /></DockWindow>
         <DockWindow id="share" title="Share" :workspace="workspace"><SharePanel :shared="shared" @start="share" @join="join" @find="findPerson" /></DockWindow>
-        <WorldMap v-if="isMapOpen && !isStarting" ref="worldMap" :whereabouts="whereabouts" :is-sea="isSea" @close="toggleMap(false)" @go="goFromMap" />
+        <WorldMap v-if="isMapOpen && !isStarting && seenFromAbove" ref="worldMap" :map="seenFromAbove" :whereabouts="whereabouts" @close="toggleMap(false)" @go="goFromMap" />
         <GuideLayer v-if="!isStarting" :guide="guide" :room="room" :height="workspace.area.height" />
         <span v-for="x in splits" :key="x.key" class="split" :class="{ flat: x.isFlat }" :style="{ left: `${x.box.x}px`, top: `${x.box.y}px`, width: `${x.box.width}px`, height: `${x.box.height}px` }" @pointerdown="split($event, x)" />
         <span v-if="target" class="target" :style="{ left: `${target.x}px`, top: `${target.y}px`, width: `${target.width}px`, height: `${target.height}px` }" />
@@ -974,3 +980,4 @@ function toggleMenu() {
 </template>
 
 <style src="./map-editor.css"></style>
+<style src="./ui/bars.css"></style>

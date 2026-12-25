@@ -3,6 +3,7 @@ import type { Vec3 } from '../world/map-data'
 import { gridOf } from '../world/places'
 import { Doors, isDoorPath, type PlacedDoor } from './doors'
 import { GroundLines } from './ground-lines'
+import type { FlySettings } from './fly-motion'
 import type { MapScene } from './map-scene'
 import { Navigation } from './navigation'
 import { PlacedPrefabs } from './placed-prefabs'
@@ -10,8 +11,6 @@ import type { PropLoader } from './prop-loader'
 import { Shapes } from './shapes'
 import { ZoneLayer } from './zone-layer'
 
-/** Volumes farther away than this aren't drawn (m). */
-const ZONE_RANGE = 600
 /** What a prefab turned out to have is looked at this often (ms). */
 const ZONE_TIME = 2000
 /** They are worked out this long a frame (ms). */
@@ -31,13 +30,15 @@ export interface ToolSettings {
   grid: boolean
   contours: boolean
   zones: boolean
+  /** How far away volumes are drawn (m). */
+  zoneRange: number
 }
 
 /** What there is to do in the 3D map of a server, besides looking at it. The map editor has the same tools, on a map that changes. */
 export class MapTools {
   readonly navigation: Navigation
   private readonly lines = new GroundLines()
-  private settings: ToolSettings = { grid: false, contours: false, zones: false }
+  private settings: ToolSettings = { grid: false, contours: false, zones: false, zoneRange: 600 }
   private size = 0
   /** Everything below belongs to this one. */
   private loader: PropLoader | null = null
@@ -81,6 +82,18 @@ export class MapTools {
   setSettings(settings: ToolSettings) {
     this.settings = settings
     this.drawLines()
+    this.zones?.setRange(settings.zoneRange)
+  }
+
+  setFlySettings(settings: FlySettings) {
+    this.navigation.setFlySettings(settings)
+  }
+
+  /** Where the camera or who walks is (Unity space), and which way they look: clockwise from north. */
+  get whereabouts() {
+    const { camera } = this.scene
+    camera.getWorldDirection(this.looking)
+    return { x: camera.position.x, z: -camera.position.z, heading: Math.atan2(this.looking.x, -this.looking.z) }
   }
 
   private drawLines() {
@@ -168,7 +181,7 @@ export class MapTools {
     if (!isShown || !placed || !loader || !scene.client) return
     if (!this.zones) {
       this.zones = new ZoneLayer(scene.client, () => (this.isZonesDirty = true))
-      this.zones.setRange(ZONE_RANGE)
+      this.zones.setRange(this.settings.zoneRange)
       scene.root.add(this.zones.group)
       this.zonesChecked = 0
     }

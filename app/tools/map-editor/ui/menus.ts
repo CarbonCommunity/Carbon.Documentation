@@ -7,7 +7,8 @@ import { HAS_NEXT_CARBON } from '../model/awaited'
 import { canDownload, DOWNLOAD } from '../model/desktop'
 import { readableName } from '../model/prefabs'
 import type { Command } from './commands'
-import { PANELS, TOOLS, VIEWS } from './tools'
+import { PANELS, TOOLS } from './tools'
+import { VIEWS } from './views'
 import type { Workspace } from './workspace'
 
 export interface MenuItem {
@@ -142,7 +143,7 @@ export function useMenus(editor: Editor, workspace: Workspace, guide: Guide, act
 
   /** What View has at the top right, for the search. */
   const views = computed<MenuItem[]>(() => [
-    ...VIEWS.map((x) => ({ name: x.name, key: `Shift ${x.key}`, icon: Eye, isOn: editor.view[x.id], run: () => (editor.view[x.id] = !editor.view[x.id]) })),
+    ...VIEWS.map((x) => ({ name: x.name, key: x.key, icon: Eye, isOn: editor.view[x.id], run: () => (editor.view[x.id] = !editor.view[x.id]) })),
     { name: 'Dark tunnels and rooms', key: 'Shift D', icon: Eye, isOn: editor.graphics.environmentVolumes, run: act.toggleDark },
     { name: 'Keep this view', key: `Ctrl Shift ${act.free.value}`, icon: Eye, run: () => act.keepView(act.free.value) },
     ...Object.keys(act.kept.value).map((x) => ({ name: `Go to view ${x}`, key: `Shift ${x}`, icon: Eye, run: () => act.goToView(Number(x)) })),

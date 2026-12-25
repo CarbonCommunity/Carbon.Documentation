@@ -1,18 +1,14 @@
 <script setup lang="ts">
 import { Search } from '@lucide/vue'
-import { computed, inject, ref } from 'vue'
-import { editorKey } from '../editor'
+import { computed, ref } from 'vue'
+import type { FrameStats } from '../../control-panel/map3d/render/map-scene'
 import SettingFields from './SettingFields.vue'
-import { findSettings, settingGroups } from './settings-list'
-import type { Workspace } from './workspace'
+import { findSettings, type SettingGroup } from './settings-list'
 
 /** All settings at once, in as many columns as fit. */
-const props = defineProps<{ workspace: Workspace }>()
-const editor = inject(editorKey)!
-const { stats } = editor
+const props = defineProps<{ groups: SettingGroup[]; stats: FrameStats | null; /** Where else to look for something. */ elsewhere?: string }>()
 const query = ref('')
-const groups = settingGroups(editor, props.workspace)
-const found = computed(() => findSettings(groups, query.value))
+const found = computed(() => findSettings(props.groups, query.value))
 </script>
 
 <template>
@@ -22,9 +18,10 @@ const found = computed(() => findSettings(groups, query.value))
       <h2>{{ group.title }}</h2>
       <SettingFields :group="group" />
     </div>
-    <p v-if="!found.length" class="note">No setting is called that. Ctrl K searches everything else.</p>
+    <p v-if="!found.length" class="note">No setting is called that. {{ elsewhere }}</p>
   </div>
   <p v-if="stats" class="note now">{{ stats.fps }} frames per second{{ stats.scale < 1 ? `, picture at ${Math.round(stats.scale * 100)}%` : '' }}{{ stats.least > 0 ? ', less in the background' : '' }}{{ stats.reach < 1 ? `, small things up to ${Math.round(stats.reach * 100)}% as far` : '' }}</p>
+  <slot />
 </template>
 
 <style scoped>

@@ -12,6 +12,8 @@ export interface MapSettings extends ViewerSettings, WalkSettings, FlySettings {
   contours: boolean
   /** Triggers, invisible walls and volumes. */
   zones: boolean
+  /** How far away those are drawn (m). */
+  zoneRange: number
   followServerTime: boolean
   hour: number
 }
@@ -44,7 +46,7 @@ export const walkingDefaults = (): WalkSettings => ({ headMotion: asksForCalm() 
 /** The saved settings, or defaults that fit the device. Phones start on Low. */
 export function loadSettings(): MapSettings {
   const quality = QUALITY[matchMedia('(pointer: coarse)').matches ? 0 : 2].values
-  const settings: MapSettings = { ...quality, frameGoal: 120, environmentVolumes: true, fog: 0.5, labels: true, grid: false, contours: false, zones: false, followServerTime: true, hour: 12, ...walkingDefaults(), ...FLYING }
+  const settings: MapSettings = { ...quality, frameGoal: 120, environmentVolumes: true, fog: 0.5, labels: true, grid: false, contours: false, zones: false, zoneRange: 600, followServerTime: true, hour: 12, ...walkingDefaults(), ...FLYING }
   let saved: Record<string, unknown> = {}
   try {
     saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Search } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import SortHead from '../../../lib/SortHead.vue'
 import { compareValues, useSort } from '../../../lib/sort'
@@ -32,7 +33,7 @@ const shown = computed(() => {
 
 <template>
   <section class="monuments" aria-label="Monuments">
-    <input v-if="places.length" v-model="query" class="field" type="search" placeholder="Name or square, like D11" aria-label="Find a monument" />
+    <div v-if="places.length" class="search"><Search :size="13" /><input v-model="query" class="field" type="search" placeholder="Name or square, like D11" aria-label="Find a monument" /></div>
     <div v-if="shown.length > 1" class="orders" role="group" aria-label="Order by"><SortHead :sort="sort" by="name" is-plain /><SortHead :sort="sort" by="square" is-plain is-right /></div>
     <ul v-if="shown.length">
       <li v-for="{ monument, square } in shown" :key="monument.position.join()">
@@ -52,21 +53,29 @@ const shown = computed(() => {
 .monuments {
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  height: 100%;
 }
 
-.field {
+.search {
+  position: relative;
   flex: none;
-  width: auto;
-  min-height: 36px;
-  margin: 12px;
-  padding: 5px 10px;
-  font-size: 14px;
+  padding: 2px 8px 6px;
+}
+
+.search svg {
+  position: absolute;
+  top: 7px;
+  left: 15px;
+  color: var(--faint);
+}
+
+.search input.field.field.field {
+  padding-left: 25px;
 }
 
 ul {
   min-height: 0;
-  padding: 0 0 8px;
+  padding: 0 0 6px;
   overflow-y: auto;
   list-style: none;
 }
@@ -82,25 +91,23 @@ ul,
   display: flex;
   flex: none;
   justify-content: space-between;
-  padding: 0 16px 4px;
-  color: var(--muted);
-  font-size: 12.5px;
+  padding: 0 11px 3px;
+  color: var(--faint);
+  font-size: 12px;
 }
 
 li button {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   align-items: baseline;
   justify-content: space-between;
   width: 100%;
-  padding: 6px 16px;
-  font-size: 14.5px;
-  line-height: 1.45;
+  padding: 2px 11px;
   text-align: left;
 }
 
 li button:hover {
-  background: var(--raised);
+  background: var(--hover);
 }
 
 li button:focus-visible {
@@ -109,13 +116,11 @@ li button:focus-visible {
 
 code {
   color: var(--faint);
-  font-size: 12.5px;
+  font-size: 11.5px;
 }
 
 p {
-  padding: 12px 16px;
+  padding: 4px 11px 10px;
   color: var(--muted);
-  font-size: 14px;
-  line-height: 1.5;
 }
 </style>

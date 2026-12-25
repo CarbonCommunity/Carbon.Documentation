@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { onMounted, useTemplateRef } from 'vue'
+import type { MapSettings } from '../../control-panel/map3d/settings'
 import CameraFields from './CameraFields.vue'
 
 /** The camera's settings, in one small panel below its button. */
-defineProps<{ isWalking: boolean }>()
+defineProps<{ graphics: MapSettings; isWalking: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const root = useTemplateRef('root')
 onMounted(() => root.value?.focus({ preventScroll: true }))
@@ -11,7 +12,7 @@ onMounted(() => root.value?.focus({ preventScroll: true }))
 
 <template>
   <section id="camera-panel" ref="root" class="view panel-body" tabindex="-1" aria-label="Camera" @keydown.esc.stop.prevent="emit('close')">
-    <CameraFields :is-walking="isWalking" />
+    <CameraFields :graphics="graphics" :is-walking="isWalking" />
   </section>
 </template>
 

@@ -66,8 +66,6 @@ interface Copied {
 }
 
 /** What the parts of the editor share: the map, what is selected, and how the tools are set. */
-/** From here on volumes show however far away they are. */
-export const FAR_ZONES = 5000
 
 export class Editor {
   readonly document = shallowRef<MapDocument | null>(null)

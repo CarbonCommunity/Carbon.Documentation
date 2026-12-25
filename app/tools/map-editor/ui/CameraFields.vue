@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import { Footprints, Plane } from '@lucide/vue'
-import { computed, inject, ref } from 'vue'
-import { editorKey } from '../editor'
+import { computed, ref } from 'vue'
+import type { MapSettings } from '../../control-panel/map3d/settings'
 import SettingFields from './SettingFields.vue'
 import { flying, walking } from './settings-list'
 
 /** How the camera moves and sees, in the air and on foot, each with its own settings. */
-const props = defineProps<{ isWalking?: boolean }>()
-const { graphics } = inject(editorKey)!
+const props = defineProps<{ graphics: MapSettings; isWalking?: boolean }>()
 const isOnFoot = ref(!!props.isWalking)
-const group = computed(() => (isOnFoot.value ? walking(graphics) : flying(graphics)))
+const group = computed(() => (isOnFoot.value ? walking(props.graphics) : flying(props.graphics)))
 </script>
 
 <template>

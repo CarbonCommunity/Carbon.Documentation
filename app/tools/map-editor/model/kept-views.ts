@@ -1,12 +1,16 @@
 import { computed, type Ref, ref, watch } from 'vue'
 import type { Pose } from '../../control-panel/map3d/render/navigation'
-import type { MapDocument } from './document'
 
 const KEY = 'map-editor-views'
 /** The maps used longest ago are forgotten first. */
 const MOST_MAPS = 50
 
 type Views = Record<string, Pose>
+/** What tells maps apart here. */
+interface Named {
+  size: number
+  name: Readonly<Ref<string>>
+}
 
 function load(): Record<string, Views> {
   try {
@@ -17,9 +21,9 @@ function load(): Record<string, Views> {
 }
 
 /** Places to come back to, by a number from 1 to 9. Each map has its own, and finds them again when its file is opened later. */
-export function useKeptViews(document: Readonly<Ref<MapDocument | null>>) {
+export function useKeptViews(document: Readonly<Ref<Named | null>>) {
   const kept = ref<Views>({})
-  const nameOf = (map: MapDocument) => `${map.size}|${map.name.value}`
+  const nameOf = (map: Named) => `${map.size}|${map.name.value}`
 
   function store(name: string, views: Views) {
     const { [name]: _, ...others } = load()

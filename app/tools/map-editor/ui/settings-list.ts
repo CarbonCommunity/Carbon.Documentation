@@ -1,7 +1,6 @@
 import { FLY_SPEEDS, FLYING } from '../../control-panel/map3d/render/fly-motion'
-import { asksForCalm, FRAME_GOALS, isQuality, QUALITY, walkingDefaults } from '../../control-panel/map3d/settings'
+import { asksForCalm, FRAME_GOALS, isQuality, type MapSettings, QUALITY, walkingDefaults } from '../../control-panel/map3d/settings'
 import { soundSettings } from '../../sound'
-import type { Editor } from '../editor'
 import type { Workspace } from './workspace'
 
 interface Named {
@@ -56,14 +55,12 @@ const range = <T, K extends Kept<T, number>>(of: T, key: K, label: string, more:
 const toggle = <T, K extends Kept<T, boolean>>(of: T, key: K, label: string, more: Partial<Named> = {}): SwitchSetting => ({ kind: 'switch', label, get: () => of[key] as boolean, set: (value) => (of[key] = value as T[K]), ...more })
 const PERCENT = { step: 0.05, scale: 100, unit: '%' }
 
-type Graphics = Editor['graphics']
-
-function reset(graphics: Graphics, name: string, defaults: () => Partial<Graphics>) {
-  const isOff = () => Object.entries(defaults()).every(([key, value]) => graphics[key as keyof Graphics] === value)
+function reset(graphics: MapSettings, name: string, defaults: () => Partial<MapSettings>) {
+  const isOff = () => Object.entries(defaults()).every(([key, value]) => graphics[key as keyof MapSettings] === value)
   return { name, isOff, run: () => void Object.assign(graphics, defaults()) }
 }
 
-export const flying = (graphics: Graphics): SettingGroup => ({
+export const flying = (graphics: MapSettings): SettingGroup => ({
   title: 'Flying',
   reset: reset(graphics, 'Reset flying', () => FLYING),
   sections: [
@@ -85,7 +82,7 @@ export const flying = (graphics: Graphics): SettingGroup => ({
   ],
 })
 
-export const walking = (graphics: Graphics): SettingGroup => ({
+export const walking = (graphics: MapSettings): SettingGroup => ({
   title: 'Walking',
   reset: reset(graphics, 'Reset walking', walkingDefaults),
   sections: [
@@ -104,10 +101,10 @@ export const walking = (graphics: Graphics): SettingGroup => ({
   ],
 })
 
-/** All there is to set, in the order it is shown. */
-export const settingGroups = ({ graphics, view }: Editor, workspace: Workspace): SettingGroup[] => [
+/** All there is to set, in the order it is shown. `other` is the map that goes by the same settings. The fog is each one's own. */
+export const settingGroups = ({ graphics, view }: { graphics: MapSettings; view: { fog: number } }, workspace: Workspace, other: string): SettingGroup[] => [
   { title: 'Graphics', sections: [
-    { note: () => 'Lower it if the map stutters. The 3D map in the Control Panel uses the same settings for graphics, sound and walking, except for the fog.', settings: [
+    { note: () => `Lower it if the map stutters. ${other} uses the same settings for graphics, sound and the camera, except for the fog.`, settings: [
       { kind: 'choice', label: 'Quality', words: `lag stutter fps performance ${QUALITY.map((x) => x.name).join(' ')}`, options: QUALITY.map(({ name, values }) => ({ name, isOn: () => isQuality(graphics, values), run: () => void Object.assign(graphics, values) })) },
     ] },
     { title: 'Effects', settings: [

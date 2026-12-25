@@ -1,21 +1,18 @@
 <script setup lang="ts">
 import { Grid2x2, LocateFixed, Map as MapIcon, Maximize2, Route, SquareDashed, X } from '@lucide/vue'
-import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import { gridOf, gridSquare } from '../../control-panel/map3d/world/places'
 import { namedPlaces, placesOf } from '../../control-panel/map-labels'
 import { useMapView } from '../../control-panel/use-map-view'
-import { editorKey } from '../editor'
 import type { Vec3 } from '../format/world-file'
-import { namedOn } from '../model/named'
-import { routeKind, type RouteKind } from '../model/routes'
-import { mapPictureOf, OPEN_SEA } from '../terrain/map-picture'
+import type { RouteKind } from '../model/routes'
+import { OPEN_SEA } from '../terrain/map-picture'
+import type { MapFromAbove } from './map-from-above'
 
 /** The whole map from above, like the one players open with M. */
-const props = defineProps<{ whereabouts: () => { x: number; z: number; heading: number } | null; isSea: (x: number, z: number) => boolean }>()
+const props = defineProps<{ map: MapFromAbove; whereabouts: () => { x: number; z: number; heading: number } | null }>()
 const emit = defineEmits<{ close: []; go: [at: Vec3] }>()
 
-const editor = inject(editorKey)!
-const document = computed(() => editor.document.value!)
 const root = useTemplateRef('root')
 const canvas = useTemplateRef('canvas')
 const { size, view, zoom, focus, reset, handlers } = useMapView(root, { maxZoom: 24, onTap: go })
@@ -43,19 +40,20 @@ const TOGGLES = [
   { id: 'paths', name: 'Roads and rails', icon: Route },
   { id: 'selected', name: 'What is selected', icon: SquareDashed },
 ] as const
+const toggles = computed(() => TOGGLES.filter((x) => x.id !== 'selected' || props.map.selected))
 
 // ---------- Between the world and the screen ----------
 
-const toX = (x: number) => view.x + (x / document.value.size + 0.5) * size.value * view.zoom
-const toY = (z: number) => view.y + (0.5 - z / document.value.size) * size.value * view.zoom
+const toX = (x: number) => view.x + (x / props.map.size + 0.5) * size.value * view.zoom
+const toY = (z: number) => view.y + (0.5 - z / props.map.size) * size.value * view.zoom
 
 function worldAt(event: PointerEvent): Vec3 | null {
   const { left, top } = root.value!.getBoundingClientRect()
   const side = size.value * view.zoom
   const [x, z] = [(event.clientX - left - view.x) / side - 0.5, 0.5 - (event.clientY - top - view.y) / side]
   if (Math.abs(x) > 0.5 || Math.abs(z) > 0.5) return null
-  const { size: wide } = document.value
-  return [x * wide, document.value.heightAt(x * wide, z * wide), z * wide]
+  const { size: wide } = props.map
+  return [x * wide, props.map.heightAt(x * wide, z * wide), z * wide]
 }
 
 function go(event: PointerEvent) {
@@ -66,12 +64,12 @@ function go(event: PointerEvent) {
 const pointed = ref('')
 function point(event: PointerEvent) {
   const at = event.pointerType === 'touch' ? null : worldAt(event)
-  pointed.value = at ? `${gridSquare(at, document.value.size)}, ${Math.round(at[1])} m high` : ''
+  pointed.value = at ? `${gridSquare(at, props.map.size)}, ${Math.round(at[1])} m high` : ''
 }
 
 function findMe() {
   const me = props.whereabouts()
-  if (me) focus(me.x / document.value.size + 0.5, 0.5 - me.z / document.value.size, Math.max(4, view.zoom))
+  if (me) focus(me.x / props.map.size + 0.5, 0.5 - me.z / props.map.size, Math.max(4, view.zoom))
 }
 
 // ---------- Drawing ----------
@@ -85,35 +83,29 @@ const LINES: Partial<Record<RouteKind, { color: string; least: number }>> = {
   ring: { color: '#3d3c39', least: 2.4 },
 }
 
-/** Without the game's files nobody knows which monument it is, and it stays a dot. */
-const NAMELESS = '?'
-
-/** Worked out again only when something was placed or taken away. */
 const places = computed(() => {
-  void document.value.revision.value
-  const { size: wide } = document.value
-  return placesOf(namedOn(document.value, editor.prefabs).map(({ label, position }) => ({ label: label === 'Monument' ? NAMELESS : label, x: position[0] / wide + 0.5, y: position[2] / wide + 0.5 })), font.value)
+  const { size: wide } = props.map
+  return placesOf(props.map.places.value.map(({ label, position }) => ({ label, x: position[0] / wide + 0.5, y: position[2] / wide + 0.5 })), font.value)
 })
 const font = ref('sans-serif')
 const named = computed(() => namedPlaces(places.value, size.value * view.zoom))
 
 /** The lines at a size of one, once for every kind. */
 const paths = computed(() => {
-  void document.value.revision.value
-  const { size: wide } = document.value
+  const { size: wide } = props.map
   const lines = new Map<RouteKind, { line: Path2D; width: number }>()
-  for (const path of document.value.paths.values()) {
-    const kind = routeKind(path)
+  for (const path of props.map.paths.value) {
+    const { kind } = path
     if (!LINES[kind] || path.nodes.length < 2) continue
     let known = lines.get(kind)
     if (!known) lines.set(kind, (known = { line: new Path2D(), width: path.width / wide }))
-    path.nodes.forEach(([x, , z], i) => known.line[i ? 'lineTo' : 'moveTo'](x / wide + 0.5, 0.5 - z / wide))
+    path.nodes.forEach((at, i) => known.line[i ? 'lineTo' : 'moveTo'](at[0] / wide + 0.5, 0.5 - at[2] / wide))
   }
   return (Object.keys(LINES) as RouteKind[]).flatMap((kind) => (lines.has(kind) ? [{ ...LINES[kind]!, ...lines.get(kind)! }] : []))
 })
 
 function drawSquares(context: CanvasRenderingContext2D, width: number, height: number) {
-  const { size: wide } = document.value
+  const { size: wide } = props.map
   const { across, square } = gridOf(wide)
   const step = (square / wide) * size.value * view.zoom
   if (across < 1 || step < 8) return
@@ -170,7 +162,7 @@ function drawSelected(context: CanvasRenderingContext2D) {
   context.fillStyle = '#c4ff5e'
   context.strokeStyle = '#14130f'
   context.lineWidth = 1
-  for (const { position } of editor.selected.value.slice(0, MOST_DOTS)) {
+  for (const position of props.map.selected?.value.slice(0, MOST_DOTS) ?? []) {
     const [x, y] = [Math.round(toX(position[0])), Math.round(toY(position[2]))]
     context.fillRect(x - 3, y - 3, 6, 6)
     context.strokeRect(x - 3.5, y - 3.5, 7, 7)
@@ -209,7 +201,7 @@ function draw(me: ReturnType<typeof props.whereabouts>) {
   context.fillRect(0, 0, width, height)
   const side = size.value * view.zoom
   context.imageSmoothingQuality = 'high'
-  context.drawImage(mapPictureOf(document.value).canvas, view.x, view.y, side, side)
+  context.drawImage(props.map.picture.canvas, view.x, view.y, side, side)
   // As dark as the game has it, so what lies on it stands out from snow too.
   context.fillStyle = SHADE
   context.fillRect(view.x, view.y, side, side)
@@ -245,11 +237,11 @@ function tick() {
   draw(me)
 }
 
-watch([view, size, shown, places, paths, editor.selected, font], () => (isDirty = true))
+watch([view, size, shown, places, paths, () => props.map.selected?.value, font], () => (isDirty = true))
 onMounted(() => {
   font.value = getComputedStyle(root.value!).fontFamily
   root.value!.focus()
-  void mapPictureOf(document.value).update(props.isSea, () => (isDirty = true))
+  void props.map.picture.update(props.map.isSea, () => (isDirty = true))
   tick()
 })
 onBeforeUnmount(() => cancelAnimationFrame(frame))
@@ -263,11 +255,11 @@ defineExpose({ press: (event: KeyboardEvent) => handlers.keydown(event) })
     <canvas ref="canvas" />
     <div class="rail">
       <button type="button" title="Close (M)" aria-label="Close" @click="emit('close')"><X :size="20" /></button>
-      <button v-for="x in TOGGLES" :key="x.id" type="button" :title="x.name" :aria-label="x.name" :aria-pressed="shown[x.id]" @click="shown[x.id] = !shown[x.id]"><component :is="x.icon" :size="20" /></button>
+      <button v-for="x in toggles" :key="x.id" type="button" :title="x.name" :aria-label="x.name" :aria-pressed="shown[x.id]" @click="shown[x.id] = !shown[x.id]"><component :is="x.icon" :size="20" /></button>
       <button type="button" class="me" title="Where you are" aria-label="Where you are" @click="findMe"><LocateFixed :size="20" /></button>
       <button type="button" title="The whole map" aria-label="The whole map" @click="reset"><Maximize2 :size="20" /></button>
     </div>
-    <p>{{ pointed || document.name.value }} <span>Click to go there. Wheel to zoom, drag to move</span></p>
+    <p>{{ pointed || map.name }} <span>Click to go there. Wheel to zoom, drag to move</span></p>
   </section>
 </template>
 

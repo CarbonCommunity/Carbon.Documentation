@@ -70,6 +70,11 @@
   isolation: isolate;
 }
 
+/* The bars go by its width, as in the Control Panel it isn't all of the page. */
+.map-editor .workspace {
+  container: workspace / inline-size;
+}
+
 /* The panels are frosted glass over the map. What is below them gets darker too, so they can be read over snow. */
 .map-editor .workspace {
   --glass: rgb(35 36 31 / 0.76);

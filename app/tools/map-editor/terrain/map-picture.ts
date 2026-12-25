@@ -1,5 +1,3 @@
-import type { MapDocument } from '../model/document'
-import { heightOf } from '../model/grids'
 import { S } from '../model/layers'
 
 type Color = [red: number, green: number, blue: number]
@@ -34,6 +32,17 @@ const SLICE = 10
 
 export const OPEN_SEA = `rgb(${OFF_SHORE.map((x) => Math.round(x * BRIGHTNESS * 255)).join(' ')})`
 
+/** Land to paint, each cell by its number from the south-west corner. */
+export interface PaintedLand {
+  /** Metres. */
+  size: number
+  height: { res: number; at: (cell: number) => number }
+  /** How high the water stands, where there is any. */
+  water: { res: number; at: (cell: number) => number } | null
+  /** How much of a layer there is, up to 255. */
+  splat: { res: number; share: (layer: number, cell: number) => number }
+}
+
 /** The land from above, painted the way the game does it for its own map. North is up. */
 export class MapPicture {
   readonly canvas = window.document.createElement('canvas')
@@ -42,9 +51,13 @@ export class MapPicture {
   /** Whoever looks at it now. */
   private onPart = () => {}
 
-  constructor(private readonly document: MapDocument) {
-    this.canvas.width = this.canvas.height = Math.min(MOST, document.grids.splat.res)
-    document.listen({ onGrid: () => (this.isStale = true) })
+  constructor(private readonly land: () => PaintedLand) {
+    this.canvas.width = this.canvas.height = Math.min(MOST, land().splat.res)
+  }
+
+  /** The land isn't as it was painted anymore. */
+  spoil() {
+    this.isStale = true
   }
 
   /** Paints it again if the land changed. `onPart` is called whenever there is more to see. */
@@ -55,20 +68,18 @@ export class MapPicture {
     const run = ++this.run
     const { width: res } = this.canvas
     const context = this.canvas.getContext('2d')!
-    const { grids, size } = this.document
-    const { height, water, splat } = grids
+    const { size, height, water, splat } = this.land()
     const image = context.createImageData(res, 32)
     const last = height.res - 1
     const metres = size / last
-    const cells = splat.res * splat.res
-    const at = (x: number, z: number) => heightOf(height.data[Math.min(last, Math.max(0, z)) * height.res + Math.min(last, Math.max(0, x))])
+    const at = (x: number, z: number) => height.at(Math.min(last, Math.max(0, z)) * height.res + Math.min(last, Math.max(0, x)))
     let start = performance.now()
     for (let top = 0; top < res; top += image.height) {
       for (let row = top, o = 0; row < Math.min(res, top + image.height); row++) {
         const north = 1 - (row + 0.5) / res
         const hz = Math.round(north * last)
         const sz = Math.floor(north * splat.res) * splat.res
-        const wz = Math.round(north * (water.res - 1)) * water.res
+        const wz = water ? Math.round(north * (water.res - 1)) * water.res : 0
         for (let column = 0; column < res; column++, o += 4) {
           const east = (column + 0.5) / res
           const hx = Math.round(east * last)
@@ -81,10 +92,10 @@ export class MapPicture {
           }
           const cell = sz + Math.floor(east * splat.res)
           for (const [layer, color] of LAYERS) {
-            const share = splat.data[layer * cells + cell]
+            const share = splat.share(layer, cell)
             if (share) mix(color, share / 255)
           }
-          const surface = heightOf(water.data[wz + Math.round(east * (water.res - 1))])
+          const surface = water ? water.at(wz + Math.round(east * (water.res - 1))) : 0
           let depth = 0
           if (surface > 0.1 && surface > ground) depth = Math.max(FRESH, surface - ground)
           else if (ground < 0 && isSea((east - 0.5) * size, (north - 0.5) * size)) depth = -ground
@@ -116,12 +127,4 @@ export class MapPicture {
     }
     this.onPart()
   }
-}
-
-const pictures = new WeakMap<MapDocument, MapPicture>()
-
-export function mapPictureOf(document: MapDocument) {
-  let picture = pictures.get(document)
-  if (!picture) pictures.set(document, (picture = new MapPicture(document)))
-  return picture
 }

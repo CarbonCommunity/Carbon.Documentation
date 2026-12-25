@@ -1,7 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 
 /** Where the editor's panels are. The map fills everything, they lie on top along its edges, unless it is fitted between them. Only their rectangles change, so nothing in them starts over when one is moved. */
-export type WindowId = 'tool' | 'prefabs' | 'objects' | 'map' | 'graphics' | 'clothes' | 'keys' | 'check' | 'reports' | 'share'
+export type WindowId = 'tool' | 'prefabs' | 'objects' | 'map' | 'graphics' | 'clothes' | 'keys' | 'check' | 'reports' | 'share' | 'places' | 'models'
 export type Side = 'left' | 'right' | 'bottom'
 
 const SIDES = ['left', 'right', 'bottom'] as const
@@ -41,16 +41,15 @@ const LOW_STRIP = 47
 const EDGE = 48
 /** Higher than any screen: a window that is only as tall as what is in it. */
 const TALLEST = 4000
-const KEY = 'map-editor-windows'
 const VERSION = 3
 /** Below this there is only room for one panel, at the bottom. */
 const NARROW = 720
 /** Up to this width everything is a little smaller. The style sheet has it too. */
 const SMALL = 1500
 /** As tall as what is in them. The others take all the room there is. */
-const FITTING: ReadonlySet<WindowId> = new Set(['tool', 'map', 'graphics', 'check', 'reports', 'share'])
+const FITTING: ReadonlySet<WindowId> = new Set(['tool', 'map', 'graphics', 'check', 'reports', 'share', 'models'])
 /** What opens where the hierarchy is, one at a time. */
-const TAKING_TURNS: ReadonlySet<WindowId> = new Set(['objects', 'map', 'graphics', 'clothes', 'keys', 'check', 'reports', 'share'])
+const TAKING_TURNS: ReadonlySet<WindowId> = new Set(['objects', 'places', 'map', 'graphics', 'clothes', 'keys', 'check', 'reports', 'share'])
 
 const panel = (id: WindowId, place: WindowState['place'], order: number, isOpen = false): WindowState => ({ id, isOpen, place, order, weight: 1, isCollapsed: false, x: 80 + order * 28, y: 60 + order * 28, width: 300, height: 460, z: order })
 /** Wide enough for all settings next to each other, in the middle. */
@@ -59,17 +58,40 @@ function settings(wide: number): WindowState {
   return { ...panel('graphics', 'float', 2), x: Math.round((wide - width) / 2), y: TOP + 28, width, height: TALLEST }
 }
 
-const defaults = ({ innerWidth: wide = 1920 }: { innerWidth?: number } = globalThis) => ({
+/** Which panels there are, and where they start. */
+export interface Layout {
+  /** What it is kept under. */
+  key: string
+  /** Comes back when what took its place closes. */
+  main: WindowId
+  windows: (wide: number) => WindowState[]
+}
+
+export const EDITOR: Layout = {
+  key: 'map-editor-windows',
+  main: 'objects',
+  windows: (wide) => [panel('tool', 'right', 0, true), panel('prefabs', 'bottom', 0), panel('objects', 'left', 0), panel('map', 'left', 1), settings(wide), panel('clothes', 'left', 3), panel('keys', 'left', 4), panel('check', 'left', 5), panel('share', 'left', 6), panel('reports', 'left', 7)],
+}
+
+/** The 3D map of a server, where there is nothing to change. */
+export const VIEWER: Layout = {
+  key: 'map-viewer-windows',
+  main: 'places',
+  // On phones they would cover half of the map.
+  windows: (wide) => [panel('places', 'left', 0, wide >= NARROW), panel('models', 'left', 1, wide >= NARROW), settings(wide), panel('clothes', 'left', 3), panel('keys', 'left', 4)],
+}
+
+const defaults = (layout: Layout, { innerWidth: wide = 1920 }: { innerWidth?: number } = globalThis) => ({
   isFitted: false,
   /** The bottom one is as high as this instead. */
   widths: wide <= SMALL ? { left: 237, right: 283, bottom: 251 } : { left: 273, right: 301, bottom: 251 },
-  windows: [panel('tool', 'right', 0, true), panel('prefabs', 'bottom', 0), panel('objects', 'left', 0), panel('map', 'left', 1), settings(wide), panel('clothes', 'left', 3), panel('keys', 'left', 4), panel('check', 'left', 5), panel('share', 'left', 6), panel('reports', 'left', 7)],
+  windows: layout.windows(wide),
 })
 
-function load() {
-  const start = defaults()
+function load(layout: Layout) {
+  const start = defaults(layout)
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null')
+    const saved = JSON.parse(localStorage.getItem(layout.key) ?? 'null')
     // An older layout had other panels in other places.
     if (saved?.version !== VERSION) return start
     start.isFitted = saved.isFitted === true
@@ -80,7 +102,7 @@ function load() {
       Object.assign(x, saved.windows.find((y: WindowState) => y.id === x.id))
     }
   } catch {
-    return defaults()
+    return defaults(layout)
   }
   return start
 }
@@ -88,9 +110,9 @@ function load() {
 export class Workspace {
   /** All of the editor. */
   readonly area = reactive({ width: 0, height: 0 })
-  private readonly state = reactive(load())
-  readonly windows = this.state.windows
-  readonly widths = this.state.widths
+  private readonly state: ReturnType<typeof defaults>
+  readonly windows: WindowState[]
+  readonly widths: ReturnType<typeof defaults>['widths']
   /** How tall what is in the panels is, for those that go by it. */
   readonly tall = reactive(new Map<WindowId, number>())
   /** The panel in someone's hand, and where it would go. */
@@ -268,13 +290,16 @@ export class Workspace {
     return { x: area.x, y: Math.max(area.y, Math.min(area.y + area.height, y) - 2), width: area.width, height: 4 }
   })
 
-  constructor() {
+  constructor(private readonly layout = EDITOR) {
+    this.state = reactive(load(layout))
+    this.windows = this.state.windows
+    this.widths = this.state.widths
     let timer: ReturnType<typeof setTimeout> | undefined
     watch(this.state, () => {
       clearTimeout(timer)
       timer = setTimeout(() => {
         try {
-          localStorage.setItem(KEY, JSON.stringify({ version: VERSION, ...this.state }))
+          localStorage.setItem(layout.key, JSON.stringify({ version: VERSION, ...this.state }))
         } catch {
           // Private windows may not keep anything. The layout then lasts until the page closes.
         }
@@ -302,9 +327,9 @@ export class Workspace {
     for (const x of this.windows) {
       if (x === it || !x.isOpen || x.place !== it.place || !TAKING_TURNS.has(x.id)) continue
       x.isOpen = false
-      if (x.id === 'objects') this.isWaiting = true
+      if (x.id === this.layout.main) this.isWaiting = true
     }
-    if (it.id === 'objects') this.isWaiting = false
+    if (it.id === this.layout.main) this.isWaiting = false
   }
 
   open(id: WindowId) {
@@ -320,9 +345,9 @@ export class Workspace {
   close(id: WindowId) {
     const it = this.get(id)
     it.isOpen = false
-    if (!this.isWaiting || !TAKING_TURNS.has(id) || it.place !== this.get('objects').place) return
+    if (!this.isWaiting || !TAKING_TURNS.has(id) || it.place !== this.get(this.layout.main).place) return
     this.isWaiting = false
-    this.get('objects').isOpen = true
+    this.get(this.layout.main).isOpen = true
   }
 
   /** Whether people see it, and not only its title. */
@@ -338,7 +363,7 @@ export class Workspace {
 
   reset() {
     this.isHidden.value = this.isWaiting = false
-    const start = defaults()
+    const start = defaults(this.layout)
     Object.assign(this.state.widths, start.widths)
     for (const x of start.windows) Object.assign(this.get(x.id), x)
   }
@@ -423,12 +448,12 @@ export class Workspace {
   toggleFloat(id: WindowId) {
     const it = this.get(id)
     if (it.place === 'float') {
-      const { place, order } = defaults().windows.find((x) => x.id === id)!
+      const { place, order } = defaults(this.layout).windows.find((x) => x.id === id)!
       Object.assign(it, { place: place === 'float' ? 'left' : place, order })
       this.makeRoom(it)
       return
     }
-    const usual = defaults().windows.find((x) => x.id === id)!
+    const usual = defaults(this.layout).windows.find((x) => x.id === id)!
     if (usual.place === 'float') {
       const { place, x, y, width, height } = usual
       Object.assign(it, { place, x, y, width, height, isCollapsed: false })
