@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useId } from 'vue'
+import { computed, onMounted, ref, useId, watch } from 'vue'
 import ItemIcon from '../../../rust-files/ItemIcon.vue'
 import { itemById, itemsState, loadItems, visibleItems, type Item } from '../../state/items'
 
@@ -8,6 +8,7 @@ const emit = defineEmits<{ change: [value: number] }>()
 
 const id = useId()
 const input = ref<HTMLInputElement | null>(null)
+const list = ref<HTMLElement | null>(null)
 /** Null while the field shows what is picked. */
 const query = ref<string | null>(null)
 const active = ref(0)
@@ -22,6 +23,7 @@ const results = computed(() => {
 })
 
 onMounted(loadItems)
+watch(list, (element) => element?.showPopover(), { flush: 'post' })
 
 function open() {
   query.value = ''
@@ -77,7 +79,8 @@ function onKey(e: KeyboardEvent) {
       @blur="leave"
       @keydown="onKey"
     />
-    <div v-if="query !== null" :id="id" class="results" role="listbox" :style="place">
+    <!-- A popover lies on top of everything. The Map Editor's panels would move and cut off anything else that is fixed. -->
+    <div v-if="query !== null" :id="id" ref="list" popover="manual" class="results" role="listbox" :style="place">
       <p v-if="itemsState === 'loading'">Loading the items…</p>
       <p v-else-if="itemsState === 'failed'">The item list didn’t load. An item’s number still works.</p>
       <p v-else-if="!results.length">No item is called that.</p>
@@ -126,14 +129,16 @@ input:focus {
 
 .results {
   position: fixed;
-  z-index: 60;
+  inset: auto;
   max-height: 250px;
+  margin: 0;
   padding: 4px;
   overflow-y: auto;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--surface);
   box-shadow: 0 12px 34px rgb(0 0 0 / 0.5);
+  color: inherit;
   font-size: 13.5px;
 }
 
