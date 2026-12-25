@@ -11,7 +11,7 @@ const SALT = new TextEncoder().encode('Ivan Medvedev')
 /** What is in them, for maps whose names no longer fit because something else changed the number of objects. */
 const KINDS: Record<string, string> = { SerializedIOData: 'ioentitydata', SerializedNPCData: 'npcspawnpoints', AnchoredPathList: 'anchorpaths', SerializedAPCPathList: 'bradleypathpoints', SerializedLootableContainerData: 'lootcontainerdata', SerializedVendingContainerData: 'vendingdata', SerializedPathList: 'oceanpathpoints' }
 
-const isCoded = ({ name }: FileMap) => CODED.test(name) && name.length % 4 === 0
+export const isCoded = ({ name }: FileMap) => CODED.test(name) && name.length % 4 === 0
 
 async function cipherOf(count: number) {
   const from = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(count)), 'PBKDF2', false, ['deriveBits'])

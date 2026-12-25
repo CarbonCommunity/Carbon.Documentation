@@ -12,6 +12,7 @@ import { type LandPicture, pictureLand, pictureOf } from '../terrain/land-pictur
 import type { LandOptions } from '../terrain/landscape'
 import type { FileHandle } from './file-handle'
 import { isFull, readVersion } from './kept-maps'
+import { refuseLocked } from './locked'
 import { listsOf, MapCopy, type MapLists, type VersionNote } from './map-copy'
 import { closeNames, openNames } from './old-names'
 import { PackCrew } from './pack-crew'
@@ -115,6 +116,8 @@ async function answer(data: FileRequest) {
       reply({ type: 'progress', part: 0.1 })
       const world = await withCrew((crew) => readWorld(bytes, crew, (part) => reply({ type: 'progress', part: 0.1 + part * 0.4 })))
       await openNames(world.maps, world.objects.count)
+      // Before the page gets to see any of it.
+      refuseLocked(world.maps)
       const { size } = world
       reply({ type: 'progress', part: 0.6, size, picture: pictureOf(gridsOf(world.maps, size).grids, size, SEEN) })
       copy = new MapCopy(world, listsOf(world), true)
@@ -123,11 +126,14 @@ async function answer(data: FileRequest) {
     case 'reopen': {
       const found = await withCrew((crew) => readVersion(data.version, crew, (part) => reply({ type: 'progress', part: part * 0.6 })))
       if (!found) throw new Error('This version can’t be read anymore.')
+      // It may be from before these were refused.
+      refuseLocked([...found.kept.rest, ...found.kept.lists.old])
       copy = new MapCopy(found.world, found.kept.lists, found.kept.isFromFile, found)
       reply({ type: 'progress', part: 0.65, size: found.version.size })
       return sendWorld(copy.forPage())
     }
     case 'take': {
+      refuseLocked(data.world.maps)
       copy = new MapCopy(data.world, listsOf(data.world), false)
       return reply({ type: 'taken' })
     }

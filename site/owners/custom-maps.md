@@ -53,7 +53,7 @@ Doors, lights, furniture and other things you place don't decay, and players can
 
 RustEdit keeps wires, loot, shops, NPCs and routes in the map in its own way, and only its extension for the server reads them. You can go on using it: when you move, copy or delete something here, its wires follow.
 
-Some maps made with RustEdit 2 are locked. They work as before, but nobody can change what is locked.
+Maps with a password or an encryption key don't open in the Map Editor. Servers can still use them.
 
 ## The size and seed of the editor
 
