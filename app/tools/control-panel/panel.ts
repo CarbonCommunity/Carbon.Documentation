@@ -1,4 +1,4 @@
-import { inject, onMounted, onUnmounted, provide, ref, type ComputedRef, type InjectionKey } from 'vue'
+import { inject, onMounted, onUnmounted, provide, type ComputedRef, type InjectionKey } from 'vue'
 import type { Permission } from '../server/calls'
 import type { ServerEntry } from '../server/servers'
 import { go, place, slugOf } from './route'
@@ -66,13 +66,4 @@ export function usePoll(run: () => Promise<unknown> | void, interval: number | (
     clearTimeout(timer)
     document.removeEventListener('visibilitychange', onVisible)
   })
-}
-
-/** The current time, for things that count. */
-export function useNow(interval = 1000) {
-  const now = ref(Date.now())
-  let timer: ReturnType<typeof setInterval>
-  onMounted(() => (timer = setInterval(() => (now.value = Date.now()), interval)))
-  onUnmounted(() => clearInterval(timer))
-  return now
 }
