@@ -170,7 +170,7 @@ watch(
 let shown = ''
 let keptPose = ''
 
-/** So a reload, or a look at the flat map, doesn't start over from far away. */
+/** So a reload, or a look at the 2D map, doesn't start over from far away. */
 function keepCamera() {
   if (!tools || !shown) return
   const { pose } = tools.navigation

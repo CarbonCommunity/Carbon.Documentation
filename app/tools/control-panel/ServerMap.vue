@@ -9,7 +9,7 @@ import { messageOf } from './toasts'
 import Notice from './ui/Notice.vue'
 import { useMapView } from './use-map-view'
 
-/** The flat map with players on it. Fills the box it is in. */
+/** The 2D map with players on it. Fills the box it is in. */
 /** `isPreview` leaves only the picture, with nothing to press. */
 defineProps<{ isPreview?: boolean }>()
 const { entry, session, can, open } = usePanel()
