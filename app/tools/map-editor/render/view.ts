@@ -19,7 +19,7 @@ import { prefabId } from '../../server/protocol'
 import type { Vec3 } from '../format/world-file'
 import type { Change, MapDocument, MapPathItem } from '../model/document'
 import { T, TOPOLOGIES } from '../model/layers'
-import type { BradleyPath, CargoPath, LogicItem } from '../model/logic'
+import type { BradleyPath, CargoPath, LogicItem, NpcRoute } from '../model/logic'
 import type { Rect } from '../model/grids'
 import type { MapObject } from '../model/objects'
 import { countOf, distance, drawnPath, evenly, flatDistance, isLoop, nextName, routeColor, routeKind, ROUTES, settle, smoothLine, weightsOf, without } from '../model/routes'
@@ -743,7 +743,9 @@ export class EditorView {
     const ground = this.pickGround()
     const { editor, scene } = this
     const isPlacing = editor.tool.value === 'place' && !editor.place.isScatter && !!this.ghost
-    if (!isPlacing && editor.tool.value !== 'measure') return ground
+    // NPCs walk on floors too.
+    const isWalking = editor.tool.value === 'logic' && editor.logic.tab === 'npcs' && editor.logic.isDrawing
+    if (!isPlacing && !isWalking && editor.tool.value !== 'measure') return ground
     // Every frame it goes by what the graphics card said last: waiting for it would hold everything up.
     const point = isExact ? this.probe.surfaceAt(this.pointer) : this.probe.surfaceSoon(this.pointer)
     if (!point) return ground
@@ -1954,7 +1956,7 @@ export class EditorView {
     if (editor.tool.value !== 'logic' || editor.logic.key === null) return null
     const item = document.logic.get(editor.logic.key)
     if (item?.kind === 'zone' && item.shape === 'outline') return { nodes: item.nodes, isClosed: true, isSea: false, set: (nodes, name) => document.edit(name, () => document.change('logic', [reshaped(item, { nodes }, (x, z) => document.heightAt(x, z))])) }
-    if (item?.kind !== 'cargo' && item?.kind !== 'bradley') return null
+    if (item?.kind !== 'cargo' && item?.kind !== 'bradley' && item?.kind !== 'route') return null
     return { nodes: item.nodes, isClosed: item.kind === 'cargo' || item.isLoop, isSea: item.kind === 'cargo', set: (nodes, name) => document.edit(name, () => document.change('logic', [{ ...item, nodes }])) }
   }
 
@@ -2094,6 +2096,7 @@ export class EditorView {
     // Back at the first point it becomes a loop.
     if (this.points.length > 2 && at && Math.hypot(at.x - here.x, at.y - here.y) < GRAB + 3) {
       if (route.isDrawing) this.points.push([...first])
+      this.editor.logic.isLoop = true
       return this.finishDrawing()
     }
     this.setPoints([...this.points, spot])
@@ -2106,7 +2109,8 @@ export class EditorView {
   }
 
   private get drawnKind() {
-    return this.editor.logic.tab === 'cargo' ? ('cargo' as const) : ('bradley' as const)
+    const { tab } = this.editor.logic
+    return tab === 'cargo' ? ('cargo' as const) : tab === 'npcs' ? ('route' as const) : ('bradley' as const)
   }
 
   /** The line through the points clicked so far. */
@@ -2114,6 +2118,8 @@ export class EditorView {
     const { route, logic } = this.editor
     if (points.length < 2) return points
     if (logic.isDrawing && logic.tab === 'zones') return [...points, points[0]]
+    // They find their own way from one point to the next.
+    if (logic.isDrawing && this.drawnKind === 'route') return points
     if (logic.isDrawing) {
       const line = points.length > 2 ? smoothLine(points, this.drawnKind === 'cargo', this.drawnKind === 'cargo' ? 60 : 12) : evenly(points, 12)
       return line.map(([x, , z]) => [x, this.drawnKind === 'cargo' ? 0 : this.document!.heightAt(x, z), z])
@@ -2147,6 +2153,11 @@ export class EditorView {
         if (distance(nodes[0], nodes.at(-1)!) < 1) nodes.pop()
         const old = [...document.logic.values()].filter((x) => x.kind === 'cargo').map((x) => x.key)
         document.edit('Draw ship route', () => document.change('logic', [{ key, kind: 'cargo', nodes } satisfies CargoPath], old))
+      } else if (this.drawnKind === 'route') {
+        const names = new Set([...document.logic.values()].flatMap((x) => (x.kind === 'route' ? [x.name] : [])))
+        let number = 1
+        while (names.has(`Route ${number}`)) number++
+        document.edit('Draw NPC route', () => document.change('logic', [{ key, kind: 'route', name: `Route ${number}`, nodes, isLoop: logic.isLoop } satisfies NpcRoute]))
       } else {
         const count = [...document.logic.values()].filter((x) => x.kind === 'bradley').length
         document.edit('Draw patrol', () => document.change('logic', [{ key, kind: 'bradley', name: `Bradley ${count + 1}`, nodes, isLoop: true, respawnMinutes: 0 } satisfies BradleyPath]))
@@ -2157,7 +2168,7 @@ export class EditorView {
   }
 
   private cancelDrawing() {
-    this.editor.route.isDrawing = this.editor.logic.isDrawing = false
+    this.editor.route.isDrawing = this.editor.logic.isDrawing = this.editor.logic.isLoop = false
     this.setPoints([])
   }
 
@@ -2214,7 +2225,7 @@ export class EditorView {
   }
 
   private nearestLogic() {
-    return this.nearestLine([...this.document!.logic.values()].filter((x) => x.kind === this.editor.logic.tab) as BradleyPath[])
+    return this.nearestLine([...this.document!.logic.values()].filter((x) => x.kind === (this.editor.logic.tab === 'npcs' ? 'route' : this.editor.logic.tab)) as BradleyPath[])
   }
 
   private showRoutes() {
@@ -2229,9 +2240,9 @@ export class EditorView {
       }
     } else if (tool === 'logic' && editor.logic.tab !== 'wires') {
       for (const item of document!.logic.values()) {
-        if (item.kind !== 'cargo' && item.kind !== 'bradley') continue
+        if (item.kind !== 'cargo' && item.kind !== 'bradley' && item.kind !== 'route') continue
         const isChosen = item.key === editor.logic.key
-        lines.push({ points: item.nodes.map(lifted), isClosed: item.kind === 'cargo' || item.isLoop, color: isChosen ? PICKED : item.kind === 'cargo' ? '#7fd0ee' : '#e8c93f', width: isChosen ? 4 : 2.5, opacity: isChosen ? 1 : 0.75 })
+        lines.push({ points: item.nodes.map(lifted), isClosed: item.kind === 'cargo' || item.isLoop, color: isChosen ? PICKED : item.kind === 'cargo' ? '#7fd0ee' : item.kind === 'route' ? '#e58a4a' : '#e8c93f', width: isChosen ? 4 : 2.5, opacity: isChosen ? 1 : 0.75 })
       }
     }
     this.routes.set(lines)

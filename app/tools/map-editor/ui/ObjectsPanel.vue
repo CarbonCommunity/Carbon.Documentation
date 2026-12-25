@@ -137,12 +137,12 @@ const folders = computed<Folder[]>(() => {
       id: `p${x.key}`, name: x.name, note: `${routeLabel(routeKind(x))}, ${Math.round(lengthOf(x.nodes)).toLocaleString('en-US')} m`, title: GO, color: routeColor(routeKind(x)), isPicked: editor.tool.value === 'paths' && editor.route.key === x.key, pick: () => pickPath(x),
     })) })
   }
-  const routes = [...document.logic.values()].flatMap((x) => (x.kind === 'cargo' || x.kind === 'bradley' ? [x] : []))
+  const routes = [...document.logic.values()].flatMap((x) => (x.kind === 'cargo' || x.kind === 'bradley' || x.kind === 'route' ? [x] : []))
   if (routes.length) {
-    out.push({ name: 'Ship and Bradley routes', icon: Waypoints, count: routes.length, rows: routes.map((x) => ({
-      id: `l${x.key}`, name: x.kind === 'cargo' ? 'Cargo ship' : x.name, note: x.kind === 'cargo' ? 'Route' : 'Patrol', title: GO, isPicked: editor.tool.value === 'logic' && editor.logic.key === x.key, pick: () => {
+    out.push({ name: 'Routes', icon: Waypoints, count: routes.length, rows: routes.map((x) => ({
+      id: `l${x.key}`, name: x.kind === 'cargo' ? 'Cargo ship' : x.name, note: x.kind === 'cargo' ? 'Route' : x.kind === 'route' ? 'NPCs' : 'Patrol', title: GO, isPicked: editor.tool.value === 'logic' && editor.logic.key === x.key, pick: () => {
         editor.tool.value = 'logic'
-        Object.assign(editor.logic, { tab: x.kind, key: x.key })
+        Object.assign(editor.logic, { tab: x.kind === 'route' ? 'npcs' : x.kind, key: x.key })
       },
     })) })
   }

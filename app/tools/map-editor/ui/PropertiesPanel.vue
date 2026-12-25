@@ -4,6 +4,7 @@ import { computed, inject, ref, shallowRef, watch } from 'vue'
 import { editorKey } from '../editor'
 import type { Vec3 } from '../format/world-file'
 import type { PrefabFacts } from '../../rust-files/catalog'
+import type { NpcProfile } from '../model/logic'
 import { readableName } from '../model/prefabs'
 import { fitsLand, onlyParts } from '../terrain/monument-land'
 import { MONUMENT, type MonumentSeat, seatOf } from '../terrain/monument-seat'
@@ -22,6 +23,10 @@ const { selected, prefabs } = editor
 
 /** The game's scripts for things with an inventory anyone can look into. */
 const CONTAINERS = /^(LootContainer|LootContainerAchievement|FreeableLootContainer|HackableLockedCrate|LockedByEntCrate|SupplyDrop|WhitelistLootContainer|StorageContainer|BoxStorage|DisplayingBoxStorage|VisualStorageContainer|StashContainer|Locker)$/
+/** NPCs that can have settings of their own. The older ones have an inventory, the newer ones only a weapon. */
+const OLD_NPCS = /^(HumanNPC|ScientistNPC|BanditGuard|ScarecrowNPC|TunnelDweller|UnderwaterDweller|GingerbreadNPC)$/
+const NEW_NPCS = /^ScientistNPC2$/
+const ANIMALS = /^(Bear|PolarBear|Boar|Chicken|Crocodile|Panther|Stag|Tiger|Wolf2)$/
 const SHOPS = /^(NPCVendingMachine|InvisibleVendingMachine)$/
 
 /** The scale of what the server spawns only counts when someone chose it. */
@@ -89,14 +94,28 @@ const options = computed(() => {
 })
 const isOn = computed(() => (options.value?.isOn === undefined ? '' : options.value.isOn ? 'on' : 'off'))
 const isSpawned = computed(() => !!facts.value?.entity)
-const profiles = (kind: 'loot' | 'shop') => {
+const profiles = (kind: 'loot' | 'shop' | 'npc' | 'route') => {
   void editor.document.value?.revision.value
   return [...(editor.document.value?.logic.values() ?? [])].flatMap((x) => (x.kind === kind ? [x.name] : []))
 }
 const isShop = computed(() => !!facts.value?.scripts.some((x) => SHOPS.test(x)))
 const holds = computed(() => !isShop.value && !!facts.value?.scripts.some((x) => CONTAINERS.test(x)))
 
-function open(tab: 'loot' | 'shops') {
+const isA = (kind: RegExp) => !!facts.value?.scripts.some((x) => kind.test(x))
+const isAnimal = computed(() => isA(ANIMALS))
+const isNpc = computed(() => isAnimal.value || isA(OLD_NPCS) || isA(NEW_NPCS))
+const preset = computed(() => {
+  void editor.document.value?.revision.value
+  return [...(editor.document.value?.logic.values() ?? [])].find((x) => x.kind === 'npc' && x.name === options.value?.npc) as NpcProfile | undefined
+})
+/** What of its settings doesn't count for this one. */
+const without = computed(() => {
+  if (!preset.value) return ''
+  if (isAnimal.value) return 'Animals only take its health and how far they see and hear.'
+  return isA(NEW_NPCS) && preset.value.outfit.some((x) => x.item) ? 'This kind of scientist keeps its own clothes. Use an older one, such as scientistnpc_roam, for the outfit.' : ''
+})
+
+function open(tab: 'loot' | 'shops' | 'npcs') {
   editor.logic.tab = tab
   editor.tool.value = 'logic'
 }
@@ -211,6 +230,24 @@ function saveAs() {
             <button type="button" class="button small" @click="open(holds ? 'loot' : 'shops')">{{ holds ? 'Loot' : 'Shops' }}</button>
           </span>
         </label>
+        <template v-if="HAS_NEXT_CARBON && isNpc">
+          <label class="named">Settings
+            <span class="pick">
+              <select class="field" :value="options?.npc ?? ''" @change="option({ npc: ($event.target as HTMLSelectElement).value || undefined })">
+                <option value="">As the game has it</option>
+                <option v-for="x in profiles('npc')" :key="x" :value="x">{{ x }}</option>
+              </select>
+              <button type="button" class="button small" @click="open('npcs')">NPCs</button>
+            </span>
+          </label>
+          <label v-if="!isAnimal" class="named">Route
+            <select class="field" :value="options?.route ?? ''" @change="option({ route: ($event.target as HTMLSelectElement).value || undefined })">
+              <option value="">None</option>
+              <option v-for="x in profiles('route')" :key="x" :value="x">{{ x }}</option>
+            </select>
+          </label>
+          <p v-if="without" class="note">{{ without }}</p>
+        </template>
         <label class="named" title="After it was looted, destroyed or taken">Back after
           <input class="field" type="number" min="0" max="10000" :value="options?.respawnMinutes ?? ''" placeholder="Minutes, or as the rules say" @change="option({ respawnMinutes: ($event.target as HTMLInputElement).value === '' ? undefined : Math.max(0, Number(($event.target as HTMLInputElement).value)) })" />
         </label>
@@ -220,6 +257,9 @@ function saveAs() {
             <option value="no">Can’t be damaged</option>
             <option value="yes">Can be damaged</option>
           </select>
+        </label>
+        <label v-if="HAS_NEXT_CARBON && !isNpc" class="named" title="Only counts for what can be damaged">Health
+          <input class="field" type="number" min="1" max="100000" :value="options?.health ?? ''" placeholder="As the game has it" @change="option({ health: Math.max(0, Number(($event.target as HTMLInputElement).value)) || undefined })" />
         </label>
         <label class="check" title="Players can’t pick it up or rewire it"><input type="checkbox" :checked="options?.isLocked" @change="option({ isLocked: ($event.target as HTMLInputElement).checked || undefined })" /> Locked</label>
         <label v-if="facts?.inputs" class="check"><input type="checkbox" :checked="options?.isPowered" @change="option({ isPowered: ($event.target as HTMLInputElement).checked || undefined })" /> Always powered</label>

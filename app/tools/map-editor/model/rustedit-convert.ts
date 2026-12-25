@@ -2,7 +2,7 @@ import { prefabId } from '../../server/protocol'
 import { hasLock, PASSWORD } from '../format/locked'
 import type { Vec3 } from '../format/world-file'
 import type { MapDocument } from './document'
-import { type Connection, type DeviceSettings, isPicture, type LogicItem, type LootProfile, type ObjectOptions, type Shop, WIRE_COLORS } from './logic'
+import { type Connection, type DeviceSettings, isPicture, type LogicItem, type LootProfile, type NpcProfile, type ObjectOptions, type Shop, WIRE_COLORS } from './logic'
 import type { MapObject } from './objects'
 import { BLOCKS, finderOf, type OldThing, outputsOf, placeIn, plain, SECOND, setsOf, textOf } from './rustedit-data'
 import { type NewRecord, type OldLoot, type OldPatrol, type OldShop, secondOf } from './rustedit-second'
@@ -152,10 +152,18 @@ function settingsIn({ CardReader, PressButton, TimerSwitch, RFBroadcaster, RFRec
 
 const KNOWN_DATA = new Set(['IOEntity', 'BaseCombatEntity', 'CardReader', 'PressButton', 'TimerSwitch', 'RFBroadcaster', 'RFReceiver', 'ElectricalBranch', 'PowerCounter', 'CCTV_RC', 'DoorManipulator', 'Telephone', 'Elevator', 'AutoTurret', 'BuildingBlock', 'Signage', 'NPCVendingMachine', 'LootContainer', 'TerrainLayerModifier'])
 
-/** Whether someone gave an NPC more than a place. The numbers are what RustEdit starts with. */
-const isOwn = (x: NewRecord) =>
-  !!(x.Health || x.AimConeScale || x.WalkPathEntity || x.AIZone || x.Loadouts?.length || x.CorpseLoot) || (x.DamageScale || 1) !== 1 || x.InitialSpawn === false ||
-  (x.MaxRoamDistance ?? 30) !== 30 || (x.SenseRange ?? 30) !== 30 || (x.ListenRange ?? 10) !== 10 || (x.TargetLostRange ?? 50) !== 50
+/** What RustEdit starts an NPC with. Whoever left these alone gets what the game has. */
+const NPC_START = { roams: 30, sees: 30, hears: 10, loses: 50 }
+/** RustEdit's own spread of an NPC is a number of its own, and the game has 2. */
+const NPC_SPREAD = 2
+
+/** RustEdit names the outfits an NPC can have, and picks one of them. */
+const outfitNames = (x: NewRecord) => (Array.isArray(x.Loadouts) ? x.Loadouts : []).flatMap((y) => {
+  const name = typeof y === 'string' ? y : (y as { Filename?: unknown; Name?: unknown } | null)?.Filename ?? (y as { Name?: unknown } | null)?.Name
+  return typeof name === 'string' && name ? [name] : []
+})
+/** An NPC without any settings of its own. */
+const PLAIN_NPC = JSON.stringify({ outfit: [], weapon: 0, damage: 1, spread: 1 })
 
 const count = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 /** In seconds. Nothing when neither is set. */
@@ -255,7 +263,7 @@ export function planMove(document: MapDocument, itemOf: (name: string) => number
     if (item === undefined) unknown.add(name)
     return item
   }
-  const freeName = (kind: 'loot' | 'shop', wanted: string) => {
+  const freeName = (kind: 'loot' | 'shop' | 'npc' | 'route', wanted: string) => {
     const taken = new Set([...document.logic.values(), ...logic].flatMap((x) => (x.kind === kind ? [x.name] : [])))
     let name = wanted
     for (let i = 2; taken.has(name); i++) name = `${wanted} ${i}`
@@ -357,7 +365,59 @@ export function planMove(document: MapDocument, itemOf: (name: string) => number
 
   // ---------- RustEdit 2 ----------
 
-  const placed: number[] = []
+  const outfits = new Map(second.flatMap(({ data }) => data?.outfits ?? []).map((x) => [x.name, x]))
+  const oldRoutes = second.flatMap(({ data }) => data?.routes ?? [])
+  const routes = new Map<string, string>()
+  for (const x of oldRoutes) {
+    const name = freeName('route', x.name || 'Route')
+    logic.push({ key: document.nextKey(), kind: 'route', name, nodes: x.nodes, isLoop: x.isLoop })
+    routes.set(`${x.entity}|${x.index}`, name)
+  }
+  /** Many NPCs have the same settings, so they share them here. */
+  const presets = new Map<string, string>()
+  const settled: number[] = []
+  const walkers: number[] = []
+  const manyOutfits: number[] = []
+  const clothed: number[] = []
+  /** The settings of an NPC, the clothes it can't have aside. */
+  const settle = (x: NewRecord, key: number, hasOutfit: boolean) => {
+    const other = (value: number | undefined, start: number) => (value !== undefined && value > 0 && value !== start ? value : undefined)
+    const names = outfitNames(x)
+    const outfit = outfits.get(names[0])
+    const itemsOf = (list: { name: string; skin?: string }[] = []) => list.flatMap(({ name, skin }) => {
+      const item = itemIn(name)
+      return item === undefined ? [] : [{ item, skin }]
+    })
+    const [weapon] = itemsOf(outfit?.belt)
+    const wear = itemsOf(outfit?.wear)
+    const loot = x.CorpseLoot ? loots.get(x.CorpseLoot)?.name : undefined
+    if (x.CorpseLoot && !loot) nameless.push(key)
+    if (names.length > 1) manyOutfits.push(key)
+    if (wear.length && !hasOutfit) clothed.push(key)
+    const route = x.WalkPathEntity ? routes.get(`${x.WalkPathEntity}|${x.WalkPathSpline ?? 0}`) : undefined
+    if (route) set(key, { route })
+    if (route) walkers.push(key)
+    if ((x.WalkPathEntity && !route) || x.AIZone || x.InitialSpawn === false) special.push(key)
+    const npc: Omit<NpcProfile, 'key' | 'kind' | 'name'> = {
+      health: other(x.Health, 0), outfit: hasOutfit ? wear : [], weapon: weapon?.item ?? 0, weaponSkin: weapon?.skin,
+      damage: x.DamageScale || 1, spread: x.AimConeScale ? x.AimConeScale / NPC_SPREAD : 1,
+      sees: other(x.SenseRange, NPC_START.sees), hears: other(x.ListenRange, NPC_START.hears), loses: other(x.TargetLostRange, NPC_START.loses),
+      // The older ones don't walk by themselves.
+      roams: hasOutfit ? x.MaxRoamDistance ?? NPC_START.roams : other(x.MaxRoamDistance, NPC_START.roams) ?? (x.MaxRoamDistance === 0 ? 0 : undefined),
+      loot,
+    }
+    const same = JSON.stringify(npc)
+    if (same === PLAIN_NPC) return
+    let name = presets.get(same)
+    if (!name) {
+      name = freeName('npc', outfit?.name || x.CorpseLoot || 'NPC')
+      presets.set(same, name)
+      logic.push({ key: document.nextKey(), kind: 'npc', name, ...npc })
+    }
+    set(key, { npc: name })
+    settled.push(key)
+  }
+    const placed: number[] = []
   const signs: number[] = []
   const unreadable: number[] = []
   const odd: number[] = []
@@ -371,19 +431,24 @@ export function planMove(document: MapDocument, itemOf: (name: string) => number
       const rest = { rotation: vector(x.Rotation, [0, 0, 0]), scale: vector(x.Scale, [1, 1, 1]) }
       const position = vector(x.Position, [0, 0, 0])
       if (x.Type === 'NPCSpawner') {
-        const path = OLD_SCIENTIST.test(x.Prefab ?? '') ? SCIENTIST : x.Prefab
+        // The newer scientists walk better, but only the older ones can have an outfit.
+        const isOld = !!x.Prefab && !x.Prefab.includes('/gen2/')
+        const hasOutfit = isOld && !!outfits.get(outfitNames(x)[0])?.wear.length
+        const path = !hasOutfit && OLD_SCIENTIST.test(x.Prefab ?? '') ? SCIENTIST : x.Prefab
         if (!path) {
           strangers++
           continue
         }
         const { key } = place(prefabId(path), position, rest)
         npcs.push(key)
-        if (isOwn(x)) special.push(key)
         set(key, { respawnMinutes: x.OneTimeSpawn ? 0 : minutes(((x.RespawnDelayMin ?? 0) + (x.RespawnDelayMax ?? 0)) / 2) })
+        settle(x, key, hasOutfit)
         continue
       }
       if (x.Type !== 'Prefab') {
-        others.add(x.Type === 'CH47LandingZone' ? 'landing zones of Chinooks' : `“${x.Type}”`)
+        // Only the owner of a route that came along.
+        if (x.Type === 'Spline' && oldRoutes.some((y) => y.entity === x.UniqueId)) continue
+        others.add(x.Type === 'CH47LandingZone' ? 'landing zones of Chinooks' : x.Type === 'AIZone' ? 'AI zones' : `“${x.Type}”`)
         continue
       }
       const object = place(x.PrefabID!, position, { ...rest, category: String(x.Category ?? 'Decor') })
@@ -462,6 +527,8 @@ export function planMove(document: MapDocument, itemOf: (name: string) => number
   note('Wires', wires, wired)
   note('Building blocks', blocks.length, blocks)
   note('NPCs', npcs.length, npcs)
+  note('Settings of NPCs', presets.size, settled)
+  note('Routes of NPCs', routes.size, walkers)
   note('Vehicles', vehicles.length, vehicles)
   note('Loot lists', loots.size, filled)
   note('Shops', shops.size, sellers)
@@ -476,7 +543,11 @@ export function planMove(document: MapDocument, itemOf: (name: string) => number
   if (unknown.size) tell(`Items the game no longer has: ${[...unknown].map((x) => x || 'one without a name').join(', ')}.`)
   if (paidInBlueprints) tell(`${count(paidInBlueprints, 'order', 'orders')} paid for with a blueprint.`)
   if (strangers) tell(`${count(strangers, 'NPC', 'NPCs')} of a kind that isn’t known.`)
-  if (special.length) tell(`Health, weapons, ranges, routes and the like of ${count(special.length, 'NPC', 'NPCs')}. They get what the game gives them.`, special)
+  if (special.length) tell(`AI zones, missing paths, or not being there from the start, of ${count(special.length, 'NPC', 'NPCs')}. The rest of them comes along.`, special)
+  if (manyOutfits.length) tell(`More than one outfit to pick from, of ${count(manyOutfits.length, 'NPC', 'NPCs')}. They have the first.`, manyOutfits)
+  if (clothed.length) tell(`Clothes of ${count(clothed.length, 'newer scientist', 'newer scientists')}, which can’t change theirs. The weapons come along.`, clothed)
+  if ([...outfits.values()].some((x) => x.hasMore)) tell('What NPCs carry besides their clothes and a weapon.')
+  if (oldRoutes.some((x) => x.hasMore)) tell('Stops, waits and speeds on the paths of NPCs. They walk all the way, and turn around at the end.')
   if (unreadable.length) tell(`Pictures on ${count(unreadable.length, 'sign', 'signs')} that can’t be read. Choose them again afterwards.`, unreadable)
   if (odd.length) tell(`Some settings of ${count(odd.length, 'object', 'objects')}.`, odd)
   if (others.size) tell(`Other things of RustEdit 2: ${[...others].join(', ')}.`)

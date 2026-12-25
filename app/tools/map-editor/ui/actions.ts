@@ -5,6 +5,7 @@ import type { Editor, LogicTab } from '../editor'
 import type { Guide } from '../guide/guide'
 import { LESSONS } from '../guide/lessons'
 import { BIOMES, GROUNDS, TOPOLOGIES } from '../model/layers'
+import { HAS_NEXT_CARBON } from '../model/awaited'
 import { ROUTES } from '../model/routes'
 import { LANDFORMS } from '../terrain/landforms'
 import { LOOKS } from '../terrain/looks'
@@ -15,7 +16,7 @@ const SHAPING: [mode: Editor['sculpt']['mode'], name: string, words: string][] =
   ['height', 'Set land to a height', 'level exact'], ['noise', 'Roughen land', 'noise bumps'], ['sharpen', 'Sharpen land', 'ridges pinch'], ['terrace', 'Cut terraces', 'steps layers'], ['shore', 'Lay a beach along the coast', 'shore sand'], ['rain', 'Let rain wash land out', 'erosion hydraulic water gullies'], ['erode', 'Let loose ground slide', 'erosion thermal slope'], ['ramp', 'Build a ramp', 'slope between'],
 ]
 const TABS: [tab: LogicTab, name: string, words: string][] = [
-  ['cargo', 'Cargo ship route', 'boat'], ['bradley', 'Bradley patrols', 'tank apc'], ['wires', 'Wires', 'electricity connect power'], ['loot', 'Loot of crates', 'items barrels'], ['shops', 'Shops', 'vending machine sell'], ['zones', 'Zones', 'area no building pvp radiation'], ['rules', 'Rules', 'respawn damage'],
+  ['cargo', 'Cargo ship route', 'boat'], ['bradley', 'Bradley patrols', 'tank apc'], ['wires', 'Wires', 'electricity connect power'], ['loot', 'Loot of crates', 'items barrels'], ['shops', 'Shops', 'vending machine sell'], ['npcs', 'NPCs', 'scientist guard health outfit weapon route patrol'], ['zones', 'Zones', 'area no building pvp radiation'], ['rules', 'Rules', 'respawn damage'],
 ]
 const SWITCHES = [
   ['shadows', 'Shadows'], ['grass', 'Grass'], ['postProcessing', 'Glow and color grading'], ['temporalSmoothing', 'Extra smooth edges'], ['clouds', 'Volumetric clouds'], ['volumetricFog', 'Light through fog'],
@@ -47,7 +48,7 @@ export function addActions(editor: Editor, guide: Guide) {
       editor.tool.value = 'paths'
       Object.assign(editor.route, { kind, key: null, isDrawing: true })
     } })),
-    ...TABS.map(([tab, name, words]): Command => ({ id: `logic-${tab}`, name, kind: 'Logic', words, icon: Cable, run: () => ((editor.tool.value = 'logic'), Object.assign(editor.logic, { tab, key: null })) })),
+    ...TABS.filter(([tab]) => HAS_NEXT_CARBON || (tab !== 'npcs' && tab !== 'zones')).map(([tab, name, words]): Command => ({ id: `logic-${tab}`, name, kind: 'Logic', words, icon: Cable, run: () => ((editor.tool.value = 'logic'), Object.assign(editor.logic, { tab, key: null })) })),
     ...QUALITY.map(({ name, values }): Command => ({ id: `quality-${name}`, name: `${name} graphics`, kind: 'Setting', words: 'quality fps lag', icon: MonitorCog, isOn: () => isQuality(editor.graphics, values), run: () => Object.assign(editor.graphics, values) })),
     ...SWITCHES.map(([key, name]): Command => ({ id: `setting-${key}`, name, kind: 'Setting', words: 'graphics', icon: SlidersHorizontal, isOn: () => editor.graphics[key], run: () => (editor.graphics[key] = !editor.graphics[key]) })),
     { id: 'setting-sound', name: 'Sounds while you walk', kind: 'Setting', words: 'audio mute volume', icon: SlidersHorizontal, isOn: () => soundSettings.isOn, run: () => (soundSettings.isOn = !soundSettings.isOn) },
