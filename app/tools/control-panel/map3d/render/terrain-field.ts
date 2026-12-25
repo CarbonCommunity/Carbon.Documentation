@@ -462,7 +462,7 @@ export class TerrainField {
   }
 
   dispose() {
-    for (const t of [this.heightTexture, this.normalTexture, this.waterTexture, this.biomeTexture, this.alphaTexture, this.topologyTexture, this.macroTexture, this.sea.texture, ...(this.splatTextures ?? [])]) {
+    for (const t of [this.heightTexture, this.normalTexture, this.waterTexture, this.biomeTexture, this.alphaTexture, this.topologyTexture, this.macroTexture, this.sea.texture, this.sea.dampTexture, ...(this.splatTextures ?? [])]) {
       t?.dispose()
     }
   }

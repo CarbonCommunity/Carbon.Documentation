@@ -7,6 +7,8 @@ const CELLS = 1024
 const OCEAN = (1 << 7) | (1 << 8)
 /** The sea goes on for this many cells under its shores, so it always ends below the ground and never in the open. */
 const MARGIN = 2
+/** The wet ground along the sea turns dry over this many cells to either side of where the sea ends. */
+const SOFT = 3
 /** How far below the sea something has to be to count (m). */
 const LEAST = 0.01
 
@@ -19,7 +21,15 @@ export class SeaMask {
   private readonly wet = new Uint8Array(CELLS * CELLS).fill(255)
   readonly texture = new THREE.DataTexture(this.wet, CELLS, CELLS, THREE.RedFormat, THREE.UnsignedByteType)
 
+  /** The same without hard edges, for the look of the ground. */
+  private readonly damp = new Uint8Array(CELLS * CELLS).fill(255)
+  readonly dampTexture = new THREE.DataTexture(this.damp, CELLS, CELLS, THREE.RedFormat, THREE.UnsignedByteType)
+
   constructor(private readonly field: TerrainField) {
+    this.dampTexture.name = 'Damp ground'
+    this.dampTexture.magFilter = this.dampTexture.minFilter = THREE.LinearFilter
+    this.dampTexture.unpackAlignment = 1
+    this.dampTexture.needsUpdate = true
     this.texture.name = 'Sea'
     this.texture.magFilter = this.texture.minFilter = THREE.NearestFilter
     this.texture.unpackAlignment = 1
@@ -87,5 +97,27 @@ export class SeaMask {
       for (let i = count - by * CELLS - 1; i >= 0; i--) if (rows[i]) wet[i + by * CELLS] = 255
     }
     this.texture.needsUpdate = true
+    this.soften()
+  }
+
+  /** Averages of the cells around each, along the rows and then along the columns. */
+  private soften() {
+    const { wet, damp } = this
+    const rows = new Uint8Array(wet.length)
+    const last = CELLS - 1
+    const along = (from: Uint8Array, to: Uint8Array, step: number, line: number) => {
+      for (let j = 0; j < CELLS; j++) {
+        const start = j * line
+        let sum = 0
+        for (let i = -SOFT; i <= SOFT; i++) sum += from[start + Math.max(0, i) * step]
+        for (let i = 0; i < CELLS; i++) {
+          to[start + i * step] = sum / (SOFT * 2 + 1)
+          sum += from[start + Math.min(last, i + SOFT + 1) * step] - from[start + Math.max(0, i - SOFT) * step]
+        }
+      }
+    }
+    along(wet, rows, 1, CELLS)
+    along(rows, damp, CELLS, 1)
+    this.dampTexture.needsUpdate = true
   }
 }

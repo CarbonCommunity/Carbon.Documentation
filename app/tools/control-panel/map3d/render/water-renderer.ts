@@ -166,14 +166,19 @@ vec4 shadeWater(vec3 at, float depth, vec3 waves, vec3 viewDir, float viewDistan
   float shore = isSea * smoothstep(0.72, 0.97, roll) * (1.0 - smoothstep(0.98, 1.0, roll)) * (1.0 - smoothstep(0.5, 2.4, depth));
   // Over a wide flat bed the water is shallow far from any shore: it takes the slope to tell the two apart.
   float ashore = 0.0;
+  float edge = 0.0;
   if (isSea > 0.5 && depth < 2.4) {
     float here = terrainHeight(at.xz);
     vec2 rise = vec2(terrainHeight(at.xz + vec2(4.0, 0.0)), terrainHeight(at.xz + vec2(0.0, 4.0))) - here;
-    ashore = 1.0 - smoothstep(6.0, 22.0, depth * 4.0 / max(length(rise), 0.04));
+    float run = depth * 4.0 / max(length(rise), 0.04);
+    // Waves only break where the ground rises. River mouths are flat, a few centimetres from the sea for a hundred metres.
+    float slopes = smoothstep(0.1, 0.35, length(rise));
+    ashore = (1.0 - smoothstep(6.0, 22.0, run)) * slopes;
+    edge = (1.0 - smoothstep(0.8, 3.5, run)) * slopes;
   }
   shore *= (0.35 + 0.65 * lace) * ashore;
-  float standing = (1.0 - smoothstep(0.02, 0.3, under)) * (1.0 - smoothstep(0.3, 0.7, under / max(depth, 0.01)));
-  float rim = isSea * max((1.0 - smoothstep(0.02, 0.3, depth)) * ashore, standing) * smoothstep(0.4, 0.62, blotch);
+  float standing = (1.0 - smoothstep(0.02, 0.3, under)) * (1.0 - smoothstep(0.3, 0.7, under / max(depth, 0.01))) * smoothstep(0.1, 0.35, depth);
+  float rim = isSea * max((1.0 - smoothstep(0.02, 0.3, depth)) * edge, standing) * smoothstep(0.4, 0.62, blotch);
   float caps = isSea * smoothstep(0.17, 0.4, waves.z) * lace * smoothstep(0.5, 0.65, blotch);
   float streak = texture2D(tRipples, vec2(p.x * 0.55 + p.y * 0.83, (p.y * 0.55 - p.x * 0.83) * 0.16) * 0.011 + time * 0.0007).b;
   float open = isSea * (1.0 - smoothstep(0.0, 0.014, abs(streak - 0.55))) * smoothstep(0.5, 0.68, blotch) * smoothstep(1.0, 5.0, depth);
@@ -399,6 +404,8 @@ void main() {
   vec3 viewDir = normalize(camUnity - vUnity);
   float away = distance(camUnity, vUnity);
   vec4 color = shadeWater(vUnity, max(depth, 0.0), seaWaves(vUnity.xz, seaStrength(depth, away)), viewDir, away, 0.0);
+  // Thins out over ground about as high as the sea, where the waves would come through in patches.
+  color.a *= smoothstep(-0.02, 0.14, depth);
   gl_FragColor = color;
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
