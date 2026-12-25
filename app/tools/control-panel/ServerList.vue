@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Cable, ChevronDown, ChevronUp, Download, Plus, Terminal, Upload } from '@lucide/vue'
 import { computed, ref } from 'vue'
-import { isOnline, nameOf, stateOf, useServers, type ServerEntry } from '../server/servers'
+import { isOnline, isSlow, nameOf, stateOf, useServers, type ServerEntry } from '../server/servers'
 import RunEverywhere from './RunEverywhere.vue'
 import TransferServers from './TransferServers.vue'
 import { number } from './format'
@@ -25,8 +25,9 @@ const STATUS = {
   failed: ['Couldn’t connect', 'bad'],
   signin: ['Not signed in', 'warn'],
   booting: ['Starting', 'warn'],
+  slow: ['Slow connectivity', 'warn'],
 } as const
-const statusOf = (entry: ServerEntry) => STATUS[isBooting(entry) ? 'booting' : stateOf(entry).status]
+const statusOf = (entry: ServerEntry) => STATUS[isSlow(entry) ? 'slow' : isBooting(entry) ? 'booting' : stateOf(entry).status]
 </script>
 
 <template>

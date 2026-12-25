@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ChevronLeft } from '@lucide/vue'
 import { computed, nextTick, onMounted, onUnmounted, useTemplateRef, watch } from 'vue'
-import { nameOf, stateOf, useServers, type ServerEntry } from '../server/servers'
+import { isSlow, nameOf, stateOf, useServers, type ServerEntry } from '../server/servers'
 import ConnectionHelp from './ConnectionHelp.vue'
 import ServerSettings from './ServerSettings.vue'
 import SignIn from './SignIn.vue'
@@ -24,6 +24,7 @@ const now = useNow()
 const tabs = useTemplateRef('tabs')
 const state = computed(() => stateOf(props.entry))
 const session = computed(() => sessionOf(props.entry))
+const isQuiet = computed(() => isSlow(props.entry))
 const info = computed(() => session.value?.data.info)
 const isBooting = computed(() => session.value?.isBooting ?? false)
 /** Counts on by itself. */
@@ -86,6 +87,7 @@ onUnmounted(() => removeEventListener('keydown', onKey))
       <div class="who">
         <h1 class="ellipsis" :title="nameOf(entry)">{{ nameOf(entry) }}</h1>
         <span v-if="entry.isDemo" class="tag ember">Demo</span>
+        <span v-else-if="isQuiet" class="tag warn" title="The server takes long to answer. The connection is still open.">Slow connectivity</span>
         <span v-else-if="state.status === 'online' && isBooting" class="tag warn">Starting</span>
         <span v-else-if="state.status === 'online'" class="tag good">Online</span>
         <span v-else-if="state.status === 'signin'" class="tag warn">Not signed in</span>
@@ -111,7 +113,8 @@ onUnmounted(() => removeEventListener('keydown', onKey))
 
     <p v-if="state.status === 'reconnecting'" class="banner" role="status">
       <span>
-        <template v-if="secondsLeft">The connection was lost. Next try in {{ secondsLeft }}s.</template>
+        <template v-if="isQuiet">Slow connectivity: still waiting for the server to answer. It may be starting.</template>
+        <template v-else-if="secondsLeft">The connection was lost. Next try in {{ secondsLeft }}s.</template>
         <template v-else>The connection was lost. Trying again.</template>
         What you see is from before.
         <template v-if="state.attempt > 3">If it’s running, its address may have changed.</template>
@@ -119,6 +122,7 @@ onUnmounted(() => removeEventListener('keydown', onKey))
       <button type="button" class="button small" @click="connect(entry)">Try now</button>
       <button type="button" class="button small quiet" @click="disconnect(entry)">Stop</button>
     </p>
+    <p v-else-if="isQuiet && isShown" class="banner" role="status">Slow connectivity: the server isn’t answering right now{{ isBooting ? ', it’s still starting' : '' }}. The connection stays open, and this goes on once it does.</p>
     <p v-else-if="isBooting && isShown" class="banner" role="status">The server is still starting. What’s blurred opens by itself once it’s ready.</p>
 
     <template v-if="isShown && session">
@@ -139,7 +143,7 @@ onUnmounted(() => removeEventListener('keydown', onKey))
     </template>
 
     <div v-else class="offline">
-      <Notice v-if="state.status === 'connecting'" title="Connecting" :text="facts" is-loading>
+      <Notice v-if="state.status === 'connecting'" :title="isQuiet ? 'Slow connectivity' : 'Connecting'" :text="isQuiet ? 'No answer yet, still waiting. The server may be starting. If this stays, check its address.' : facts" is-loading>
         <button type="button" class="button" @click="disconnect(entry)">Cancel</button>
       </Notice>
       <SignIn v-else-if="state.status === 'signin'" :state="state" @answer="(answer) => entry.connection?.signIn?.(answer)">

@@ -104,10 +104,9 @@ const ALLOWED = 6
 /** Rust's own RCON, wrapped so it answers Carbon's calls as far as it can. */
 export class RconConnection extends SocketLink {
   readonly kind = 'rcon'
-  protected readonly noGreeting = 'It connected, but didn’t answer like WebRCON. This may be the Bridge port, or the server is still starting.'
 
   protected greet() {
-    this.transmit('ServerInfo')
+    this.probe()
   }
 
   private command(id: number, command: string) {

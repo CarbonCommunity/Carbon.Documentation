@@ -331,4 +331,6 @@ const IDLE: ConnectionState = { status: 'idle' }
 
 export const stateOf = (entry: ServerEntry): ConnectionState => entry.connection?.state.value ?? IDLE
 export const isOnline = (entry: ServerEntry) => stateOf(entry).status === 'online'
+/** Waiting for a server that says nothing, but whose connection isn't closed. */
+export const isSlow = (entry: ServerEntry) => entry.connection?.isSlow.value ?? false
 export const nameOf = ({ saved }: ServerEntry) => saved.CachedHostname || (isServerId(saved.Address) ? '' : saved.Address) || 'Unnamed server'

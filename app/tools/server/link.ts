@@ -23,6 +23,8 @@ interface Pending {
 const CALL_TIMEOUT = 10_000
 /** Any account may ask this and the server answers in order, so its answer means nothing older is still on its way. */
 const FENCE = 'AccountPermissions'
+/** Every server answers this to anyone, also while it starts, so silence after it means that the server hangs. */
+const PROBE = 'ServerInfo'
 
 /**
  * Matches answers to calls. Answers only carry the name of the call, so there is one call
@@ -32,12 +34,17 @@ export abstract class Link implements ServerLink {
   abstract readonly kind: ConnectionKind
   readonly state = shallowRef<ConnectionState>({ status: 'idle' })
   readonly traffic: Traffic = reactive({ sent: 0, received: 0, messagesSent: 0, messagesReceived: 0 })
+  readonly isSlow = shallowRef(false)
 
   private readonly listeners = new Map<number, Set<(reader: Reader, isNews: boolean) => void>>()
   private readonly running = new Map<number, { call: Pending; isSent: boolean; timer?: ReturnType<typeof setTimeout> }>()
   private readonly waiting = new Map<number, Pending[]>()
   /** Calls that ran out of time. Their answer can still come, and must not go to the next call with that name. */
   private readonly overdue = new Set<number>()
+  private probesSent = 0
+  private probesAnswered = 0
+  /** Calls that ran out of time, and the probe whose answer shows that theirs isn't coming. */
+  private readonly doubtful: { probe: number; giveUp: () => void }[] = []
 
   protected abstract transmit(name: string, write?: (writer: Writer) => void): void
   abstract retry(): void
@@ -69,6 +76,11 @@ export abstract class Link implements ServerLink {
     return () => void handlers.delete(handler)
   }
 
+  protected probe() {
+    this.probesSent++
+    this.transmit(PROBE)
+  }
+
   private start(id: number, call: Pending) {
     if (!this.overdue.has(id)) {
       this.ask(id, call)
@@ -89,14 +101,25 @@ export abstract class Link implements ServerLink {
   }
 
   private ask(id: number, call: Pending) {
-    const timer = setTimeout(() => {
+    const giveUp = () => {
+      if (this.running.get(id)?.call !== call) return
       if (call.name !== FENCE) this.overdue.add(id)
       this.finish(id)
       call.reject(new CallError('timeout', 'The server didn’t answer. Your account may not be allowed to do this, or this server doesn’t have it.'))
+    }
+    // A server that hangs, like while it starts, answers everything later. Only one that answers what came after this has skipped it.
+    const timer = setTimeout(() => {
+      try {
+        this.probe()
+        this.doubtful.push({ probe: this.probesSent, giveUp })
+      } catch {
+        giveUp()
+      }
     }, call.timeout)
     this.running.set(id, { call, isSent: true, timer })
     try {
-      this.transmit(call.name, call.write)
+      if (call.name === PROBE) this.probe()
+      else this.transmit(call.name, call.write)
     } catch (error) {
       this.finish(id)
       call.reject(error)
@@ -130,6 +153,9 @@ export abstract class Link implements ServerLink {
         console.error(`Couldn’t read a message from the server (${id})`, error)
       }
     }
+    if (id !== rpcId(PROBE)) return
+    this.probesAnswered++
+    while (this.doubtful[0] && this.doubtful[0].probe <= this.probesAnswered) this.doubtful.shift()!.giveUp()
   }
 
   protected rejectAll() {
@@ -138,6 +164,8 @@ export abstract class Link implements ServerLink {
     this.running.clear()
     this.waiting.clear()
     this.overdue.clear()
+    this.doubtful.length = 0
+    this.probesSent = this.probesAnswered = 0
     for (const call of calls) call.reject(new CallError('closed', 'The connection closed before the server answered'))
   }
 }
@@ -161,15 +189,20 @@ export interface SocketLike {
 }
 
 export const NO_ANSWER = 'The server didn’t answer, or it refused the password.'
-const OPEN_TIMEOUT = 10_000
-const GREETING_TIMEOUT = 20_000
+/** This long without an answer it asks for one, and after the same time again the connection counts as slow. */
+const QUIET = 3_000
 /** Longer than the server's limit of five attempts in five seconds. */
 const RETRY_DELAYS = [2, 5, 10, 20, 30]
 
-/** A connection over a WebSocket that comes back by itself after it was up once. */
+/**
+ * A connection over a WebSocket that comes back by itself after it was up once.
+ * It never ends one because the server is quiet: a server that starts can hang for minutes. Only a socket that closed is lost.
+ */
 export abstract class SocketLink extends Link {
   private socket: SocketLike | null = null
   private timer: ReturnType<typeof setTimeout> | undefined
+  /** Set from the first message the server hasn't reacted to until it says anything. */
+  private quietTimer: ReturnType<typeof setTimeout> | undefined
   private attempt = 0
   private wasOnline = false
 
@@ -180,7 +213,6 @@ export abstract class SocketLink extends Link {
   /** What the server has to answer before the connection counts as online. */
   protected abstract greet(): void
   protected abstract handle(data: ArrayBuffer | string): boolean
-  protected abstract readonly noGreeting: string
 
   /** What comes after the address. RCON and older Bridge servers want the password there. */
   protected get path() {
@@ -233,11 +265,32 @@ export abstract class SocketLink extends Link {
     this.socket.send(data as Uint8Array<ArrayBuffer> | string)
     this.traffic.sent += data.length
     this.traffic.messagesSent++
+    this.expect()
+  }
+
+  private expect() {
+    this.quietTimer ??= setTimeout(() => {
+      this.quietTimer = setTimeout(() => (this.isSlow.value = true), QUIET)
+      // What was sent may be something it never answers.
+      if (this.state.value.status !== 'online') return
+      try {
+        this.probe()
+      } catch {
+        // The socket is closing, and says so itself.
+      }
+    }, QUIET)
+  }
+
+  private hear() {
+    clearTimeout(this.quietTimer)
+    this.quietTimer = undefined
+    this.isSlow.value = false
   }
 
   /** Lets go of the socket first, so its late events can't touch the next one. */
   private drop() {
     clearTimeout(this.timer)
+    this.hear()
     const socket = this.socket
     this.socket = null
     socket?.close()
@@ -245,6 +298,7 @@ export abstract class SocketLink extends Link {
 
   protected connect() {
     this.drop()
+    this.rejectAll()
     let socket: SocketLike
     try {
       socket = this.createSocket()
@@ -254,20 +308,21 @@ export abstract class SocketLink extends Link {
       return
     }
     this.socket = socket
-    this.timer = setTimeout(() => this.lost(socket, 'Nothing answered within 10 seconds.'), OPEN_TIMEOUT)
+    this.expect()
 
     socket.onopen = () => {
       if (socket !== this.socket) return
-      clearTimeout(this.timer)
-      this.timer = setTimeout(() => this.lost(socket, this.noGreeting), GREETING_TIMEOUT)
+      this.hear()
       this.greet()
     }
     socket.onmessage = (event) => {
       if (socket !== this.socket) return
       this.traffic.received += typeof event.data === 'string' ? event.data.length : event.data.byteLength
       this.traffic.messagesReceived++
-      if (!this.handle(event.data) || this.state.value.status === 'online') return
-      clearTimeout(this.timer)
+      this.hear()
+      const isGreeting = this.handle(event.data)
+      if (socket !== this.socket || this.state.value.status === 'online') return
+      if (!isGreeting) return this.expect()
       this.attempt = 0
       this.wasOnline = true
       this.state.value = { status: 'online' }

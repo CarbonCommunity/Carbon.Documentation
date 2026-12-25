@@ -44,7 +44,7 @@ export interface SignedIn {
 
 /**
  * One open server. Names are the ones Carbon uses without "RPC_", like "ServerInfo".
- * The server never answers calls it denies or doesn't know, so `call` rejects after a timeout.
+ * The server never answers calls it denies or doesn't know, so `call` rejects after a timeout. While the server answers nothing at all, it waits.
  */
 export interface ServerConnection {
   readonly state: Readonly<Ref<ConnectionState>>
@@ -70,6 +70,8 @@ export interface Traffic {
 export interface ServerLink extends ServerConnection {
   readonly kind: ConnectionKind
   readonly traffic: Readonly<Traffic>
+  /** The server hasn't said anything for a few seconds, though it should have. The connection stays open. */
+  readonly isSlow: Readonly<Ref<boolean>>
   /** Skips the wait before the next attempt, or starts over after a failure. */
   retry(): void
   /** Only for connections with accounts. Null until someone is signed in. */
