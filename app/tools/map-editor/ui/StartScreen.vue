@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowRight, CircleCheck, Dices, Download, FileUp, FolderOpen, LoaderCircle, Mountain, Pause, Play, Sparkles, Trash2, X } from '@lucide/vue'
+import { ArrowRight, CircleCheck, Dices, Download, FileUp, FolderOpen, ListChecks, LoaderCircle, Mountain, Pause, Play, Sparkles, Trash2, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import FolderPicker from '../../rust-files/FolderPicker.vue'
 import type { RustFiles } from '../../rust-files/use-rust-files'
@@ -13,6 +13,7 @@ import { forgetMap, lastPicture, loadLastPicture, type MapHandle, type RecentMap
 import type { LandModel } from '../render/land-model'
 import type { LandPicture } from '../terrain/land-picture'
 import type { LandOptions, LandShape } from '../terrain/landscape'
+import FeatureList from './FeatureList.vue'
 import JoinField from './JoinField.vue'
 import RangeField from './RangeField.vue'
 import ShapeTile from './ShapeTile.vue'
@@ -150,6 +151,16 @@ function toggleMotion() {
   isCalm.value = !isCalm.value
   localStorage.setItem(MOTION, isCalm.value ? 'no' : 'yes')
   model?.rest(isCalm.value)
+}
+
+/** What the editor can do stands beside the island until someone hides it. */
+const FEATURES = 'carbon-map-editor-start-features'
+const hasFeatures = ref(true)
+onMounted(() => (hasFeatures.value = localStorage.getItem(FEATURES) !== 'no'))
+
+function toggleFeatures() {
+  hasFeatures.value = !hasFeatures.value
+  localStorage.setItem(FEATURES, hasFeatures.value ? 'yes' : 'no')
 }
 
 let model: LandModel | null = null
@@ -374,15 +385,17 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
     <canvas :key="round" ref="stage" class="scene" aria-hidden="true" />
     <div ref="still" class="still" aria-hidden="true" />
     <div class="dim" />
-    <div ref="page" class="page" @pointerdown="grab" @pointermove="move" @pointerup="letGo" @pointercancel="letGo" @wheel.passive="zoom" @scroll.passive="place">
+    <div ref="page" class="page" :class="{ listed: hasFeatures }" @pointerdown="grab" @pointermove="move" @pointerup="letGo" @pointercancel="letGo" @wheel.passive="zoom" @scroll.passive="place">
       <header>
         <h1>Map Editor</h1>
         <p>Make a Rust map, or change one you have. Everything stays on this computer.</p>
         <p v-if="problem || trouble" class="problem solid" role="alert">{{ problem || trouble }}</p>
       </header>
 
+      <FeatureList v-if="hasFeatures" class="able solid" :inert="!!busy" @close="toggleFeatures" />
+
       <div ref="clear" class="clear">
-        <p v-if="facts && !busy" class="facts"><span><b>{{ facts.land.toFixed(1) }} km²</b> of land</span><span><b>{{ Math.round(facts.highest) }} m</b> at the highest</span><span class="turn">Drag to turn</span><button type="button" class="motion solid" :title="isCalm ? 'Let the sea, the clouds and the day move' : 'Stop everything that moves here'" @click="toggleMotion"><component :is="isCalm ? Play : Pause" :size="13" /> {{ isCalm ? 'Bring it to life' : 'Hold still' }}</button></p>
+        <p v-if="facts && !busy" class="facts"><span><b>{{ facts.land.toFixed(1) }} km²</b> of land</span><span><b>{{ Math.round(facts.highest) }} m</b> at the highest</span><span class="turn">Drag to turn</span><button type="button" class="motion solid" :title="isCalm ? 'Let the sea, the clouds and the day move' : 'Stop everything that moves here'" @click="toggleMotion"><component :is="isCalm ? Play : Pause" :size="13" /> {{ isCalm ? 'Bring it to life' : 'Hold still' }}</button><button v-if="!hasFeatures" type="button" class="motion solid" @click="toggleFeatures"><ListChecks :size="13" /> What you can do here</button></p>
       </div>
 
       <section class="new solid" aria-label="New map" :inert="!!busy">
@@ -555,6 +568,17 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
   scrollbar-width: thin;
   touch-action: pan-y;
   user-select: none;
+}
+
+.page.listed {
+  grid-template-columns: minmax(0, 560px) minmax(0, 1fr) 356px;
+  grid-template-areas: 'head head new' 'able clear new' 'shelf shelf new';
+}
+
+.able {
+  grid-area: able;
+  align-self: start;
+  max-height: 100%;
 }
 
 .page:active {
@@ -1061,6 +1085,7 @@ li:last-child {
 /* What isn't needed goes, and the island has all the room. */
 header,
 .new,
+.able,
 .shelf,
 .facts {
   transition: opacity 0.35s, transform 0.45s var(--ease);
@@ -1074,6 +1099,13 @@ header,
 .leaving .new {
   opacity: 0;
   transform: translateX(40px);
+  pointer-events: none;
+}
+
+.making .able,
+.leaving .able {
+  opacity: 0;
+  transform: translateX(-40px);
   pointer-events: none;
 }
 
@@ -1185,6 +1217,22 @@ header,
   .page {
     grid-template-columns: minmax(0, 1fr) 392px;
   }
+
+  .page.listed {
+    grid-template-columns: minmax(0, 620px) minmax(0, 1fr) 392px;
+  }
+}
+
+/* No room beside the island: the list is further down. */
+@media (max-width: 1580px), (max-height: 900px) {
+  .page.listed {
+    grid-template: auto minmax(max(240px, 100vh - 400px), 1fr) auto auto / minmax(0, 1fr) 356px;
+    grid-template-areas: 'head new' 'clear new' 'shelf new' 'able able';
+  }
+
+  .able {
+    max-height: none;
+  }
 }
 
 /* Little room: only what it is and the button. */
@@ -1220,7 +1268,8 @@ header,
 }
 
 @media (max-width: 1180px) {
-  .page {
+  .page,
+  .page.listed {
     grid-template-columns: minmax(0, 1fr) 316px;
     gap: 12px 16px;
   }
@@ -1242,9 +1291,10 @@ header,
 }
 
 @media (max-width: 820px) {
-  .page {
-    grid-template: auto 44vh auto auto / minmax(0, 1fr);
-    grid-template-areas: 'head' 'clear' 'new' 'shelf';
+  .page,
+  .page.listed {
+    grid-template: auto 44vh auto auto auto / minmax(0, 1fr);
+    grid-template-areas: 'head' 'clear' 'new' 'shelf' 'able';
   }
 
   .card,
