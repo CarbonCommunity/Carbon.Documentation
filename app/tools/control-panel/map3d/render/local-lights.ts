@@ -63,7 +63,13 @@ export const LAMP_LIGHT = /* glsl */ `
 				if ( lampColor.w > -1.5 ) {
 					float lampCone = dot( - lampDirection, lampWay.xyz );
 					if ( lampCone <= lampColor.w ) continue;
-					lampShare *= smoothstep( lampColor.w, lampWay.w, lampCone );
+					if ( lampWay.w < 0.0 ) {
+						// The cookie is a flat picture in front of it, so it goes by the angle's tangent.
+						float lampOff = ( 1.0 / ( lampCone * lampCone ) - 1.0 ) / ( 1.0 / ( lampColor.w * lampColor.w ) - 1.0 );
+						lampShare *= max( 1.0 - lampOff, 0.0 ) / ( 1.0 - lampWay.w * lampOff );
+					} else {
+						lampShare *= smoothstep( lampColor.w, lampWay.w, lampCone );
+					}
 				}
 				lampShare *= 1.0 - smoothstep( ${(FAR - FADE).toFixed(1)}, ${FAR.toFixed(1)}, distance( lampPlace.xz, vec2( cameraPosition.x, - cameraPosition.z ) ) );
 				IncidentLight lampLight;
@@ -174,8 +180,8 @@ export class LocalLights {
     const last = (value: number, corner: number, cells: number) => Math.min(cells - 1, Math.floor((value - corner) / CELL))
     near.forEach(({ lamp, power }, index) => {
       const { x, y, z, way, data: light } = lamp
-      const { range, color, cone } = light
-      data.set([x, y, z, range, color[0] * power, color[1] * power, color[2] * power, cone ? cone[1] : -2, way.x, way.y, way.z, cone ? cone[0] : 1], (LAMPS + index * TEXELS) * 4)
+      const { range, color, cone, falloff } = light
+      data.set([x, y, z, range, color[0] * power, color[1] * power, color[2] * power, cone ? cone[1] : -2, way.x, way.y, way.z, falloff ? -falloff : cone ? cone[0] : 1], (LAMPS + index * TEXELS) * 4)
       for (let cy = first(y - range, GRID.y); cy <= last(y + range, GRID.y, UP); cy++) {
         for (let cz = first(z - range, GRID.z); cz <= last(z + range, GRID.z, ACROSS); cz++) {
           for (let cx = first(x - range, GRID.x); cx <= last(x + range, GRID.x, ACROSS); cx++) {

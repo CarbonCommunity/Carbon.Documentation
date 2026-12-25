@@ -107,6 +107,8 @@ export interface LightData {
   range: number
   /** Only for spots: the cosines its beam starts to fade at and ends at. */
   cone?: [inner: number, outer: number]
+  /** Only for spots with a cookie: how fast that darkens away from the middle, to use in place of the inner angle. */
+  falloff?: number
   /** Its strength by the hour, for those that are switched by the time of day. */
   hours?: [hour: number, strength: number][]
 }
@@ -566,7 +568,7 @@ export async function extractHierarchy(db: AssetSource, file: AssetFile, roots: 
     }
     nodes.push(node)
     chain.push(transformInfo.pathID)
-    const light = lamp && !dormant ? lightOf(lamp, flicker, matrix) : null
+    const light = lamp && !dormant ? lightOf(lamp, flicker, matrix, isSet(lamp.m_Cookie) ? await cookieName(db, file, lamp.m_Cookie) : '') : null
     if (light) {
       lights.push(light)
       lightPlaces.push({ light, chain: [...chain] })
@@ -835,9 +837,56 @@ function curvePoints(curve: any, scale: number): [number, number][] {
 
 const srgbToLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
 
+/**
+ * The pictures the game's spots shine through, measured: how much passes in the middle, and how
+ * quickly it gets darker away from it, as (1 - r^2) / (1 + falloff r^2).
+ */
+const SPOT_COOKIES: Record<string, [peak: number, falloff: number]> = {
+  'ies-cookie-ceiling': [0.91, 3.25],
+  'ies-cookie-reflector1': [0.62, 8],
+  'ies-cookie-reflector2': [1, 1.2],
+  'ies-cookie-reflector3': [1, 5.3],
+  'ies-cookie-reflector4': [1, 7.5],
+  'ies-cookie-reflector5': [0.94, 5.75],
+  'ies-cookie-tubular': [1, 3.6],
+  minerhat_lightcookie: [0.74, 6.25],
+}
+
+/** Those around its lamps, by how much passes over all. */
+const POINT_COOKIES: Record<string, number> = {
+  'ies-cookie-ceiling-cube': 0.17,
+  'ies-cookie-chinese': 0.46,
+  'ies-cookie-line-cubemap': 0.54,
+  'ies-cookie-onedir': 0.18,
+  'ies-cookie-onedir2': 0.39,
+  'ies-cookie-tubular-cube': 0.29,
+  'ies-cookie-wall-cube': 0.65,
+}
+
+/** Its name can be the path of its file. One that wasn't measured does about what the others do. */
+function cookieOf(cookie: string, isSpot: boolean): [peak: number, falloff: number] {
+  const name = cookie.toLowerCase().split('/').pop()!.replace(/\.\w+$/, '')
+  return isSpot ? (SPOT_COOKIES[name] ?? [0.9, 5]) : [POINT_COOKIES[name] ?? 0.4, 0]
+}
+
+const cookieNames = new WeakMap<AssetSource, Map<string, Promise<string>>>()
+
+/** Thousands of lamps share a few cookies. */
+async function cookieName(db: AssetSource, file: AssetFile, pointer: PPtr) {
+  const found = await db.resolve(file, pointer).catch(() => null)
+  if (!found) return ''
+  let names = cookieNames.get(db)
+  if (!names) cookieNames.set(db, (names = new Map()))
+  const key = assetKey(found.file, found.info.pathID)
+  let name = names.get(key)
+  if (!name) names.set(key, (name = db.nameOf(found).catch(() => '')))
+  return name
+}
+
 /** What a Light component gives off, or null for one that is off or lights nothing of its own. */
-function lightOf(lamp: any, flicker: any, matrix: Mat4): LightData | null {
+function lightOf(lamp: any, flicker: any, matrix: Mat4, cookie: string): LightData | null {
   const isSpot = lamp.m_Type === 0
+  const [peak, falloff] = cookie ? cookieOf(cookie, isSpot) : [1, 0]
   if ((!isSpot && lamp.m_Type !== 2) || lamp.m_Enabled === 0 || lamp.m_Enabled === false || !(lamp.m_Range > 0) || (lamp.m_CullingMask?.m_Bits ?? 1) === 0) {
     return null
   }
@@ -860,7 +909,7 @@ function lightOf(lamp: any, flicker: any, matrix: Mat4): LightData | null {
   }
   // Brighter than white is a hue times a strength.
   const over = Math.max(1, r, g, b)
-  const color = [r, g, b].map((c) => srgbToLinear(Math.max(0, c) / over) * over * strength) as [number, number, number]
+  const color = [r, g, b].map((c) => srgbToLinear(Math.max(0, c) / over) * over * strength * peak) as [number, number, number]
   if (!(Math.max(...color) > 1e-3)) {
     return null
   }
@@ -869,6 +918,7 @@ function lightOf(lamp: any, flicker: any, matrix: Mat4): LightData | null {
     const half = (Math.abs(lamp.m_SpotAngle) * Math.PI) / 360
     const inner = Math.min(half * 0.98, (Math.abs(lamp.m_InnerSpotAngle ?? 0) * Math.PI) / 360)
     light.cone = [Math.cos(inner), Math.cos(half)]
+    if (falloff) light.falloff = falloff
   }
   return light
 }
