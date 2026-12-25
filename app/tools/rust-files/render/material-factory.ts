@@ -760,6 +760,12 @@ function emissionLayer(b: Builder, st: string) {
   }
 }
 
+/**
+ * How smooth a surface is whose map for it doesn't fit. The sliders only make sense together with the map: concrete
+ * often has them at full metal. Nearly all maps that get left out say no metal, and about this smooth.
+ */
+const SMOOTHNESS_WITHOUT_MAP = '0.23'
+
 /** Base layer of Rust/Standard (metallic or specular setup), shared by its Blend / Terrain variants. */
 function standardBase(b: Builder) {
   const d = b.data
@@ -794,6 +800,8 @@ function standardBase(b: Builder) {
     const metallic = b.float('_Metallic', 0)
     if (b.has('_MetallicGlossMap', 4)) {
       b.line(`vec4 metalGloss = ${b.tex('_MetallicGlossMap', 'uvMain', { st })};`, `s.metallic = metalGloss.r * ${metallic};`, `s.smoothness = metalGloss.a * ${glossiness};`)
+    } else if (d.textures._MetallicGlossMap) {
+      b.line(`s.smoothness = ${SMOOTHNESS_WITHOUT_MAP};`)
     } else {
       b.line(`s.metallic = ${metallic};`, `s.smoothness = ${glossiness};`)
     }
@@ -1095,16 +1103,22 @@ function fourWayFamily(b: Builder) {
     const glossiness = b.float(`${p}Glossiness`, 0.5)
     if (b.specular) {
       const spec = b.color(`${p}SpecColor`, [0.2, 0.2, 0.2, 1])
-      if (b.hasKeyword(`_LAYER${n}_SPECGLOSSMAP`) && b.has(`${p}SpecGlossMap`, priority + 7)) {
+      const hasMap = b.hasKeyword(`_LAYER${n}_SPECGLOSSMAP`) && !!b.data.textures[`${p}SpecGlossMap`]
+      if (hasMap && b.has(`${p}SpecGlossMap`, priority + 7)) {
         b.line(`  vec4 lsg = ${b.tex(`${p}SpecGlossMap`, 'luv', { st: `${p}AlbedoMap` })};`, `  vec3 lspec = lsg.rgb * ${spec}.rgb;`, `  float lsmooth = lsg.a * ${glossiness};`)
+      } else if (hasMap) {
+        b.line('  vec3 lspec = vec3(0.04);', `  float lsmooth = ${SMOOTHNESS_WITHOUT_MAP};`)
       } else {
         b.line(`  vec3 lspec = ${spec}.rgb;`, `  float lsmooth = ${glossiness};`)
       }
       b.line('  float lmetal = 0.0;')
     } else {
       const metallic = b.float(`${p}Metallic`, 0)
-      if (b.hasKeyword(`_LAYER${n}_METALLICGLOSSMAP`) && b.has(`${p}MetallicGlossMap`, priority + 7)) {
+      const hasMap = b.hasKeyword(`_LAYER${n}_METALLICGLOSSMAP`) && !!b.data.textures[`${p}MetallicGlossMap`]
+      if (hasMap && b.has(`${p}MetallicGlossMap`, priority + 7)) {
         b.line(`  vec4 lmg = ${b.tex(`${p}MetallicGlossMap`, 'luv', { st: `${p}AlbedoMap` })};`, `  float lmetal = lmg.r * ${metallic};`, `  float lsmooth = lmg.a * ${glossiness};`)
+      } else if (hasMap) {
+        b.line('  float lmetal = 0.0;', `  float lsmooth = ${SMOOTHNESS_WITHOUT_MAP};`)
       } else {
         b.line(`  float lmetal = ${metallic};`, `  float lsmooth = ${glossiness};`)
       }
