@@ -99,6 +99,7 @@ export class SharedMap {
   readonly link = ref('')
   /** Why it ended, or didn't start. */
   readonly problem = ref('')
+  /** For those whose Steam name isn't known. */
   readonly name = ref(load(NAME_KEY))
   /** Of whoever is signed in on this site. */
   readonly steamId = steamId
@@ -131,7 +132,7 @@ export class SharedMap {
   })
 
   private get about(): About {
-    return { name: this.name.value || steamName.value, steamId: this.steamId.value || undefined, worn: [...outfit.worn] }
+    return { name: steamName.value || this.name.value, steamId: this.steamId.value || undefined, worn: [...outfit.worn] }
   }
 
   // ---------- Where everyone is ----------

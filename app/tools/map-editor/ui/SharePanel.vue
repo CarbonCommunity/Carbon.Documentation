@@ -46,7 +46,8 @@ onBeforeUnmount(() => clearTimeout(timer))
 <template>
   <div class="panel-body">
     <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
-    <label class="named">Your name <input :value="name" class="field" type="text" maxlength="32" :placeholder="steamName || 'Shown to the others'" autocomplete="off" @change="name = ($event.target as HTMLInputElement).value.trim()" /></label>
+    <div v-if="steamName" class="named">Your name <b>{{ steamName }}</b></div>
+    <label v-else class="named">Your name <input :value="name" class="field" type="text" maxlength="32" placeholder="Shown to the others" autocomplete="off" @change="name = ($event.target as HTMLInputElement).value.trim()" /></label>
     <template v-if="isApp">
       <label class="named">Steam ID <input :value="steamId" class="field" type="text" placeholder="7656119…" autocomplete="off" spellcheck="false" title="The others see your player with the face the game gives you" @change="paste" /></label>
       <p v-if="isWrong" class="problem" role="alert">A Steam ID has 17 digits and starts with 7656119.</p>
@@ -55,7 +56,7 @@ onBeforeUnmount(() => clearTimeout(timer))
         <p class="note">Your browser opens. Sign in there, copy the number and paste it here.</p>
       </template>
     </template>
-    <div v-else class="named">Steam ID <button v-if="steamId" type="button" class="who" title="See what it’s used for, or sign out" @click="account">{{ steamId }}</button><button v-else type="button" class="button" title="The others then see your player with the face the game gives you" @click="account">Sign in with Steam</button></div>
+    <div v-else class="named">Steam ID <button v-if="steamId" type="button" class="who" title="See what it’s used for, or sign out" @click="account">{{ steamId }}</button><button v-else type="button" class="button" title="The others then see your Steam name, and your player with the face the game gives you" @click="account">Sign in with Steam</button></div>
     <p v-if="isBlocked" class="problem" role="alert">The browser blocked the window. Allow pop-ups for this site and try again.</p>
     <template v-if="role === 'none'">
       <section>

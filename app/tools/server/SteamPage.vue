@@ -21,7 +21,7 @@ const USES: Record<Exclude<Purpose, 'account'>, { name: string; link: string; wh
   'map-editor': {
     name: 'Map Editor',
     link: '/tools/map-editor/',
-    what: 'To show your player with the face the game gives you when you edit a map with others.',
+    what: 'To show your Steam name, and your player with the face the game gives you, when you edit a map with others.',
     where: 'To the people in the maps you share or join. No server gets it.',
     end: 'Sign out here.',
   },
