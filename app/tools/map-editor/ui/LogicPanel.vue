@@ -7,6 +7,7 @@ import { type BradleyPath, type Connection, WIRE_COLORS } from '../model/logic'
 import { readableName } from '../model/prefabs'
 import { lengthOf } from '../model/routes'
 import LootFields from './LootFields.vue'
+import NpcFields from './NpcFields.vue'
 import RangeField from './RangeField.vue'
 import RulesFields from './RulesFields.vue'
 import ShopFields from './ShopFields.vue'
@@ -22,6 +23,7 @@ const TABS: { id: LogicTab; name: string; about: string }[] = [
   { id: 'wires', name: 'Wires', about: 'Connects switches, doors, lights, pumps and the like that are on the map.' },
   { id: 'loot', name: 'Loot', about: 'What is in crates, barrels and boxes. Make a list here, then select crates and pick it for them.' },
   { id: 'shops', name: 'Shops', about: 'What vending machines sell. Make a shop here, then select machines and pick it for them.' },
+  ...(HAS_NEXT_CARBON ? [{ id: 'npcs' as const, name: 'NPCs', about: 'Health, weapons and more for scientists and other NPCs, and routes for them to walk.' }] : []),
   ...(HAS_NEXT_CARBON ? [{ id: 'zones' as const, name: 'Zones', about: 'Areas with rules: no building or PvP, radiation, messages, NPCs, or a way to somewhere else.' }] : []),
   { id: 'rules', name: 'Rules', about: 'What happens to everything you place, after players got to it.' },
 ]
@@ -120,6 +122,7 @@ function look(key: number) {
 
     <LootFields v-if="logic.tab === 'loot'" />
     <ShopFields v-if="logic.tab === 'shops'" />
+    <NpcFields v-if="logic.tab === 'npcs'" />
     <ZoneFields v-if="logic.tab === 'zones'" />
     <RulesFields v-if="logic.tab === 'rules'" />
 

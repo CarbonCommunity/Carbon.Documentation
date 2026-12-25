@@ -32,7 +32,7 @@ import { spawnedIn, type SpawnedPart } from './model/spawned'
 import { MONUMENT, type MonumentSeat } from './terrain/monument-seat'
 
 export type ToolId = 'select' | 'place' | 'sculpt' | 'paint' | 'paths' | 'logic' | 'measure'
-export type LogicTab = 'cargo' | 'bradley' | 'wires' | 'loot' | 'shops' | 'zones' | 'rules'
+export type LogicTab = 'cargo' | 'bradley' | 'wires' | 'loot' | 'shops' | 'npcs' | 'zones' | 'rules'
 
 export interface Spot {
   position: Vec3
@@ -137,7 +137,7 @@ export class Editor {
   /** How the monument that is about to be placed stands on the land. */
   readonly seat = shallowRef<MonumentSeat | null>(null)
   readonly route = reactive({ kind: 'road' as Exclude<RouteKind, 'other' | 'powerline'>, key: null as number | null, isDrawing: false, points: 0, reach: 0, shape: true, ground: true, topology: true })
-  readonly logic = reactive({ tab: 'cargo' as LogicTab, key: null as number | null, isDrawing: false, points: 0, object: null as number | null, from: null as { object: number; output: number } | null, color: 'Yellow' as WireColor })
+  readonly logic = reactive({ tab: 'cargo' as LogicTab, key: null as number | null, isDrawing: false, /** Whether the route that was just drawn ended where it began. */ isLoop: false, points: 0, object: null as number | null, from: null as { object: number; output: number } | null, color: 'Yellow' as WireColor })
   /** The shape zones are drawn in, and what they start with. */
   readonly zones = reactive({ shape: 'sphere' as ZoneShape, preset: 'safe' })
   readonly view = reactive({ grid: false, contours: false, wireless: false, labels: true, growth: true, spawns: false, zones: false, zoneRange: 600, hour: 11, fog: 0 })
@@ -498,7 +498,7 @@ export class Editor {
       return this.focus(middle, Math.max(35, ...picked.map((x) => Math.hypot(x[0] - middle[0], x[2] - middle[2]) * 2.5)))
     }
     if (path) return this.focus(path.nodes[path.nodes.length >> 1], 200)
-    if (route?.kind === 'cargo' || route?.kind === 'bradley') return this.focus(route.nodes[0], route.kind === 'cargo' ? 600 : 120)
+    if (route?.kind === 'cargo' || route?.kind === 'bradley' || route?.kind === 'route') return this.focus(route.nodes[0], route.kind === 'cargo' ? 600 : route.kind === 'bradley' ? 120 : 50)
     if (route?.kind === 'zone') return this.focus(route.position, Math.max(45, Math.sqrt(areaOf(outlineOf(route))) * 1.8, route.shape === 'sphere' ? 0 : (route.top - route.position[1]) * 1.6))
     if (this.selected.value.length) void this.focusObjects()
   }

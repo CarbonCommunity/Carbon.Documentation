@@ -244,7 +244,18 @@ function checkLogic({ document, onFinding }: CheckSource) {
     if (zone.shape === 'outline' && isCrossed(outlineOf(zone))) onFinding({ id: `zone-crossed-${zone.key}`, level: 'warn', title: `The sides of the zone “${zone.name}” cross each other`, text: 'Parts of it count as outside. Move its corners so no two sides cross.', places })
     if (zone.target && !zones.some((x) => x !== zone && x.name === zone.target)) onFinding({ id: `zone-target-${zone.key}`, level: 'warn', title: `The zone “${zone.name}” leads nowhere`, text: `It sends players to “${zone.target}”, which isn’t on the map.`, places })
   }
-  for (const item of document.logic.values()) {
+  const items = [...document.logic.values()]
+  const names = (kind: 'npc' | 'route' | 'loot') => new Set(items.flatMap((x) => (x.kind === kind ? [x.name] : [])))
+  const known = { npc: names('npc'), route: names('route'), loot: names('loot') }
+  const lost = items.flatMap((x) => (x.kind === 'options' && ((x.npc && !known.npc.has(x.npc)) || (x.route && !known.route.has(x.route))) ? [x.object] : []))
+  if (lost.length) onFinding({ id: 'npc-lost', level: 'warn', title: `${count(lost.length, 'NPC has', 'NPCs have')} settings or a route that isn’t there`, text: 'They are as the game has them. Pick others for them, or make them again under Logic, NPCs.', keys: lost })
+  const empty = items.flatMap((x) => (x.kind === 'npc' && x.loot && !known.loot.has(x.loot) ? [x.name] : []))
+  if (empty.length) onFinding({ id: 'npc-loot', level: 'warn', title: 'Corpses of NPCs have loot that isn’t there', text: `${listed(empty)}. Pick another one under Logic, NPCs.` })
+  for (const item of items) {
+    if (item.kind === 'route') {
+      const wet = item.nodes.filter(([x, y, z]) => y < -0.5 && document.heightAt(x, z) < -0.5)
+      if (wet.length) onFinding({ id: `route-${item.key}`, level: 'warn', title: `The NPC route “${item.name}” goes through water`, text: `NPCs can’t swim to ${count(wet.length, 'point', 'points')} of it, and turn around or stop there.`, places: wet })
+    }
     if (item.kind === 'cargo') {
       const shallow = item.nodes.filter(([x, , z]) => Math.abs(x) < size / 2 && Math.abs(z) < size / 2 && document.heightAt(x, z) > -12)
       if (shallow.length) onFinding({ id: 'ship', level: 'warn', title: 'The cargo ship runs aground', text: `Its route crosses land or shallow water at ${count(shallow.length, 'point', 'points')}. It goes through, but looks wrong and players get stuck on it.`, places: shallow })

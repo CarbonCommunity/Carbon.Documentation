@@ -9,6 +9,8 @@ export const LOGIC_MAP = 'carbon'
 export const LOGIC_VERSION = 1
 /** Carbon from before there were zones, settings of devices and pictures says so when it reads a map with some. */
 const ZONES_VERSION = 2
+/** The same for settings and routes of NPCs, and health. */
+const NPCS_VERSION = 3
 
 export const WIRE_COLORS = ['Gray', 'Red', 'Green', 'Blue', 'Yellow', 'Pink', 'Purple', 'Orange', 'White', 'LightBlue', 'Invisible'] as const
 export type WireColor = (typeof WIRE_COLORS)[number]
@@ -95,6 +97,12 @@ export interface ObjectOptions {
   /** The name of a shop. */
   shop?: string
   device?: DeviceSettings
+  /** How much damage it takes. NPCs have theirs in their settings. */
+  health?: number
+  /** The name of the settings an NPC has. */
+  npc?: string
+  /** The name of the route an NPC walks. */
+  route?: string
 }
 
 /** What holds for everything placed on the map. The minutes are how long it takes to come back, 0 is never. */
@@ -151,7 +159,41 @@ export interface Shop {
   orders: ShopOrder[]
 }
 
-export type LogicItem = CargoPath | BradleyPath | Connection | ObjectOptions | LootProfile | Shop | MapZone | ({ key: number; kind: 'rules' } & MapRules)
+/** How some of the NPCs are. What is left out stays as the game has it. */
+export interface NpcProfile {
+  key: number
+  kind: 'npc'
+  name: string
+  health?: number
+  /** Only for NPCs with an inventory. The newer scientists have none. */
+  outfit: { item: number; skin?: string }[]
+  /** 0 is the one they have anyway. */
+  weapon: number
+  weaponSkin?: string
+  /** How many times the damage they do, and how many times as far their shots go astray. */
+  damage: number
+  spread: number
+  /** Metres. */
+  sees?: number
+  hears?: number
+  /** How far they go after someone. */
+  loses?: number
+  /** How far they walk away from their place, 0 is not at all. A route goes first. */
+  roams?: number
+  /** The name of the loot in their corpses. */
+  loot?: string
+}
+
+/** A way for NPCs to walk. When it isn't a loop they go back and forth. */
+export interface NpcRoute {
+  key: number
+  kind: 'route'
+  name: string
+  nodes: Vec3[]
+  isLoop: boolean
+}
+
+export type LogicItem = NpcProfile | NpcRoute | CargoPath | BradleyPath | Connection | ObjectOptions | LootProfile | Shop | MapZone | ({ key: number; kind: 'rules' } & MapRules)
 
 interface ObjectRef {
   /** Its place in the file's list. */
@@ -166,12 +208,14 @@ export interface LogicFile {
   cargo?: Vec3[]
   bradley?: { name: string; loop: boolean; respawnMinutes: number; nodes: Vec3[] }[]
   connections?: { from: ObjectRef; output: number; to: ObjectRef; input: number; color: string; points: Vec3[] }[]
-  entities?: { entity: ObjectRef; invincible?: boolean; locked?: boolean; on?: boolean; powered?: boolean; code?: string; skin?: string; pictures?: number[]; respawnMinutes?: number; loot?: string; shop?: string; device?: DeviceSettings }[]
+  entities?: { entity: ObjectRef; invincible?: boolean; locked?: boolean; on?: boolean; powered?: boolean; code?: string; skin?: string; pictures?: number[]; respawnMinutes?: number; loot?: string; shop?: string; device?: DeviceSettings; health?: number; npc?: string; route?: string }[]
   /** Each only once, however many signs have it. Entities have their places in here, -1 where they have none. */
   pictures?: string[]
   rules?: MapRules
   loot?: Omit<LootProfile, 'key' | 'kind'>[]
   shops?: Omit<Shop, 'key' | 'kind'>[]
+  npcs?: Omit<NpcProfile, 'key' | 'kind'>[]
+  routes?: { name: string; loop: boolean; nodes: Vec3[] }[]
   zones?: ZoneFile[]
   /** Only for the editor: which objects belong together. */
   groups?: number[][]
@@ -234,6 +278,7 @@ export function logicFile(items: Iterable<LogicItem>, objects: Placed[]): LogicF
   }
   const file: LogicFile = { version: LOGIC_VERSION, rules: { ...RULES } }
   const { list, placesOf } = pictureList()
+  const needs = (version: number) => (file.version = Math.max(file.version, version))
   for (const item of items) {
     if (item.kind === 'cargo') {
       if (item.nodes.length > 2) file.cargo = roundAll(item.nodes)
@@ -253,13 +298,22 @@ export function logicFile(items: Iterable<LogicItem>, objects: Placed[]): LogicF
       const { key: _, kind: __, ...shop } = item
       ;(file.shops ??= []).push({ ...shop, orders: shop.orders.filter((x) => x.item && x.currency) })
     } else if (item.kind === 'zone') {
-      file.version = ZONES_VERSION
+      needs(ZONES_VERSION)
       ;(file.zones ??= []).push(zoneFile(item))
+    } else if (item.kind === 'npc') {
+      needs(NPCS_VERSION)
+      const { key: _, kind: __, ...npc } = item
+      ;(file.npcs ??= []).push({ ...npc, outfit: npc.outfit.filter((x) => x.item) })
+    } else if (item.kind === 'route') {
+      if (item.nodes.length < 2) continue
+      needs(NPCS_VERSION)
+      ;(file.routes ??= []).push({ name: item.name, loop: item.isLoop, nodes: roundAll(item.nodes) })
     } else {
       const entity = ref(item.object)
-      const { isInvincible, isLocked, isOn, isPowered, code, skin, pictures, respawnMinutes, loot, shop, device } = item
-      const options = { invincible: isInvincible, locked: isLocked, on: isOn, powered: isPowered, code: code || undefined, skin: skin || undefined, pictures: entity && pictures?.some(Boolean) ? placesOf(pictures) : undefined, respawnMinutes, loot, shop, device }
-      if (entity && (device || options.pictures)) file.version = ZONES_VERSION
+      const { isInvincible, isLocked, isOn, isPowered, code, skin, pictures, respawnMinutes, loot, shop, device, health, npc, route } = item
+      const options = { invincible: isInvincible, locked: isLocked, on: isOn, powered: isPowered, code: code || undefined, skin: skin || undefined, pictures: entity && pictures?.some(Boolean) ? placesOf(pictures) : undefined, respawnMinutes, loot, shop, device, health, npc, route }
+      if (entity && (device || options.pictures)) needs(ZONES_VERSION)
+      if (entity && (health !== undefined || npc || route)) needs(NPCS_VERSION)
       if (entity && Object.values(options).some((x) => x !== undefined)) (file.entities ??= []).push({ entity, ...options })
     }
   }
@@ -291,11 +345,13 @@ export function logicItems(file: LogicFile, keys: number[], nextKey: () => numbe
   }
   for (const x of file.entities ?? []) {
     const object = keys[x.entity.index]
-    if (object !== undefined) items.push({ key: nextKey(), kind: 'options', object, isInvincible: x.invincible, isLocked: x.locked, isOn: x.on, isPowered: x.powered, code: x.code, skin: x.skin, pictures: picturesAt(x.pictures, file.pictures), respawnMinutes: x.respawnMinutes, loot: x.loot, shop: x.shop, device: x.device })
+    if (object !== undefined) items.push({ key: nextKey(), kind: 'options', object, isInvincible: x.invincible, isLocked: x.locked, isOn: x.on, isPowered: x.powered, code: x.code, skin: x.skin, pictures: picturesAt(x.pictures, file.pictures), respawnMinutes: x.respawnMinutes, loot: x.loot, shop: x.shop, device: x.device, health: x.health, npc: x.npc, route: x.route })
   }
   if (file.rules) items.push({ ...RULES, ...file.rules, key: nextKey(), kind: 'rules' })
   for (const x of file.loot ?? []) items.push({ ...x, key: nextKey(), kind: 'loot' })
   for (const x of file.shops ?? []) items.push({ ...x, key: nextKey(), kind: 'shop' })
+  for (const x of file.npcs ?? []) items.push({ ...x, outfit: x.outfit ?? [], weapon: x.weapon ?? 0, damage: x.damage ?? 1, spread: x.spread ?? 1, key: nextKey(), kind: 'npc' })
+  for (const x of file.routes ?? []) items.push({ key: nextKey(), kind: 'route', name: x.name, isLoop: x.loop, nodes: x.nodes })
   for (const x of file.zones ?? []) items.push(zoneItem(x, nextKey()))
   return items
 }
