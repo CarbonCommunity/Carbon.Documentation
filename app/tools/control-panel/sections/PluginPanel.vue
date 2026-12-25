@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { FileCode, Settings2 } from '@lucide/vue'
 import { computed, onMounted, ref, shallowRef } from 'vue'
+import SortHead from '../../../lib/SortHead.vue'
+import { useSort } from '../../../lib/sort'
 import CopyButton from '../../../content/CopyButton.vue'
 import { pluginDetails, type Plugin, type PluginDetails, type PluginHook } from '../../server/calls'
 import { bytes, duration, number, withoutExtension } from '../format'
@@ -22,15 +24,17 @@ onMounted(async () => {
   if (canOpen()) config.value = await findConfig(file).catch(() => null)
 })
 
-const SORTS = {
-  time: 'Time',
-  fires: 'Calls',
-  memory: 'Memory',
-} as const
-
 const data = shallowRef<PluginDetails | null>(null)
 const problem = ref('')
-const sort = ref<keyof typeof SORTS>('time')
+const sort = useSort<PluginHook, 'name' | 'time' | 'fires' | 'memory'>(
+  {
+    name: { label: 'Hook', value: (x) => x.name },
+    time: { label: 'Time', value: (x) => x.time, isDown: true },
+    fires: { label: 'Calls', value: (x) => x.fires, isDown: true },
+    memory: { label: 'Memory', value: (x) => x.memory, isDown: true },
+  },
+  'time'
+)
 
 usePoll(async () => {
   try {
@@ -41,7 +45,7 @@ usePoll(async () => {
   }
 }, 4000)
 
-const hooks = computed(() => [...(data.value?.hooks ?? [])].sort((a, b) => b[sort.value] - a[sort.value]))
+const hooks = computed(() => sort.apply(data.value?.hooks ?? []))
 const milliseconds = (value: number) => (value >= 1000 ? `${(value / 1000).toFixed(1)} s` : `${value.toFixed(value < 10 ? 2 : 0)} ms`)
 const show = (hook: PluginHook) => ({ time: milliseconds(hook.time), fires: number(hook.fires), memory: bytes(hook.memory) })
 </script>
@@ -84,18 +88,13 @@ const show = (hook: PluginHook) => ({ time: milliseconds(hook.time), fires: numb
       </section>
 
       <section>
-        <div class="heading">
-          <h3>Hooks</h3>
-          <div v-if="hooks.length > 1" class="segments" role="group" aria-label="Order hooks by">
-            <button v-for="(label, key) in SORTS" :key="key" type="button" :aria-pressed="sort === key" @click="sort = key">{{ label }}</button>
-          </div>
-        </div>
+        <h3>Hooks</h3>
         <p v-if="hooks.length === 0" class="muted">It hasn’t been called by a hook yet.</p>
         <table v-else>
           <thead>
             <tr>
-              <th>Hook</th>
-              <th v-for="(label, key) in SORTS" :key="key">{{ label }}</th>
+              <SortHead as="th" :sort="sort" by="name" />
+              <SortHead v-for="key in ['time', 'fires', 'memory']" :key="key" as="th" :sort="sort" :by="key" is-right />
             </tr>
           </thead>
           <tbody>
@@ -156,12 +155,6 @@ li {
 
 .small {
   font-size: 12.5px;
-}
-
-.heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
 }
 
 table {

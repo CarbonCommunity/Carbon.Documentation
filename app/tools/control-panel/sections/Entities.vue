@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ArrowLeft, MapPin, Radar, RotateCw, UserRound, X } from '@lucide/vue'
 import { computed, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
+import SortHead from '../../../lib/SortHead.vue'
+import { useSort } from '../../../lib/sort'
 import type { Entity, EntityKind, EntityPlace } from '../../server/calls'
 import EntityMap, { type Bounds } from '../entities/EntityMap.vue'
 import { CATEGORIES, categoryOf, titleOf } from '../entities/kinds'
@@ -101,16 +103,29 @@ function near([x, , z]: EntityPlace['position']) {
   return best
 }
 
-const byNumber = new Intl.Collator('en', { numeric: true })
+type PlaceRow = EntityPlace & { id: string; square: string }
+/** An owner, or else what it is near to. */
+const labelOf = (x: EntityPlace) => (x.owner !== '0' ? nameOf(x.owner) : near(x.position))
+const placeSort = useSort<PlaceRow, 'square' | 'owner' | 'netId'>(
+  {
+    square: { label: 'Square', value: (x) => x.square },
+    owner: { label: 'Owner or place', value: labelOf },
+    netId: { label: 'Net ID', value: (x) => x.netId },
+  },
+  'square'
+)
+const kindSort = useSort<EntityKind, 'name' | 'count'>({
+  name: { label: 'Kind', value: (x) => titleOf(x.shortName) },
+  count: { label: 'Count', value: (x) => x.count, isDown: true },
+})
 const rows = computed(() => {
   if (!openedKind.value) return []
   const limits = isOnlyOnScreen.value ? bounds.value : null
-  return places.value
+  return placeSort.apply(places.value
     .filter(({ position: [x, , z], prefabId }) => prefabId === opened.value && (!limits || (x >= limits.west && x <= limits.east && z >= limits.south && z <= limits.north)))
-    .map((x) => ({ ...x, id: x.netId, square: squareOf(x.position) }))
-    .sort((a, b) => byNumber.compare(a.square, b.square))
+    .map((x) => ({ ...x, id: x.netId, square: squareOf(x.position) })))
 })
-const kindRows = computed(() => shown.value.map((x) => ({ ...x, id: x.prefabId })))
+const kindRows = computed(() => kindSort.apply(shown.value).map((x) => ({ ...x, id: x.prefabId })))
 const categories = computed(() => CATEGORIES.filter((x) => counts.value.has(x.id) || x.id === category.value))
 const isTooMany = computed(() => !openedKind.value && !isOlder.value && total.value > MAX_PLACES)
 
@@ -206,12 +221,15 @@ function showSimilar(prefabId: number) {
           </div>
           <label v-if="hasMap" class="check only"><input v-model="isOnlyOnScreen" type="checkbox" />Only what the map shows</label>
           <p v-if="isOnlyOnScreen && !rows.length" class="small-text empty">None on this part of the map. Zoom out or move it.</p>
-          <VirtualList :items="rows" :row-height="42" :label="titleOf(openedKind.shortName)">
+          <div v-if="rows.length > 1" class="list-head entity" role="group" aria-label="Order by">
+            <SortHead :sort="placeSort" by="square" is-plain /><SortHead :sort="placeSort" by="owner" is-plain /><SortHead :sort="placeSort" by="netId" is-plain is-right />
+          </div>
+          <VirtualList :items="rows" :row-height="42" :label="titleOf(openedKind.shortName)" :order="placeSort.order">
             <template #default="{ item }">
               <button type="button" class="row-button entity" :class="{ hovered: item.netId === hovered }" @click="choose(item)" @pointerenter="hovered = item.netId" @pointerleave="hovered = ''" @focus="hovered = item.netId" @blur="hovered = ''">
                 <span class="square">{{ item.square || '?' }}</span>
                 <span class="name"
-                  ><b class="ellipsis">{{ item.owner !== '0' ? nameOf(item.owner) : near(item.position) || 'No owner' }}</b
+                  ><b class="ellipsis">{{ labelOf(item) || 'No owner' }}</b
                   ><small class="ellipsis numbers">{{ item.position.map((x) => Math.round(x)).join(' ') }}</small></span
                 >
                 <span class="numbers count">{{ item.netId }}</span>
@@ -224,7 +242,10 @@ function showSimilar(prefabId: number) {
             <button v-for="steamId in suggested" :key="steamId" type="button" class="row-button" @click="showOwner(steamId)"><UserRound :size="16" />Everything <b>{{ nameOf(steamId) }}</b> owns</button>
             <button v-if="netId" type="button" class="row-button" @click="pick(netId)"><Radar :size="16" />Open the entity with net ID <b class="numbers">{{ netId }}</b></button>
           </div>
-          <VirtualList v-if="kindRows.length" :items="kindRows" :row-height="41" label="Kinds of entities">
+          <div v-if="kindRows.length > 1" class="list-head kinds" role="group" aria-label="Order by">
+            <SortHead :sort="kindSort" by="name" is-plain /><SortHead :sort="kindSort" by="count" is-plain is-right />
+          </div>
+          <VirtualList v-if="kindRows.length" :items="kindRows" :row-height="41" label="Kinds of entities" :order="kindSort.order">
             <template #default="{ item }">
               <button type="button" class="row-button kind" :style="{ '--dot': categoryOf(item).color }" @click="openKind(item)">
                 <span class="picture"
@@ -461,8 +482,18 @@ function showSimilar(prefabId: number) {
   font-size: 13px;
 }
 
-.row-button {
+.row-button,
+.list-head {
   padding-inline: 10px;
+}
+
+.list-head {
+  flex: none;
+}
+
+.kinds {
+  display: flex;
+  justify-content: space-between;
 }
 
 .kind,
@@ -471,6 +502,11 @@ function showSimilar(prefabId: number) {
   grid-template-columns: 32px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
+}
+
+.list-head.entity {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
 }
 
 .kind {

@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 
 /** A long list that only draws the rows on screen. Rows can have any height: it is measured once they show. */
-const props = defineProps<{ items: T[]; rowHeight: number; label: string; followsEnd?: boolean }>()
+const props = defineProps<{ items: T[]; rowHeight: number; label: string; followsEnd?: boolean; /** Another order starts at the top again. */ order?: string }>()
 defineSlots<{ default(props: { item: T; index: number }): unknown }>()
 
 const OVERSCAN = 6
@@ -112,6 +112,15 @@ watch(
     if (isAtEnd.value) toEnd()
     else toAnchor()
   }
+)
+
+watch(
+  () => props.order,
+  () => {
+    anchor = null
+    if (box.value) box.value.scrollTop = 0
+  },
+  { flush: 'post' }
 )
 
 onMounted(() => {

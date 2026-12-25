@@ -2,6 +2,8 @@
 import { Search } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import CopyButton from '../../content/CopyButton.vue'
+import SortHead from '../../lib/SortHead.vue'
+import { useSort } from '../../lib/sort'
 import { EDITIONS, type Edition } from '../../lib/prefs'
 import { useQuery } from '../lists/query'
 import RichText from '../lists/RichText'
@@ -43,7 +45,14 @@ watch([text, kind, group, level, edition, modded], () =>
 
 const isIn = (command: CommandRow, name: string) => (name === 'vanilla' ? command.inVanilla : name === 'minimal' ? command.inMinimal : true)
 
-const shown = computed(() => {
+/** Until a heading is pressed, what fits the search best is on top. */
+const sort = useSort<CommandRow, 'name' | 'help' | 'auth'>({
+  name: { label: 'Name', value: (x) => x.name },
+  help: { label: 'What it does', value: (x) => x.help },
+  auth: { label: 'Who can use it', value: (x) => (x.module && !x.auth ? null : x.auth) },
+})
+const shown = computed(() => sort.apply(found.value))
+const found = computed(() => {
   const words = text.value.toLowerCase().split(/\s+/).filter(Boolean)
   return commands
     .filter(
@@ -117,9 +126,7 @@ const missingFrom = (command: CommandRow) => (command.inVanilla ? (command.inMin
     <table v-if="shown.length" role="table">
       <thead role="rowgroup">
         <tr role="row">
-          <th role="columnheader" scope="col">Name</th>
-          <th role="columnheader" scope="col">What it does</th>
-          <th role="columnheader" scope="col">Who can use it</th>
+          <SortHead v-for="(_, key) in sort.columns" :key="key" as="th" :sort="sort" :by="key" />
         </tr>
       </thead>
       <tbody role="rowgroup">
@@ -307,9 +314,19 @@ tr:target td {
   }
 
   thead {
-    position: absolute;
-    overflow: hidden;
-    clip-path: inset(50%);
+    display: block;
+  }
+
+  thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+  }
+
+  .commands th {
+    width: auto;
+    padding: 0;
+    border: 0;
   }
 
   tr {

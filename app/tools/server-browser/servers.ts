@@ -138,6 +138,14 @@ export const SORTS = {
   name: 'Name',
 } as const
 
+/** What they are called the other way around. */
+export const TURNED: Record<keyof typeof SORTS, string> = {
+  players: 'Fewest players',
+  wiped: 'Oldest map',
+  free: 'Fewest free slots',
+  name: 'Name, backwards',
+}
+
 export interface Filters {
   search: string
   isAll: boolean
@@ -150,6 +158,8 @@ export interface Filters {
   max: string
   isHidingEmpty: boolean
   sort: keyof typeof SORTS
+  /** The other way around than the name of the order says. */
+  isTurned: boolean
 }
 
 export const NO_FILTERS: Readonly<Filters> = {
@@ -164,6 +174,7 @@ export const NO_FILTERS: Readonly<Filters> = {
   max: '',
   isHidingEmpty: false,
   sort: 'players',
+  isTurned: false,
 }
 
 const PARAMS: Record<keyof Filters, string> = {
@@ -178,6 +189,7 @@ const PARAMS: Record<keyof Filters, string> = {
   max: 'max',
   isHidingEmpty: 'hideempty',
   sort: 'sort',
+  isTurned: 'turned',
 }
 
 export function filtersFrom(query: string): Filters {
@@ -198,6 +210,7 @@ export function filtersFrom(query: string): Filters {
     max: digits('max'),
     isHidingEmpty: params.has(PARAMS.isHidingEmpty),
     sort: Object.hasOwn(SORTS, sort) ? (sort as Filters['sort']) : 'players',
+    isTurned: params.has(PARAMS.isTurned),
   }
 }
 
@@ -218,6 +231,9 @@ const compare: Record<Filters['sort'], (a: Server, b: Server) => number> = {
   name: (a, b) => a.name.localeCompare(b.name, 'en'),
 }
 
+/** Those that don't say when their map started come last, whatever the direction. */
+const isUnknown = (x: Server, sort: Filters['sort']) => Number(sort === 'wiped' && !x.started)
+
 export function findServers(servers: Server[], filters: Filters): Server[] {
   const words = filters.search.toLowerCase().split(/\s+/).filter(Boolean)
   const map = filters.map.trim().toLowerCase()
@@ -225,6 +241,7 @@ export function findServers(servers: Server[], filters: Filters): Server[] {
   // An empty field is no limit, not zero.
   const max = filters.max === '' ? Infinity : Number(filters.max)
   const rust = Number(filters.rust)
+  const direction = filters.isTurned ? -1 : 1
 
   return servers
     .filter(
@@ -239,5 +256,5 @@ export function findServers(servers: Server[], filters: Filters): Server[] {
         (!map || x.map.toLowerCase().includes(map)) &&
         words.every((word) => x.text.includes(word))
     )
-    .sort((a, b) => compare[filters.sort](a, b) || b.players - a.players)
+    .sort((a, b) => isUnknown(a, filters.sort) - isUnknown(b, filters.sort) || direction * compare[filters.sort](a, b) || b.players - a.players)
 }

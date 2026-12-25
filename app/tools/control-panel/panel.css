@@ -251,6 +251,47 @@
   outline-offset: -2px;
 }
 
+/* The headings above a list, in the same columns as its rows. */
+.panel .columns {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+}
+
+.panel .list-head {
+  min-height: 27px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* Both leave the room of the scrollbar free, so the columns stay in line. */
+.panel .list-head:not(.loose),
+.panel .list-head + .virtual {
+  scrollbar-gutter: stable;
+}
+
+.panel .list-head:not(.loose) {
+  overflow: hidden;
+}
+
+.panel .list-head button {
+  min-height: 26px;
+}
+
+.panel .list-head button:focus-visible {
+  outline-offset: -2px;
+}
+
+/* No columns to stand above, only what to sort by. */
+.panel .list-head.loose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 14px;
+}
+
 /* Large enough for a finger. */
 @media (pointer: coarse) {
   .panel :is(button, a, label, select) {
@@ -258,6 +299,10 @@
   }
 
   .panel :is(.button, .button.small, .field, .row-button) {
+    min-height: 40px;
+  }
+
+  .panel .list-head button {
     min-height: 40px;
   }
 
@@ -283,6 +328,15 @@
   }
 
   .panel :is(.block, .row-button) {
+    padding-inline: 14px;
+  }
+
+  /* Rows have another layout here. */
+  .panel .list-head.list-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 14px;
     padding-inline: 14px;
   }
 

@@ -2,11 +2,13 @@
 import { RefreshCw, Search, SlidersHorizontal } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import CopyButton from '../../content/CopyButton.vue'
+import SortHead from '../../lib/SortHead.vue'
+import type { Sort } from '../../lib/sort'
 import { replaceAddress } from '../../lib/page'
 import VirtualList from '../lib/VirtualList.vue'
 import type { ListMessage } from './list.worker'
 import ServerDetails from './ServerDetails.vue'
-import { CONTINENTS, filtersFrom, findServers, NO_FILTERS, queryOf, SORTS, TAGS, type Server } from './servers'
+import { CONTINENTS, filtersFrom, findServers, NO_FILTERS, queryOf, SORTS, TAGS, TURNED, type Server } from './servers'
 
 const servers = shallowRef<Server[]>([])
 const updated = ref(0)
@@ -62,8 +64,21 @@ const versions = computed(() => {
 const tagOptions = (group: 'wipe' | 'type') => Object.entries(TAGS).filter(([, tag]) => tag.group === group)
 
 function reset() {
-  Object.assign(filters, NO_FILTERS, { isAll: filters.isAll, sort: filters.sort })
+  Object.assign(filters, NO_FILTERS, { isAll: filters.isAll, sort: filters.sort, isTurned: filters.isTurned })
 }
+
+/** The headings do the same as the choice above the list, which also has orders without a column. */
+const sort = computed<Sort>(() => ({
+  columns: { name: { label: 'Server' }, wiped: { label: 'Map started' }, players: { label: 'Players' } },
+  key: filters.sort,
+  isDown: (filters.sort !== 'name') !== filters.isTurned,
+  press(key) {
+    const isPressedAgain = filters.sort === key
+    // The third press goes back to how the list started.
+    filters.sort = isPressedAgain && filters.isTurned ? NO_FILTERS.sort : (key as typeof filters.sort)
+    filters.isTurned = isPressedAgain && !filters.isTurned
+  },
+}))
 
 const countries = new Intl.DisplayNames(['en'], { type: 'region' })
 function countryName(code: string) {
@@ -82,7 +97,7 @@ function ago(seconds: number) {
   return `${Math.round(minutes / 1440)} days ago`
 }
 
-const detail = (x: Server) => [countryName(x.country), x.map, x.started ? `map started ${ago(x.started)}` : ''].filter(Boolean).join(' · ')
+const detail = (x: Server) => [countryName(x.country), x.map].filter(Boolean).join(' · ')
 const fill = (x: Server) => (x.maxPlayers ? Math.min(1, x.players / x.maxPlayers) : 0)
 
 let writing: ReturnType<typeof setTimeout> | undefined
@@ -176,8 +191,8 @@ onBeforeUnmount(() => {
       <label class="check"><input v-model="filters.isHidingEmpty" type="checkbox" /> Hide empty</label>
       <label class="sort">
         <span class="sr-only">Sort by</span>
-        <select v-model="filters.sort" class="field">
-          <option v-for="(name, key) in SORTS" :key="key" :value="key">{{ name }}</option>
+        <select v-model="filters.sort" class="field" @change="filters.isTurned = false">
+          <option v-for="(name, key) in SORTS" :key="key" :value="key">{{ filters.isTurned && filters.sort === key ? TURNED[key] : name }}</option>
         </select>
       </label>
       <button type="button" class="button refresh" :disabled="isLoading" @click="load"><RefreshCw :size="15" :class="{ spins: isLoading }" /> {{ isLoading ? 'Loading' : 'Refresh' }}</button>
@@ -187,14 +202,17 @@ onBeforeUnmount(() => {
     <p v-if="problem" class="problem" role="alert">{{ problem }}<template v-if="servers.length"> The list below is the one from before.</template></p>
 
     <div v-if="found.length" class="list" role="table" aria-label="Servers" :aria-rowcount="found.length + 1">
-      <div role="row" class="sr-only"><span role="columnheader">Server</span><span role="columnheader">Players</span><span role="columnheader">Copy</span></div>
+      <div role="row" class="heads">
+        <SortHead :sort="sort" by="name" /><SortHead class="started" :sort="sort" by="wiped" is-right /><SortHead :sort="sort" by="players" is-right /><span role="columnheader"><span class="sr-only">Copy</span></span>
+      </div>
       <VirtualList :items="found" :row-height="68" :item-key="(x) => x.address">
         <template #default="{ item: x }">
           <div class="server">
             <div role="cell" class="about">
               <button type="button" class="name" @click="selected = x">{{ x.name }}</button>
-              <small>{{ detail(x) }}</small>
+              <small>{{ detail(x) }}<span v-if="x.started" class="started-too"> · map started {{ ago(x.started) }}</span></small>
             </div>
+            <div role="cell" class="started">{{ x.started ? ago(x.started) : '' }}</div>
             <div role="cell" class="players" :class="{ none: !x.players }">
               <span
                 ><strong>{{ x.players.toLocaleString('en') }}</strong> / {{ x.maxPlayers.toLocaleString('en') }}</span
@@ -339,12 +357,39 @@ legend {
   border-top: 1px solid var(--line-strong);
 }
 
+.heads,
 .server {
-  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 132px 32px;
+  grid-template-columns: minmax(0, 1fr) 110px 132px 32px;
   gap: 20px;
   align-items: center;
+}
+
+.heads {
+  position: relative;
+  height: 36px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 540;
+}
+
+.started {
+  color: var(--muted);
+  font-size: 14.5px;
+  text-align: right;
+}
+
+.heads .started {
+  font-size: inherit;
+}
+
+.started-too {
+  display: none;
+}
+
+.server {
+  position: relative;
   height: 100%;
   border-bottom: 1px solid var(--line);
 }
@@ -460,9 +505,18 @@ legend {
     display: none;
   }
 
+  .heads,
   .server {
     grid-template-columns: minmax(0, 1fr) 84px 32px;
     gap: 12px;
+  }
+
+  .started {
+    display: none;
+  }
+
+  .started-too {
+    display: inline;
   }
 
   .players {

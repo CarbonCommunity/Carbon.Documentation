@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Plus, X } from '@lucide/vue'
+import { ArrowUpDown, Plus, X } from '@lucide/vue'
+import { compareValues } from '../../../lib/sort'
 import type { ListColumn, ListColumnKind, ListDataSource } from '../model/types'
 import { updateDataSource } from '../state/sources'
 import ItemPicker from './inspector/ItemPicker.vue'
@@ -34,6 +35,24 @@ function renameColumn({ key }: ListColumn, value: string) {
 }
 
 const setKind = (column: ListColumn, kind: ListColumnKind) => set({ columns: props.source.columns.map((x) => (x.key === column.key ? { ...x, kind } : x)) })
+/** The last sorting, with the order from before it. Forgotten once a row changes. */
+let sorted: { key: string; isDown: boolean; before: ListDataSource['items']; after: string } | null = null
+
+/** Rows are shown in the order they're stored in, so this moves them. Up, down, and back to how they were. */
+function sortBy({ key }: ListColumn) {
+  const { items } = props.source
+  const last = sorted?.after === JSON.stringify(items) ? sorted : null
+  const before = last?.before ?? items
+  if (last?.key === key && last.isDown) {
+    sorted = null
+    return set({ items: before })
+  }
+  const isDown = last?.key === key
+  const after = [...before].sort((a, b) => compareValues(a[key], b[key], isDown))
+  sorted = { key, isDown, before, after: JSON.stringify(after) }
+  set({ items: after })
+}
+
 const removeColumn = ({ key }: ListColumn) => set({ columns: props.source.columns.filter((x) => x.key !== key), items: props.source.items.map(({ [key]: _, ...row }) => row) })
 const setCell = (index: number, key: string, value: string) => set({ items: props.source.items.map((row, i) => (i === index ? { ...row, [key]: value } : row)) })
 </script>
@@ -46,6 +65,7 @@ const setCell = (index: number, key: string, value: string) => set({ items: prop
           <th v-for="column in source.columns" :key="column.key" scope="col">
             <div class="head">
               <TextInput :value="column.key" label="Column name" @change="renameColumn(column, $event)" />
+              <button type="button" :disabled="source.items.length < 2" :aria-label="`Sort the rows by ${column.key}`" title="Sort the rows by this column. Again turns them around, and a third time puts them back" @click="sortBy(column)"><ArrowUpDown :size="13" /></button>
               <button type="button" :disabled="source.columns.length < 2" :aria-label="`Delete the column ${column.key}`" title="Delete the column" @click="removeColumn(column)"><X :size="14" /></button>
             </div>
             <SelectInput :value="column.kind" :options="KINDS" :label="`What ${column.key} holds`" @change="setKind(column, $event)" />

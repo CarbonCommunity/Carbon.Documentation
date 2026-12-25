@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { FileCode, RotateCw } from '@lucide/vue'
 import { computed, ref, shallowReactive } from 'vue'
+import SortHead from '../../../lib/SortHead.vue'
+import { useSort } from '../../../lib/sort'
 import { pluginDetails, type Plugin, type PluginDetails } from '../../server/calls'
 import { bytes, duration, number, plural, withoutExtension } from '../format'
 import { usePanel, usePoll } from '../panel'
@@ -14,19 +16,12 @@ const { session, can, detail, pick } = panel
 const { busy, load, unload, reload } = usePluginActions(session, () => can('console_input'))
 const { canOpen, openSource } = usePluginFiles(panel)
 
-const SORTS = {
-  name: 'By name',
-  time: 'Most server time',
-  memory: 'Most memory',
-  uptime: 'Loaded last',
-} as const
 /** All of them are marked in the file. */
 const MAX_ERRORS = 5
 /** Of the time the server has. Above this a plugin is worth a look. */
 const MUCH_TIME = 0.05
 
 const search = ref('')
-const sort = ref<keyof typeof SORTS>('name')
 const canEdit = computed(() => can('plugins_edit'))
 const plugins = computed(() => session.data.plugins)
 
@@ -76,18 +71,18 @@ const fits = (...texts: string[]) => {
   const needle = search.value.trim().toLowerCase()
   return !needle || texts.some((x) => x.toLowerCase().includes(needle))
 }
-const loaded = computed(() =>
-  (plugins.value?.loaded ?? [])
-    .filter((x) => fits(x.name, x.file, x.author, x.description))
-    .map((plugin) => ({ plugin, cost: costs.get(keyOf(plugin)) }))
-    .sort((a, b) => {
-      const byName = a.plugin.name.localeCompare(b.plugin.name)
-      if (sort.value === 'name') return byName
-      if (!a.cost || !b.cost) return Number(!a.cost) - Number(!b.cost) || byName
-      if (sort.value === 'uptime') return a.cost.uptime - b.cost.uptime || byName
-      return (sort.value === 'time' ? b.cost.share - a.cost.share : b.cost.memory - a.cost.memory) || byName
-    })
+const sort = useSort<{ plugin: Plugin; cost?: Cost }, 'name' | 'time' | 'calls' | 'memory' | 'uptime'>(
+  {
+    name: { label: 'Name', value: (x) => x.plugin.name },
+    time: { label: 'Server time', value: (x) => x.cost?.share, isDown: true, hint: 'Part of the server’s time that went into its hooks since it was loaded' },
+    calls: { label: 'Calls', value: (x) => x.cost?.calls, isDown: true, hint: 'How often its hooks were called since it was loaded' },
+    memory: { label: 'Memory', value: (x) => x.cost && (x.cost.memory >= 0 ? x.cost.memory : Infinity), isDown: true, hint: 'Made since it was loaded' },
+    uptime: { label: 'Loaded for', value: (x) => x.cost?.uptime },
+  },
+  'name',
+  (a, b) => a.plugin.name.localeCompare(b.plugin.name)
 )
+const loaded = computed(() => sort.apply((plugins.value?.loaded ?? []).filter((x) => fits(x.name, x.file, x.author, x.description)).map((plugin) => ({ plugin, cost: costs.get(keyOf(plugin)) }))))
 const failed = computed(() => (plugins.value?.failed ?? []).filter((x) => fits(x.file)))
 const isLoaded = (file: string) => plugins.value!.loaded.some((x) => withoutExtension(x.file) === file)
 const unloaded = computed(() => (plugins.value?.unloaded ?? []).filter((x) => fits(x) && !isLoaded(x)).sort())
@@ -107,9 +102,6 @@ async function openFile(file: string, at?: { line: number; column: number }) {
   <div class="section">
     <div class="toolbar">
       <input v-model="search" type="search" class="field" placeholder="Find a plugin" aria-label="Find a plugin" />
-      <select v-model="sort" class="field" aria-label="Order">
-        <option v-for="(label, key) in SORTS" :key="key" :value="key">{{ label }}</option>
-      </select>
       <span v-if="plugins" class="small-text extra-words">{{ plural(plugins.loaded.length, 'plugin') }} loaded</span>
       <button type="button" class="button small quiet end" aria-label="Refresh" @click="session.refreshPlugins()"><RotateCw :size="14" /><span class="extra-words">Refresh</span></button>
     </div>
@@ -144,11 +136,9 @@ async function openFile(file: string, at?: { line: number; column: number }) {
       <section v-if="loaded.length" aria-labelledby="loaded">
         <div class="plugin head">
           <h3 id="loaded" class="group-title">Loaded <span class="muted numbers">{{ number(loaded.length) }}</span></h3>
-          <div class="costs small-text" aria-hidden="true">
-            <span title="Part of the server’s time that went into its hooks since it was loaded">Server time</span>
-            <span title="How often its hooks were called since it was loaded">Calls</span>
-            <span title="Made since it was loaded">Memory</span>
-            <span>Loaded for</span>
+          <div class="orders small-text" role="group" aria-label="Order by">
+            <SortHead class="by-name" :sort="sort" by="name" is-plain />
+            <SortHead v-for="key in ['time', 'calls', 'memory', 'uptime']" :key="key" :sort="sort" :by="key" is-plain is-right />
           </div>
         </div>
         <div v-for="{ plugin, cost } in loaded" :key="plugin.file" class="plugin" :class="{ picked: plugin.name === detail }">
@@ -289,8 +279,7 @@ button.error:focus-visible {
   box-shadow: inset 2px 0 var(--ember);
 }
 
-.what,
-.head .group-title {
+.what {
   flex: 1;
   min-width: 0;
 }
@@ -322,9 +311,20 @@ button.what:focus-visible {
 .costs {
   display: grid;
   flex: none;
-  grid-template-columns: 76px 76px 64px 64px;
+  grid-template-columns: 82px 76px 64px 76px;
   gap: 10px;
   text-align: right;
+}
+
+.orders {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) 82px 76px 64px 76px;
+  gap: 10px;
+}
+
+.orders :deep(button) {
+  min-height: 26px;
 }
 
 .costs i {
@@ -343,16 +343,11 @@ button.what:focus-visible {
   gap: 4px;
 }
 
-/* As wide as the buttons below it. */
-.head .costs {
-  align-self: end;
-  padding-bottom: 6px;
-}
-
 .plugin > .actions {
   min-width: 164px;
 }
 
+/* As wide as the buttons below it. */
 .head::after {
   flex: none;
   width: 164px;
@@ -371,9 +366,14 @@ button.what:focus-visible {
     gap: 0 10px;
   }
 
-  .head .costs,
   .head::after {
     display: none;
+  }
+
+  .orders {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 14px;
   }
 
   .what {

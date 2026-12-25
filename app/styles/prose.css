@@ -217,3 +217,24 @@ kbd {
   font-weight: 600;
   cursor: pointer;
 }
+
+/* The headings of SortTable. */
+.prose th .sort {
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+}
+
+.prose th .sort:hover,
+.prose th[aria-sort] .sort {
+  color: var(--text);
+}
+
+.prose th[aria-sort] .sort::after {
+  margin-left: 4px;
+  content: '↑' / '';
+}
+
+.prose th[aria-sort='descending'] .sort::after {
+  content: '↓' / '';
+}

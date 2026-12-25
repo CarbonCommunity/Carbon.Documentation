@@ -5,7 +5,7 @@ import VirtualList from '../lib/VirtualList.vue'
 import { signed } from './format'
 import { CHANGE, type Column, type Row } from './rows'
 
-const props = defineProps<{ rows: Row[]; columns: Column[]; label: string; nameLabel: string; isSigned?: boolean; canOpen?: boolean; hasChange?: boolean }>()
+const props = defineProps<{ rows: Row[]; columns: Column[]; label: string; nameLabel: string; isSigned?: boolean; canOpen?: boolean; hasChange?: boolean; /** The column it starts sorted by, largest first */ start: string }>()
 const emit = defineEmits<{ open: [row: Row] }>()
 const sort = defineModel<string>('sort', { required: true })
 const isAscending = defineModel<boolean>('ascending', { required: true })
@@ -33,10 +33,15 @@ const largest = computed(() => props.rows.reduce((max, row) => Math.max(max, Mat
 const share = (row: Row) => (largest.value ? Math.abs(row.values[byColumn.value]) / largest.value : 0)
 
 function sortBy(key: string) {
-  if (sort.value === key) isAscending.value = !isAscending.value
-  else {
+  const first = key === 'name'
+  if (sort.value !== key) {
     sort.value = key
-    isAscending.value = key === 'name'
+    isAscending.value = first
+  } else if (isAscending.value === first) isAscending.value = !first
+  else {
+    // The third press goes back to how the list started.
+    sort.value = props.start
+    isAscending.value = false
   }
 }
 

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Circle, Square } from '@lucide/vue'
 import { computed, onUnmounted, ref, shallowRef } from 'vue'
+import SortHead from '../../../lib/SortHead.vue'
+import { useSort } from '../../../lib/sort'
 import { deleteRecording, loadRecording, profilerState, recordings as fetchRecordings, toggleProfiler, type ProfileFlags, type ProfilerState, type Recording } from '../../server/calls'
 import { nameOf } from '../../server/servers'
 import { ask } from '../ask'
@@ -22,6 +24,12 @@ const FLAGS: Record<keyof ProfileFlags, [label: string, text: string]> = {
 const { entry, session, can } = usePanel()
 const state = shallowRef<ProfilerState | null>(null)
 const recordings = shallowRef<Recording[] | null>(null)
+const sort = useSort<Recording, 'name' | 'time' | 'duration' | 'size'>({
+  name: { label: 'Name', value: (x) => x.name },
+  time: { label: 'Recorded', value: (x) => x.time, isDown: true },
+  duration: { label: 'Length', value: (x) => (x.isValid ? x.duration : null), isDown: true },
+  size: { label: 'Size', value: (x) => x.size, isDown: true },
+})
 const problem = ref('')
 const isBusy = ref(false)
 const opening = ref('')
@@ -152,18 +160,23 @@ async function drop(recording: Recording) {
         <h3 id="saved" class="group-title">Recordings</h3>
         <p v-if="!recordings" class="empty muted" role="status">Loading</p>
         <p v-else-if="recordings.length === 0" class="empty muted">None yet. They show up here once you stop one.</p>
-        <ul v-else>
-          <li v-for="recording in recordings" :key="recording.path">
-            <span class="what">
-              <b>{{ recording.name }}</b>
-              <small class="numbers">{{ date(recording.time) }}, {{ recording.isValid ? `${duration(recording.duration)} long, ` : '' }}{{ bytes(recording.size) }}</small>
-              <span v-if="!recording.isValid" class="tag warn">Made by another version</span>
-              <span v-if="recording.isCompared" class="tag">Comparison</span>
-            </span>
-            <button v-if="can('profiler_load')" type="button" class="button small" :disabled="!recording.isValid || opening !== ''" @click="openRecording(recording)">{{ opening === recording.path ? 'Loading' : 'Open' }}</button>
-            <button v-if="canEdit" type="button" class="button small quiet danger" :aria-label="`Delete ${recording.name}`" @click="drop(recording)">Delete</button>
-          </li>
-        </ul>
+        <template v-else>
+          <div v-if="recordings.length > 1" class="list-head loose" role="group" aria-label="Order by">
+            <SortHead v-for="(_, key) in sort.columns" :key="key" :sort="sort" :by="key" is-plain />
+          </div>
+          <ul>
+            <li v-for="recording in sort.apply(recordings)" :key="recording.path">
+              <span class="what">
+                <b>{{ recording.name }}</b>
+                <small class="numbers">{{ date(recording.time) }}, {{ recording.isValid ? `${duration(recording.duration)} long, ` : '' }}{{ bytes(recording.size) }}</small>
+                <span v-if="!recording.isValid" class="tag warn">Made by another version</span>
+                <span v-if="recording.isCompared" class="tag">Comparison</span>
+              </span>
+              <button v-if="can('profiler_load')" type="button" class="button small" :disabled="!recording.isValid || opening !== ''" @click="openRecording(recording)">{{ opening === recording.path ? 'Loading' : 'Open' }}</button>
+              <button v-if="canEdit" type="button" class="button small quiet danger" :aria-label="`Delete ${recording.name}`" @click="drop(recording)">Delete</button>
+            </li>
+          </ul>
+        </template>
       </section>
     </template>
   </div>

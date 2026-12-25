@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { KeyRound, Plus, UserRound, Users } from '@lucide/vue'
 import { computed, ref } from 'vue'
+import SortHead from '../../../lib/SortHead.vue'
+import { useSort } from '../../../lib/sort'
 import { accounts, removeAccount, removeGroup, signOutAccount, type Account, type AccountGroup, type AccountPermissions, type Permission } from '../../server/calls'
 import AccountForm from '../AccountForm.vue'
 import GroupForm from '../GroupForm.vue'
@@ -38,9 +40,24 @@ usePoll(load, 10_000)
 
 /** With everything each account may do. */
 const rows = computed(() => (list.value ?? []).map((account) => ({ account, rights: allRights(account, groups.value ?? []) })))
-const people = computed(() => rows.value.filter((x) => x.account.steamId))
+type Row = (typeof rows.value)[number]
+const byName = { label: 'Name', value: (x: Row) => x.account.name }
+const byRights = { label: 'What they may do', value: (x: Row) => (x.account.isOwner ? Infinity : countOf(x.rights)), isDown: true }
+const peopleSort = useSort<Row, 'name' | 'groups' | 'rights' | 'devices'>({
+  name: byName,
+  groups: { label: 'Groups', value: (x) => x.account.groups.join(', ') },
+  rights: byRights,
+  devices: { label: 'Signed in on', value: (x) => (x.account.devices.length ? Math.max(...x.account.devices.map((device) => device.lastUsed)) : null), isDown: true, hint: 'By when they were last here' },
+})
+const oldSort = useSort<Row, 'name' | 'rights'>({ name: byName, rights: byRights })
+const groupSort = useSort<AccountGroup, 'name' | 'members' | 'rights'>({
+  name: { label: 'Group', value: (x) => x.name },
+  members: { label: 'Who is in it', value: (x) => membersOf(x).length, isDown: true, hint: 'By how many are in it' },
+  rights: { label: 'What it allows', value: (x) => countOf(x.permissions), isDown: true },
+})
+const people = computed(() => peopleSort.apply(rows.value.filter((x) => x.account.steamId)))
 /** From before Steam. They have no groups and no browsers. */
-const withPassword = computed(() => rows.value.filter((x) => !x.account.steamId))
+const withPassword = computed(() => oldSort.apply(rows.value.filter((x) => !x.account.steamId)))
 const summaryOf = (rights: AccountPermissions) => (countOf(rights) >= available.value.length ? 'Every right' : `${countOf(rights)} of ${available.value.length} rights`)
 const detailOf = (rights: AccountPermissions) => (countOf(rights) < available.value.length ? areasOf(rights).join(', ') : '')
 const membersOf = (group: AccountGroup) => (list.value ?? []).filter((x) => x.groups.includes(group.name))
@@ -97,7 +114,7 @@ function saved() {
         </header>
         <div class="table people" role="table" aria-labelledby="accounts-people">
           <div class="line heads" role="row">
-            <span role="columnheader">Name</span><span role="columnheader">Groups</span><span role="columnheader">What they may do</span><span role="columnheader">Signed in on</span><span role="columnheader"><span class="unseen">Actions</span></span>
+            <SortHead :sort="peopleSort" by="name" /><SortHead :sort="peopleSort" by="groups" /><SortHead :sort="peopleSort" by="rights" /><SortHead :sort="peopleSort" by="devices" /><span role="columnheader"><span class="unseen">Actions</span></span>
           </div>
           <div v-for="{ account, rights } in people" :key="account.steamId" class="line" role="row">
             <div role="cell">
@@ -143,9 +160,9 @@ function saved() {
         </header>
         <div v-if="groups.length" class="table groups" role="table" aria-labelledby="accounts-groups">
           <div class="line heads" role="row">
-            <span role="columnheader">Group</span><span role="columnheader">Who is in it</span><span role="columnheader">What it allows</span><span role="columnheader"><span class="unseen">Actions</span></span>
+            <SortHead :sort="groupSort" by="name" /><SortHead :sort="groupSort" by="members" /><SortHead :sort="groupSort" by="rights" /><span role="columnheader"><span class="unseen">Actions</span></span>
           </div>
-          <div v-for="group in groups" :key="group.name" class="line" role="row">
+          <div v-for="group in groupSort.apply(groups)" :key="group.name" class="line" role="row">
             <p role="cell" class="top"><b class="ellipsis" :title="group.name">{{ group.name }}</b></p>
             <div role="cell" data-label="Who is in it">
               <p v-if="membersOf(group).length" class="tags"><span v-for="x in membersOf(group)" :key="x.steamId" class="tag"><UserRound :size="12" aria-hidden="true" />{{ x.name }}</span></p>
@@ -174,7 +191,7 @@ function saved() {
         </header>
         <div class="table old" role="table" aria-labelledby="accounts-old">
           <div class="line heads" role="row">
-            <span role="columnheader">Name</span><span role="columnheader">What they may do</span><span role="columnheader"><span class="unseen">Actions</span></span>
+            <SortHead :sort="oldSort" by="name" /><SortHead :sort="oldSort" by="rights" /><span role="columnheader"><span class="unseen">Actions</span></span>
           </div>
           <div v-for="{ account, rights } in withPassword" :key="account.name" class="line" role="row">
             <p role="cell" class="top">
@@ -335,7 +352,8 @@ h3 {
   }
 
   .heads {
-    display: none;
+    display: flex;
+    flex-wrap: wrap;
   }
 
   [data-label] {

@@ -54,11 +54,13 @@ const hungriest = computed(() => [...plugins.value].sort((a, b) => b.values.memo
 const gc = computed(() => props.recording.gc)
 const share = (time: number) => formatPercent(time / 1_000_000)
 
+const start = computed(() => (hasTimes.value || view.value === 'types' ? COLUMNS[view.value][0].key : 'calls'))
+
 function show(next: View) {
   if (next !== 'methods') owner.value = null
   view.value = next
   search.value = ''
-  sort.value = hasTimes.value || next === 'types' ? COLUMNS[next][0].key : 'calls'
+  sort.value = start.value
   isAscending.value = false
 }
 
@@ -181,6 +183,7 @@ defineExpose({ exportCsv })
       :key="view"
       v-model:sort="sort"
       v-model:ascending="isAscending"
+      :start="start"
       :rows="shown"
       :columns="columns"
       :label="view === 'plugins' ? 'Plugins' : view === 'methods' ? 'Methods' : 'Types in memory'"

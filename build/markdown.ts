@@ -162,6 +162,35 @@ function addContainers(md: MarkdownIt) {
   })
 }
 
+// ---------- Tables ----------
+
+/** Below this many rows, everything is seen at a glance. */
+const SORTED_ROWS = 4
+
+/** Puts a button into every heading of a longer table, see app/content/SortTable.vue. */
+function addSorting(md: MarkdownIt) {
+  md.core.ruler.push('sorting', ({ tokens }) => {
+    for (const [start, token] of tokens.entries()) {
+      if (token.type !== 'table_open') continue
+      const end = tokens.findIndex((x, i) => i > start && x.type === 'table_close')
+      const inside = tokens.slice(start, end)
+      if (inside.filter((x) => x.type === 'tr_open').length <= SORTED_ROWS) continue
+      token.meta = tokens[end]!.meta = { isSorted: true }
+      for (const [i, x] of inside.entries()) {
+        const text = inside[i + 1]
+        // A heading that is a link stays one.
+        if (x.type !== 'th_open' || !text?.content || text.children?.some((child) => child.type === 'link_open')) continue
+        x.meta = inside[i + 2]!.meta = { isSorted: true }
+      }
+    }
+  })
+  const { rules } = md.renderer
+  rules.table_open = (tokens, index) => (tokens[index]!.meta?.isSorted ? '<SortTable tabindex="0">\n' : '<table tabindex="0">\n')
+  rules.table_close = (tokens, index) => (tokens[index]!.meta?.isSorted ? '</SortTable>\n' : '</table>\n')
+  rules.th_open = (tokens, index, options, _env, self) => self.renderToken(tokens, index, options) + (tokens[index]!.meta?.isSorted ? '<button type="button" class="sort">' : '')
+  rules.th_close = (tokens, index, options, _env, self) => (tokens[index]!.meta?.isSorted ? '</button>' : '') + self.renderToken(tokens, index, options)
+}
+
 // ---------- Links and pictures ----------
 
 const isExternal = (url: string) => /^(?:[a-z]+:|\/\/)/i.test(url)
@@ -194,7 +223,7 @@ function createMarkdown() {
   const image = rules.image!
   rules.fence = fence
   rules.link_open = linkOpen
-  rules.table_open = () => '<table tabindex="0">\n'
+  addSorting(md)
   rules.image = (tokens, index, options, env, self) => {
     tokens[index]!.attrSet('loading', 'lazy')
     return image(tokens, index, options, env, self)

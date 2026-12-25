@@ -1,9 +1,11 @@
 const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
 const short = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+const onlyDay = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 const long = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 export const number = (value: number) => whole.format(value)
 export const clock = (seconds: number) => short.format(seconds * 1000)
+export const day = (seconds: number) => onlyDay.format(seconds * 1000)
 export const date = (seconds: number) => long.format(seconds * 1000)
 
 /** "3d 4h", "12m 5s": the two largest parts. */
