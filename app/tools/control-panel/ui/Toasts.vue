@@ -43,9 +43,9 @@ watch(
 .toast {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-top: 8px;
-  padding: 10px 8px 10px 14px;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 7px 6px 7px 10px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--raised);
@@ -76,7 +76,7 @@ watch(
 p {
   flex: 1;
   min-width: 0;
-  font-size: 14.5px;
+  font-size: 13px;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }

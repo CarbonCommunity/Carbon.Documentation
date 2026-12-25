@@ -743,7 +743,7 @@ export class DemoConnection extends Link {
         const fires = Math.round(uptime * (hook === 'OnTick' ? 20 : 0.02 * hook.length))
         w.string(hook)
         w.uint32(rpcId(hook))
-        w.float(fires * 0.004)
+        w.float(fires * (hook === 'OnTick' ? 0.9 : 0.1 * hook.length))
         w.int32(fires)
         w.int32(fires * 12)
         w.int32(hook === 'OnTick' ? 3 : 0)

@@ -205,9 +205,9 @@ function saved() {
 
 .cards {
   display: grid;
-  gap: 24px;
+  gap: 16px;
   max-width: 1320px;
-  padding: 20px;
+  padding: 12px;
 }
 
 section {
@@ -222,8 +222,8 @@ header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 14px;
-  padding: 14px 18px;
+  gap: 8px 10px;
+  padding: 10px 12px;
 }
 
 header > div {
@@ -237,7 +237,7 @@ header > div {
 }
 
 h3 {
-  font-size: 16px;
+  font-size: 14px;
 }
 
 .count {
@@ -268,10 +268,10 @@ h3 {
   grid-template-columns: subgrid;
   grid-column: 1 / -1;
   align-items: start;
-  gap: 8px 24px;
-  padding: 12px 18px;
+  gap: 6px 16px;
+  padding: 8px 12px;
   border-top: 1px solid var(--line);
-  font-size: 14.5px;
+  font-size: 13px;
 }
 
 .line > * {
@@ -279,15 +279,15 @@ h3 {
 }
 
 .heads {
-  padding-block: 7px;
+  padding-block: 5px;
   color: var(--faint);
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .top {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .tags {
@@ -312,11 +312,11 @@ h3 {
 .tools {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 6px;
 }
 
 .hint {
-  padding: 11px 18px;
+  padding: 7px 12px;
   border-top: 1px solid var(--line);
 }
 

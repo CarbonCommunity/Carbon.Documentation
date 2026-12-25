@@ -47,20 +47,20 @@ onUnmounted(() => stop?.())
 section {
   max-width: 620px;
   margin: 0 auto;
-  padding: 40px 20px;
+  padding: 24px 12px;
 }
 
 h2 {
-  font-size: 21px;
+  font-size: 17px;
 }
 
 p {
-  margin-top: 8px;
+  margin-top: 6px;
   color: var(--muted);
 }
 
 .reason {
-  padding-left: 14px;
+  padding-left: 10px;
   border-left: 2px solid var(--warn);
   color: var(--text);
 }
@@ -69,14 +69,14 @@ p {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 10px;
-  padding: 4px 6px 4px 14px;
+  margin-top: 7px;
+  padding: 4px 4px 4px 10px;
   border-radius: var(--radius);
   background: var(--bg-sunken);
 }
 
 code {
-  font-size: 13.5px;
+  font-size: 12.5px;
   overflow-wrap: anywhere;
 }
 
@@ -84,7 +84,7 @@ code {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  margin-top: 20px;
+  gap: 6px 8px;
+  margin-top: 12px;
 }
 </style>

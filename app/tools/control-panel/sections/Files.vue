@@ -338,7 +338,7 @@ function resizeByKey(event: KeyboardEvent) {
 .start {
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: 16px;
   overflow-y: auto;
 }
 
@@ -347,21 +347,21 @@ function resizeByKey(event: KeyboardEvent) {
 }
 
 .start-icon {
-  margin-bottom: 12px;
+  margin-bottom: 8px;
   color: var(--ember);
 }
 
 .start h2 {
-  font-size: 20px;
+  font-size: 16px;
 }
 
 .start p {
-  margin-top: 6px;
+  margin-top: 4px;
   color: var(--muted);
 }
 
 .start ul {
-  margin-top: 20px;
+  margin-top: 12px;
   padding: 0;
   border-top: 1px solid var(--line);
   list-style: none;
@@ -371,9 +371,9 @@ function resizeByKey(event: KeyboardEvent) {
   display: grid;
   grid-template-columns: 130px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   width: 100%;
-  padding: 10px 8px;
+  padding: 7px 6px;
   border-bottom: 1px solid var(--line);
   text-align: left;
 }
@@ -424,7 +424,7 @@ function resizeByKey(event: KeyboardEvent) {
   align-items: center;
   border-right: 1px solid var(--line);
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 .tab > [role='tab'] {
@@ -432,7 +432,7 @@ function resizeByKey(event: KeyboardEvent) {
   align-items: center;
   gap: 7px;
   height: 100%;
-  padding: 0 4px 0 12px;
+  padding: 0 4px 0 8px;
   white-space: nowrap;
 }
 
@@ -459,7 +459,7 @@ function resizeByKey(event: KeyboardEvent) {
 
 .twin {
   color: var(--faint);
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .close {
@@ -467,7 +467,7 @@ function resizeByKey(event: KeyboardEvent) {
   place-items: center;
   width: 22px;
   height: 22px;
-  margin-right: 6px;
+  margin-right: 4px;
   border-radius: var(--radius);
   color: var(--faint);
 }
@@ -511,9 +511,9 @@ function resizeByKey(event: KeyboardEvent) {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 10px;
-  min-height: 42px;
-  padding: 4px 10px 4px 14px;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 7px 4px 10px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -526,7 +526,7 @@ function resizeByKey(event: KeyboardEvent) {
   overflow: auto hidden;
   scrollbar-width: none;
   color: var(--faint);
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 .bar nav > * {
@@ -598,7 +598,7 @@ button.tag.bad {
 }
 
 .save {
-  margin-left: 8px;
+  margin-left: 6px;
 }
 
 .spinning {
@@ -616,12 +616,12 @@ button.tag.bad {
   flex: none;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 7px 14px;
+  gap: 6px;
+  padding: 5px 10px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   color: var(--muted);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .message.warn {
@@ -642,12 +642,12 @@ footer {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 16px;
-  min-height: 28px;
-  padding: 0 14px;
+  gap: 12px;
+  min-height: 24px;
+  padding: 0 10px;
   border-top: 1px solid var(--line);
   color: var(--faint);
-  font-size: 12.5px;
+  font-size: 12px;
   white-space: nowrap;
 }
 

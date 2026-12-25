@@ -61,13 +61,13 @@ async function save() {
 .members {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 20px;
-  margin-top: 20px;
+  gap: 6px 14px;
+  margin-top: 12px;
 }
 
 h3 {
   width: 100%;
-  font-size: 15px;
+  font-size: 13px;
 }
 
 /* Stays in view when the dialog is taller than the screen. */
@@ -76,9 +76,9 @@ footer {
   bottom: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 14px -24px -24px;
-  padding: 14px 24px;
+  gap: 6px;
+  margin: 10px -16px -16px;
+  padding: 10px 16px;
   border-top: 1px solid var(--line);
   background: var(--surface);
 }
@@ -90,6 +90,6 @@ footer p {
 
 .problem {
   color: var(--bad);
-  font-size: 14px;
+  font-size: 13px;
 }
 </style>

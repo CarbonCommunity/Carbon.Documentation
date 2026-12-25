@@ -91,7 +91,7 @@ const color = computed({
 .identity {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr);
-  gap: 12px;
+  gap: 8px;
 }
 
 .color {
@@ -102,19 +102,19 @@ const color = computed({
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .preview {
-  margin-top: 14px;
+  margin-top: 10px;
 }
 
 ul {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 4px 32px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
   padding: 0;
   list-style: none;
 }
@@ -123,7 +123,7 @@ li {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 28px;
+  min-height: 24px;
 }
 
 .no {

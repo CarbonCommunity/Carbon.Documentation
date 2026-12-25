@@ -16,9 +16,9 @@ defineProps<{ title: string; text?: string; isLoading?: boolean }>()
 .notice {
   max-width: 520px;
   margin: 0 auto;
-  padding: 56px 24px;
+  padding: 36px 16px;
   color: var(--muted);
-  font-size: 15px;
+  font-size: 13px;
   text-align: center;
   text-wrap: pretty;
 }
@@ -26,7 +26,7 @@ defineProps<{ title: string; text?: string; isLoading?: boolean }>()
 .title {
   margin-bottom: 4px;
   color: var(--text);
-  font-size: 16.5px;
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -34,8 +34,8 @@ defineProps<{ title: string; text?: string; isLoading?: boolean }>()
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
-  margin-top: 20px;
+  gap: 6px;
+  margin-top: 12px;
 }
 
 .bar {
@@ -43,7 +43,7 @@ defineProps<{ title: string; text?: string; isLoading?: boolean }>()
   position: relative;
   width: 96px;
   height: 2px;
-  margin: 0 auto 20px;
+  margin: 0 auto 12px;
   overflow: hidden;
   background: var(--line);
 }

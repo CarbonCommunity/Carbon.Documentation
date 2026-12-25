@@ -218,7 +218,7 @@ const asText = computed(() => groups.value.map(({ title, facts }) => [title, ...
   display: flex;
   align-items: flex-end;
   justify-content: flex-end;
-  padding: 12px;
+  padding: 8px;
 }
 
 .to-map:focus-visible {
@@ -238,7 +238,7 @@ const asText = computed(() => groups.value.map(({ title, facts }) => [title, ...
 
 .about img {
   max-height: 140px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
   border-radius: var(--radius);
 }
 
@@ -260,7 +260,7 @@ const asText = computed(() => groups.value.map(({ title, facts }) => [title, ...
   align-content: start;
   gap: 4px;
   min-width: 0;
-  padding: 14px 20px 16px;
+  padding: 10px 12px 12px;
   border-bottom: 1px solid var(--line);
   text-align: left;
 }
@@ -289,7 +289,7 @@ const asText = computed(() => groups.value.map(({ title, facts }) => [title, ...
 
 .label {
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 .value {
@@ -297,14 +297,14 @@ const asText = computed(() => groups.value.map(({ title, facts }) => [title, ...
 }
 
 .value strong {
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 620;
   line-height: 1.3;
 }
 
 .value small {
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 .tile svg {
@@ -316,18 +316,18 @@ const asText = computed(() => groups.value.map(({ title, facts }) => [title, ...
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 4px 20px;
-  margin-bottom: 34px;
+  gap: 4px 14px;
+  margin-bottom: 22px;
 }
 
 h3 {
-  font-size: 15px;
+  font-size: 13px;
 }
 
 .range {
   display: flex;
-  gap: 18px;
-  font-size: 13.5px;
+  gap: 12px;
+  font-size: 12.5px;
 }
 
 .range div {
@@ -347,19 +347,19 @@ dd {
 .groups {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
-  gap: 24px 36px;
+  gap: 16px 24px;
 }
 
 .rows {
-  margin-top: 8px;
-  font-size: 14px;
+  margin-top: 6px;
+  font-size: 13px;
 }
 
 .rows div {
   display: flex;
   justify-content: space-between;
-  gap: 16px;
-  padding: 6px 0;
+  gap: 12px;
+  padding: 4px 0;
 }
 
 .rows div + div {
@@ -397,7 +397,7 @@ dd {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 16px;
+  margin-top: 12px;
 }
 
 @container (max-width: 620px) {
@@ -406,7 +406,7 @@ dd {
   }
 
   .tile {
-    padding-block: 10px 12px;
+    padding-block: 7px 8px;
   }
 
   .tile:nth-child(3) {
@@ -419,7 +419,7 @@ dd {
   }
 
   .detail-head {
-    margin-bottom: 24px;
+    margin-bottom: 16px;
   }
 }
 

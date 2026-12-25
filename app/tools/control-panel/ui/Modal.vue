@@ -44,19 +44,19 @@ dialog::backdrop {
 }
 
 .box {
-  padding: 20px 24px 24px;
+  padding: 12px 16px 16px;
 }
 
 header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 12px;
+  gap: 12px;
+  margin-bottom: 8px;
 }
 
 h2 {
-  font-size: 20px;
+  font-size: 16px;
 }
 
 .close {
@@ -65,7 +65,7 @@ h2 {
   flex: none;
   width: 32px;
   height: 32px;
-  margin: -4px -8px 0 0;
+  margin: -4px -6px 0 0;
   border-radius: var(--radius);
   color: var(--faint);
 }

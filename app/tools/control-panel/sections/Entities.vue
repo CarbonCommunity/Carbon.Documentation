@@ -206,7 +206,7 @@ function showSimilar(prefabId: number) {
           </div>
           <label v-if="hasMap" class="check only"><input v-model="isOnlyOnScreen" type="checkbox" />Only what the map shows</label>
           <p v-if="isOnlyOnScreen && !rows.length" class="small-text empty">None on this part of the map. Zoom out or move it.</p>
-          <VirtualList :items="rows" :row-height="54" :label="titleOf(openedKind.shortName)">
+          <VirtualList :items="rows" :row-height="42" :label="titleOf(openedKind.shortName)">
             <template #default="{ item }">
               <button type="button" class="row-button entity" :class="{ hovered: item.netId === hovered }" @click="choose(item)" @pointerenter="hovered = item.netId" @pointerleave="hovered = ''" @focus="hovered = item.netId" @blur="hovered = ''">
                 <span class="square">{{ item.square || '?' }}</span>
@@ -224,7 +224,7 @@ function showSimilar(prefabId: number) {
             <button v-for="steamId in suggested" :key="steamId" type="button" class="row-button" @click="showOwner(steamId)"><UserRound :size="16" />Everything <b>{{ nameOf(steamId) }}</b> owns</button>
             <button v-if="netId" type="button" class="row-button" @click="pick(netId)"><Radar :size="16" />Open the entity with net ID <b class="numbers">{{ netId }}</b></button>
           </div>
-          <VirtualList v-if="kindRows.length" :items="kindRows" :row-height="58" label="Kinds of entities">
+          <VirtualList v-if="kindRows.length" :items="kindRows" :row-height="41" label="Kinds of entities">
             <template #default="{ item }">
               <button type="button" class="row-button kind" :style="{ '--dot': categoryOf(item).color }" @click="openKind(item)">
                 <span class="picture"
@@ -275,7 +275,7 @@ function showSimilar(prefabId: number) {
 <style scoped>
 .finder {
   display: grid;
-  grid-template-columns: minmax(320px, 400px) minmax(0, 1fr);
+  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
   height: 100%;
 }
 
@@ -308,14 +308,14 @@ function showSimilar(prefabId: number) {
 
 .top {
   display: grid;
-  gap: 10px;
-  padding: 12px 14px;
+  gap: 8px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--line);
 }
 
 .line {
   display: flex;
-  gap: 8px;
+  gap: 6px;
 }
 
 .line .field {
@@ -341,11 +341,11 @@ function showSimilar(prefabId: number) {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 30px;
-  padding: 0 2px 0 10px;
+  min-height: 24px;
+  padding: 0 2px 0 7px;
   border-radius: var(--radius);
   background: var(--raised);
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 .filter svg {
@@ -385,11 +385,11 @@ function showSimilar(prefabId: number) {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 28px;
-  padding: 0 9px;
+  min-height: 24px;
+  padding: 0 6px;
   border-radius: var(--radius);
   background: var(--surface);
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .categories svg,
@@ -413,8 +413,8 @@ function showSimilar(prefabId: number) {
 .crumb {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 14px 4px 6px;
+  gap: 8px;
+  padding: 6px 10px 4px 4px;
 }
 
 .crumb b {
@@ -426,11 +426,11 @@ function showSimilar(prefabId: number) {
   align-items: center;
   gap: 6px;
   flex: none;
-  min-height: 32px;
-  padding: 0 8px;
+  min-height: 26px;
+  padding: 0 6px;
   border-radius: var(--radius);
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 .back:hover {
@@ -439,14 +439,14 @@ function showSimilar(prefabId: number) {
 }
 
 .only {
-  padding: 2px 14px 10px;
+  padding: 2px 10px 7px;
   border-bottom: 1px solid var(--line);
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 .empty {
-  padding: 14px;
+  padding: 10px;
 }
 
 .suggested svg {
@@ -457,24 +457,24 @@ function showSimilar(prefabId: number) {
 .suggested .row-button {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 14px;
+  gap: 8px;
+  font-size: 13px;
 }
 
 .row-button {
-  padding-inline: 14px;
+  padding-inline: 10px;
 }
 
 .kind,
 .entity {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 
 .kind {
-  padding-block: 6px;
+  padding-block: 4px;
 }
 
 .entity.hovered {
@@ -484,15 +484,15 @@ function showSimilar(prefabId: number) {
 .picture {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--radius);
   background: var(--surface);
 }
 
 .picture img {
-  width: 40px;
-  height: 40px;
+  width: 30px;
+  height: 30px;
   object-fit: contain;
 }
 
@@ -516,20 +516,20 @@ function showSimilar(prefabId: number) {
 
 .name small {
   color: var(--faint);
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .count {
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 .hint {
-  padding: 5px 10px;
+  padding: 5px 7px;
   border-radius: var(--radius);
   background: rgb(15 14 14 / 0.78);
   color: var(--text);
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 @media (max-width: 900px) {

@@ -98,7 +98,7 @@ async function run() {
 <style scoped>
 form {
   display: grid;
-  gap: 16px;
+  gap: 12px;
 }
 
 .segments {
@@ -107,26 +107,26 @@ form {
 
 fieldset {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   margin: 0;
   padding: 0;
   border: 0;
 }
 
 legend {
-  margin-bottom: 6px;
-  font-size: 13.5px;
+  margin-bottom: 4px;
+  font-size: 12.5px;
   font-weight: 540;
 }
 
 .result {
-  margin: 2px 0 6px 26px;
+  margin: 2px 0 4px 26px;
 }
 
 pre {
   max-height: 140px;
   margin-top: 4px;
-  padding: 8px 10px;
+  padding: 6px 7px;
   overflow: auto;
   border-radius: var(--radius);
   background: var(--bg-sunken);

@@ -129,8 +129,8 @@ onUnmounted(() => removeEventListener('keydown', onKey))
 
     <template v-if="isShown && session">
       <nav v-if="!isPhone" ref="tabs" aria-label="Server">
-        <a v-for="(section, i) in sections" :key="section.id" :href="hashOf(slug, section.id)" target="_self" :class="{ closed: isBooting && section.needsServer }" :aria-current="place.section === section.id ? 'page' : undefined" :title="isBooting && section.needsServer ? 'Opens once the server has started' : i < 10 ? `Alt + ${(i + 1) % 10}` : undefined">
-          <component :is="section.icon" :size="17" />{{ section.label }}
+        <a v-for="(section, i) in sections" :key="section.id" :href="hashOf(slug, section.id)" target="_self" :class="{ closed: isBooting && section.needsServer }" :aria-current="place.section === section.id ? 'page' : undefined" :title="isBooting && section.needsServer ? 'Opens once the server has started' : [section.short && section.label, i < 10 && `Alt + ${(i + 1) % 10}`].filter(Boolean).join(', ') || undefined">
+          <component :is="section.icon" :size="17" />{{ section.short ?? section.label }}
         </a>
       </nav>
       <main :class="{ waiting: !isLetIn }">
@@ -170,7 +170,7 @@ onUnmounted(() => removeEventListener('keydown', onKey))
 <style scoped>
 .server {
   display: grid;
-  grid-template: auto auto minmax(0, 1fr) / 196px minmax(0, 1fr);
+  grid-template: auto auto minmax(0, 1fr) / 158px minmax(0, 1fr);
   height: 100%;
 }
 
@@ -183,9 +183,9 @@ header,
 header {
   display: flex;
   align-items: center;
-  gap: 16px;
-  min-height: 52px;
-  padding: 8px 12px 8px 16px;
+  gap: 12px;
+  min-height: 38px;
+  padding: 6px 8px 6px 12px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -194,7 +194,7 @@ header {
   align-items: center;
   gap: 4px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .back:hover {
@@ -204,7 +204,7 @@ header {
 .who {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex: 1;
   min-width: 0;
 }
@@ -218,20 +218,20 @@ header {
 .account {
   max-width: 180px;
   margin-right: 4px;
-  padding-left: 16px;
+  padding-left: 12px;
   border-left: 1px solid var(--line);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 h1 {
-  font-size: 17px;
+  font-size: 14.5px;
 }
 
 .live {
   display: flex;
-  gap: 20px;
+  gap: 14px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 13px;
   white-space: nowrap;
 }
 
@@ -245,12 +245,12 @@ h1 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
+  gap: 6px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   color: var(--warn);
-  font-size: 14.5px;
+  font-size: 13px;
 }
 
 .banner span {
@@ -259,7 +259,7 @@ h1 {
 
 nav {
   grid-row: 3;
-  padding: 12px 8px;
+  padding: 8px 6px;
   overflow-y: auto;
   border-right: 1px solid var(--line);
 }
@@ -267,12 +267,12 @@ nav {
 nav a {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 36px;
-  padding: 6px 12px;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 8px;
   border-radius: var(--radius);
   color: var(--muted);
-  font-size: 14.5px;
+  font-size: 13px;
   font-weight: 520;
   line-height: 1.3;
 }

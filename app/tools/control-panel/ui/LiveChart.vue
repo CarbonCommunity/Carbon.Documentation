@@ -105,9 +105,9 @@ const time = (at: number) => new Date(at).toLocaleTimeString()
 .chart {
   display: grid;
   grid-template: 150px auto / auto minmax(0, 1fr);
-  gap: 6px 10px;
+  gap: 6px 8px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .scale {
@@ -182,7 +182,7 @@ svg {
   position: absolute;
   bottom: calc(100% + 4px);
   z-index: 1;
-  padding: 3px 9px;
+  padding: 3px 6px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--raised);

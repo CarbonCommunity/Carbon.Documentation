@@ -139,13 +139,13 @@ onUnmounted(() => document.removeEventListener('fullscreenchange', onFull))
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 10px 12px;
+  padding: 7px 8px;
   border-bottom: 1px solid var(--line);
   background: var(--bg);
 }
 
 .bar .button {
-  padding: 0 10px;
+  padding: 0 7px;
   color: var(--faint);
 }
 
@@ -160,7 +160,7 @@ onUnmounted(() => document.removeEventListener('fullscreenchange', onFull))
 .time {
   margin-left: auto;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .view {
@@ -341,7 +341,7 @@ img {
 }
 
 .zoom .button {
-  padding: 0 9px;
+  padding: 0 6px;
 }
 
 @media (pointer: coarse) {

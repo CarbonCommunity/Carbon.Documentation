@@ -176,32 +176,32 @@ async function drop(recording: Recording) {
 
 .tracking {
   max-width: 560px;
-  margin: 14px 0 18px;
-  padding-left: 14px;
+  margin: 10px 0 12px;
+  padding-left: 10px;
   border-left: 2px solid var(--ember-line);
 }
 
 .tracking .controls {
-  margin-top: 10px;
+  margin-top: 7px;
 }
 
 .controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: 6px;
+  margin-bottom: 8px;
 }
 
 .time {
-  margin-left: 8px;
+  margin-left: 6px;
   color: var(--ember);
   font-weight: 560;
 }
 
 .small-text {
   max-width: 68ch;
-  margin-top: 6px;
+  margin-top: 4px;
 }
 
 .warning {
@@ -211,8 +211,8 @@ async function drop(recording: Recording) {
 fieldset {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 10px 24px;
-  margin: 20px 0 0;
+  gap: 8px 16px;
+  margin: 12px 0 0;
   padding: 0;
   border: 0;
 }
@@ -223,24 +223,24 @@ fieldset:disabled {
 
 legend {
   padding: 0;
-  margin-bottom: 8px;
-  font-size: 14px;
+  margin-bottom: 6px;
+  font-size: 13px;
   font-weight: 600;
 }
 
 small {
   display: block;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 .group-title {
   margin: 0;
-  padding: 18px 20px 8px;
+  padding: 12px 12px 6px;
 }
 
 .empty {
-  padding: 4px 20px 24px;
+  padding: 4px 12px 16px;
 }
 
 ul {
@@ -252,7 +252,7 @@ li {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 10px 20px;
+  padding: 7px 12px;
   border-bottom: 1px solid var(--line);
 }
 

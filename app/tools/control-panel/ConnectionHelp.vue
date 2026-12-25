@@ -56,35 +56,35 @@ const warnings = computed(() => warningsFor(props.saved))
 section {
   max-width: 620px;
   margin: 0 auto;
-  padding: 40px 20px;
+  padding: 24px 12px;
 }
 
 h2 {
-  font-size: 21px;
+  font-size: 17px;
   overflow-wrap: anywhere;
 }
 
 h3 {
-  margin-top: 24px;
-  font-size: 15px;
+  margin-top: 16px;
+  font-size: 13px;
 }
 
 p {
-  margin-top: 8px;
+  margin-top: 6px;
   color: var(--muted);
 }
 
 .warning {
-  padding-left: 14px;
+  padding-left: 10px;
   border-left: 2px solid var(--warn);
   color: var(--text);
 }
 
 ol {
   display: grid;
-  gap: 10px;
-  margin-top: 10px;
-  padding-left: 20px;
+  gap: 8px;
+  margin-top: 7px;
+  padding-left: 12px;
   color: var(--muted);
 }
 
@@ -94,15 +94,15 @@ li::marker {
 
 code {
   color: var(--text);
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 .command {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 6px;
-  padding: 2px 4px 2px 12px;
+  margin-top: 4px;
+  padding: 2px 4px 2px 8px;
   border-radius: var(--radius);
   background: var(--bg-sunken);
 }
@@ -110,7 +110,7 @@ code {
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 24px;
+  gap: 6px;
+  margin-top: 16px;
 }
 </style>

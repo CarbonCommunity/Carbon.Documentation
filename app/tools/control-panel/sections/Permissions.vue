@@ -231,7 +231,7 @@ const MAX_FOUND = 100
 <style scoped>
 .split {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-columns: 180px minmax(0, 1fr);
   height: 100%;
   min-height: 0;
 }
@@ -245,8 +245,8 @@ aside {
 
 .side-top {
   display: grid;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 7px 8px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -265,7 +265,7 @@ aside {
 }
 
 .search .button {
-  min-height: 34px;
+  min-height: 28px;
 }
 
 .names {
@@ -275,8 +275,8 @@ aside {
 }
 
 .names .row-button {
-  padding: 8px 16px;
-  font-size: 14.5px;
+  padding: 6px 12px;
+  font-size: 13px;
 }
 
 .names .new {
@@ -292,15 +292,15 @@ aside {
 }
 
 .hint {
-  padding: 12px 16px;
+  padding: 8px 12px;
 }
 
 .who {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 14px;
-  padding: 12px 20px 4px;
+  gap: 2px 10px;
+  padding: 8px 12px 4px;
 }
 
 .who .button {
@@ -308,12 +308,12 @@ aside {
 }
 
 h2 {
-  font-size: 19px;
+  font-size: 16px;
   overflow-wrap: anywhere;
 }
 
 .state {
-  padding: 14px 20px;
+  padding: 10px 12px;
 }
 
 .groups {

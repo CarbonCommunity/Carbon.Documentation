@@ -144,8 +144,8 @@ const countOf = (role: number) => details.value?.members.filter((x) => x.role ==
 <style scoped>
 .head {
   display: grid;
-  gap: 16px;
-  margin-top: 16px;
+  gap: 12px;
+  margin-top: 12px;
 }
 
 .big {
@@ -156,7 +156,7 @@ const countOf = (role: number) => details.value?.members.filter((x) => x.role ==
   display: inline-block;
   width: 12px;
   height: 12px;
-  margin-right: 6px;
+  margin-right: 4px;
   border-radius: var(--radius);
 }
 
@@ -168,31 +168,31 @@ const countOf = (role: number) => details.value?.members.filter((x) => x.role ==
 }
 
 .note {
-  margin-top: 16px;
+  margin-top: 12px;
 }
 
 section {
-  margin-top: 24px;
+  margin-top: 16px;
 }
 
 h3 {
-  font-size: 15px;
+  font-size: 13px;
 }
 
 .motd {
-  margin: 6px 0 4px;
+  margin: 4px 0 4px;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
 
 .segments {
-  margin: 24px 0 16px;
+  margin: 16px 0 12px;
 }
 
 ul {
   display: grid;
-  gap: 14px;
-  margin: 8px 0 0;
+  gap: 10px;
+  margin: 6px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -200,7 +200,7 @@ ul {
 .line {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
 }
 
 b {
