@@ -61,6 +61,10 @@ export class SpawnLayer {
   private readonly cells = new Map<string, Map<number, Placement[]>>()
   private readonly homes = new Map<number, Set<string>>()
   private readonly spread: GrowthLayer
+  /** Not drawn here for now, as something else draws them. */
+  private lifted: ReadonlySet<Placement> = new Set<Placement>()
+  /** Goes up whenever something else came up. */
+  version = 0
 
   constructor(
     document: MapDocument,
@@ -135,6 +139,7 @@ export class SpawnLayer {
   }
 
   private spoil(home: Set<string>) {
+    this.version++
     for (const id of home) {
       const at = id.indexOf('|')
       this.onChange(id.slice(at + 1), Number(id.slice(0, at)))
@@ -182,8 +187,32 @@ export class SpawnLayer {
 
   at(path: string, cell: number) {
     const all = [...this.spread.at(path, cell)]
-    for (const list of this.cells.get(`${cell}|${path}`)?.values() ?? []) all.push(...list)
+    for (const list of this.cells.get(`${cell}|${path}`)?.values() ?? []) all.push(...list.filter((x) => !this.lifted.has(x)))
     return all
+  }
+
+  /** What came with the objects of the map, of the prefabs that are asked for. */
+  *some(isWanted: (path: string) => boolean): Generator<{ path: string; placement: Placement }> {
+    for (const [id, owners] of this.cells) {
+      const path = id.slice(id.indexOf('|') + 1)
+      if (!isWanted(path)) continue
+      for (const list of owners.values()) for (const placement of list) yield { path, placement }
+    }
+  }
+
+  /** Takes these out of the picture, and puts back those from before. */
+  lift(items: { path: string; placement: Placement }[]) {
+    const before = this.lifted
+    this.lifted = new Set(items.map((x) => x.placement))
+    for (const { path, placement } of items) if (!before.has(placement)) this.onChange(path, this.cellAt(placement))
+    for (const { path, placement } of this.liftedItems) if (!this.lifted.has(placement)) this.onChange(path, this.cellAt(placement))
+    this.liftedItems = items
+  }
+
+  private liftedItems: { path: string; placement: Placement }[] = []
+
+  private cellAt({ matrix }: Placement) {
+    return this.cellOf(matrix[12], matrix[14])
   }
 
   /** The land changed in some cells of a grid. */

@@ -8,7 +8,7 @@ import { SpatialSounds } from './spatial-sounds'
 
 /** From how far a door can be opened, in metres from the eyes. */
 const REACH = 3
-const NAMES = /door|gate|hatch|shutter/
+const NAMES = /door|gate|hatch|shutter|drawbridge|shopfront/
 /** No door is further from its own middle than this. */
 const LARGEST = 14
 /** Nor scaled up more than this. */
@@ -46,13 +46,12 @@ interface Moving {
   radius: number
 }
 
-const placeKey = (x: number, y: number, z: number) => `${x.toFixed(1)}|${y.toFixed(1)}|${z.toFixed(1)}`
-
-/** Opens and closes placed doors for who walks around. Only in the picture: the map stays as it is. */
+/**
+ * Opens and closes placed doors for who walks around. Only in the picture: the map stays as it is. A shut one is as
+ * solid as anything else, and one that was opened isn't in the way, as the map doesn't have it then.
+ */
 export class Doors {
   private readonly near: PlacedDoor[] = []
-  /** The path of what is at each place. */
-  private readonly places = new Map<string, string>()
   private readonly moving = new Map<number, Moving>()
   private readonly known = new Map<string, DoorData | null>()
   private readonly asked = new Set<string>()
@@ -76,22 +75,14 @@ export class Doors {
     private readonly onAim: (text: string) => void
   ) {
     this.sounds = new SpatialSounds(client)
-    scene.setDoors((matrix) => {
-      const path = this.places.get(placeKey(matrix[12], matrix[13], matrix[14]))
-      // What turned out not to open would be in the way for good.
-      return !!path && this.known.get(path) !== null
-    })
     this.add(doors)
   }
 
   /** More of them, as a server says where they are bit by bit. */
   add(doors: Iterable<PlacedDoor>) {
     for (const door of doors) {
-      if (!isDoorPath(door.path)) continue
-      this.near.push(door)
-      this.places.set(placeKey(...door.position), door.path)
+      if (isDoorPath(door.path)) this.near.push(door)
     }
-    this.scene.refreshCollision()
   }
 
   update(seconds: number) {
@@ -130,8 +121,7 @@ export class Doors {
         void this.shapes.of(path)
         void this.client.door(path).catch(() => null).then((data) => {
           this.known.set(path, data)
-          if (!data) this.scene.refreshCollision()
-          else void this.sounds.prepare([data.open, data.close].flatMap((move) => move.sounds.flatMap((x) => x.sounds)))
+          if (data) void this.sounds.prepare([data.open, data.close].flatMap((move) => move.sounds.flatMap((x) => x.sounds)))
         })
       }
       const data = this.known.get(path)
@@ -217,13 +207,13 @@ export class Doors {
 
   dispose() {
     this.isGone = true
-    this.scene.setDoors(null)
     this.onAim('')
     const all = [...this.moving.values()]
     this.moving.clear()
     if (all.length) void this.lift([]).finally(() => all.forEach(({ model }) => {
       this.scene.environment.movingShadows.remove(model.group)
       model.release()
+      this.scene.refreshCollision()
     }))
     this.sounds.dispose()
   }
