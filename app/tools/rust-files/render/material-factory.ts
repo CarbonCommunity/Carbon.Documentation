@@ -359,6 +359,13 @@ vec3 rustNormal(vec4 p, float scale) {
 
 vec3 rustBlendNormals(vec3 a, vec3 b) { return normalize(vec3(a.xy + b.xy, a.z * b.z)); }
 
+// Turns one normal by another, which keeps more of both than adding them up.
+vec3 rustReorientNormal(vec3 base, vec3 detail) {
+  vec3 t = normalize(base) + vec3(0.0, 0.0, 1.0);
+  vec3 u = detail * vec3(-1.0, -1.0, 1.0);
+  return normalize(t * dot(t, u) / max(t.z, 1e-3) - u);
+}
+
 // Rust's BlendFactor / BlendFalloff pair. The factor goes in before the falloff, so a mask of 1 always covers fully and
 // what lies under it is let through sharply.
 float rustBlendWeight(float mask, float factor, float falloff) {
@@ -883,6 +890,25 @@ function detailLayer(b: Builder, p: DetailProps, mainSt: string, priority: numbe
   b.line('}')
 }
 
+/** The detail layer of Packed Mask Blend, with a factor and falloff for its mask. The game leaves out its normals when it goes on last. */
+function blendedDetailLayer(b: Builder, mainSt: string, hasNormal: boolean) {
+  const color = b.color('_DetailColor', [1, 1, 1, 1])
+  const hasOwnTiling = (b.data.floats._DetailMaskSeparateTilingOffset ?? 0) > 0.5
+  b.line(
+    '{',
+    `  vec2 duv = rustUvSet(${b.float('_UVSec', 0)});`,
+    `  float dmask = ${b.has('_DetailMask', 7) ? `${b.tex('_DetailMask', 'uvMain', { st: hasOwnTiling ? undefined : mainSt })}.g` : '1.0'};`,
+    `  dmask = rustBlendWeight(dmask, ${b.float('_DetailLayer_BlendFactor', 0)}, ${b.float('_DetailLayer_BlendFalloff', 1)}) * ${color}.a;`,
+    b.has('_DetailAlbedoMap', 5) ? `  vec3 dcol = ${color}.rgb * ${b.tex('_DetailAlbedoMap', 'duv', { placeholder: 'grey' })}.rgb;` : `  vec3 dcol = ${color}.rgb * 0.2158605;`,
+    `  float dlerp = step(0.5, ${b.float('_DetailBlendType', 0)});`,
+    '  s.albedo = mix(s.albedo * mix(vec3(1.0), dcol * 4.59479380, dmask), mix(s.albedo, dcol, dmask), dlerp);'
+  )
+  if (hasNormal && b.has('_DetailNormalMap', 6)) {
+    b.line(`  vec3 dn = rustNormal(${b.tex('_DetailNormalMap', 'duv', { normal: true, st: '_DetailAlbedoMap' })}, ${b.float('_DetailNormalMapScale', 1)});`, '  s.normal = normalize(mix(s.normal, mix(rustBlendNormals(s.normal, dn), dn, dlerp), dmask));')
+  }
+  b.line('}')
+}
+
 function biomeLayer(b: Builder, mainSt: string, layerProp = '_BiomeLayer_TintSplatIndex', fallbackLayer = 0) {
   b.usesBiome = true
   const layer = b.float(layerProp, fallbackLayer)
@@ -1096,6 +1122,76 @@ function fourWayFamily(b: Builder) {
   }
   if (b.hasKeyword('_DETAILLAYER_ON') && b.has('_DetailOcclusionMap', 10)) {
     b.line(`s.occlusion *= mix(1.0, ${b.tex('_DetailOcclusionMap', `rustUvSet(${b.float('_UVSec', 0)})`, { st: '_DetailAlbedoMap' })}.g, ${b.float('_DetailOcclusionStrength', 1)});`)
+  }
+  if (b.hasKeyword('_BIOMELAYER_ON')) {
+    biomeLayer(b, st)
+  }
+  if (b.hasKeyword('_TERRAINLAYER_ON')) {
+    terrainLayer(b)
+  }
+  if (b.hasKeyword('_SHOREWETNESSLAYER_ON')) {
+    shoreWetness(b)
+  }
+}
+
+/** Rust/Standard Packed Mask Blend (buses, cranes, painted concrete): like the 4-Way, but one map for the whole object says where the layers go. */
+function packedMaskFamily(b: Builder) {
+  const st = standardBase(b)
+  const { floats } = b.data
+  const detailFirst = (floats._DetailApplyBeforeBlendLayers ?? 0) > 0.5
+  if (b.hasKeyword('_DETAILLAYER_ON') && detailFirst) {
+    blendedDetailLayer(b, st, true)
+  }
+  const macroUv = `rustUvSet(${b.float('_MacroUVSet', 0)})`
+  // Packed mask: R, G and B where each layer goes, A occlusion.
+  b.line(b.has('_MacroPackedMaskMap', 1) ? `vec4 spots = ${b.tex('_MacroPackedMaskMap', macroUv, { placeholder: 'black' })};` : 'vec4 spots = vec4(0.0, 0.0, 0.0, 1.0);')
+  for (const n of [1, 2, 3]) {
+    if (!b.hasKeyword(`_BLENDLAYER${n}_ON`)) {
+      continue
+    }
+    const p = `_BlendLayer${n}_`
+    const layer = { st: `${p}AlbedoMap` }
+    b.line('{', `  vec2 luv = rustUvSet(${b.float(`${p}UVSet`, 0)});`, `  float lmask = spots.${'rgb'[n - 1]};`)
+    if (b.has(`${p}BlendMaskMap`, 4)) {
+      b.line(`  float lm = ${b.tex(`${p}BlendMaskMap`, `rustUvSet(${b.float(`${p}BlendMaskUVSet`, 0)})`)}.g;`, `  lmask *= mix(lm, 1.0 - lm, ${b.float(`${p}BlendMaskMapInvert`, 0)});`)
+    }
+    b.line(
+      `  float lw = rustBlendWeight(lmask, ${b.float(`${p}BlendFactor`, 1)}, ${b.float(`${p}BlendFalloff`, 1)});`,
+      `  vec4 la = ${b.color(`${p}Color`, [1, 1, 1, 1])}${b.has(`${p}AlbedoMap`, 2) ? ` * ${b.tex(`${p}AlbedoMap`, 'luv')}` : ''};`,
+      '  s.albedo = mix(s.albedo, la.rgb, lw);',
+      '  s.alpha = mix(s.alpha, la.a, lw);'
+    )
+    if (b.has(`${p}NormalMap`, 5)) {
+      b.line(`  s.normal = mix(s.normal, rustNormal(${b.tex(`${p}NormalMap`, 'luv', { normal: true, ...layer })}, ${b.float(`${p}NormalMapScale`, 1)}), lw);`)
+    } else if (!b.data.textures[`${p}NormalMap`]) {
+      b.line('  s.normal = mix(s.normal, vec3(0.0, 0.0, 1.0), lw);')
+    }
+    // With a map the sliders count for nothing. One there's no room for leaves things the way they are below.
+    if (!b.hasKeyword(`_LAYER${n}_METALLICGLOSSMAP`)) {
+      b.line(`  s.metallic = mix(s.metallic, ${b.float(`${p}Metallic`, 0)}, lw);`, `  s.smoothness = mix(s.smoothness, ${b.float(`${p}Glossiness`, 0.5)}, lw);`)
+    } else if (b.has(`${p}MetallicGlossMap`, 6)) {
+      b.line(`  vec4 lmg = ${b.tex(`${p}MetallicGlossMap`, 'luv', layer)};`, '  s.metallic = mix(s.metallic, lmg.r, lw);', '  s.smoothness = mix(s.smoothness, lmg.a, lw);')
+    }
+    b.line('}')
+  }
+  b.line('s.occlusion *= spots.a;')
+  // The shape of the whole object, which the relief of the layers lies on.
+  if (b.has('_MacroNormalMap', 3)) {
+    b.line('{', `  vec3 macro = rustNormal(${b.tex('_MacroNormalMap', macroUv, { normal: true })}, ${b.float('_MacroNormalScale', 1)});`)
+    if ((floats._MacroUVSet ?? 0) > 0.5) {
+      b.line(
+        '  mat3 macroFrame = rustTangentFrame(-vViewPosition, geoNormal, vRustUv.zw);',
+        '  #ifdef DOUBLE_SIDED',
+        '    macroFrame[0] *= gl_FrontFacing ? 1.0 : -1.0;',
+        '    macroFrame[1] *= gl_FrontFacing ? 1.0 : -1.0;',
+        '  #endif',
+        '  macro = (macroFrame * macro) * tbn;'
+      )
+    }
+    b.line('  s.normal = rustReorientNormal(s.normal, macro);', '}')
+  }
+  if (b.hasKeyword('_DETAILLAYER_ON') && !detailFirst) {
+    blendedDetailLayer(b, st, false)
   }
   if (b.hasKeyword('_BIOMELAYER_ON')) {
     biomeLayer(b, st)
@@ -1372,7 +1468,7 @@ function paintedLayer(b: Builder) {
   b.line('}')
 }
 
-type Family = 'skin' | 'hair' | 'fur' | 'standard' | 'blendLayer' | 'fourWay' | 'foliage' | 'cliff' | 'cliffLod'
+type Family = 'skin' | 'hair' | 'fur' | 'standard' | 'blendLayer' | 'fourWay' | 'packedMask' | 'foliage' | 'cliff' | 'cliffLod'
 
 function familyOf(data: MaterialData, kind: MaterialKind): Family {
   if (kind === 'cliffLod' || kind === 'cliff' || kind === 'foliage') {
@@ -1389,6 +1485,9 @@ function familyOf(data: MaterialData, kind: MaterialKind): Family {
   }
   if (data.shader.includes('Blend 4-Way')) {
     return 'fourWay'
+  }
+  if (data.shader.includes('Packed Mask')) {
+    return 'packedMask'
   }
   if (data.shader.includes('Blend Layer') || data.keywords.includes('_DETAILBLENDLAYER_ON')) {
     return 'blendLayer'
@@ -1420,6 +1519,9 @@ function generate(data: MaterialData, family: Family, granted: Set<string> | nul
       break
     case 'fourWay':
       fourWayFamily(b)
+      break
+    case 'packedMask':
+      packedMaskFamily(b)
       break
     case 'blendLayer':
       blendLayerFamily(b)
@@ -1464,7 +1566,7 @@ function surfaceFunction(b: Builder) {
 
 /**
  * Turns Unity materials into three.js materials running ports of Rust's own shaders: Rust/Standard
- * (metallic / specular setup, detail, Blend Layer, Blend 4-Way, Terrain Blend, biome tint, shore
+ * (metallic / specular setup, detail, Blend Layer, Blend 4-Way, Packed Mask Blend, Terrain Blend, biome tint, shore
  * wetness), Core/Foliage, Core/Skin and the Nature/Cliff family. The client's compiled shaders are Direct3D
  * bytecode, so each family is re-expressed from its real properties, keywords and maps, as GLSL patched
  * into MeshStandardMaterial's lighting. Textures arrive asynchronously and are slotted in as they load.
