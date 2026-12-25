@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { Eye, Footprints, Maximize, Map as MapIcon, Menu, PanelsTopLeft, Redo2, Save, Search, Undo2, Users } from '@lucide/vue'
+import { Eye, Footprints, Maximize, Map as MapIcon, Menu, MessageSquare, PanelsTopLeft, Redo2, Save, Search, Undo2, Users } from '@lucide/vue'
 import { inject } from 'vue'
 import Rotor from '../../../shell/Rotor.vue'
 import { editorKey } from '../editor'
 import type { Workspace } from './workspace'
 
 /** Two groups in the corners at the top: the map and its file, and how to look at it. */
-defineProps<{ workspace: Workspace; isMenuOpen: boolean; isViewOpen: boolean; isWalking: boolean; isFull: boolean; isSaving: boolean; /** How much of it is written, from 0 to 1. */ savedPart: number; /** Why no copy is kept in the browser. */ keepProblem: string; /** Shown for a moment after saving. */ savedNote: string; /** How many edit this map together, or 0. */ people: number }>()
+defineProps<{ workspace: Workspace; isMenuOpen: boolean; isViewOpen: boolean; isWalking: boolean; isFull: boolean; isSaving: boolean; /** How much of it is written, from 0 to 1. */ savedPart: number; /** Why no copy is kept in the browser. */ keepProblem: string; /** Shown for a moment after saving. */ savedNote: string; /** How many edit this map together, or 0. */ people: number; /** How many chat messages nobody here has seen. */ unread: number }>()
 const emit = defineEmits<{ menu: []; view: []; save: [isNew: boolean]; search: []; map: []; walk: []; full: [] }>()
 const { document } = inject(editorKey)!
 /** The app has no site to go back to. */
@@ -30,7 +30,7 @@ function letGo(event: MouseEvent) {
     </div>
     <div class="group right">
       <button type="button" class="find" title="Search tools, settings, prefabs and places (Ctrl K)" aria-label="Search" @click="emit('search')"><Search :size="15" /><span>Search</span><kbd>Ctrl K</kbd></button>
-      <button type="button" class="more" aria-label="Share" title="Edit this map together with others" :aria-pressed="workspace.isSeen('share')" @click="workspace.toggle('share')"><Users :size="16" /><span>Share</span><b v-if="people">{{ people }}</b></button>
+      <button type="button" class="more" :aria-label="unread ? `Share, new messages: ${unread}` : 'Share'" :title="unread ? `New messages: ${unread}` : 'Edit this map together with others'" :aria-pressed="workspace.isSeen('share')" @click="workspace.toggle('share')"><Users :size="16" /><span>Share</span><b v-if="people">{{ people }}</b><i v-if="unread" class="unread"><MessageSquare :size="13" />{{ unread }}</i></button>
       <button type="button" class="more" aria-label="Map" title="The whole map, as in the game (M)" @click="emit('map')"><MapIcon :size="16" /><span>Map</span></button>
       <button type="button" class="more" data-guide="walk" aria-label="Walk" title="Walk around the map on foot (G)" :aria-pressed="isWalking" @click="emit('walk')"><Footprints :size="16" /><span>Walk</span></button>
       <button type="button" data-guide="view" aria-label="View" title="What the map shows, and the time of day" aria-controls="view-panel" :aria-expanded="isViewOpen" @click="emit('view')"><Eye :size="16" /><span>View</span></button>
@@ -177,6 +177,18 @@ button[aria-pressed='true'] {
 
 .right b {
   color: var(--text);
+}
+
+.unread {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 5px;
+  background: var(--ember-deep);
+  color: #fff;
+  font-size: 12px;
+  font-style: normal;
 }
 
 .find {

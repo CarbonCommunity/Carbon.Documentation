@@ -421,6 +421,9 @@ function findPerson(id: number) {
   editor.focus([place.x, place.y, place.z], 14)
 }
 
+/** What is written while the chat can be seen doesn't count as new. */
+watch([shared.unread, () => workspace.isSeen('share')], ([count, isSeen]) => count && isSeen && (shared.unread.value = 0))
+
 /** Says why sharing ended, as its panel may be closed. */
 watch(shared.problem, (text) => text && workspace.open('share'))
 
@@ -855,7 +858,7 @@ function toggleMenu() {
       <p v-if="graphics !== 'fine'" class="lost" role="alert">{{ graphics === 'missing' ? 'This browser can’t draw in 3D. Turn on hardware acceleration in its settings, or try another one.' : 'The graphics card stopped drawing. Your map is still here: save it, then reload the page.' }}</p>
       <template v-if="document">
         <template v-if="!workspace.isHidden.value">
-          <TopBar :workspace="workspace" :is-menu-open="isMenuOpen" :is-view-open="isViewOpen" :is-walking="isWalking" :is-full="isFull" :is-saving="isSaving" :saved-part="savedPart" :keep-problem="keepProblem" :saved-note="savedNote" :people="shared.role.value === 'none' ? 0 : shared.people.value.length" @menu="toggleMenu" @view="isViewOpen = !isViewOpen" @save="save" @search="isSearching = true" @map="toggleMap(true)" @walk="walk(!isWalking)" @full="toggleFull" />
+          <TopBar :workspace="workspace" :is-menu-open="isMenuOpen" :is-view-open="isViewOpen" :is-walking="isWalking" :is-full="isFull" :is-saving="isSaving" :saved-part="savedPart" :keep-problem="keepProblem" :saved-note="savedNote" :people="shared.role.value === 'none' ? 0 : shared.people.value.length" :unread="shared.unread.value" @menu="toggleMenu" @view="isViewOpen = !isViewOpen" @save="save" @search="isSearching = true" @map="toggleMap(true)" @walk="walk(!isWalking)" @full="toggleFull" />
           <ToolStrip :workspace="workspace" :bad="check.bad.value" :warnings="check.warnings.value" @pick="pickTool" />
           <StatusLine :hints="hints" :loading="loading" :is-across="workspace.hasDrawer.value" />
           <MainMenu v-if="isMenuOpen" :menus="menus" @close="isMenuOpen = false" />

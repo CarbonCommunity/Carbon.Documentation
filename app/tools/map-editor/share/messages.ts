@@ -30,6 +30,8 @@ export type Message =
   | { type: 'about'; about: About }
   /** Where someone is. From a guest it is always their own. */
   | { type: 'place'; id: number; place: PlayerPlace }
+  /** What someone wrote to everyone. From a guest it is always their own. */
+  | { type: 'chat'; id: number; text: string }
 
 const HEAD = 5
 const PACKED = 1

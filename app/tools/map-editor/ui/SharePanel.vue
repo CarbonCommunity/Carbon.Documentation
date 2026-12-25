@@ -3,6 +3,7 @@ import { Check, Copy } from '@lucide/vue'
 import { onBeforeUnmount, ref } from 'vue'
 import { type SharedMap, steamIdIn } from '../share/shared-map'
 import { colorOf } from '../share/colors'
+import ChatBox from './ChatBox.vue'
 import JoinField from './JoinField.vue'
 
 const { shared } = defineProps<{ shared: SharedMap }>()
@@ -68,6 +69,7 @@ onBeforeUnmount(() => clearTimeout(timer))
         <p v-if="role === 'guest'" class="note">Save the map whenever you want a file of your own. You keep a copy when you leave.</p>
         <button type="button" class="button danger" @click="shared.leave()">{{ role === 'host' ? 'Stop sharing' : 'Leave' }}</button>
       </section>
+      <ChatBox :shared="shared" />
     </template>
   </div>
 </template>

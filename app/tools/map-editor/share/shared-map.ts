@@ -24,6 +24,10 @@ const HEADER = 5
 
 const NAME_KEY = 'map-editor-name'
 const STEAM_KEY = 'map-editor-steam-id'
+/** The longest text someone can send at once. */
+export const MAX_TEXT = 500
+/** Older ones go. */
+const MAX_LINES = 200
 /** How often the others hear where someone is (ms). */
 const EVERY = 100
 const REASONS: Record<number, string> = {
@@ -40,6 +44,15 @@ interface Guest {
   hasMap: boolean
 }
 
+/** Something written in the chat. The name is kept with it, as people leave. */
+export interface ChatLine {
+  key: number
+  from: number
+  name: string
+  text: string
+  time: Date
+}
+
 export interface Joined {
   name: string
   file: File
@@ -47,6 +60,8 @@ export interface Joined {
 }
 
 const cleanName = (name: unknown, id: number) => (typeof name === 'string' && name.trim().slice(0, 32)) || (id === HOST ? 'Host' : `Guest ${id}`)
+
+const cleanText = (text: unknown) => (typeof text === 'string' ? text.trim().slice(0, MAX_TEXT) : '')
 
 /** The 17 digits, also out of the address of a profile. */
 export const steamIdIn = (text: string) => text.match(/(?<!\d)7656119\d{10}(?!\d)/)?.[0] ?? null
@@ -77,6 +92,10 @@ export class SharedMap {
   readonly isStarting = ref(false)
   readonly people = shallowRef<Person[]>([])
   readonly me = ref(HOST)
+  readonly chat = shallowRef<ChatLine[]>([])
+  /** How much others wrote since someone last looked at the chat. */
+  readonly unread = ref(0)
+  private lastLine = 0
   readonly link = ref('')
   /** Why it ended, or didn't start. */
   readonly problem = ref('')
@@ -140,6 +159,30 @@ export class SharedMap {
     if (!others.length) return
     const made = encode({ type: 'place', id, place })
     for (const { peer } of others) if (!peer.isBusy) peer.pass(made)
+  }
+
+  // ---------- Chat ----------
+
+  say(written: string) {
+    const text = cleanText(written)
+    if (!text || this.role.value === 'none') return
+    const id = this.me.value
+    this.addLine(id, text)
+    if (this.role.value === 'host') this.tellText(id, text)
+    else this.host?.send({ type: 'chat', id, text })
+  }
+
+  private tellText(id: number, text: string, from?: Guest) {
+    const others = [...this.guests.values()].filter((x) => x.hasMap && x !== from)
+    if (!others.length) return
+    const made = encode({ type: 'chat', id, text })
+    for (const { peer } of others) peer.pass(made)
+  }
+
+  private addLine(from: number, text: string) {
+    const name = this.people.value.find((x) => x.id === from)?.name ?? cleanName(undefined, from)
+    this.chat.value = [...this.chat.value, { key: ++this.lastLine, from, name, text, time: new Date() }].slice(-MAX_LINES)
+    if (from !== this.me.value) this.unread.value++
   }
 
   // ---------- Hosting ----------
@@ -286,6 +329,11 @@ export class SharedMap {
     } else if (message.type === 'place' && guest.hasMap) {
       this.tellPlace(guest.person.id, message.place, guest)
       this.onPlace?.(guest.person.id, message.place)
+    } else if (message.type === 'chat' && guest.hasMap) {
+      const text = cleanText(message.text)
+      if (!text) return
+      this.addLine(guest.person.id, text)
+      this.tellText(guest.person.id, text, guest)
     } else if (message.type === 'op' && guest.hasMap) {
       const { op } = message
       if (!op.cells.every((x) => fits(document.grids, x))) return guest.peer.close()
@@ -422,6 +470,10 @@ export class SharedMap {
     const { document } = this
     if (message.type === 'people') this.people.value = message.people
     else if (message.type === 'place') this.onPlace?.(message.id, message.place)
+    else if (message.type === 'chat') {
+      const text = cleanText(message.text)
+      if (text) this.addLine(message.id, text)
+    }
     if (!document) return
     // Both wait for an open step, so they stay in order: what is confirmed says which changes came before it.
     if (message.type === 'ack') document.whenFree(() => void (this.document === document && this.pending.shift()))
@@ -445,6 +497,8 @@ export class SharedMap {
     this.isReachable.value = false
     this.link.value = ''
     this.people.value = []
+    this.chat.value = []
+    this.unread.value = 0
     this.pending = []
     const { relay, host } = this
     this.relay = this.host = null

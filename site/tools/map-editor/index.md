@@ -37,6 +37,8 @@ Your maps stay on your computer. Nothing is uploaded.
 
 You see each other as players on the map, where each of you is looking from or walking, with your names above. Enter your Steam ID in **Share** to look the way you do in the game. The others need Rust's folder open to see it, and see a plain figure without it. Pick a name in the list to go there.
 
+Write to everyone under **Chat** in the same panel. While it is closed, **Share** at the top shows how many new messages there are. Messages aren't kept: people who join later don't see the earlier ones, and they are gone once you stop sharing or leave.
+
 Everyone can change everything, and Ctrl Z only takes back what you did yourself. When two people change the same thing at once, the last change stays. If the connection ends, everyone keeps a copy of the map.
 
 The map goes directly from your computer to theirs, so the people you share with can see your IP address, and you theirs. A small relay run by Carbon helps the computers find each other and never sees the map. To learn its own address, your browser asks a public server of Cloudflare or Google. Some company and mobile networks don't allow direct connections. Joining doesn't work there.
