@@ -1,40 +1,117 @@
 <script setup lang="ts">
-import { RotateCw } from '@lucide/vue'
-import { computed, ref } from 'vue'
-import type { Plugin } from '../../server/calls'
-import { number, plural, withoutExtension } from '../format'
+import { FileCode, RotateCw } from '@lucide/vue'
+import { computed, ref, shallowReactive } from 'vue'
+import { pluginDetails, type Plugin, type PluginDetails } from '../../server/calls'
+import { bytes, duration, number, plural, withoutExtension } from '../format'
 import { usePanel, usePoll } from '../panel'
 import { usePluginActions } from '../plugin-actions'
+import { usePluginFiles } from '../plugin-files'
 import Notice from '../ui/Notice.vue'
 import PluginPanel from './PluginPanel.vue'
 
-const { session, can, detail, pick } = usePanel()
+const panel = usePanel()
+const { session, can, detail, pick } = panel
 const { busy, load, unload, reload } = usePluginActions(session, () => can('console_input'))
+const { canOpen, openSource } = usePluginFiles(panel)
+
+const SORTS = {
+  name: 'By name',
+  time: 'Most server time',
+  memory: 'Most memory',
+  uptime: 'Loaded last',
+} as const
+/** All of them are marked in the file. */
+const MAX_ERRORS = 5
+/** Of the time the server has. Above this a plugin is worth a look. */
+const MUCH_TIME = 0.05
 
 const search = ref('')
+const sort = ref<keyof typeof SORTS>('name')
 const canEdit = computed(() => can('plugins_edit'))
 const plugins = computed(() => session.data.plugins)
 
 // Older versions of Carbon don't announce failed ones, so the list is asked for now and then.
 usePoll(() => (busy.size ? undefined : session.refreshPlugins()), 15_000)
 
+// ---------- What each one takes ----------
+
+interface Cost {
+  uptime: number
+  /** Part of the server's time that went into its hooks, from 0 to 1. */
+  share: number
+  time: number
+  calls: number
+  memory: number
+  spikes: number
+}
+
+const costs = shallowReactive(new Map<string, Cost>())
+/** The server doesn't answer about some, and every one of those would hold up the others. */
+const silent = new Set<string>()
+const keyOf = (plugin: Plugin) => `${plugin.file} ${plugin.version}`
+
+function costOf({ uptime, memory, hooks }: PluginDetails): Cost {
+  const sum = (key: 'time' | 'fires' | 'lagSpikes') => hooks.reduce((total, x) => total + x[key], 0)
+  const time = sum('time')
+  return { uptime, share: uptime > 0 ? time / (uptime * 1000) : 0, time, calls: sum('fires'), memory, spikes: sum('lagSpikes') }
+}
+
+usePoll(async () => {
+  for (const plugin of plugins.value?.loaded ?? []) {
+    const key = keyOf(plugin)
+    if (silent.has(key) || session.link.state.value.status !== 'online') continue
+    try {
+      costs.set(key, costOf(await pluginDetails(session.link, plugin.name)))
+    } catch {
+      if (session.link.state.value.status === 'online' && plugins.value?.loaded.some((x) => keyOf(x) === key)) silent.add(key)
+    }
+  }
+}, () => (plugins.value ? 10_000 : 500))
+
+const percent = (share: number) => (share > 0 && share < 0.0001 ? '< 0.01%' : `${(share * 100).toFixed(share < 0.1 ? 2 : 1)}%`)
+
+// ---------- The list ----------
+
 const fits = (...texts: string[]) => {
   const needle = search.value.trim().toLowerCase()
   return !needle || texts.some((x) => x.toLowerCase().includes(needle))
 }
-const loaded = computed(() => (plugins.value?.loaded ?? []).filter((x) => fits(x.name, x.file, x.author, x.description)).sort((a, b) => a.name.localeCompare(b.name)))
+const loaded = computed(() =>
+  (plugins.value?.loaded ?? [])
+    .filter((x) => fits(x.name, x.file, x.author, x.description))
+    .map((plugin) => ({ plugin, cost: costs.get(keyOf(plugin)) }))
+    .sort((a, b) => {
+      const byName = a.plugin.name.localeCompare(b.plugin.name)
+      if (sort.value === 'name') return byName
+      if (!a.cost || !b.cost) return Number(!a.cost) - Number(!b.cost) || byName
+      if (sort.value === 'uptime') return a.cost.uptime - b.cost.uptime || byName
+      return (sort.value === 'time' ? b.cost.share - a.cost.share : b.cost.memory - a.cost.memory) || byName
+    })
+)
 const failed = computed(() => (plugins.value?.failed ?? []).filter((x) => fits(x.file)))
-const unloaded = computed(() => (plugins.value?.unloaded ?? []).filter((x) => fits(x) && !plugins.value!.loaded.some((y) => withoutExtension(y.file) === x)).sort())
+const isLoaded = (file: string) => plugins.value!.loaded.some((x) => withoutExtension(x.file) === file)
+const unloaded = computed(() => (plugins.value?.unloaded ?? []).filter((x) => fits(x) && !isLoaded(x)).sort())
 const picked = computed(() => plugins.value?.loaded.find((x) => x.name === detail.value) ?? null)
 const isBusy = (plugin: Plugin) => busy.has(withoutExtension(plugin.file))
+
+const opening = ref('')
+async function openFile(file: string, at?: { line: number; column: number }) {
+  if (opening.value) return
+  opening.value = file
+  await openSource(file, at)
+  opening.value = ''
+}
 </script>
 
 <template>
   <div class="section">
     <div class="toolbar">
       <input v-model="search" type="search" class="field" placeholder="Find a plugin" aria-label="Find a plugin" />
+      <select v-model="sort" class="field" aria-label="Order">
+        <option v-for="(label, key) in SORTS" :key="key" :value="key">{{ label }}</option>
+      </select>
       <span v-if="plugins" class="small-text extra-words">{{ plural(plugins.loaded.length, 'plugin') }} loaded</span>
-      <button type="button" class="button small quiet end" aria-label="Refresh" @click="session.refreshPlugins()"><RotateCw :size="15" /><span class="extra-words">Refresh</span></button>
+      <button type="button" class="button small quiet end" aria-label="Refresh" @click="session.refreshPlugins()"><RotateCw :size="14" /><span class="extra-words">Refresh</span></button>
     </div>
 
     <Notice v-if="!plugins" title="Loading plugins" is-loading />
@@ -42,31 +119,60 @@ const isBusy = (plugin: Plugin) => busy.has(withoutExtension(plugin.file))
     <div v-else class="scroll">
       <section v-if="failed.length" aria-labelledby="failed">
         <h3 id="failed" class="group-title">Didn’t compile <span class="muted numbers">{{ number(failed.length) }}</span></h3>
-        <div v-for="plugin in failed" :key="plugin.file" class="plugin">
-          <div class="what">
+        <div v-for="plugin in failed" :key="plugin.file" class="failed">
+          <div class="failed-head">
             <b>{{ plugin.file }}</b>
-            <ul class="errors">
-              <li v-for="(error, i) in plugin.errors" :key="i">
-                <span class="where mono">line {{ error.line }}, column {{ error.column }}</span> {{ error.message }} <span class="mono muted">{{ error.code }}</span>
-              </li>
-            </ul>
+            <span class="bad">{{ plural(plugin.errors.length, 'error') }}</span>
+            <span v-if="isLoaded(plugin.file)" class="small-text">An earlier version is still running</span>
+            <div class="actions">
+              <button v-if="canOpen()" type="button" class="button small" :disabled="opening === plugin.file" @click="openFile(plugin.file, plugin.errors[0])"><FileCode :size="14" />Open file</button>
+              <button v-if="canEdit" type="button" class="button small" :disabled="busy.has(plugin.file)" @click="load(plugin.file)">{{ busy.has(plugin.file) ? 'Compiling' : 'Try again' }}</button>
+            </div>
           </div>
-          <div v-if="canEdit" class="actions">
-            <button type="button" class="button small" :disabled="busy.has(plugin.file)" @click="load(plugin.file)">{{ busy.has(plugin.file) ? 'Compiling' : 'Try again' }}</button>
-          </div>
+          <ul>
+            <li v-for="(error, i) in plugin.errors.slice(0, MAX_ERRORS)" :key="i">
+              <component :is="canOpen() ? 'button' : 'div'" :type="canOpen() ? 'button' : undefined" class="error" :title="canOpen() ? 'Open the file at this line' : undefined" @click="canOpen() && openFile(plugin.file, error)">
+                <span class="where mono">{{ error.line }}:{{ error.column }}</span>
+                <span class="message">{{ error.message }} <span class="mono muted">{{ error.code }}</span></span>
+              </component>
+            </li>
+          </ul>
+          <p v-if="plugin.errors.length > MAX_ERRORS" class="small-text more">And {{ number(plugin.errors.length - MAX_ERRORS) }} more{{ canOpen() ? ', all marked in the file' : '' }}.</p>
         </div>
       </section>
 
       <section v-if="loaded.length" aria-labelledby="loaded">
-        <h3 id="loaded" class="group-title">Loaded <span class="muted numbers">{{ number(loaded.length) }}</span></h3>
-        <div v-for="plugin in loaded" :key="plugin.file" class="plugin" :class="{ picked: plugin.name === detail }">
+        <div class="plugin head">
+          <h3 id="loaded" class="group-title">Loaded <span class="muted numbers">{{ number(loaded.length) }}</span></h3>
+          <div class="costs small-text" aria-hidden="true">
+            <span title="Part of the server’s time that went into its hooks since it was loaded">Server time</span>
+            <span title="How often its hooks were called since it was loaded">Calls</span>
+            <span title="Made since it was loaded">Memory</span>
+            <span>Loaded for</span>
+          </div>
+        </div>
+        <div v-for="{ plugin, cost } in loaded" :key="plugin.file" class="plugin" :class="{ picked: plugin.name === detail }">
           <button type="button" class="what" :aria-pressed="plugin.name === detail" @click="pick(plugin.name === detail ? '' : plugin.name)">
-            <b>{{ plugin.name }}</b> <span class="small-text numbers">{{ plugin.version }}<template v-if="plugin.author">, by {{ plugin.author }}</template></span>
-            <span v-if="plugin.description" class="description">{{ plugin.description }}</span>
+            <span class="title"
+              ><b>{{ plugin.name }}</b> <span class="small-text numbers">{{ plugin.version }}<template v-if="plugin.author">, by {{ plugin.author }}</template></span>
+              <span v-if="cost?.spikes" class="tag warn" title="Hooks that took unusually long">{{ plural(cost.spikes, 'lag spike') }}</span></span
+            >
+            <span v-if="plugin.description" class="small-text ellipsis description" :title="plugin.description">{{ plugin.description }}</span>
           </button>
-          <div v-if="canEdit" class="actions">
-            <button type="button" class="button small" :disabled="isBusy(plugin)" :aria-label="`Reload ${plugin.name}`" @click="reload(plugin)">{{ isBusy(plugin) ? 'Working' : 'Reload' }}</button>
-            <button type="button" class="button small quiet" :disabled="isBusy(plugin)" :aria-label="`Unload ${plugin.name}`" @click="unload(plugin)">Unload</button>
+          <div class="costs numbers">
+            <template v-if="cost">
+              <span :class="{ much: cost.share > MUCH_TIME }" :title="`${number(cost.time)} ms in its hooks since it was loaded`">{{ percent(cost.share) }}<i> server time</i></span>
+              <span>{{ number(cost.calls) }}<i> calls</i></span>
+              <span>{{ cost.memory >= 0 ? bytes(cost.memory) : 'Over 2 GB' }}</span>
+              <span><i>for </i>{{ duration(cost.uptime) }}</span>
+            </template>
+          </div>
+          <div class="actions">
+            <button v-if="canOpen()" type="button" class="button small quiet icon" title="Open its file" :aria-label="`Open the file of ${plugin.name}`" :disabled="opening === withoutExtension(plugin.file)" @click="openFile(withoutExtension(plugin.file))"><FileCode :size="15" /></button>
+            <template v-if="canEdit">
+              <button type="button" class="button small" :disabled="isBusy(plugin)" :aria-label="`Reload ${plugin.name}`" @click="reload(plugin)">{{ isBusy(plugin) ? 'Working' : 'Reload' }}</button>
+              <button type="button" class="button small quiet" :disabled="isBusy(plugin)" :aria-label="`Unload ${plugin.name}`" @click="unload(plugin)">Unload</button>
+            </template>
           </div>
         </div>
       </section>
@@ -75,8 +181,9 @@ const isBusy = (plugin: Plugin) => busy.has(withoutExtension(plugin.file))
         <h3 id="unloaded" class="group-title">Not loaded <span class="muted numbers">{{ number(unloaded.length) }}</span></h3>
         <div v-for="file in unloaded" :key="file" class="plugin">
           <div class="what"><b>{{ file }}</b></div>
-          <div v-if="canEdit" class="actions">
-            <button type="button" class="button small" :disabled="busy.has(file)" :aria-label="`Load ${file}`" @click="load(file)">{{ busy.has(file) ? 'Compiling' : 'Load' }}</button>
+          <div class="actions">
+            <button v-if="canOpen()" type="button" class="button small quiet icon" title="Open its file" :aria-label="`Open the file of ${file}`" :disabled="opening === file" @click="openFile(file)"><FileCode :size="15" /></button>
+            <button v-if="canEdit" type="button" class="button small" :disabled="busy.has(file)" :aria-label="`Load ${file}`" @click="load(file)">{{ busy.has(file) ? 'Compiling' : 'Load' }}</button>
           </div>
         </div>
       </section>
@@ -88,21 +195,93 @@ const isBusy = (plugin: Plugin) => busy.has(withoutExtension(plugin.file))
 </template>
 
 <style scoped>
+.scroll {
+  container-type: inline-size;
+}
+
 .group-title {
   margin: 0;
-  padding: 18px 20px 8px;
+  padding: 12px 12px 6px;
 }
+
+b {
+  font-weight: 580;
+}
+
+/* ---------- Didn't compile ---------- */
+
+.failed {
+  padding: 5px 0 7px;
+  border-bottom: 1px solid var(--line);
+  background: rgb(239 107 98 / 0.05);
+  box-shadow: inset 2px 0 var(--bad);
+}
+
+.failed-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 0 12px;
+}
+
+.failed-head .actions {
+  margin-left: auto;
+}
+
+.bad {
+  color: var(--bad);
+}
+
+.failed ul {
+  margin-top: 3px;
+  padding: 0;
+  list-style: none;
+}
+
+.error {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  padding: 3px 12px;
+  text-align: left;
+}
+
+button.error:hover {
+  background: rgb(239 107 98 / 0.12);
+}
+
+button.error:focus-visible {
+  outline-offset: -2px;
+}
+
+.where {
+  flex: none;
+  min-width: 52px;
+  color: var(--bad);
+}
+
+.message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.more {
+  padding: 2px 12px 0 74px;
+}
+
+/* ---------- The others ---------- */
 
 .plugin {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding-right: 20px;
+  gap: 14px;
+  padding-right: 12px;
   border-bottom: 1px solid var(--line);
 }
 
-button.what:hover b {
-  color: var(--ember-hover);
+.plugin:not(.head, .picked):hover {
+  background: var(--surface);
 }
 
 .picked {
@@ -110,63 +289,126 @@ button.what:hover b {
   box-shadow: inset 2px 0 var(--ember);
 }
 
-.what {
+.what,
+.head .group-title {
   flex: 1;
   min-width: 0;
-  padding: 11px 0 11px 20px;
+}
+
+.what {
+  padding: 6px 0 6px 12px;
   text-align: left;
+}
+
+button.what:hover b {
+  color: var(--ember-hover);
 }
 
 button.what:focus-visible {
   outline-offset: -2px;
 }
 
-b {
-  margin-right: 4px;
-  font-weight: 580;
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
 }
 
 .description {
   display: block;
-  color: var(--muted);
-  font-size: 14px;
+}
+
+.costs {
+  display: grid;
+  flex: none;
+  grid-template-columns: 76px 76px 64px 64px;
+  gap: 10px;
+  text-align: right;
+}
+
+.costs i {
+  display: none;
+  font-style: normal;
+}
+
+.much {
+  color: var(--warn);
 }
 
 .actions {
   display: flex;
   flex: none;
+  justify-content: flex-end;
   gap: 4px;
 }
 
-.errors {
-  display: grid;
-  gap: 4px;
-  margin-top: 6px;
-  padding: 0;
-  list-style: none;
-  font-size: 14px;
-  overflow-wrap: anywhere;
+/* As wide as the buttons below it. */
+.head .costs {
+  align-self: end;
+  padding-bottom: 6px;
 }
 
-.where {
-  margin-right: 6px;
-  color: var(--bad);
+.plugin > .actions {
+  min-width: 164px;
 }
 
-@media (max-width: 700px) {
-  .group-title {
-    padding-inline: 14px;
+.head::after {
+  flex: none;
+  width: 164px;
+  content: '';
+}
+
+.icon {
+  padding-inline: 6px;
+}
+
+/* No room for columns, so the numbers go below the name and say what they are. */
+@container (max-width: 760px) {
+  .plugin:not(.head) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 10px;
   }
 
-  .plugin {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 0;
-    padding: 0 14px 10px;
+  .head .costs,
+  .head::after {
+    display: none;
   }
 
   .what {
-    padding: 11px 0 8px;
+    padding-block: 7px;
+  }
+
+  .costs {
+    display: flex;
+    flex-wrap: wrap;
+    grid-row: 2;
+    grid-column: 1 / -1;
+    gap: 0 14px;
+    padding: 0 0 7px 12px;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+
+  .costs:empty {
+    display: none;
+  }
+
+  .costs i {
+    display: inline;
+  }
+
+  .much {
+    color: var(--warn);
+  }
+
+  .plugin > .actions {
+    min-width: 0;
+  }
+
+  .more {
+    padding-left: 12px;
   }
 }
 </style>

@@ -45,7 +45,7 @@ export function usePluginActions(session: Session, canReload: () => boolean) {
 
   function tell(result: string, name: string, done: string) {
     if (result === 'loaded') toast('good', done)
-    else if (result === 'failed') toast('bad', `${name} didn’t compile. Its errors are at the top of the list.`)
+    else if (result === 'failed') toast('bad', `${name} didn’t compile. Its errors are under Plugins.`)
     else toast('bad', `The server didn’t confirm ${name}. Look in the console.`)
   }
 

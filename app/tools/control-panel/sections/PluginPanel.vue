@@ -1,15 +1,26 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
+import { FileCode, Settings2 } from '@lucide/vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import CopyButton from '../../../content/CopyButton.vue'
 import { pluginDetails, type Plugin, type PluginDetails, type PluginHook } from '../../server/calls'
-import { bytes, duration, number } from '../format'
+import { bytes, duration, number, withoutExtension } from '../format'
 import { usePanel, usePoll } from '../panel'
+import { usePluginFiles } from '../plugin-files'
 import { messageOf } from '../toasts'
 import SidePanel from '../ui/SidePanel.vue'
 
 const props = defineProps<{ plugin: Plugin }>()
 const emit = defineEmits<{ close: [] }>()
-const { session, can, open } = usePanel()
+const panel = usePanel()
+const { session, can, open } = panel
+const { canOpen, openSource, findConfig } = usePluginFiles(panel)
+
+const file = withoutExtension(props.plugin.file)
+const config = ref<string | null>(null)
+onMounted(async () => {
+  // Without a config, or without an answer, there is just no button for it.
+  if (canOpen()) config.value = await findConfig(file).catch(() => null)
+})
 
 const SORTS = {
   time: 'Time',
@@ -38,6 +49,10 @@ const show = (hook: PluginHook) => ({ time: milliseconds(hook.time), fires: numb
 <template>
   <SidePanel :title="plugin.name" @close="emit('close')">
     <p v-if="plugin.description" class="about">{{ plugin.description }}</p>
+    <div v-if="canOpen()" class="files">
+      <button type="button" class="button small" @click="openSource(file)"><FileCode :size="14" />Open file</button>
+      <button v-if="config" type="button" class="button small" @click="open('files', config)"><Settings2 :size="14" />Open config</button>
+    </div>
     <dl class="facts numbers">
       <dt>File</dt>
       <dd>{{ plugin.file }}</dd>
@@ -101,28 +116,34 @@ const show = (hook: PluginHook) => ({ time: milliseconds(hook.time), fires: numb
 
 <style scoped>
 .about {
-  margin-top: 16px;
+  margin-top: 12px;
   color: var(--muted);
 }
 
 dl {
-  margin-top: 16px;
+  margin-top: 12px;
+}
+
+.files {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
 }
 
 .state {
-  margin-top: 20px;
+  margin-top: 12px;
 }
 
 section {
-  margin-top: 24px;
+  margin-top: 16px;
 }
 
 h3 {
-  font-size: 15px;
+  font-size: 13px;
 }
 
 ul {
-  margin-top: 6px;
+  margin-top: 4px;
   padding: 0;
   list-style: none;
 }
@@ -134,7 +155,7 @@ li {
 }
 
 .small {
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 .heading {
@@ -145,14 +166,14 @@ li {
 
 table {
   width: 100%;
-  margin: 10px 0;
+  margin: 7px 0;
   border-collapse: collapse;
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 th,
 td {
-  padding: 6px 0 6px 12px;
+  padding: 4px 0 4px 8px;
   border-bottom: 1px solid var(--line);
   text-align: right;
   white-space: nowrap;

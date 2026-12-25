@@ -1,11 +1,11 @@
 import { autocompletion, closeBrackets, closeBracketsKeymap, completeAnyWord, completionKeymap, type CompletionContext } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentWithTab, lineComment, lineUncomment, toggleTabFocusMode } from '@codemirror/commands'
 import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentUnit, language, syntaxHighlighting, unfoldAll } from '@codemirror/language'
-import { lintGutter, lintKeymap } from '@codemirror/lint'
+import { forEachDiagnostic, lintGutter, lintKeymap, setDiagnosticsEffect } from '@codemirror/lint'
 import { Chunk } from '@codemirror/merge'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension, type RangeSet, type Text } from '@codemirror/state'
-import { Decoration, drawSelection, dropCursor, EditorView, gutter, GutterMarker, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, crosshairCursor, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view'
+import { Decoration, drawSelection, dropCursor, EditorView, gutter, GutterMarker, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, crosshairCursor, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
 import { foldMembers, toggleAll, toggleBlock } from './folding'
 import { logTags } from './languages'
@@ -86,6 +86,8 @@ const theme = EditorView.theme(
     '.cm-diagnostic': { padding: '7px 12px', borderLeft: '3px solid var(--bad)', fontFamily: 'var(--font)', fontSize: '13.5px' },
     '.cm-diagnostic-warning': { borderLeftColor: 'var(--warn)' },
     '.cm-diagnosticAction': { margin: '6px 8px 0 0', padding: '3px 9px', border: '1px solid var(--line-strong)', borderRadius: 'var(--radius)', backgroundColor: 'var(--raised)', color: 'var(--text)', fontSize: '12.5px', cursor: 'pointer' },
+    '.cm-error-line, .cm-error-line.cm-activeLine': { backgroundColor: 'rgb(239 107 98 / 0.13)' },
+    '.cm-error-note': { marginLeft: '3ch', color: 'var(--bad)', fontFamily: 'var(--font)', fontSize: '12.5px', opacity: '0.85', pointerEvents: 'none', userSelect: 'none' },
     '.cm-diagnosticText': { display: 'block', maxWidth: '640px' },
     '.cm-diagnosticSource': { color: 'var(--faint)' },
     '.cm-panel.cm-panel-lint ul [aria-selected]': { backgroundColor: 'var(--raised)' },
@@ -230,6 +232,54 @@ const guides = ViewPlugin.fromClass(
   { decorations: (x) => x.decorations }
 )
 
+// ---------- Lines with errors ----------
+
+/** What is wrong with a line, behind its text. */
+class ErrorNote extends WidgetType {
+  constructor(private readonly text: string) {
+    super()
+  }
+  override eq(other: ErrorNote) {
+    return other.text === this.text
+  }
+  override toDOM() {
+    const note = document.createElement('span')
+    note.className = 'cm-error-note'
+    note.textContent = this.text
+    // Screen readers get it from the text that is marked.
+    note.ariaHidden = 'true'
+    return note
+  }
+}
+
+function errorLinesOf({ state }: EditorView): DecorationSet {
+  const lines = new Map<number, string[]>()
+  forEachDiagnostic(state, ({ severity, message }, from) => {
+    if (severity !== 'error') return
+    const line = state.doc.lineAt(from).number
+    lines.set(line, [...(lines.get(line) ?? []), message])
+  })
+  const builder = new RangeSetBuilder<Decoration>()
+  for (const [number, messages] of [...lines].sort(([a], [b]) => a - b)) {
+    const { from, to } = state.doc.line(number)
+    builder.add(from, from, Decoration.line({ class: 'cm-error-line' }))
+    builder.add(to, to, Decoration.widget({ widget: new ErrorNote(messages.length > 1 ? `${messages[0]} (+${messages.length - 1})` : messages[0]), side: 1 }))
+  }
+  return builder.finish()
+}
+const errorLines = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet
+    constructor(view: EditorView) {
+      this.decorations = errorLinesOf(view)
+    }
+    update(update: ViewUpdate) {
+      if (update.docChanged || update.transactions.some((x) => x.effects.some((effect) => effect.is(setDiagnosticsEffect)))) this.decorations = errorLinesOf(update.view)
+    }
+  },
+  { decorations: (x) => x.decorations }
+)
+
 // ---------- All of it ----------
 
 /** Words from the text, without the one that is there already. */
@@ -316,6 +366,7 @@ export function createState(options: { text: string; language: Extension; canEdi
       highlightSelectionMatches(),
       search({ top: true }),
       guides,
+      errorLines,
       keymap.of([
         { key: 'Mod-s', preventDefault: true, run: () => (options.onSave(), true) },
         ...closeBracketsKeymap,
