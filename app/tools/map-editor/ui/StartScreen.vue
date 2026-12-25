@@ -188,10 +188,19 @@ async function wake() {
     model = new LandModel(stage.value, isCalm.value, () => (isShown.value = true))
     place()
     if (picture) model.show(picture, options.size)
+    dress()
   } catch {
     // Without 3D graphics the small pictures still show what is what.
   }
 }
+
+/** With Rust's folder open, the island is made of what is in the game. */
+function dress() {
+  const { library, client } = props.files
+  // Without some of it the island is only plainer.
+  if (library.value && client.value) model?.dress(client.value).catch(() => {})
+}
+watch(() => props.files.library.value, dress)
 
 /** While a map is made there is nothing but the island. */
 function place() {

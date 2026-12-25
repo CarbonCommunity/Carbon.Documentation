@@ -1,10 +1,13 @@
 import * as THREE from 'three'
+import type { AssetClient } from '../../rust-files/client'
 import type { LandPicture } from '../terrain/land-picture'
+import { Action } from './diorama/action'
 import { Clouds } from './diorama/clouds'
 import { EDGE, GroundModel, noisePicture } from './diorama/ground'
 import { Growth } from './diorama/growth'
 import { Life, type Pin } from './diorama/life'
 import { Light } from './diorama/light'
+import type { Models } from './diorama/models'
 
 const VIEW = 30
 /** How high the camera stands when nobody turns the model. */
@@ -41,6 +44,10 @@ export class LandModel {
   private readonly ground: GroundModel
   private readonly growth: Growth
   private readonly life: Life
+  private readonly action: Action
+  /** What came out of Rust's files. */
+  private models: Models | null = null
+  private isGone = false
   private readonly ratio = { value: 1 }
   private readonly gauge: Gauge
   private readonly observer: ResizeObserver
@@ -77,7 +84,8 @@ export class LandModel {
     this.ground = new GroundModel(this.renderer, this.light, this.noise, this.clouds.shade.texture, this.clouds.unproject)
     this.growth = new Growth(this.light, this.ground, this.ratio)
     this.life = new Life(this.light, this.ground)
-    this.scene.add(this.ground.group, this.growth.group, this.life.group, this.clouds.mesh)
+    this.action = new Action(this.light, this.ground, this.life.material, this.ratio)
+    this.scene.add(this.ground.group, this.growth.group, this.life.group, this.action.group, this.clouds.mesh)
     this.gauge = new Gauge(this.renderer.getContext() as WebGL2RenderingContext)
     this.observer = new ResizeObserver(() => this.fit())
     this.observer.observe(canvas)
@@ -96,7 +104,44 @@ export class LandModel {
     this.picture = picture
     this.size = size
     this.life.settle(picture)
+    this.action.settle(picture)
     this.isStale = true
+  }
+
+  /** Swaps in the game's own ground, trees, ships and aircraft, each as soon as it was read. What the files don't have stays simple. */
+  async dress(client: AssetClient) {
+    if (this.models || this.isGone) return
+    const { containers, Models } = await import('./diorama/models')
+    if (this.models || this.isGone) return
+    const models = (this.models = new Models(this.renderer, client, this.light, this.scene))
+    const { ground, growth, life, action, camera } = this
+    const offshore = 'assets/bundled/prefabs/autospawn/monument/offshore'
+    const steps = [
+      models.ground().then((x) => () => x && ground.dress(x)),
+      models.cards().then(async (x) => {
+        if (!x || this.isGone) return () => {}
+        await models.prepare(growth.dress(x), camera)
+        return () => growth.wear()
+      }),
+      ...[
+        async () => {
+          const [ship, tug, small, large, tower] = await Promise.all([models.read('assets/content/vehicles/boats/cargoship/cargoshiptest.prefab', undefined, undefined, containers()), ...['assets/content/vehicles/boats/tugboat/tugboat', `${offshore}/oilrig_2`, `${offshore}/oilrig_1`, 'assets/content/structures/abandonded lighthouse/a_lighthouse'].map((x) => models.read(`${x}.prefab`))])
+          await models.prepare([ship, tug, small, large, tower].flatMap((x) => x?.group ?? []), camera)
+          return () => life.dress({ ship, tug, rigs: [small, large], tower })
+        },
+        async () => {
+          const [patrol, chinook] = await Promise.all(['patrol helicopter/patrolhelicopter', 'ch47/ch47.entity'].map((x) => models.read(`assets/prefabs/npc/${x}.prefab`)))
+          await models.prepare([patrol, chinook].flatMap((x) => x?.group ?? []), camera)
+          return () => action.dress(patrol, chinook)
+        },
+      ].map((x) => x()),
+    ]
+    await Promise.allSettled(steps.map(async (step) => {
+      const put = await step
+      if (this.isGone) return
+      put()
+      this.isStale = true
+    }))
   }
 
   /** Roads and places, as they come into being. */
@@ -243,6 +288,7 @@ export class LandModel {
     ground.update(seconds, this.light, isStill)
     this.growth.update(isStill ? 9 : seconds)
     this.life.update(this.time, isStill ? 9 : seconds, uniforms.tall.value)
+    this.action.update(this.time, seconds, uniforms.tall.value, isStill)
   }
 
   private paint() {
@@ -291,11 +337,17 @@ export class LandModel {
   private readonly stop = () => cancelAnimationFrame(this.frame)
 
   dispose() {
+    this.isGone = true
     this.stop()
     this.observer.disconnect()
     this.canvas.removeEventListener('webglcontextlost', this.stop)
+    if (this.models) this.models.dispose().finally(() => this.free())
+    else this.free()
+  }
+
+  private free() {
     this.gauge.dispose()
-    for (const x of [this.life, this.growth, this.ground, this.clouds, this.noise, this.light]) x.dispose()
+    for (const x of [this.action, this.life, this.growth, this.ground, this.clouds, this.noise, this.light]) x.dispose()
     this.renderer.dispose()
     this.renderer.forceContextLoss()
   }

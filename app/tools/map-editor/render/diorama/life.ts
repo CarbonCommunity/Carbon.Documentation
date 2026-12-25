@@ -3,11 +3,14 @@ import type { LandPicture } from '../../terrain/land-picture'
 import { randomFrom } from '../../terrain/noise'
 import { EDGE, type GroundModel, ON_LAND } from './ground'
 import { LIT, type Light } from './light'
+import type { Model } from './models'
 
 /** Metres for one unit of each shape: everything here is as big as in the game. */
 const SHIP = 22
 const TUG = 16
 const TOWER = 17
+/** How high the lamp of the simple lighthouse is, in units of its own. */
+const LAMP = 2.38
 /** Width of a road (m). */
 const ROAD = 13
 /** How far out from where boats go the oil rigs stand, and on which sides. */
@@ -92,7 +95,7 @@ const lamp = (r: number, g: number, b: number): Rgb => [r + GLOWS, g, b]
 /** Middle, size and color. */
 type Box = [x: number, y: number, z: number, wide: number, high: number, long: number, color: Rgb]
 
-function join(parts: { shape: THREE.BufferGeometry; color: Rgb }[]) {
+export function join(parts: { shape: THREE.BufferGeometry; color: Rgb }[]) {
   const at: number[] = []
   const face: number[] = []
   const color: number[] = []
@@ -106,7 +109,7 @@ function join(parts: { shape: THREE.BufferGeometry; color: Rgb }[]) {
   }
   return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3)).setAttribute('normal', new THREE.Float32BufferAttribute(face, 3)).setAttribute('color', new THREE.Float32BufferAttribute(color, 3))
 }
-const boxes = (list: Box[]) => list.map(([x, y, z, wide, high, long, color]) => ({ shape: new THREE.BoxGeometry(wide, high, long).translate(x, y, z), color }))
+export const boxes = (list: Box[]) => list.map(([x, y, z, wide, high, long, color]) => ({ shape: new THREE.BoxGeometry(wide, high, long).translate(x, y, z), color }))
 const round = (low: number, top: number, high: number, y: number, color: Rgb) => ({ shape: new THREE.CylinderGeometry(top, low, high, 12).translate(0, y, 0), color })
 
 function cargoShip() {
@@ -135,7 +138,7 @@ const oilRig = () => join(boxes([
 const site = () => join([...boxes([[-0.5, 0.42, 0.1, 0.72, 0.84, 1.1, [0.3, 0.28, 0.25]], [0.45, 0.28, -0.35, 0.8, 0.56, 0.62, [0.24, 0.13, 0.08]], [0.5, 0.2, 0.52, 0.66, 0.4, 0.6, [0.21, 0.22, 0.22]], [-0.5, 1.0, 0.1, 0.12, 0.5, 0.12, [0.45, 0.12, 0.06]], [-0.13, 0.5, 0.1, 0.03, 0.16, 0.8, lamp(1, 0.75, 0.4)], [0.45, 0.32, -0.03, 0.6, 0.12, 0.03, lamp(1, 0.75, 0.4)]]), ...boxes([[0, 2.6, 0, 0.16, 2, 0.16, [1, 1, 1]]])])
 
 interface Boat {
-  mesh: THREE.Mesh
+  mesh: THREE.Object3D
   wake: THREE.Mesh
   metres: number
   /** Around the island once in this many seconds. Below zero the other way. */
@@ -147,11 +150,14 @@ interface Boat {
 /** Everything that moves around the island by itself, and what is put on it while a world is made. */
 export class Life {
   readonly group = new THREE.Group()
-  private readonly material: THREE.ShaderMaterial
+  readonly material: THREE.ShaderMaterial
   private readonly boats: Boat[]
-  private readonly tower: THREE.Mesh
+  private tower: THREE.Object3D
+  /** Metres for one unit of it, and where its lamp is. */
+  private towerMetres = TOWER
+  private lamp = LAMP
   private readonly beam: THREE.Mesh
-  private readonly rigs: THREE.Mesh[]
+  private readonly rigs: THREE.Object3D[]
   private readonly made: { dispose(): void }[] = []
   private readonly now = { value: 0 }
   private readonly spots = new THREE.InstancedBufferAttribute(new Float32Array(SITES * 4), 4)
@@ -211,6 +217,32 @@ export class Life {
     this.group.add(mesh)
     this.made.push(shape)
     return mesh
+  }
+
+  /** The game's own ships, rigs and lighthouse instead of the simple ones. */
+  dress({ ship, tug, rigs, tower }: { ship: Model | null; tug: Model | null; rigs: (Model | null)[]; tower: Model | null }) {
+    const swap = (old: THREE.Object3D, model: THREE.Object3D) => {
+      model.position.copy(old.position)
+      old.removeFromParent()
+      this.group.add(model)
+      return model
+    }
+    for (const [i, model] of [ship, tug].entries()) {
+      if (!model) continue
+      const { boats } = this
+      Object.assign(boats[i], { mesh: swap(boats[i].mesh, model.group), metres: 1 })
+      // The second tug is the same one once more.
+      if (i) Object.assign(boats[2], { mesh: swap(boats[2].mesh, model.group.clone()), metres: 1 })
+    }
+    rigs.forEach((x, i) => x && (this.rigs[i] = swap(this.rigs[i], x.group)))
+    if (!tower) return
+    const { min, max } = tower.box
+    const held = new THREE.Group()
+    tower.group.position.set(-(min.x + max.x) / 2, 0, -(min.z + max.z) / 2)
+    held.add(tower.group)
+    this.tower = swap(this.tower, held)
+    this.towerMetres = 1
+    this.lamp = max.y * 0.86
   }
 
   /** Finds where boats can go, and a cape for the lighthouse. */
@@ -323,11 +355,11 @@ export class Life {
     this.towerSize += ((isThere ? 1 : 0) - this.towerSize) * Math.min(1, seconds * (isThere ? 2.5 : 9))
     if (coast && !isThere && this.towerSize < 0.03) tower.position.set(coast.x, 0, coast.z)
     if (coast && isThere) tower.position.y = (coast.height - 2) * tall
-    tower.scale.setScalar(Math.max(0.001, this.towerSize * TOWER * tall))
+    tower.scale.setScalar(Math.max(0.001, this.towerSize * this.towerMetres * tall))
     tower.visible = this.towerSize > 0.02
     beam.visible = tower.visible && this.light.uniforms.night.value > 0.02
     beam.position.copy(tower.position)
-    beam.position.y += 2.38 * TOWER * tall * this.towerSize
+    beam.position.y += this.lamp * this.towerMetres * tall * this.towerSize
     beam.rotation.y = time * 0.7
     beam.scale.setScalar(Math.max(0.001, this.towerSize * 0.6))
 

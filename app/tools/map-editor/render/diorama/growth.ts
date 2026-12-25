@@ -4,6 +4,7 @@ import type { LandPicture } from '../../terrain/land-picture'
 import { randomFrom } from '../../terrain/noise'
 import { EDGE, type GroundModel, ON_LAND } from './ground'
 import { LIT, type Light } from './light'
+import { CARDS, type Cards, ICE_KIND } from './cards'
 
 /** Places for trees along each side of the map. Most of them stay empty. */
 const ROW = 256
@@ -121,6 +122,51 @@ void main() {
 }`
 const lampFragment = 'varying float bright; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; float glow = smoothstep(1.0, 0.0, r); gl_FragColor = vec4(vec3(1.0, 0.66, 0.34) * (glow * glow * 0.6 + smoothstep(0.42, 0.2, r)) * bright * 0.85, 1.0); }'
 
+/** The game's own trees and rocks, as pictures that always face the camera. */
+const cardVertex = /* glsl */ `${LIT}${ON_LAND}${grownVertex}${CARDS}
+varying vec3 world; varying vec3 aside; varying vec3 over; varying vec3 front; varying float lit; varying float rise; varying vec3 tint;
+void main() {
+  float height = texture2D(heights, place.xy).r;
+  float isIce = isRock * step(${ICE_KIND}.0 - 0.5, kind.z);
+  float size = grown() * mix(step(0.8, height), step(height, -4.0), isIce);
+  vec2 list = lists[int(kind.z + isRock * 5.0 + 0.5)];
+  vec4 look = looks[int(list.x + floor(fract(place.w * 7.31) * list.y))];
+  float metres = mix(0.8, 1.2, fract(place.w * 13.7)) * mix(1.0, 0.55, isIce) * tall * size;
+  world = vec3((place.x - 0.5) * ${EDGE}.0, max(height, 0.0) * tall + look.z * metres, (0.5 - place.y) * ${EDGE}.0);
+  vec3 to = normalize(cameraPosition - world);
+  aside = normalize(vec3(to.z, 0.0, -to.x));
+  over = cross(to, aside);
+  front = vec3(-aside.z, 0.0, aside.x);
+  pick(look.w, asin(clamp(to.y, 0.0, 1.0)), position.xy * 0.5 + 0.5);
+  lit = size > 0.02 ? sunAt(world) : 1.0;
+  // Rocks of the desert are white, and take on the color of the ground.
+  tint = isRock > 0.5 ? kind.z < 0.5 ? pow(texture2D(colors, place.xy).rgb, vec3(2.2)) * 1.5 : vec3(1.0) : vec3(0.55);
+  // Half of them the other way around.
+  float side = fract(place.w * 23.1) < 0.5 ? -1.0 : 1.0;
+  world += (aside * position.x * side * look.x + over * position.y * look.y) * metres;
+  aside *= side;
+  rise = position.y * 0.5 + 0.5;
+  gl_Position = size < 0.02 || look.x <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(world, 1.0);
+}`.replace('void main() {', 'uniform float isRock;\nvoid main() {')
+const cardFragment = /* glsl */ `${LIT}
+uniform sampler2D paints; uniform sampler2D shapes; uniform float isRock;
+varying vec2 low; varying vec2 high; varying float between;
+varying vec3 world; varying vec3 aside; varying vec3 over; varying vec3 front; varying float lit; varying float rise; varying vec3 tint;
+void main() {
+  vec4 paint = mix(texture2D(paints, low), texture2D(paints, high), between);
+  // The background weighs nothing, so the edges keep their color.
+  if (paint.a < 0.3) discard;
+  vec3 color = paint.rgb / paint.a;
+  color *= color * tint;
+  vec4 shape = mix(texture2D(shapes, low), texture2D(shapes, high), between);
+  vec3 way = shape.rgb / max(shape.a, 0.01) * 2.0 - 1.0;
+  vec3 face = normalize(aside * way.x + vec3(0.0, way.y, 0.0) + front * way.z + 1e-4);
+  float facing = dot(face, toSun);
+  // Leaves let some of the sun through, and it is darker down between the trees.
+  float direct = mix(max(facing * 0.75 + 0.25, 0.0), max(facing, 0.0), isRock);
+  gl_FragColor = vec4(finish(color * (sun * direct * lit + around(face) * mix(0.45 + 0.55 * rise, 0.9, isRock)), world), 1.0);
+}`
+
 /** Three rings and a tip. How wide each ring is on a round tree goes along: on a slim one that comes from its height. */
 function treeShape() {
   const at: number[] = []
@@ -209,6 +255,8 @@ export class Growth {
   private readonly trees: Stand
   private readonly shades: Stand
   private readonly rocks: Stand
+  /** Those of the game, which stand where the others do. */
+  private cards: Stand[] = []
   private readonly lamps: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>
   private readonly since = { value: 99 }
   private readonly isWide = { value: 0 }
@@ -218,7 +266,7 @@ export class Growth {
   private readonly stood = [new Uint8Array(PLACES), new Uint8Array(PLACES)]
   private readonly sizes = [new Float32Array(PLACES), new Float32Array(PLACES)]
 
-  constructor(private readonly light: Light, ground: GroundModel, ratio: { value: number }) {
+  constructor(private readonly light: Light, private readonly ground: GroundModel, ratio: { value: number }) {
     const random = randomFrom(5)
     const { spots } = this
     for (let i = 0; i < PLACES; i++) spots.set([((i % ROW) + random()) / ROW, (Math.floor(i / ROW) + random()) / ROW, random(), random(), random()], i * 5)
@@ -239,6 +287,25 @@ export class Growth {
     this.trees.mesh.renderOrder = this.rocks.mesh.renderOrder = 1.5
     this.shades.mesh.renderOrder = 2.5
     this.group.add(this.trees.mesh, this.rocks.mesh, this.shades.mesh, this.lamps)
+  }
+
+  /** The game's trees, rocks and icebergs, which stay hidden until wear(). */
+  dress({ uniforms }: Cards) {
+    const all = { ...this.light.uniforms, ...this.ground.uniforms, ...uniforms, since: this.since, isWide: this.isWide }
+    this.cards = [this.trees, this.rocks].map((stand, isRock) => {
+      const card = new Stand(0, [[-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], [], [0, 1, 2, 0, 2, 3]], new THREE.ShaderMaterial({ uniforms: { ...all, isRock: { value: isRock } }, vertexShader: cardVertex, fragmentShader: cardFragment, side: THREE.DoubleSide }), stand)
+      card.mesh.renderOrder = 1.5
+      card.mesh.geometry.instanceCount = stand.count
+      card.mesh.visible = false
+      this.group.add(card.mesh)
+      return card
+    })
+    return this.cards.map((x) => x.mesh)
+  }
+
+  wear() {
+    this.trees.mesh.visible = this.rocks.mesh.visible = false
+    for (const x of this.cards) x.mesh.visible = true
   }
 
   /** Works out where something stands on this land. What stays the same there stays, the rest grows or goes. */
@@ -295,6 +362,7 @@ export class Growth {
     }
     trees.done()
     rocks.done()
+    for (const [i, x] of this.cards.entries()) x.mesh.geometry.instanceCount = (i ? rocks : trees).count
     this.shades.count = trees.count
     this.shades.mesh.geometry.instanceCount = trees.count
     this.since.value = 0
@@ -309,7 +377,7 @@ export class Growth {
   }
 
   dispose() {
-    for (const x of [this.trees, this.shades, this.rocks]) x.dispose()
+    for (const x of [this.trees, this.shades, this.rocks, ...this.cards]) x.dispose()
     this.lamps.geometry.dispose()
     this.lamps.material.dispose()
   }

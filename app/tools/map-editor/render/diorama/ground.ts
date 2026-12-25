@@ -88,11 +88,16 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }`
 const landFragment = /* glsl */ `${LIT}${ON_LAND}
-uniform sampler2D shape; uniform sampler2D noise;
+uniform sampler2D shape; uniform sampler2D noise; uniform mediump sampler2DArray rust; uniform float hasRust;
 varying vec2 at; varying vec3 world; varying float height;
 /** Two of them, turned, so that nobody sees it repeat. */
 vec4 mixed(vec2 m, float size) {
   return mix(vec4(0.5), (texture2D(noise, m / size) + texture2D(noise, mat2(0.8, 0.6, -0.6, 0.8) * m / (size * 0.61))) * 0.5, 1.4);
+}
+/** How the game's own ground differs from its usual color here. Larger than in the game, as nobody would see it otherwise. */
+vec3 rustAt(vec2 m, float layer) {
+  vec3 usual = max(textureLod(rust, vec3(0.5, 0.5, layer), 12.0).rgb, vec3(0.02));
+  return (texture(rust, vec3(m / 118.0, layer)).rgb + texture(rust, vec3(mat2(0.8, 0.6, -0.6, 0.8) * m / 37.0, layer)).rgb) * 0.5 / usual;
 }
 void main() {
   vec2 m = vec2(world.x, -world.z) / tall;
@@ -115,6 +120,14 @@ void main() {
   color = mix(vec3(light), color, 0.93) * mix(vec3(1.07, 1.0, 0.94), vec3(0.84), isSnowy) * (1.0 - 0.6 * min(light, 0.25) * (1.0 - isSnowy));
   color *= 0.42 + 0.32 * wide.r + 0.2 * grain.a + 0.34 * fine.r + 0.4 * grit.r;
   color = mix(color, color * vec3(1.08, 1.0, 0.86), smoothstep(0.5, 0.72, wide.a) * (1.0 - isSnowy));
+
+  if (hasRust > 0.5) {
+    vec3 own = mix(rustAt(m, 4.0), rustAt(m, 5.0), smoothstep(0.1, 0.5, paint.a));
+    own = mix(own, rustAt(m, 2.0), smoothstep(0.1, 0.2, light) * (1.0 - isSnowy));
+    own = mix(own, rustAt(m, 1.0), isSnowy);
+    own = mix(own, rustAt(m, 3.0), rocky * (1.0 - 0.6 * isSnowy));
+    color *= mix(vec3(1.0), clamp(own, 0.35, 2.2), 0.85);
+  }
 
   // Rock is rough: gullies run down it, thin layers lie nearly level in it, and dark cliffs break out where it is steep.
   float side = smoothstep(0.35, 0.65, abs(normal.x) / (abs(normal.x) + abs(normal.z) + 1e-4));
@@ -201,7 +214,7 @@ const target = (size: number, options: THREE.RenderTargetOptions = {}) => new TH
 export class GroundModel {
   readonly group = new THREE.Group()
   /** What everything that stands on the land reads. */
-  readonly uniforms: Record<'heights' | 'colors' | 'shades' | 'shape' | 'clouds' | 'noise', { value: THREE.Texture | null }> & Record<'tall', { value: number }>
+  readonly uniforms: Record<'heights' | 'colors' | 'shades' | 'shape' | 'clouds' | 'noise', { value: THREE.Texture | null }> & Record<'tall' | 'hasRust', { value: number }> & Record<'rust', { value: THREE.Texture | null }>
   readonly sky: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>
   private heights = [target(FINE, { type: THREE.HalfFloatType, format: THREE.RedFormat }), target(FINE, { type: THREE.HalfFloatType, format: THREE.RedFormat })]
   private colors = [target(FINE), target(FINE)]
@@ -222,7 +235,7 @@ export class GroundModel {
   isHurried = false
 
   constructor(private readonly renderer: THREE.WebGLRenderer, light: Light, noise: THREE.Texture, clouds: THREE.Texture, unproject: { value: THREE.Matrix4 }) {
-    this.uniforms = { heights: { value: null }, colors: { value: null }, shades: { value: this.shades.texture }, shape: { value: this.shape.texture }, clouds: { value: clouds }, noise: { value: noise }, tall: { value: 1 } }
+    this.uniforms = { heights: { value: null }, colors: { value: null }, shades: { value: this.shades.texture }, shape: { value: this.shape.texture }, clouds: { value: clouds }, noise: { value: noise }, tall: { value: 1 }, rust: { value: null }, hasRust: { value: 0 } }
     const pass = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>) => new THREE.ShaderMaterial({ uniforms, vertexShader: FULL, fragmentShader, depthTest: false, depthWrite: false })
     this.passes = { heights: pass(flowHeights, this.flow), colors: pass(flowColors, this.flow), shape: pass(shapeOf, this.uniforms), shadow: pass(shadowOf, { ...this.uniforms, toSun: light.uniforms.toSun }) }
     this.screen.frustumCulled = false
@@ -261,6 +274,12 @@ export class GroundModel {
     if (isGrowing || this.since < 0) this.since = 0
     if (isGrowing || !this.since) this.isGrowing = isGrowing
     this.quiet = 0
+  }
+
+  /** The game's own ground from now on. */
+  dress(rust: THREE.Texture) {
+    this.uniforms.rust.value = rust
+    this.uniforms.hasRust.value = 1
   }
 
   get isMoving() {
