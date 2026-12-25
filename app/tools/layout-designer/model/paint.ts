@@ -32,8 +32,8 @@ export interface Paint {
 }
 
 export interface PaintContext extends PlacementContext {
-  /** Null while the item list is loading and for ids that don't exist. */
-  itemIcon: (id: number) => string | null
+  /** Undefined while the item list is loading and for ids that don't exist. */
+  itemIcon: (id: number) => { /** Null without the game's files. */ url: string | null; name: string } | undefined
   byId: (id: string) => DesignerElement | undefined
 }
 
@@ -92,9 +92,10 @@ export function paintOf(element: DesignerElement, ctx: PaintContext, row?: Recor
     const paint: Paint = { ...nothing, isBlurred: el.props.material === BLUR_MATERIAL && takesMaterial(el.props), border: border && border.width > 0 ? { width: border.width, color: cssColor(border.color) } : null }
     if (!image) return { ...paint, color: cssColor(color) }
 
-    const url = image.kind === 'url' || image.kind === 'imagedb' ? image.url : image.kind === 'itemicon' ? ctx.itemIcon(image.itemId) : null
+    const item = image.kind === 'itemicon' ? ctx.itemIcon(image.itemId) : undefined
+    const url = image.kind === 'url' || image.kind === 'imagedb' ? image.url : item?.url
     if (url) return { ...paint, image: { url, isIcon: image.kind === 'itemicon', tint: tint(color), alpha: clamp01(color.a) } }
-    return { ...paint, placeholder: { url: 'Image', sprite: 'Sprite', png: 'Stored image', itemicon: 'Item icon', steamavatar: 'Avatar', imagedb: 'Image' }[image.kind] }
+    return { ...paint, placeholder: { url: 'Image', sprite: 'Sprite', png: 'Stored image', itemicon: item?.name || 'Item icon', steamavatar: 'Avatar', imagedb: 'Image' }[image.kind] }
   }
 
   return nothing

@@ -44,7 +44,7 @@ There are two kinds of apps, and each release has the files for both:
 
 ## Without internet
 
-Rust's items come with the app and are replaced by the newest list when there is internet. Pictures of items come out of the user's own Rust folder. Without one they are from the internet, and kept once they were seen. Everything else is in the app or in that folder.
+Rust's items come with the app and are replaced by the newest list when there is internet. Everything else is in the app or in the user's own Rust folder. Without that folder, items have a name but no picture.
 
 ## Opening maps
 

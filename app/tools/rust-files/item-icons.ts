@@ -6,13 +6,10 @@ import { iconFiles } from './use-rust-files'
 
 /**
  * The pictures of the game's items for the whole site, out of the visitor's own Rust folder. Each is read when it is first
- * asked for and kept until another folder is picked.
+ * asked for and kept until another folder is picked. Visitors without a folder see the names of the items instead.
  */
 
 const { icons, client, library, step, error } = iconFiles
-
-/** For visitors without a Rust folder, and until the browser lets the page read the one from last time. */
-const online = (shortName: string) => `https://cdn.carbonmod.gg/items/${encodeURIComponent(shortName)}.png`
 
 /** By short name. Null when the folder has none. */
 const pictures = shallowReactive(new Map<string, string | null>())
@@ -33,22 +30,21 @@ watch(
   { flush: 'sync' }
 )
 
-/** The address of an item's picture: undefined while it is on its way, null when there is none. Reactive. */
+/** The address of an item's picture: undefined while it is on its way, null without one. Reactive. */
 export function itemIcon(shortName: string): string | null | undefined {
   const folder = icons.value
-  if (folder === undefined) return undefined
-  if (folder === null) return online(shortName)
+  if (!folder) return folder
   const known = pictures.get(shortName)
   if (known !== undefined) return known
   if (folder !== 'pack') ask(shortName, folder, () => fileOf(folder, shortName))
   else if (library.value) {
     const from = client.value!
     ask(shortName, folder, () => drawn(from, shortName))
-  } else if (error.value && !step.value) return online(shortName)
+  } else if (error.value && !step.value) return null
   return undefined
 }
 
-/** Whether `itemIcon` has something to show right away. */
+/** Whether `itemIcon` knows the answer right away. */
 export const hasItemIcon = (shortName: string) => icons.value === null || pictures.has(shortName)
 
 function ask(shortName: string, folder: IconFolder, read: () => Promise<Blob | null>) {

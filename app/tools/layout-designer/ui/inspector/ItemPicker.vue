@@ -103,6 +103,11 @@ function onKey(e: KeyboardEvent) {
   height: 26px;
 }
 
+/* The name is next to it. */
+.icon.missing {
+  display: none;
+}
+
 input {
   flex: 1;
   width: 100%;

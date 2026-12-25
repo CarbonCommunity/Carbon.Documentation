@@ -6,11 +6,12 @@ const arrived = reactive(new Set<string>())
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { hasItemIcon, itemIcon, useItemIcons } from './item-icons'
 
 /** The picture of an item, read once it is close to being seen. Has the size it is given. */
 const props = defineProps<{ shortName: string }>()
+const emit = defineEmits<{ /** There is none. */ missing: [] }>()
 defineSlots<{ /** While it is on its way. */ waiting?(): unknown; /** When there is none. */ missing?(): unknown }>()
 
 useItemIcons()
@@ -21,6 +22,7 @@ let observer: IntersectionObserver | undefined
 
 const url = computed(() => (isNear.value || hasItemIcon(props.shortName) ? itemIcon(props.shortName) : undefined))
 const isMissing = computed(() => url.value === null || (!!url.value && failed.value === url.value))
+watch(isMissing, (value) => value && emit('missing'), { immediate: true })
 
 onMounted(() => {
   observer = new IntersectionObserver(
@@ -37,7 +39,7 @@ onBeforeUnmount(() => observer?.disconnect())
 </script>
 
 <template>
-  <span ref="box" class="item-icon">
+  <span ref="box" class="item-icon" :class="{ missing: isMissing }">
     <slot v-if="isMissing" name="missing" />
     <template v-else>
       <slot v-if="!url || !arrived.has(url)" name="waiting" />

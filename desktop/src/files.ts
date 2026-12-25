@@ -8,7 +8,6 @@ import { browse } from './workshop'
 
 export const ORIGIN = 'app://editor'
 const ITEMS = 'https://api.carbonmod.gg/meta/rust/items.json'
-const ICON = /^https:\/\/cdn\.carbonmod\.gg\/items\/([\w.-]+\.png)$/
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -28,9 +27,9 @@ const POLICY = [
   "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data: blob:",
-  "img-src 'self' data: blob: https://cdn.carbonmod.gg https://images.steamusercontent.com",
+  "img-src 'self' data: blob: https://images.steamusercontent.com",
   "media-src 'self' data: blob:",
-  "connect-src 'self' data: blob: https://carbonmod.gg https://api.carbonmod.gg https://cdn.carbonmod.gg wss://panel.carbon-relay.workers.dev https://panel.carbon-relay.workers.dev",
+  "connect-src 'self' data: blob: https://carbonmod.gg https://api.carbonmod.gg wss://panel.carbon-relay.workers.dev https://panel.carbon-relay.workers.dev",
   "object-src 'none'",
   "base-uri 'none'",
   "frame-src 'none'",
@@ -65,12 +64,6 @@ export function serveFiles(session: Session, dist: string) {
       const path = join(kept, 'items.json')
       const list = (await download(request.url, path)) ?? (await readFile(path).catch(() => readFile(join(dist, 'items.json'))))
       return reply(list, 'application/json')
-    }
-    const icon = ICON.exec(request.url)?.[1]
-    if (icon) {
-      const path = join(kept, 'items', icon)
-      const picture = (await readFile(path).catch(() => null)) ?? (await download(request.url, path))
-      return picture ? reply(picture, 'image/png') : new Response(null, { status: 504 })
     }
     return net.fetch(request, { bypassCustomProtocolHandlers: true })
   })

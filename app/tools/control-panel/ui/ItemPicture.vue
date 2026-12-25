@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import ItemIcon from '../../rust-files/ItemIcon.vue'
-import { nameOfItem } from '../items'
+import { loadItems, nameOfItem } from '../items'
 
-/** An item in a slot. New items don't have a picture right away, so those show their name. */
+/** An item in a slot. Shows its name without a Rust folder, or when it is newer than what is in there. */
 defineProps<{ shortName: string }>()
 </script>
 
 <template>
-  <ItemIcon class="item-picture" :short-name="shortName">
+  <ItemIcon class="item-picture" :short-name="shortName" @missing="loadItems">
     <template #waiting><span class="wait" /></template>
     <template #missing
       ><span class="name">{{ nameOfItem(shortName) }}</span></template

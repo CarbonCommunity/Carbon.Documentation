@@ -31,8 +31,8 @@ export const visibleItems = computed(() => items.value.filter((x) => !x.Hidden).
 
 export const itemById = (id: number) => byId.value.get(id)
 export const itemByName = (name: string) => items.value.find((x) => x.ShortName === name)
-/** The picture of an item, null while there is none. What uses it calls `useItemIcons` too. */
+/** The picture of an item, null while there is none, and its name. What uses it calls `useItemIcons` too. */
 export const iconOfId = (id: number) => {
   const item = itemById(id)
-  return (item?.ShortName && itemIcon(item.ShortName)) || null
+  return item && { url: itemIcon(item.ShortName) ?? null, name: item.DisplayName }
 }

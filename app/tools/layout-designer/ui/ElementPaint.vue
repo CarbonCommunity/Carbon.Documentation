@@ -17,7 +17,7 @@ const textStyle = computed(() => (props.paint.textStyle ? { ...props.paint.textS
     </svg>
     <img :src="paint.image.url" :style="{ objectFit: paint.image.isIcon ? 'contain' : 'fill', filter: paint.image.tint ? `url(#${filterId})` : undefined }" alt="" draggable="false" loading="lazy" />
   </div>
-  <div v-if="paint.placeholder" class="layer placeholder">{{ paint.placeholder }}</div>
+  <div v-if="paint.placeholder" class="layer placeholder"><span>{{ paint.placeholder }}</span></div>
   <div v-if="paint.text !== null" class="layer text" :class="{ overflows: paint.overflows }" :style="textStyle">{{ paint.text }}</div>
 </template>
 
@@ -45,11 +45,16 @@ img {
   display: grid;
   place-items: center;
   overflow: hidden;
+  container-type: inline-size;
   border: 1px dashed rgb(255 255 255 / 0.3);
   background: rgb(255 255 255 / 0.06);
   color: rgb(255 255 255 / 0.6);
-  font: 11px/1.1 var(--font);
   text-align: center;
+}
+
+/* The longest word of an item's name fits in a small box too. */
+.placeholder span {
+  font: min(11px, 19cqw) / 1.1 var(--font);
 }
 
 .text {
