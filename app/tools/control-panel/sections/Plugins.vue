@@ -33,8 +33,8 @@ const isBusy = (plugin: Plugin) => busy.has(withoutExtension(plugin.file))
   <div class="section">
     <div class="toolbar">
       <input v-model="search" type="search" class="field" placeholder="Find a plugin" aria-label="Find a plugin" />
-      <span v-if="plugins" class="small-text">{{ plural(plugins.loaded.length, 'plugin') }} loaded</span>
-      <button type="button" class="button small quiet end" @click="session.refreshPlugins()"><RotateCw :size="15" />Refresh</button>
+      <span v-if="plugins" class="small-text extra-words">{{ plural(plugins.loaded.length, 'plugin') }} loaded</span>
+      <button type="button" class="button small quiet end" aria-label="Refresh" @click="session.refreshPlugins()"><RotateCw :size="15" /><span class="extra-words">Refresh</span></button>
     </div>
 
     <Notice v-if="!plugins" title="Loading plugins" is-loading />

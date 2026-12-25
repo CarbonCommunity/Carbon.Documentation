@@ -202,14 +202,42 @@ button.name:hover {
   grid-column: 1 / -1;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 800px) {
   .channels {
-    margin-left: 0;
+    gap: 0 18px;
+    margin-left: 2px;
   }
 
-  .message,
+  .channels label {
+    min-height: 32px;
+  }
+
+  .channels input {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* One text, so a message has the whole width. */
+  .message {
+    display: block;
+    padding: 5px 14px;
+    line-height: 1.45;
+  }
+
+  .message > * {
+    margin-right: 7px;
+  }
+
+  time {
+    font-size: 12px;
+  }
+
   .entry {
-    padding-inline: 14px;
+    padding: 8px 12px;
+  }
+
+  .entry .button {
+    min-height: 40px;
   }
 }
 </style>

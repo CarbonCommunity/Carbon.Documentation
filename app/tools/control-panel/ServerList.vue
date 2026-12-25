@@ -267,6 +267,7 @@ li {
 
   .tag {
     grid-area: 1 / 2;
+    justify-self: end;
   }
 
   .live {

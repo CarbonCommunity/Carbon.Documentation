@@ -100,7 +100,7 @@ function drag(event: PointerEvent) {
 </script>
 
 <template>
-  <div ref="box" class="figure">
+  <div ref="box" class="figure" :class="{ 'without-files': !library && !step && !problem }">
     <!-- A canvas can't get another WebGL context after its first was let go. -->
     <canvas
       :key="library ? 'open' : 'closed'"

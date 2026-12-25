@@ -1,7 +1,7 @@
 import { inject, onMounted, onUnmounted, provide, type ComputedRef, type InjectionKey } from 'vue'
 import type { Permission } from '../server/calls'
 import type { ServerEntry } from '../server/servers'
-import { go, place, slugOf } from './route'
+import { go, hashOf, place, slugOf } from './route'
 import { useServers } from '../server/servers'
 import type { Session } from './session'
 
@@ -14,6 +14,27 @@ export interface Panel {
   open(section: string, detail?: string): void
   /** Picks something in the current section. */
   pick(detail: string): void
+}
+
+/** Where details lie over the list, as in SidePanel. */
+const covered = matchMedia('(max-width: 1099px)')
+/** Sections whose details open in a window. In the others something is always picked. */
+const WITH_WINDOW = ['players', 'teams', 'clans', 'plugins', 'ugc']
+/** The details that got a step of their own in the history. */
+let step = ''
+
+/** On a small screen the way back closes the details, as it does in an app, instead of leaving the section. */
+function pickIn(slug: string, detail: string) {
+  const { section, detail: before } = place
+  const isOwnStep = !!before && step === hashOf(slug, section, before)
+  if (!detail && isOwnStep) {
+    step = ''
+    history.back()
+    return
+  }
+  const isNewStep = !!detail && !before && covered.matches && WITH_WINDOW.includes(section)
+  if (isNewStep || isOwnStep) step = hashOf(slug, section, detail)
+  go([slug, section, detail], !isNewStep)
 }
 
 const KEY: InjectionKey<Panel> = Symbol('panel')
@@ -29,7 +50,7 @@ export function providePanel(entry: ServerEntry, session: Session, detail: Compu
     can: (permission) => session.can(permission),
     open: (section, detail = '') => go([slug(), section, detail]),
     // Often called when an answer arrives, and by then another server can be open.
-    pick: (detail) => void (isGone || go([slug(), place.section, detail], true)),
+    pick: (detail) => void (isGone || pickIn(slug(), detail)),
   })
 }
 

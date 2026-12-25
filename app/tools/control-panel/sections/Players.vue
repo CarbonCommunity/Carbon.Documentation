@@ -52,7 +52,7 @@ const shown = computed(() => {
         <button type="button" :aria-pressed="!isSleeping" @click="isSleeping = false">Online <span class="numbers">{{ number(players?.online.length ?? 0) }}</span></button>
         <button v-if="entry.saved.Bridge" type="button" :aria-pressed="isSleeping" @click="isSleeping = true">Sleeping <span class="numbers">{{ number(players?.sleeping.length ?? 0) }}</span></button>
       </div>
-      <input v-model="search" type="search" class="field" placeholder="Name or Steam ID" aria-label="Find a player by name or Steam ID" />
+      <input v-model="search" type="search" class="field own-row" placeholder="Name or Steam ID" aria-label="Find a player by name or Steam ID" />
       <select v-model="sort" class="field end" aria-label="Order">
         <option v-for="(option, key) in SORTS" :key="key" :value="key">{{ option[0] }}</option>
       </select>
@@ -140,26 +140,29 @@ const shown = computed(() => {
   background: var(--good);
 }
 
-@media (max-width: 700px) {
+@media (max-width: 800px) {
   .player {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 2px 12px;
+    grid-template-columns: auto auto minmax(0, 1fr) 84px;
+    gap: 0 12px;
+    min-height: 60px;
   }
 
   .who {
-    grid-column: 1 / -1;
+    grid-column: 1 / 4;
   }
 
   .cell {
+    grid-row: 2;
+    font-size: 13.5px;
     text-align: left;
   }
 
-  .cell:nth-of-type(2) {
+  .cell:empty {
     display: none;
   }
 
   .health {
-    display: none;
+    grid-area: 1 / 4 / 3 / 5;
   }
 }
 </style>

@@ -9,6 +9,7 @@ import SessionView from './SessionView.vue'
 import { number } from './format'
 import { useNow } from './now'
 import { usePoll } from './panel'
+import { isPhone } from './phone'
 import { go, hashOf, place, slugOf } from './route'
 import { SECTIONS, lastSection, rememberSection, type Section } from './sections'
 import { factsOf } from './server-text'
@@ -16,6 +17,7 @@ import { sessionOf } from './session'
 import { signOutHere } from './sign-out'
 import Booting from './ui/Booting.vue'
 import Notice from './ui/Notice.vue'
+import PhoneBar from './ui/PhoneBar.vue'
 
 const props = defineProps<{ entry: ServerEntry }>()
 const { list, connect, disconnect, remove } = useServers()
@@ -83,7 +85,7 @@ onUnmounted(() => removeEventListener('keydown', onKey))
 <template>
   <div class="server">
     <header>
-      <a class="back" :href="hashOf()" target="_self"><ChevronLeft :size="16" /> Servers</a>
+      <a class="back" :href="hashOf()" target="_self" aria-label="Servers"><ChevronLeft :size="isPhone ? 24 : 16" /><template v-if="!isPhone"> Servers</template></a>
       <div class="who">
         <h1 class="ellipsis" :title="nameOf(entry)">{{ nameOf(entry) }}</h1>
         <span v-if="entry.isDemo" class="tag ember">Demo</span>
@@ -102,7 +104,7 @@ onUnmounted(() => removeEventListener('keydown', onKey))
           ><b>{{ Math.round(info.framerate) }}</b> FPS</span
         >
       </p>
-      <div v-if="isShown" class="session">
+      <div v-if="isShown && !isPhone" class="session">
         <template v-if="account && !entry.isDemo">
           <span class="account ellipsis" :title="account.steamId">{{ account.name }}</span>
           <button type="button" class="button small quiet" :disabled="state.status !== 'online'" title="This browser has to sign in with Steam again" @click="signOutHere(entry)">Sign out</button>
@@ -126,7 +128,7 @@ onUnmounted(() => removeEventListener('keydown', onKey))
     <p v-else-if="isBooting && isShown" class="banner" role="status">The server is still starting. What’s blurred opens by itself once it’s ready.</p>
 
     <template v-if="isShown && session">
-      <nav ref="tabs" aria-label="Server">
+      <nav v-if="!isPhone" ref="tabs" aria-label="Server">
         <a v-for="(section, i) in sections" :key="section.id" :href="hashOf(slug, section.id)" target="_self" :class="{ closed: isBooting && section.needsServer }" :aria-current="place.section === section.id ? 'page' : undefined" :title="isBooting && section.needsServer ? 'Opens once the server has started' : i < 10 ? `Alt + ${(i + 1) % 10}` : undefined">
           <component :is="section.icon" :size="17" />{{ section.label }}
         </a>
@@ -140,6 +142,11 @@ onUnmounted(() => removeEventListener('keydown', onKey))
         <SessionView v-else-if="current" :key="keyOf(current)" :entry="entry" :session="session" :section="current" />
         <ServerSettings v-if="!isLetIn && place.section === 'settings'" class="connection" :entry="entry" />
       </main>
+      <PhoneBar v-if="isPhone" class="sections" :sections="sections" :slug="slug" :is-booting="isBooting">
+        <span v-if="account && !entry.isDemo" class="account ellipsis">{{ account.name }}</span>
+        <button v-if="account && !entry.isDemo" type="button" class="button" :disabled="state.status !== 'online'" @click="signOutHere(entry)">Sign out</button>
+        <button type="button" class="button" @click="leave">{{ entry.isDemo ? 'Leave demo' : 'Disconnect' }}</button>
+      </PhoneBar>
     </template>
 
     <div v-else class="offline">
@@ -320,57 +327,71 @@ main.waiting {
 
 @media (max-width: 800px) {
   .server {
-    grid-template: auto auto auto minmax(0, 1fr) / minmax(0, 1fr);
+    grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr);
   }
 
   header {
-    flex-wrap: wrap;
-    gap: 4px 12px;
-    padding-inline: 14px 8px;
-  }
-
-  .who {
-    order: 1;
-    flex-basis: 60%;
-  }
-
-  .live {
-    order: 2;
-    gap: 14px;
-    padding-right: 6px;
-    font-size: 13px;
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 0;
+    padding: 6px 12px 6px 0;
   }
 
   .back {
-    flex: 1;
+    grid-row: 1 / 3;
+    justify-content: center;
+    align-self: stretch;
+  }
+
+  .who,
+  .live {
+    grid-column: 2;
+  }
+
+  .live {
+    gap: 14px;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  .banner {
+    padding: 8px 12px;
+    font-size: 14px;
+  }
+
+  .sections {
+    grid-row: 4;
   }
 
   .account {
-    display: none;
+    flex: 1;
+    max-width: none;
+    padding-left: 4px;
+    border: 0;
   }
 
-  nav {
-    display: flex;
-    gap: 2px;
-    padding: 6px 8px;
-    overflow: auto hidden;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-    scrollbar-width: none;
-  }
-
-  nav a {
-    gap: 8px;
-    padding: 0 10px;
-    white-space: nowrap;
-  }
-
-  main {
-    grid-row: 4;
+  .sections .button {
+    flex: 1;
+    min-height: 44px;
   }
 
   .offline {
     grid-row: 3 / -1;
+  }
+}
+</style>
+
+<!-- With a server open, a small screen is all the panel's. The site's bar is back on the list of servers. -->
+<style>
+@media (max-width: 800px), (max-height: 500px) and (pointer: coarse) {
+  :root:has(.panel > .server) {
+    --bar: 0px;
+    /* Pulling down would load the page again and drop the connection. */
+    overscroll-behavior-y: none;
+  }
+
+  :root:has(.panel > .server) .scenes > .bar {
+    display: none;
   }
 }
 </style>

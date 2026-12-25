@@ -55,6 +55,7 @@ dialog {
   margin: 0;
   padding: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   border: 0;
   border-left: 1px solid var(--line);
   background: var(--surface);
@@ -112,6 +113,17 @@ h2 {
   border-radius: var(--radius);
   color: var(--muted);
   font-size: 13.5px;
+}
+
+@media (pointer: coarse) {
+  header {
+    padding-block: 6px;
+  }
+
+  .close {
+    min-height: 44px;
+    padding-inline: 12px;
+  }
 }
 
 .close:hover {

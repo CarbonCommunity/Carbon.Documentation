@@ -54,7 +54,7 @@ const picked = computed(() => data.value?.clans.find((x) => x.id === detail.valu
   <div class="section">
     <div class="toolbar">
       <input v-model="search" type="search" class="field" placeholder="Clan or leader" aria-label="Find a clan by its name or leader" />
-      <span v-if="data" class="small-text" role="status" :title="data.clans.length >= RANKED ? `The ${RANKED} with the highest score, and the others that have a player on the map` : undefined">{{ plural(data.clans.length, 'clan') }}{{ data.clans.length >= RANKED ? ', there may be more' : '' }}</span>
+      <span v-if="data" class="small-text extra-words" role="status" :title="data.clans.length >= RANKED ? `The ${RANKED} with the highest score, and the others that have a player on the map` : undefined">{{ plural(data.clans.length, 'clan') }}{{ data.clans.length >= RANKED ? ', there may be more' : '' }}</span>
       <select v-model="sort" class="field end" aria-label="Order">
         <option v-for="(option, key) in SORTS" :key="key" :value="key">{{ option[0] }}</option>
       </select>
@@ -125,7 +125,7 @@ small {
   color: var(--good);
 }
 
-@media (max-width: 700px) {
+@media (max-width: 800px) {
   .clan {
     grid-template-columns: 36px minmax(0, 1fr) auto;
   }

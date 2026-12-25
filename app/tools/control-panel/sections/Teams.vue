@@ -77,7 +77,7 @@ const sizeOf = (team: Team) => `${team.members.length}${data.value?.maxSize ? ` 
   <div class="section">
     <div class="toolbar">
       <input v-model="search" type="search" class="field" placeholder="Any member or Steam ID" aria-label="Find a team by any member or Steam ID" />
-      <span v-if="data" class="small-text" role="status">{{ plural(rows.length, 'team') }}</span>
+      <span v-if="data" class="small-text extra-words" role="status">{{ plural(rows.length, 'team') }}</span>
       <select v-model="sort" class="field end" aria-label="Order">
         <option v-for="(option, key) in SORTS" :key="key" :value="key">{{ option[0] }}</option>
       </select>
@@ -193,7 +193,7 @@ ul {
   margin-top: 24px;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 800px) {
   .team {
     grid-template-columns: minmax(0, 1fr) auto auto;
   }

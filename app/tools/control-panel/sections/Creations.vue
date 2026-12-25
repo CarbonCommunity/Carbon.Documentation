@@ -83,13 +83,13 @@ const authorOf = (content: Content) => content.authors[0]?.name || content.autho
 <template>
   <div class="section">
     <form class="toolbar" @submit.prevent="load()">
-      <input v-model="search" type="search" class="field" placeholder="Player, prefab or shop name" aria-label="Find what players made by player, prefab or shop name" spellcheck="false" />
+      <input v-model="search" type="search" class="field own-row" placeholder="Player, prefab or shop name" aria-label="Find what players made by player, prefab or shop name" spellcheck="false" />
       <select v-model="kind" class="field" aria-label="What to show">
         <option value="">Everything</option>
         <option v-for="(names, key) in KIND_NAMES" :key="key" :value="key">{{ names[1] }}</option>
       </select>
       <button type="submit" class="button small" :disabled="isLoading">{{ isLoading ? 'Loading' : 'Refresh' }}</button>
-      <span v-if="items" class="small-text" role="status">{{ plural(total, 'thing') }}</span>
+      <span v-if="items" class="small-text extra-words" role="status">{{ plural(total, 'thing') }}</span>
     </form>
 
     <Notice v-if="problem && !items?.length" title="It didn’t arrive" :text="problem" />

@@ -65,6 +65,14 @@ watch(
   color: var(--bad);
 }
 
+/* At the bottom are the sections, and what is being typed. */
+@media (max-width: 800px) {
+  .toasts {
+    inset: 0 8px auto;
+    width: auto;
+  }
+}
+
 p {
   flex: 1;
   min-width: 0;

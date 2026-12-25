@@ -13,6 +13,7 @@ import ServerMap from '../ServerMap.vue'
 import { bytes, duration, number } from '../format'
 import { useNow } from '../now'
 import { usePanel } from '../panel'
+import { isPhone } from '../phone'
 import type { Sample } from '../session'
 import Booting from '../ui/Booting.vue'
 import LiveChart from '../ui/LiveChart.vue'
@@ -182,7 +183,9 @@ const asText = computed(() => groups.value.map(({ title, facts }) => [title, ...
       </div>
       <section v-if="hasMap" class="map" aria-label="Map">
         <Booting v-if="isBooting" section="map" />
-        <ServerMap v-else />
+        <ServerMap v-else :key="String(isPhone)" :is-preview="isPhone" />
+        <!-- A map that moves would catch the finger that scrolls past it. -->
+        <button v-if="isPhone && !isBooting" type="button" class="to-map" @click="open('map')"><span class="button small">Open the map<ArrowRight :size="15" /></span></button>
       </section>
     </template>
   </div>
@@ -204,8 +207,22 @@ const asText = computed(() => groups.value.map(({ title, facts }) => [title, ...
 }
 
 .map {
+  position: relative;
   min-height: 0;
   border-left: 1px solid var(--line);
+}
+
+.to-map {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 12px;
+}
+
+.to-map:focus-visible {
+  outline-offset: -2px;
 }
 
 .blurred {
@@ -388,8 +405,21 @@ dd {
     grid-template-columns: 1fr 1fr;
   }
 
+  .tile {
+    padding-block: 10px 12px;
+  }
+
   .tile:nth-child(3) {
     border-left: 0;
+  }
+
+  /* Only the lower ones touch the chart. */
+  .tile:nth-child(-n + 2) {
+    border-bottom-color: var(--line);
+  }
+
+  .detail-head {
+    margin-bottom: 24px;
   }
 }
 
@@ -408,7 +438,7 @@ dd {
   }
 }
 
-@media (max-width: 700px) {
+@media (max-width: 800px) {
   .tile {
     padding-inline: 14px;
   }

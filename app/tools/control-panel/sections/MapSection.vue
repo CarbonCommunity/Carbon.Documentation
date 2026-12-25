@@ -19,7 +19,7 @@ const is3D = ref(!hasFlat.value)
         <button v-if="hasFlat" type="button" :aria-pressed="!is3D" @click="is3D = false">Flat map</button>
         <button type="button" :aria-pressed="is3D" :disabled="!has3D" :title="has3D ? undefined : 'Your account needs map_terrain for this'" @click="is3D = true">3D</button>
       </div>
-      <span class="small-text">{{ is3D ? 'The terrain to fly and walk through.' : 'Players and places, live.' }}</span>
+      <span class="small-text extra-words">{{ is3D ? 'The terrain to fly and walk through.' : 'Players and places, live.' }}</span>
     </div>
     <div class="view">
       <Map3D v-if="is3D" :connection="session.link" :permissions="session.data.permissions ?? undefined" />

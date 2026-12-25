@@ -774,6 +774,24 @@ li {
     width: 100%;
   }
 
+  /* What an admin came for goes first. */
+  header {
+    order: -2;
+  }
+
+  .about {
+    order: -1;
+  }
+
+  .actions {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .actions > * {
+    min-height: 44px;
+    line-height: 1.25;
+  }
+
   .body {
     flex: none;
     height: 58dvh;
@@ -806,6 +824,18 @@ li {
     order: 1;
     min-height: 120px;
     margin-top: 14px;
+  }
+}
+
+/* Phones have no game to take the figure from. */
+@media (max-width: 760px) and (pointer: coarse) {
+  .body.without-files {
+    display: none;
+  }
+
+  .without-files ~ .backpack {
+    position: static;
+    align-self: flex-start;
   }
 }
 </style>
