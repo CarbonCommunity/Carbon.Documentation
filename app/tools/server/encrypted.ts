@@ -108,6 +108,10 @@ export class EncryptedSocket implements SocketLike {
     socket.onclose = (event) => void this.receiving.then(() => this.end(event.code))
   }
 
+  get isReached() {
+    return this.socket?.readyState === WebSocket.OPEN
+  }
+
   send(data: Uint8Array<ArrayBuffer> | string) {
     if (typeof data === 'string') throw new TypeError('Bridge only sends binary messages')
     // The caller may use its buffer again.

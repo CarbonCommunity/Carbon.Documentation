@@ -1,3 +1,4 @@
+import { isInsecure, isLocal } from '../server/link'
 import { isServerId } from '../server/relay'
 import type { SavedServer } from '../server/servers'
 
@@ -8,10 +9,7 @@ export const usesPassword = (target: Target) => !target.Bridge || target.Passwor
 
 export const usesRelay = (target: Target) => target.Bridge && target.Relay
 
-const isLocal = (address: string) => /^(localhost|127(\.\d+){3}|\[::1\])(:|$)/i.test(address)
-
-/** The page is encrypted and the connection wouldn't be, which browsers refuse unless the server is this computer. */
-export const isBlocked = (target: Target) => location.protocol === 'https:' && !usesRelay(target) && !target.Secure && !isLocal(target.Address)
+export const isBlocked = (target: Target) => !usesRelay(target) && isInsecure({ address: target.Address, secure: target.Secure })
 
 /** People paste whole links. The panel only wants what is between `ws://` and the first slash. */
 export const cleanAddress = (text: string) => text.trim().replace(/^\w+:\/\//, '').replace(/\/.*$/, '')

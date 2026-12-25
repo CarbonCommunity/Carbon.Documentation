@@ -184,19 +184,34 @@ export interface SocketLike {
   onmessage: ((event: { data: ArrayBuffer | string }) => void) | null
   onclose: ((event: { code: number }) => void) | null
   readonly readyState: number
+  /** Something at the address took the connection, even if it said nothing useful yet. Without it, that is when it's open. */
+  readonly isReached?: boolean
   send(data: Uint8Array<ArrayBuffer> | string): void
   close(): void
 }
 
+export const isLocal = (address: string) => /^(localhost|127(\.\d+){3}|\[::1\])(:|$)/i.test(address)
+
+/** The page is encrypted and the connection wouldn't be, which browsers refuse unless the server is this computer. */
+export const isInsecure = ({ address, secure }: Pick<Target, 'address' | 'secure'>) => location.protocol === 'https:' && !secure && !isLocal(address)
+
+const BLOCKED = 'The browser blocked it: a page on https can’t open an unencrypted connection. Use the relay instead.'
 export const NO_ANSWER = 'The server didn’t answer, or it refused the password.'
 /** This long without an answer it asks for one, and after the same time again the connection counts as slow. */
 const QUIET = 3_000
+/** How long something at the address may take to accept the connection (ms). Servers do that even while they start. */
+const REACH = 15_000
+/** The same when the browser most likely blocks it. Safari does without saying so. Others say so, or were told to allow it. */
+const REACH_BLOCKED = 5_000
+/** What browsers close a socket with that had no proper end, like one they didn't let through. */
+const NEVER_OPENED = 1006
 /** Longer than the server's limit of five attempts in five seconds. */
 const RETRY_DELAYS = [2, 5, 10, 20, 30]
 
 /**
  * A connection over a WebSocket that comes back by itself after it was up once.
- * It never ends one because the server is quiet: a server that starts can hang for minutes. Only a socket that closed is lost.
+ * It never ends one because the server is quiet: a server that starts can hang for minutes. Only a socket that closed, or never reached
+ * anything, is lost.
  */
 export abstract class SocketLink extends Link {
   private socket: SocketLike | null = null
@@ -268,9 +283,18 @@ export abstract class SocketLink extends Link {
     this.expect()
   }
 
+  private get isReached() {
+    return this.socket?.isReached ?? this.socket?.readyState === WebSocket.OPEN
+  }
+
   private expect() {
     this.quietTimer ??= setTimeout(() => {
-      this.quietTimer = setTimeout(() => (this.isSlow.value = true), QUIET)
+      this.quietTimer = setTimeout(() => {
+        // Until something is there, it's connecting and not slow.
+        if (this.isReached) return void (this.isSlow.value = true)
+        this.quietTimer = undefined
+        this.expect()
+      }, QUIET)
       // What was sent may be something it never answers.
       if (this.state.value.status !== 'online') return
       try {
@@ -304,11 +328,12 @@ export abstract class SocketLink extends Link {
       socket = this.createSocket()
     } catch (error) {
       const isBlocked = error instanceof DOMException && error.name === 'SecurityError'
-      this.state.value = { status: 'failed', reason: isBlocked ? 'The browser blocked it: a page on https can’t open an unencrypted connection.' : 'That address isn’t valid.' }
+      this.state.value = { status: 'failed', reason: isBlocked ? BLOCKED : 'That address isn’t valid.' }
       return
     }
     this.socket = socket
     this.expect()
+    this.timer = setTimeout(() => this.isReached || this.lost(socket, this.unreached), isInsecure(this.target) ? REACH_BLOCKED : REACH)
 
     socket.onopen = () => {
       if (socket !== this.socket) return
@@ -330,8 +355,14 @@ export abstract class SocketLink extends Link {
     socket.onclose = ({ code }) => {
       if (socket === this.socket && this.startsOver(code)) return this.connect()
       const { reason, isFinal } = this.explain(code)
-      this.lost(socket, reason, isFinal)
+      this.lost(socket, isInsecure(this.target) && !this.wasOnline && code === NEVER_OPENED ? BLOCKED : reason, isFinal)
     }
+  }
+
+  private get unreached() {
+    if (isInsecure(this.target)) return BLOCKED
+    if (isLocal(this.target.address)) return `Nothing answered. ${this.target.address} is the device you’re on now, so this only works on the computer that runs the server.`
+    return 'Nothing answered at that address.'
   }
 
   private lost(socket: SocketLike, reason: string, isFinal = false) {

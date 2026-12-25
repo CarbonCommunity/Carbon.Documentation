@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { Cable, ChevronDown, ChevronUp, Download, Plus, Terminal, Upload } from '@lucide/vue'
+import { ArrowUpDown, Cable, Check, ChevronDown, ChevronUp, Download, Plus, Terminal, Upload } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { isOnline, isSlow, nameOf, stateOf, useServers, type ServerEntry } from '../server/servers'
 import RunEverywhere from './RunEverywhere.vue'
 import TransferServers from './TransferServers.vue'
-import { number } from './format'
+import { number, plural } from './format'
 import { hashOf, slugOf } from './route'
 import { factsOf, factsOnline } from './server-text'
 import { sessionOf } from './session'
 
 const { list, connect, disconnect, move, remove } = useServers()
 const dialog = ref<'run' | 'import' | 'export' | null>(null)
+/** The arrows take the place of the other buttons, so they aren't in the way the rest of the time. */
+const isSorting = ref(false)
 
 const saved = computed(() => list.filter((x) => !x.isDemo))
 const onlineCount = computed(() => list.filter(isOnline).length)
@@ -27,13 +29,21 @@ const STATUS = {
   booting: ['Starting', 'warn'],
   slow: ['Slow connectivity', 'warn'],
 } as const
+/** Why it isn't connected, when that is more than someone's choice. */
+const reasonOf = (entry: ServerEntry) => {
+  const state = stateOf(entry)
+  return state.status === 'failed' ? state.reason : ''
+}
 const statusOf = (entry: ServerEntry) => STATUS[isSlow(entry) ? 'slow' : isBooting(entry) ? 'booting' : stateOf(entry).status]
 </script>
 
 <template>
   <div class="page">
     <header>
-      <h1>Control Panel</h1>
+      <div>
+        <h1>Control Panel</h1>
+        <p v-if="list.length" class="count numbers">{{ plural(list.length, 'server') }}, {{ onlineCount }} online</p>
+      </div>
       <a class="button primary" :href="hashOf('add')" target="_self"><Plus :size="16" /> Add a server</a>
     </header>
 
@@ -48,38 +58,36 @@ const statusOf = (entry: ServerEntry) => STATUS[isSlow(entry) ? 'slow' : isBooti
 
     <template v-else>
       <ul>
-        <li v-for="(entry, i) in list" :key="entry.key">
-          <a class="name" :href="hashOf(slugOf(entry, list))" target="_self">
-            <b class="ellipsis">{{ nameOf(entry) }}</b>
-            <span class="how">
-              <span v-if="entry.saved.Bridge" class="kind bridge" title="Everything the panel can do"><Cable :size="13" aria-hidden="true" />Bridge</span>
-              <span v-else class="kind" title="Only the console, chat and players"><Terminal :size="13" aria-hidden="true" />WebRCON</span>
-              <small class="ellipsis">{{ infoOf(entry) ? factsOnline(entry, infoOf(entry)!.map) : factsOf(entry) }}</small>
-            </span>
-          </a>
-          <span v-if="infoOf(entry)" class="live numbers"
-            ><span
-              ><b>{{ number(infoOf(entry)!.players) }}</b> / {{ number(infoOf(entry)!.maxPlayers) }} players</span
-            ><span
-              ><b>{{ Math.round(infoOf(entry)!.framerate) }}</b> FPS</span
-            ></span
-          >
-          <span class="tag" :class="statusOf(entry)[1]">{{ statusOf(entry)[0] }}</span>
-          <span class="tools">
-            <a v-if="stateOf(entry).status === 'signin'" class="button small" :href="hashOf(slugOf(entry, list))" target="_self">Sign in</a>
-            <button v-else-if="entry.connection && stateOf(entry).status !== 'failed'" type="button" class="button small" @click="entry.isDemo ? remove(entry) : disconnect(entry)">{{ entry.isDemo ? 'Leave demo' : 'Disconnect' }}</button>
-            <button v-else-if="!entry.isDemo" type="button" class="button small" @click="connect(entry)">Connect</button>
-            <template v-if="!entry.isDemo && saved.length > 1">
-              <button type="button" class="move" :disabled="i === 0" :aria-label="`Move ${nameOf(entry)} up`" title="Move up" @click="move(entry, -1)"><ChevronUp :size="16" /></button>
-              <button type="button" class="move" :disabled="i === list.length - 1" :aria-label="`Move ${nameOf(entry)} down`" title="Move down" @click="move(entry, 1)"><ChevronDown :size="16" /></button>
+        <li v-for="(entry, i) in list" :key="entry.key" :class="statusOf(entry)[1]">
+          <div class="about">
+            <a class="name ellipsis" :href="hashOf(slugOf(entry, list))" target="_self">{{ nameOf(entry) }}</a>
+            <p class="facts">
+              <b class="status">{{ statusOf(entry)[0] }}</b>
+              <span class="kind" :class="{ bridge: entry.saved.Bridge }" :title="entry.saved.Bridge ? 'Everything the panel can do' : 'Only the console, chat and players'"><component :is="entry.saved.Bridge ? Cable : Terminal" :size="14" aria-hidden="true" />{{ entry.saved.Bridge ? 'Bridge' : 'WebRCON' }}</span>
+              <span class="where">{{ infoOf(entry) ? factsOnline(entry, infoOf(entry)!.map) : factsOf(entry) }}</span>
+            </p>
+            <p v-if="reasonOf(entry)" class="reason">{{ reasonOf(entry) }}</p>
+          </div>
+          <p v-if="infoOf(entry)" class="live numbers">
+            <span><b>{{ number(infoOf(entry)!.players) }}</b> / {{ number(infoOf(entry)!.maxPlayers) }} players</span>
+            <span><b>{{ Math.round(infoOf(entry)!.framerate) }}</b> FPS</span>
+          </p>
+          <div class="tools">
+            <template v-if="isSorting">
+              <button type="button" class="move" :disabled="i === 0" :aria-label="`Move ${nameOf(entry)} up`" title="Move up" @click="move(entry, -1)"><ChevronUp :size="20" /></button>
+              <button type="button" class="move" :disabled="i === list.length - 1" :aria-label="`Move ${nameOf(entry)} down`" title="Move down" @click="move(entry, 1)"><ChevronDown :size="20" /></button>
             </template>
-          </span>
+            <a v-else-if="stateOf(entry).status === 'signin'" class="button small" :href="hashOf(slugOf(entry, list))" target="_self">Sign in</a>
+            <button v-else-if="entry.connection && stateOf(entry).status !== 'failed'" type="button" class="button small quiet" @click="entry.isDemo ? remove(entry) : disconnect(entry)">{{ entry.isDemo ? 'Leave' : isOnline(entry) ? 'Disconnect' : 'Stop' }}</button>
+            <button v-else-if="!entry.isDemo" type="button" class="button small" @click="connect(entry)">{{ entry.connection ? 'Try again' : 'Connect' }}</button>
+          </div>
         </li>
       </ul>
       <div class="actions">
         <button type="button" class="button small" :disabled="onlineCount === 0" :title="onlineCount === 0 ? 'Connect to a server first' : undefined" @click="dialog = 'run'"><Terminal :size="15" /> Run on several servers</button>
         <button type="button" class="button small quiet" @click="dialog = 'import'"><Upload :size="15" /> Import</button>
         <button v-if="saved.length" type="button" class="button small quiet" @click="dialog = 'export'"><Download :size="15" /> Export</button>
+        <button v-if="list.length > 1" type="button" class="button small quiet" :aria-pressed="isSorting" @click="isSorting = !isSorting"><component :is="isSorting ? Check : ArrowUpDown" :size="15" /> {{ isSorting ? 'Done' : 'Reorder' }}</button>
         <a v-if="saved.length === list.length" class="button small quiet" :href="hashOf('demo', 'overview')" target="_self">Demo server</a>
       </div>
     </template>
@@ -121,79 +129,117 @@ h1 {
   margin-top: 12px;
 }
 
+.count {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 14.5px;
+}
+
 ul {
+  display: grid;
+  gap: 6px;
   margin-top: 24px;
   padding: 0;
-  border-top: 1px solid var(--line);
   list-style: none;
 }
 
+/* The edge has the color of its status. */
 li {
+  --status: var(--line-strong);
+
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 128px 190px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(104px, auto);
   align-items: center;
-  gap: 20px;
-  min-height: 64px;
-  border-bottom: 1px solid var(--line);
+  gap: 4px 24px;
+  min-height: 68px;
+  padding: 11px 12px 11px 18px;
+  background: var(--surface);
+  box-shadow: inset 3px 0 var(--status);
+  transition: background 0.12s;
+}
+
+li:hover {
+  background: var(--raised);
+}
+
+.good {
+  --status: var(--good);
+}
+
+.warn {
+  --status: var(--warn);
+}
+
+.bad {
+  --status: var(--bad);
+}
+
+.about {
+  min-width: 0;
 }
 
 .name {
-  padding: 10px 0;
-}
-
-.name b,
-.name small {
   display: block;
-}
-
-.name b {
   font-size: 16.5px;
-  font-weight: 600;
+  font-weight: 620;
+  line-height: 1.4;
 }
 
-.name:hover b {
-  color: var(--ember-hover);
+/* All of the row opens the server, apart from its buttons. */
+.name::after {
+  position: absolute;
+  inset: 0;
+  content: '';
 }
 
-.name small {
-  color: var(--faint);
+.name:focus-visible {
+  outline: none;
+}
+
+.name:focus-visible::after {
+  outline: 2px solid var(--ember);
+  outline-offset: -2px;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  color: var(--muted);
   font-size: 13.5px;
 }
 
-.how {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 3px;
+.status {
+  color: var(--status);
+  font-weight: 580;
+}
+
+li:not(.good, .warn, .bad) .status {
+  color: var(--muted);
 }
 
 .kind {
   display: inline-flex;
-  flex: none;
   align-items: center;
   gap: 5px;
-  padding: 1px 6px;
-  border-radius: var(--radius);
-  background: var(--raised);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 540;
-}
-
-.kind svg {
-  flex: none;
 }
 
 /* The one to have, so it stands out from WebRCON. */
-.kind.bridge {
-  background: color-mix(in srgb, var(--ember) 18%, transparent);
-  box-shadow: inset 0 0 0 1px var(--ember-line);
-  color: var(--text);
-  font-weight: 600;
-}
-
 .kind.bridge svg {
   color: var(--ember);
+}
+
+.where {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.reason {
+  margin-top: 4px;
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.45;
 }
 
 .live {
@@ -201,35 +247,30 @@ li {
   gap: 18px;
   color: var(--muted);
   font-size: 14px;
+  white-space: nowrap;
 }
 
 .live b {
   color: var(--text);
 }
 
-.tag {
-  grid-column: 3;
-  justify-self: start;
-}
-
 .tools {
+  position: relative;
+  grid-column: 3;
   display: flex;
   justify-content: flex-end;
-  align-items: center;
-  gap: 2px;
 }
 
 .move {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 32px;
-  border-radius: var(--radius);
-  color: var(--faint);
+  width: 44px;
+  height: 40px;
+  color: var(--muted);
 }
 
 .move:hover:not(:disabled) {
-  background: var(--raised);
+  background: var(--line-strong);
   color: var(--text);
 }
 
@@ -247,36 +288,30 @@ li {
 
 @media (max-width: 760px) {
   .page {
-    padding-top: 24px;
+    padding: 20px 12px 48px;
+  }
+
+  h1 {
+    font-size: 26px;
+  }
+
+  ul {
+    margin-top: 18px;
   }
 
   li {
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 6px 12px;
-    padding: 12px 0;
+    gap: 4px 10px;
+    padding: 11px 10px 11px 16px;
   }
 
-  .name {
-    padding: 0;
-  }
-
-  .how {
-    flex-wrap: wrap;
-    gap: 2px 8px;
-  }
-
-  .tag {
-    grid-area: 1 / 2;
-    justify-self: end;
+  .tools {
+    grid-area: 1 / 2 / 3 / 3;
   }
 
   .live {
     grid-area: 2 / 1;
     font-size: 13.5px;
-  }
-
-  .tools {
-    grid-area: 2 / 2;
   }
 }
 </style>
