@@ -2,7 +2,7 @@
 import { Check, ChevronRight, Crosshair, RotateCcw } from '@lucide/vue'
 import { computed, inject, onBeforeUnmount, ref } from 'vue'
 import CopyButton from '../../../content/CopyButton.vue'
-import { useNow } from '../../control-panel/panel'
+import { useNow } from '../../control-panel/now'
 import type { MapReport } from '../../server/calls'
 import { nameOf, type ServerEntry, useServers } from '../../server/servers'
 import { openSteam } from '../../server/steam'
