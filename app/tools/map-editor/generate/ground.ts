@@ -10,7 +10,7 @@ const UNCUT = T.Mountain | T.Monument
 /** Rows of cells between two breaks. */
 const ROWS = 8
 
-const between = (from: number, to: number, value: number) => (from === to ? (value >= from ? 1 : 0) : Math.min(1, Math.max(0, (value - from) / (to - from))))
+export const between = (from: number, to: number, value: number) => (from === to ? (value >= from ? 1 : 0) : Math.min(1, Math.max(0, (value - from) / (to - from))))
 
 /** The land while a world is being put on it: read and changed in metres, the way the game's own placing rules do. */
 /** How far from its middle a prefab really changes the height of the land. */
@@ -143,12 +143,13 @@ export class Ground {
 
   eachCell(x: number, z: number, radius: number, run: (index: number, far: number) => void, from = 0, to = this.res - 1) {
     const { res, cell, size } = this
-    const [x0, x1] = [x - radius, x + radius].map((v) => Math.floor((v + size / 2) / cell))
-    const [z0, z1] = [z - radius, z + radius].map((v) => Math.floor((v + size / 2) / cell))
+    const at = (v: number) => Math.floor((v + size / 2) / cell)
+    const [x0, x1, z0, z1] = [at(x - radius), at(x + radius), at(z - radius), at(z + radius)]
     for (let cz = Math.max(from, z0); cz <= Math.min(to, z1); cz++) {
       const dz = (cz + 0.5) * cell - size / 2 - z
       for (let cx = Math.max(0, x0); cx <= Math.min(res - 1, x1); cx++) {
-        const far = Math.hypot((cx + 0.5) * cell - size / 2 - x, dz)
+        const dx = (cx + 0.5) * cell - size / 2 - x
+        const far = Math.sqrt(dx * dx + dz * dz)
         if (far <= radius) run(cz * res + cx, far)
       }
     }
@@ -286,12 +287,6 @@ export class Ground {
     const cos = Math.cos(angle)
     const sin = Math.sin(angle)
     const middle = [x + cos * offset[0] + sin * offset[2], z - sin * offset[0] + cos * offset[2]]
-    // From a place on the map to one on the monument's pictures.
-    const local = (px: number, pz: number): [number, number] => {
-      const dx = px - middle[0]
-      const dz = pz - middle[1]
-      return [cos * dx - sin * dz, sin * dx + cos * dz]
-    }
     const { height, blend, splat0, splat1, alpha, biome, topology } = stamp
     if (height) {
       const { heightRes: res, heights } = this
@@ -300,9 +295,13 @@ export class Ground {
       const at = (v: number) => (v + this.size / 2) / spacing
       const half = new HalfReader(height)
       const strength = blend && new VectorReader(blend)
+      const base = y + offset[1]
       for (let cz = Math.max(0, Math.ceil(at(middle[1] - reach))); cz <= Math.min(res - 1, at(middle[1] + reach)); cz++) {
         for (let cx = Math.max(0, Math.ceil(at(middle[0] - reach))); cx <= Math.min(res - 1, at(middle[0] + reach)); cx++) {
-          const [lx, lz] = local(cx * spacing - this.size / 2, cz * spacing - this.size / 2)
+          const dx = cx * spacing - this.size / 2 - middle[0]
+          const dz = cz * spacing - this.size / 2 - middle[1]
+          const lx = cos * dx - sin * dz
+          const lz = sin * dx + cos * dz
           const u = (lx + extents[0]) / size[0]
           const v = (lz + extents[2]) / size[2]
           let amount = strength ? (u < 0 || v < 0 || u > 1 || v > 1 ? 0 : strength.at(u, v, 3)) : between(radius, radius - fade, Math.hypot(lx, lz))
@@ -311,7 +310,7 @@ export class Ground {
           if (edge < 10) amount *= smooth(0, 10, edge)
           const i = cz * res + cx
           const now = heightOf(heights[i])
-          heights[i] = shortOf(now + (y + offset[1] + half.at(u, v) * size[1] - now) * (amount * amount * (3 - 2 * amount)))
+          heights[i] = shortOf(now + (base + half.at(u, v) * size[1] - now) * (amount * amount * (3 - 2 * amount)))
         }
         if (cz % ROWS === 0) yield
       }
@@ -319,15 +318,21 @@ export class Ground {
     const splats = splat0 && splat1 && stamp.splatMask & 255 ? [new VectorReader(splat0), new VectorReader(splat1)] : null
     const holes = alpha && new VectorReader(alpha)
     const biomes = biome && stamp.biomeMask & 31 ? new VectorReader(biome) : null
-    const { cells, splat } = this
-    const values = new Array<number>(8)
-    yield* this.eachRows(middle[0], middle[1], Math.hypot(extents[0], extents[2], radius), (i, far) => {
-      const [px, pz] = this.middleOf(i)
-      const [lx, lz] = local(px, pz)
-      const u = (lx + extents[0]) / size[0]
-      const v = (lz + extents[2]) / size[2]
+    const { cells, splat, res: side, cell } = this
+    const values = new Float64Array(8)
+    const parts = new Float64Array(5)
+    const { data: biomeData } = this.grids.biome
+    // This runs for hundreds of thousands of cells, and again whenever a monument that is held moves. So it makes no objects.
+    if (splats || holes || biomes) yield* this.eachRows(middle[0], middle[1], Math.hypot(extents[0], extents[2], radius), (i, far) => {
+      if (far > radius) return
+      const px = ((i % side) + 0.5) * cell - this.size / 2
+      const pz = (Math.floor(i / side) + 0.5) * cell - this.size / 2
+      const dx = px - middle[0]
+      const dz = pz - middle[1]
+      const u = (cos * dx - sin * dz + extents[0]) / size[0]
+      const v = (sin * dx + cos * dz + extents[2]) / size[2]
       const amount = between(radius, radius - fade, far)
-      if (splats && far <= radius) {
+      if (splats) {
         if (stamp.cliffSplat && !(this.topology[i] & UNCUT)) {
           const slope = this.slopeAt(px, pz)
           if (slope > 30) this.cover(i, S.Rock, between(30, 50, slope))
@@ -357,25 +362,27 @@ export class Ground {
         data[i] = Math.round(data[i] + (holes.at(u, v, 3) * 255 - data[i]) * amount)
       }
       if (biomes && amount > 0) {
-        const parts = [0, 1, 2, 3].map((c) => biomes.at(u, v, c))
-        parts.push(Math.max(0, 1 - parts[0] - parts[1] - parts[2] - parts[3]))
-        const { data } = this.grids.biome
+        parts[4] = 1
+        for (let c = 0; c < 4; c++) parts[4] -= parts[c] = biomes.at(u, v, c)
+        if (parts[4] < 0) parts[4] = 0
         let total = 0
         let most = 0
-        parts.forEach((part, c) => {
+        for (let c = 0; c < 5; c++) {
           const o = c * cells + i
-          total += data[o] = Math.floor(data[o] * (1 - amount) + (stamp.biomeMask & (1 << c) ? part : 0) * amount * 255)
-          if (data[o] > data[most * cells + i]) most = c
-        })
-        data[most * cells + i] += 255 - total
+          total += biomeData[o] = Math.floor(biomeData[o] * (1 - amount) + (stamp.biomeMask & (1 << c) ? parts[c] : 0) * amount * 255)
+          if (biomeData[o] > biomeData[most * cells + i]) most = c
+        }
+        biomeData[most * cells + i] += 255 - total
         if (this.known) this.known[i] = 1 << most
       }
     })
     if (!topology) return
     const bits = new VectorReader(topology)
     yield* this.eachRows(middle[0], middle[1], radius * Math.SQRT2, (i) => {
-      const [px, pz] = this.middleOf(i)
-      const [lx, lz] = local(px, pz)
+      const dx = ((i % side) + 0.5) * cell - this.size / 2 - middle[0]
+      const dz = (Math.floor(i / side) + 0.5) * cell - this.size / 2 - middle[1]
+      const lx = cos * dx - sin * dz
+      const lz = sin * dx + cos * dz
       if (Math.abs(lx) > extents[0] || Math.abs(lz) > extents[2]) return
       const own = bits.bitsAt((lx + extents[0]) / size[0], (lz + extents[2]) / size[2]) & stamp.topologyMask
       if (own && stamp.removesTopology) this.topology[i] &= ~stamp.topologyMask
@@ -410,11 +417,11 @@ class PictureReader {
     this.tz = Math.min(1, Math.max(0, fz - z))
   }
 
-  protected mix(read: (i: number) => number) {
-    const { i, right, up, tx, tz } = this
-    const low = read(i) + (read(i + right) - read(i)) * tx
-    const high = read(i + up) + (read(i + up + right) - read(i + up)) * tx
-    return low + (high - low) * tz
+  /** Between the values of four pixels. */
+  protected mix(a: number, b: number, c: number, d: number) {
+    const low = a + (b - a) * this.tx
+    const high = c + (d - c) * this.tx
+    return low + (high - low) * this.tz
   }
 }
 
@@ -422,7 +429,9 @@ export class VectorReader extends PictureReader {
   at(u: number, v: number, channel: number) {
     const { pixels } = this.picture
     this.aim(u, v)
-    return this.mix((i) => pixels[i + channel]) / 255
+    const i = this.i + channel
+    const { right, up } = this
+    return this.mix(pixels[i], pixels[i + right], pixels[i + up], pixels[i + up + right]) / 255
   }
 
   bitsAt(u: number, v: number) {
@@ -439,6 +448,8 @@ export class HalfReader extends PictureReader {
   at(u: number, v: number) {
     const { pixels } = this.picture
     this.aim(u, v)
-    return this.mix((i) => ((pixels[i] | (pixels[i + 2] << 8)) << 16) >> 16) / 32766
+    const { i, right, up } = this
+    const at = (k: number) => ((pixels[k] | (pixels[k + 2] << 8)) << 16) >> 16
+    return this.mix(at(i), at(i + right), at(i + up), at(i + up + right)) / 32766
   }
 }

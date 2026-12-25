@@ -27,6 +27,7 @@ import type { PaintLayer } from './terrain/paint'
 import type { Fill, SculptMode } from './terrain/sculpt'
 import { Stamps } from './model/stamps'
 import { Commands } from './ui/commands'
+import type { LandParts } from './terrain/monument-land'
 import { MONUMENT, type MonumentSeat } from './terrain/monument-seat'
 
 export type ToolId = 'select' | 'place' | 'sculpt' | 'paint' | 'paths' | 'logic' | 'measure'
@@ -123,7 +124,9 @@ export class Editor {
   readonly paint = reactive({ layer: 'splat' as PaintLayer | 'look', look: 'meadow', looksGround: true, looksBiome: true, looksTopology: true, looksFit: false, splat: 4, biome: 1, topology: 1 << 5, isErasing: false, waterLevel: 5, opacity: 0.55, spawns: '' })
   /** What comes up by itself on a server, and where. Empty without the game's files. */
   readonly spawnRules = shallowRef<SpawnRule[]>([])
-  readonly place = reactive({ path: '', custom: null as CustomPrefab | null, category: 'Decor', isScatter: false, randomTurn: true, leans: false, minScale: 1, maxScale: 1, offset: 0, turn: 0, spacing: 8, density: 0.5, spacesBySize: true, grounds: 0, biomes: 0, erasesAll: false, shapes: true, mix: shallowReactive<MixItem[]>([]) })
+  readonly place = reactive({ path: '', custom: null as CustomPrefab | null, category: 'Decor', isScatter: false, randomTurn: true, leans: false, minScale: 1, maxScale: 1, offset: 0, turn: 0, spacing: 8, density: 0.5, spacesBySize: true, grounds: 0, biomes: 0, erasesAll: false, mix: shallowReactive<MixItem[]>([]) })
+  /** Whether monuments bring their land along when they are placed and moved, and which parts of it. */
+  readonly land = reactive({ isOn: true, parts: { height: true, splat: true, biome: true, topology: true, alpha: true } as LandParts })
   /** How the monument that is about to be placed stands on the land. */
   readonly seat = shallowRef<MonumentSeat | null>(null)
   readonly route = reactive({ kind: 'road' as Exclude<RouteKind, 'other' | 'powerline'>, key: null as number | null, isDrawing: false, points: 0, reach: 0, shape: true, ground: true, topology: true })
@@ -388,6 +391,7 @@ export class Editor {
       document.change('logic', giveLogic(logic, objects.map(({ key: _, ...x }) => x), made, document.nextKey))
     })
     this.selection.value = new Set(made.map((x) => x.key))
+    return made
   }
 
   /** Puts another prefab in the place of everything selected. */

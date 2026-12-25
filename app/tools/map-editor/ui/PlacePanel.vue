@@ -6,15 +6,16 @@ import { editorKey, type MixItem } from '../editor'
 import { BIOMES, GROUNDS } from '../model/layers'
 import { readableName } from '../model/prefabs'
 import BrushFields from './BrushFields.vue'
+import LandFields from './LandFields.vue'
 import PrefabThumb from './PrefabThumb.vue'
 import RangeField from './RangeField.vue'
 
 defineProps<{ thumbnails?: Thumbnails | null }>()
 const editor = inject(editorKey)!
-const { place, seat, snap } = editor
+const { land, place, seat, snap } = editor
 const name = computed(() => place.custom?.name ?? (place.path ? readableName(place.path) : ''))
 /** Its land only fits it upright and at its own size. */
-const isShaping = computed(() => place.shapes && !place.isScatter && !!seat.value?.stamp)
+const isShaping = computed(() => land.isOn && !place.isScatter && !!seat.value?.stamp)
 watch(() => place.minScale, (value) => (place.maxScale = Math.max(place.maxScale, value)))
 watch(() => place.maxScale, (value) => (place.minScale = Math.min(place.minScale, value)))
 
@@ -74,7 +75,7 @@ const flip = (key: 'grounds' | 'biomes', index: number) => (place[key] ^= 1 << i
     </section>
     <section>
       <label class="check"><input v-model="place.randomTurn" type="checkbox" /> Turn at random</label>
-      <label v-if="seat?.stamp && !place.isScatter" class="check" title="Heights, ground, topology and holes that come with it, like when the game makes a map"><input v-model="place.shapes" type="checkbox" /> Shape the land to it</label>
+      <LandFields v-if="seat?.stamp && !place.isScatter" :stamp="seat.stamp" />
       <label v-if="!isShaping" class="check"><input v-model="place.leans" type="checkbox" /> Lean with slope</label>
       <template v-if="!place.isScatter">
         <label class="check" title="Sides meet the sides of what is next to it, so walls and foundations fit together (J)"><input v-model="snap.toObjects" type="checkbox" /> Snap to objects <kbd>J</kbd></label>

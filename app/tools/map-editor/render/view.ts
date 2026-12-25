@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
-import { effectScope, watch, watchEffect } from 'vue'
+import { effectScope, shallowRef, watch, watchEffect } from 'vue'
 import { Doors, isDoorPath, type PlacedDoor } from '../../control-panel/map3d/render/doors'
 import { MapScene } from '../../control-panel/map3d/render/map-scene'
 import { closeMemory, openMemory } from '../../control-panel/map3d/render/memory-budget'
@@ -18,7 +18,7 @@ import { type Editor, FAR_ZONES, middleOf } from '../editor'
 import { prefabId } from '../../server/protocol'
 import type { Vec3 } from '../format/world-file'
 import type { Change, MapDocument, MapPathItem } from '../model/document'
-import { TOPOLOGIES } from '../model/layers'
+import { T, TOPOLOGIES } from '../model/layers'
 import type { BradleyPath, CargoPath, LogicItem } from '../model/logic'
 import type { Rect } from '../model/grids'
 import type { MapObject } from '../model/objects'
@@ -33,7 +33,8 @@ import { sample } from '../terrain/brush'
 import { applyRoadbed } from '../terrain/roadbed'
 import { LandMemory, moveRoadbed } from '../terrain/roadbed-move'
 import { shaping } from '../check/footing'
-import { MONUMENT, seatHeight, seatOf } from '../terrain/monument-seat'
+import { fitsLand, guessUnder, laidUnder, LandTrial, layLand, onlyParts, partsIn, type Standing } from '../terrain/monument-land'
+import { MONUMENT, type MonumentSeat, seatHeight, seatOf } from '../terrain/monument-seat'
 import { type Boxed, snapBox, snapTo } from './box-snap'
 import { Boxes } from './boxes'
 import { BrushTool } from './brush-tool'
@@ -58,6 +59,10 @@ const CLICK = 4
 const GRAB = 11
 /** Objects that are drawn while they are being moved. More only show their boxes, which move as one. */
 const MOST_HELD = 4000
+/** The most monuments that show their land while they are moved. */
+const MOST_LANDS = 6
+/** The ground under them is painted once they rest for so long, if that takes a while (ms). */
+const PAINT_AFTER = 90
 /** What is larger than this (m) casts no shadow while it is held: it would be drawn over most of those there are, every frame. */
 const MOST_SHADOW = 20
 /** What was put down stays this long (ms) after the map has it, which draws it a moment later. */
@@ -138,7 +143,23 @@ export class EditorView {
   private bending: { nodes: Vec3[]; weights: number[]; start: THREE.Matrix4; now: Vec3[] } | null = null
   private bends = 0
   private land = new LandMemory()
-  private moving: { objects: MapObject[]; matrices: THREE.Matrix4[]; start: THREE.Matrix4; heights: number[]; crowd: Crowd | null; now: THREE.Matrix4[]; from: THREE.Vector2; sticksAt: THREE.Vector2 | null; wait: number; isEnding: boolean; isCopy: boolean; isStale: boolean; isRough: boolean; isFinal: boolean; isCancelled: boolean; room: Boxed | null; isFlush: boolean; isTilted: boolean } | null = null
+  private moving: { objects: MapObject[]; matrices: THREE.Matrix4[]; start: THREE.Matrix4; heights: number[]; crowd: Crowd | null; now: THREE.Matrix4[]; from: THREE.Vector2; sticksAt: THREE.Vector2 | null; wait: number; isEnding: boolean; isCopy: boolean; isStale: boolean; isRough: boolean; isFinal: boolean; isCancelled: boolean; room: Boxed | null; isFlush: boolean; isTilted: boolean; /** The monuments among them that bring their land along. */ lands?: { i: number; seat: MonumentSeat }[] } | null = null
+  /** The land as it would be with what is held where it is now. */
+  private trial: LandTrial | null = null
+  private trialState = ''
+  private trialAt = 0
+  private trialTook = 0
+  /** What the ground was painted for, and when that was. */
+  private paintedState = ''
+  private paintedAt = 0
+  private paintTook = 0
+  /** Where what is about to be placed would stand. */
+  private ghostStands: Standing['object'] | null = null
+  /** Whether it is shown where players can't build and nothing spawns. */
+  private readonly showsMarks = shallowRef(false)
+  /** The step that puts the land under what was just put down, while it goes on. */
+  private laying: Promise<void> | null = null
+  private readonly seats = new Map<string, MonumentSeat | null>()
   private ghost: { id: string; prefab: number; group: THREE.Group; release: () => void } | null = null
   /** Where the button went down while placing. Dragging from there turns it. */
   private anchor: { spot: Vec3; facing: number | null } | null = null
@@ -275,8 +296,11 @@ export class EditorView {
       this.overlay.lines.draw(size, editor.view.grid && size ? gridOf(size).square : 0, editor.view.contours)
       this.scene.setMarkersEnabled(editor.view.labels && !this.isWalking)
     })
+    watch(editor.client, () => this.seats.clear(), { flush: 'sync' })
+    watch([editor.selected, editor.client], ([selected]) => this.readSeats(selected))
     watchEffect(() => {
       const { layer, topology, opacity, spawns } = editor.paint
+      if (this.showsMarks.value) return this.overlay.show('topology', 0.09, T.Monument, PICKED)
       const rules = editor.spawnRules.value.filter((x) => x.group === spawns || x.name === spawns)
       if (editor.tool.value === 'paint' && rules.length) return this.overlay.showSpawns(rules, opacity, SPAWN_COLORS[rules[0].group])
       if (editor.tool.value !== 'paint' || layer === 'alpha' || layer === 'water') return this.overlay.show('none', 0)
@@ -320,11 +344,15 @@ export class EditorView {
     this.overlay.setField(field)
     this.ground = new GroundLayer(document, this.scene)
     this.land = new LandMemory()
+    this.trial = this.laying = null
+    this.showsMarks.value = false
     this.objects = new ObjectLayer(document, this.scene, this.editor.prefabs, this.editor.skins, () => this.shapes)
     this.objects.showZonesOf(this.editor.selection.value)
     this.showZones()
     this.stopListening = document.listen({ onItems: (change) => this.onItems(change), onGrid: (name, rect) => {
       this.ground?.change(name, rect)
+      this.trialState = this.paintedState = ''
+      this.trial?.forget()
       this.growth?.change(name, rect)
       this.spawns?.change(name, rect)
     } })
@@ -531,6 +559,7 @@ export class EditorView {
     if (this.isOver || this.press) this.scene.occlusion.peephole.copy(this.pointer)
     else this.scene.occlusion.peephole.set(Infinity, Infinity)
     this.showGhost(spot)
+    this.showTrial()
     this.showTape(spot)
     this.hover()
     for (const boxes of [this.boxes, this.copyBoxes]) boxes.update()
@@ -666,7 +695,7 @@ export class EditorView {
 
   private groundOn(ndc: THREE.Vector2): Vec3 | null {
     // Land that is only shown isn't there yet.
-    const field = this.brushes.isStamping ? this.document! : this.scene.field!
+    const field = this.brushes.isStamping || this.trial ? this.document! : this.scene.field!
     const half = this.document!.size / 2
     this.raycaster.setFromCamera(ndc, this.scene.camera)
     const { origin, direction } = this.raycaster.ray
@@ -722,7 +751,7 @@ export class EditorView {
 
   /** Whether a place is on the land itself, and not on something that stands there. */
   private isOnGround([x, y, z]: Vec3) {
-    return Math.abs(y - this.scene.field!.heightAt(x, z)) < 1e-3
+    return Math.abs(y - (this.trial ? this.document! : this.scene.field!).heightAt(x, z)) < 1e-3
   }
 
   // ---------- The mouse ----------
@@ -1102,8 +1131,8 @@ export class EditorView {
 
   /** How the monument that is about to be placed gets its land. Null for everything else. */
   private get shapingSeat() {
-    const { place, seat } = this.editor
-    return place.shapes && !place.isScatter && !place.custom && seat.value?.path === place.path ? seat.value : null
+    const { place, seat, land } = this.editor
+    return land.isOn && !place.isScatter && !place.custom && seat.value?.path === place.path ? seat.value : null
   }
 
   /** Where something would stand and which way it would look, with everything that pulls it into place. */
@@ -1197,10 +1226,11 @@ export class EditorView {
     }
     const stamp = this.shapingSeat?.stamp
     if (stamp) {
-      void document!.editSlowly('Place', function* () {
+      const own = onlyParts(stamp, editor.land.parts)
+      this.lay(document!.editSlowly('Place', function* () {
         put()
-        yield* shaping(document!, [{ object: objects[0], stamp }])
-      })
+        yield* shaping(document!, [{ object: objects[0], stamp: own }])
+      }))
     } else document!.edit('Place', put)
     noteUsed(editor.place.path)
     this.roll()
@@ -1286,6 +1316,7 @@ export class EditorView {
 
   private showGhost(spot: Vec3 | null) {
     const { ghost, editor } = this
+    this.ghostStands = null
     if (!ghost) return
     const from = this.anchor?.spot ?? spot
     ghost.group.visible = !!from
@@ -1294,7 +1325,92 @@ export class EditorView {
     const { at, turn, isOnGround, size = this.size } = this.aimed(from)
     const [object] = new GhostPlace(editor, this.document!).at(at, turn, size, isOnGround)
     if (object) matrixOf(object, ghost.group.matrix)
+    if (object && this.shapingSeat?.stamp) this.ghostStands = object
     ghost.group.matrixWorldNeedsUpdate = true
+  }
+
+  // ---------- The land of monuments ----------
+
+  /** What the game knows of the selected monuments, for when they are moved. */
+  private readSeats(selected: MapObject[]) {
+    const { client: { value: client }, prefabs } = this.editor
+    if (!client || selected.length > MOST_HELD) return
+    for (const { prefab } of selected) {
+      const path = prefabs.pathOf(prefab)
+      if (!path || this.seats.has(path) || !MONUMENT.test(path)) continue
+      this.seats.set(path, null)
+      void seatOf(client, path).then((seat) => this.editor.client.value === client && this.seats.set(path, seat))
+    }
+  }
+
+  /** Finds which of what is held brings its land along, and what was there before it. */
+  private liftLand() {
+    const { moving, document, editor } = this
+    if (!moving || moving.lands) return
+    const lands = !editor.land.isOn || editor.gizmo.value === 'scale' || moving.isRough ? [] : moving.objects.flatMap((object, i) => {
+      const seat = this.seats.get(editor.prefabs.pathOf(object.prefab) ?? '')
+      return seat?.stamp && fitsLand(object) ? [{ i, seat }] : []
+    })
+    moving.lands = lands.length > MOST_LANDS ? [] : lands
+    if (!moving.lands.length) return
+    // Only then is it known what the last one did.
+    if (this.laying) document!.commit()
+    this.trial = new LandTrial(document!, moving.isCopy ? [] : this.landUnder(moving.lands.map(({ i, seat }) => ({ object: moving.objects[i], stamp: seat.stamp! }))).filter((x) => x !== null))
+    this.trialState = this.paintedState = ''
+  }
+
+  private landUnder(list: Standing[]) {
+    return list.map((x) => laidUnder(this.document!, x.object) ?? guessUnder(this.document!, x))
+  }
+
+  /** The land under what is held, as it will be. For large monuments the ground is painted a moment after its heights. */
+  private showTrial(isLast = false) {
+    const { moving, ground, editor } = this
+    if (this.laying || !ground) return
+    const { parts } = editor.land
+    let list: Standing[] = []
+    if (moving?.lands?.length) {
+      list = moving.lands.flatMap(({ i, seat }) => {
+        const object = placeOfMatrix(moving.now[i])
+        return fitsLand(object) ? [{ object, stamp: onlyParts(seat.stamp!, parts) }] : []
+      })
+    } else if (this.ghostStands) {
+      this.trial ??= new LandTrial(this.document!)
+      list = [{ object: this.ghostStands, stamp: onlyParts(this.shapingSeat!.stamp!, parts) }]
+    } else {
+      if (!this.trial) return
+      this.trial = null
+      this.trialState = this.paintedState = ''
+      this.showsMarks.value = false
+      return ground.try(null)
+    }
+    const state = JSON.stringify([list.map((x) => [x.object.position, x.object.rotation]), parts])
+    const now = performance.now()
+    const isStill = state === this.trialState
+    if (isStill && state === this.paintedState) return
+    const isLate = isStill ? now - this.trialAt > PAINT_AFTER : now - this.paintedAt > PAINT_AFTER * 4 + this.paintTook * 5
+    const isQuick = !isLast && !!this.paintedState && this.paintTook > 12 && !isLate
+    if (isStill && isQuick) return
+    if (!isLast && isQuick && now - this.trialAt < this.trialTook * 1.5) return
+    this.trial!.show(list, isQuick)
+    ground.try(this.trial, isQuick)
+    this.showsMarks.value = list.some((x) => partsIn(x.stamp).includes('topology'))
+    this.trialState = state
+    if (!isStill) this.trialAt = now
+    if (isQuick) this.trialTook = performance.now() - now
+    else {
+      this.paintedState = state
+      this.paintedAt = now
+      this.paintTook = performance.now() - now
+    }
+  }
+
+  /** What was shown stays until the map has it. */
+  private lay(work: Promise<void>) {
+    const laying = work.catch((ex) => this.events.onProblem(ex instanceof Error ? ex.message : String(ex))).then(() => {
+      if (this.laying === laying) this.laying = null
+    })
+    this.laying = laying
   }
 
   // ---------- Moving what is selected ----------
@@ -1464,7 +1580,8 @@ export class EditorView {
       moving.isTilted = this.isSticking && this.isShift
     }
     const { sticksAt } = moving
-    const isLooking = !moving.isRough && !!this.shapes
+    // Its own land comes up below it, so that is no place to go by.
+    const isLooking = !moving.isRough && !!this.shapes && !moving.lands?.length
     if (isLooking && moving.wait > 0) moving.wait--
     if (!sticksAt || (isLooking && moving.wait > 0)) return
     if (Math.abs(sticksAt.x) <= 1 && Math.abs(sticksAt.y) <= 1) {
@@ -1540,6 +1657,7 @@ export class EditorView {
       moving.now = []
       return this.boxes.shift(step)
     }
+    this.liftLand()
     const isOne = moving.objects.length === 1
     const isEach = snap.isEach && !isOne
     const turned = new THREE.Matrix4().extractRotation(step)
@@ -1555,6 +1673,13 @@ export class EditorView {
       if (isAlongGround && !moving.isFlush) {
         const { elements } = next
         elements[13] = this.document!.heightAt(elements[12], elements[14]) + moving.heights[i]
+      }
+      const land = moving.lands?.find((x) => x.i === i)
+      if (land) {
+        // As high as the game would put it, by the land without it.
+        const { elements } = next
+        if (isAlongGround || (mode === 'move' && moving.sticksAt)) elements[13] = this.trial!.without(() => seatHeight(this.document!, land.seat, elements[12], elements[14], moving.objects[i].rotation[1]))
+        return next
       }
       if (moving.isTilted || (snap.leans && !moving.isFlush && (isSideways || (mode === 'move' && moving.sticksAt)))) this.lean(next, moving.objects[i], !!moving.sticksAt)
       return next
@@ -1704,6 +1829,7 @@ export class EditorView {
       moving.isStale = true
       this.follow()
     }
+    if (!isCancelled) this.showTrial(true)
     this.readout.hide()
     this.moving = null
     const names = { move: 'Move', turn: 'Turn', scale: 'Scale' }
@@ -1716,11 +1842,23 @@ export class EditorView {
       const { position, rotation } = placeOfMatrix(moving.now[i])
       // Only what was meant to change, so nothing drifts from being worked out again and again.
       if (mode === 'turn') return { ...object, position: isEach ? object.position : position, rotation }
-      return { ...object, position, rotation: snap.leans || moving.isTilted ? rotation : object.rotation }
+      return { ...object, position, rotation: (snap.leans || moving.isTilted) && !moving.lands?.some((x) => x.i === i) ? rotation : object.rotation }
     })
     // Someone else who edits the map may have deleted some of them meanwhile.
     const changed = moving.isCopy ? moved : moved.filter((x) => document!.objects.has(x.key))
-    if (changed.length && moving.isCopy) this.editor.addCopies(changed)
+    const lands = (moving.lands ?? []).flatMap(({ i, seat }) => {
+      const at = changed.indexOf(moved[i])
+      return at >= 0 && fitsLand(moved[i]) ? [{ at, was: moving.objects[i], stamp: onlyParts(seat.stamp!, this.editor.land.parts) }] : []
+    })
+    if (lands.length) {
+      const old = moving.isCopy ? [] : this.landUnder(lands.map(({ was, at }) => ({ object: was, stamp: moving.lands!.find((x) => moved[x.i] === changed[at])!.seat.stamp! })))
+      const { editor } = this
+      this.lay(document!.editSlowly(moving.isCopy ? 'Duplicate' : names[mode], function* () {
+        const put = moving.isCopy ? editor.addCopies(changed) : changed
+        if (!moving.isCopy) document!.change('objects', changed)
+        yield* layLand(document!, lands.map(({ at, stamp }) => ({ object: put[at], stamp })), old, put.map((x) => x.key))
+      }))
+    } else if (changed.length && moving.isCopy) this.editor.addCopies(changed)
     else if (changed.length) document!.edit(names[mode], () => document!.change('objects', changed))
     const { crowd } = moving
     this.left = crowd

@@ -4,6 +4,7 @@ import { TerrainMapKind } from '../../control-panel/map3d/world/map-data'
 import type { MapDocument } from '../model/document'
 import { FLOOR, GRID_NAMES, type GridName, HEIGHT, heightOf, type Rect } from '../model/grids'
 import type { FineLand } from '../terrain/brush'
+import type { LandTrial } from '../terrain/monument-land'
 import type { LandPatch } from '../terrain/patch'
 import { DirtyTiles } from './dirty-tiles'
 import { GroundPainter } from './ground-painter'
@@ -45,6 +46,8 @@ export class GroundLayer {
   private readonly macro: DirtyTiles
   private patch: LandPatch | null = null
   private patchRect: Rect | null = null
+  private trial: LandTrial | null = null
+  private tried: LandTrial['rects'] = []
   private readonly painter: GroundPainter
   /** Pieces that are on the graphics card, but without their normals or colors. */
   private readonly bare: Rect[] = []
@@ -91,9 +94,23 @@ export class GroundLayer {
     return !!this.patch
   }
 
+  /** Shows land with everything on it the way it would be. Call it again when that changed. Null shows it as it is. */
+  try(trial: LandTrial | null, isQuick = false) {
+    if (!trial && !this.trial) return
+    this.trial = trial
+    const before = this.tried
+    this.tried = trial?.rects.slice() ?? []
+    for (const { grid, rect } of [...before, ...this.tried]) if (!isQuick || grid === 'height') this.read[grid].mark(rect)
+  }
+
+  get isTrying() {
+    return !!this.trial
+  }
+
   /** Catches up with everything, before a brush reads the land. */
   settle() {
     this.preview(null)
+    this.try(null)
     this.readHeights(() => false)
   }
 
@@ -113,6 +130,11 @@ export class GroundLayer {
 
   /** `isWorking` while a brush is down: then everything has to be seen at once. */
   update(isWorking = false) {
+    if (this.trial) this.trial.within(() => this.catchUp(true))
+    else this.catchUp(isWorking)
+  }
+
+  private catchUp(isWorking: boolean) {
     const start = performance.now()
     const isLate = isWorking || this.patch ? () => false : () => performance.now() - start > PATIENCE
     if (!this.read.height.isEmpty) this.readHeights(isLate)

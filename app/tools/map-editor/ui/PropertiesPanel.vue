@@ -5,10 +5,12 @@ import { editorKey } from '../editor'
 import type { Vec3 } from '../format/world-file'
 import type { PrefabFacts } from '../../rust-files/catalog'
 import { readableName } from '../model/prefabs'
+import { fitsLand, onlyParts } from '../terrain/monument-land'
 import { MONUMENT, type MonumentSeat, seatOf } from '../terrain/monument-seat'
 import { shapeLand } from '../check/footing'
 import { HAS_NEXT_CARBON } from '../model/awaited'
 import ArrangeFields from './ArrangeFields.vue'
+import LandFields from './LandFields.vue'
 import PictureFields from './PictureFields.vue'
 import SkinNote from './SkinNote.vue'
 import SkinsWindow from './SkinsWindow.vue'
@@ -54,12 +56,11 @@ watch([path, editor.client], async ([value, client]) => {
   const found = value && client && MONUMENT.test(value) ? await seatOf(client, value) : null
   if (path.value === value) seat.value = found
 }, { immediate: true })
-/** The land that comes with it can only be turned. */
-const fits = computed(() => !!one.value && Math.abs(one.value.rotation[0]) + Math.abs(one.value.rotation[2]) < 0.1 && one.value.scale.every((v) => Math.abs(v - 1) < 0.01))
+const fits = computed(() => !!one.value && fitsLand(one.value))
 const isShaping = ref(false)
 async function fitLand() {
   isShaping.value = true
-  await shapeLand(editor.document.value!, [{ object: one.value!, stamp: seat.value!.stamp! }])
+  await shapeLand(editor.document.value!, [{ object: one.value!, stamp: onlyParts(seat.value!.stamp!, editor.land.parts) }])
   isShaping.value = false
 }
 
@@ -167,7 +168,8 @@ function saveAs() {
           <button type="button" class="button small" title="Turn and size each of them a little differently" :aria-expanded="tab === 'vary'" @click="flip('vary')"><Shuffle :size="15" /> Vary <ChevronDown class="down" :size="13" /></button>
         </div>
         <ArrangeFields v-if="tab === 'repeat' || tab === 'vary'" :tab="tab" @done="tab = null" />
-        <button v-if="seat?.stamp" type="button" class="button small" :title="fits ? 'Puts the land that comes with it under it: heights, ground, topology and holes' : 'Its land only fits upright and at its own size'" :disabled="!fits || isShaping" @click="fitLand"><Mountain :size="15" /> Fit the land</button>
+        <LandFields v-if="seat?.stamp" is-moving :stamp="seat.stamp" />
+        <button v-if="seat?.stamp" type="button" class="button small" :title="fits ? 'Puts the land picked above under it, where it stands now' : 'Its land only fits upright and at its own size'" :disabled="!fits || isShaping" @click="fitLand"><Mountain :size="15" /> Fit the land</button>
         <div class="two">
           <button type="button" class="button small" title="Into the prefabs it is made of (Ctrl B)" :disabled="!canBreak || breaking?.isReading" @click="editor.startBreak()"><Unlink :size="15" /> Break apart</button>
           <button type="button" class="button small" title="Another prefab in the same place, turned and sized the same" :disabled="!prefabs.isKnown.value" @click="editor.quick.value = { use: 'replace', at: null }"><Replace :size="15" /> Replace</button>

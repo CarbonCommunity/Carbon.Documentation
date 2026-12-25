@@ -51,7 +51,7 @@ function changedPart(before: Vec3[], after: Vec3[]) {
 }
 
 /** Fills in what isn't known from what is around it, coarse to fine. */
-function fillGaps(values: Float32Array, known: Uint8Array, width: number, height: number) {
+export function fillGaps(values: Float32Array, known: Uint8Array, width: number, height: number, rounds = 24) {
   const levels = [{ width, height, values, weights: Float32Array.from(known) }]
   for (let at = levels[0]; at.weights.some((x) => !x) && (at.width > 1 || at.height > 1); at = levels.at(-1)!) {
     const next = { width: (at.width + 1) >> 1, height: (at.height + 1) >> 1, values: new Float32Array(0), weights: new Float32Array(0) }
@@ -91,7 +91,7 @@ function fillGaps(values: Float32Array, known: Uint8Array, width: number, height
   }
   // Smooth over the squares it was put together from.
   const gaps = known.reduce<number[]>((out, x, i) => (x ? out : (out.push(i), out)), [])
-  for (let round = 0; round < 24; round++) {
+  for (let round = 0; round < rounds; round++) {
     for (const i of gaps) {
       const x = i % width
       const z = (i / width) | 0
@@ -101,7 +101,7 @@ function fillGaps(values: Float32Array, known: Uint8Array, width: number, height
 }
 
 /** For every cell the closest one that is known, or itself. */
-function closestKnown(known: Uint8Array, width: number, height: number) {
+export function closestKnown(known: Uint8Array, width: number, height: number) {
   const from = new Int32Array(known.length).fill(-1)
   const far = new Float32Array(known.length).fill(1e9)
   known.forEach((x, i) => {

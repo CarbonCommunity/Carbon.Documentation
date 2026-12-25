@@ -1,10 +1,10 @@
 import type { PrefabStamp } from '../../rust-files/world-rules'
-import { digsAsFarAs, Ground, HalfReader, VectorReader } from '../generate/ground'
+import { Ground, HalfReader, VectorReader } from '../generate/ground'
 import type { MapDocument } from '../model/document'
-import { GRID_NAMES, type GridName, type Rect } from '../model/grids'
 import { T } from '../model/layers'
 import type { MapObject } from '../model/objects'
 import { cellsUnder } from '../terrain/brush'
+import { bandsOf, laidUnder, layLand, onlyParts, reachOfLand, type Standing } from '../terrain/monument-land'
 
 /** Places looked at along each side of a monument. */
 const SIDE = 16
@@ -51,52 +51,19 @@ export function footingOf(stamp: PrefabStamp, { position: [x, y, z], rotation, s
   return { by: middle(off), height: middle(own), isMarked: wanted > 4 ? marked > wanted * 0.25 : undefined }
 }
 
-export type Standing = { object: Pick<MapObject, 'position' | 'rotation'>; stamp: PrefabStamp }
-
-function* laying(document: MapDocument, list: Standing[], grids: GridName[], only: (stamp: PrefabStamp) => PrefabStamp) {
-  const ground = new Ground(document.grids, document.size)
-  for (const { object: { position: [x, y, z], rotation }, stamp } of list) {
-    const { extents, offset, radius } = stamp
-    const reach = Math.max(digsAsFarAs(stamp), Math.hypot(extents[0], extents[2], radius) + Math.hypot(offset[0], offset[2]), radius * Math.SQRT2) + 4
-    for (const grid of grids) {
-      for (const rect of bandsOf(cellsUnder(document.grids[grid], document.size, x, z, reach))) {
-        document.touch(grid, rect)
-        yield
-      }
-    }
-    const around = grids.includes('height') ? standingAround(document, x, z, reach) : []
-    yield* ground.stamping(only(stamp), x, y, z, rotation[1])
-    const moved = around.flatMap(({ object, over }): MapObject[] => {
-      const { position: [ox, oy, oz] } = object
-      const next = document.heightAt(ox, oz) + over
-      return Math.abs(next - oy) > 0.02 ? [{ ...object, position: [ox, next, oz] }] : []
-    })
-    if (moved.length) document.change('objects', moved)
-    yield
-  }
-}
-
-/** Everything that stands on the land there, with how high over it, to go along when it moves. Other monuments stay where they are. */
-function standingAround(document: MapDocument, x: number, z: number, reach: number) {
-  const out: { object: MapObject; over: number }[] = []
-  for (const object of document.objects.values()) {
-    const [ox, oy, oz] = object.position
-    if (Math.abs(ox - x) > reach || Math.abs(oz - z) > reach || object.category === 'Monument' || (ox === x && oz === z)) continue
-    const over = oy - document.heightAt(ox, oz)
-    // What hangs in the air or is deep under the ground isn't standing on it.
-    if (Math.abs(over) < 6) out.push({ object, over })
-  }
-  return out
-}
-
-/** Rows of cells that are kept for undoing in one go: as many as the squares that undoing works with. */
-const BAND = 64
-const bandsOf = (rect: Rect | null) => (!rect ? [] : Array.from({ length: (rect.z1 >> 6) - (rect.z0 >> 6) + 1 }, (_, i): Rect => ({ ...rect, z0: Math.max(rect.z0, ((rect.z0 >> 6) + i) * BAND), z1: Math.min(rect.z1, ((rect.z0 >> 6) + i + 1) * BAND - 1) })))
-
 /** Puts the land that comes with each monument under it. */
-export const shaping = (document: MapDocument, list: Standing[]) => laying(document, list, GRID_NAMES.filter((x) => x !== 'water'), (x) => x)
+export const shaping = (document: MapDocument, list: Standing[]) => layLand(document, list, list.map((x) => laidUnder(document, x.object)))
 export const shapeLand = (document: MapDocument, list: Standing[]) => document.editSlowly('Shape the land', () => shaping(document, list))
 
 /** Only tells the game that they are there. */
 export const layTopology = (document: MapDocument, list: Standing[]) =>
-  document.editSlowly('Mark monuments', () => laying(document, list, ['topology'], (x) => ({ ...x, height: undefined, blend: undefined, splat0: undefined, splat1: undefined, alpha: undefined, biome: undefined, cliffSplat: false })))
+  document.editSlowly('Mark monuments', function* () {
+    const ground = new Ground(document.grids, document.size)
+    for (const { object: { position: [x, y, z], rotation }, stamp } of list) {
+      for (const rect of bandsOf(cellsUnder(document.grids.topology, document.size, x, z, reachOfLand(stamp)))) {
+        document.touch('topology', rect)
+        yield
+      }
+      yield* ground.stamping(onlyParts(stamp, { height: false, splat: false, biome: false, topology: true, alpha: false }), x, y, z, rotation[1])
+    }
+  })
