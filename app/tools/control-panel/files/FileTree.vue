@@ -46,6 +46,13 @@ const rows = computed(() => {
     }
     if (folder.isCut && !needle.value) result.push({ path: `${path}/more`, depth, note: 'There are more files than fit here' })
   }
+  // Carbon's folders that are somewhere else on the machine. Up here, or nobody finds them below all the others.
+  for (const path of props.store.starts) {
+    const at = result.length
+    result.push({ path, depth: 0, entry: { name: path, path, kind: 'folder', size: 0, modified: 0 } })
+    if (needle.value ? props.store.folders.get(path)?.entries : props.store.expanded.has(path)) add(path, 1)
+    if (needle.value && result.length === at + 1 && !path.toLowerCase().includes(needle.value)) result.pop()
+  }
   add('', 0)
   return result
 })
@@ -53,7 +60,7 @@ const rows = computed(() => {
 const isOpen = (entry: FileEntry) => (needle.value ? !!props.store.folders.get(entry.path)?.entries : props.store.expanded.has(entry.path))
 const openFiles = computed(() => new Map(props.store.files.map((x) => [x.path, x])))
 /** Folders with a changed file in them, so it can be found when they are closed. */
-const changedFolders = computed(() => new Set(props.store.files.filter((x) => x.isDirty).flatMap((x) => x.path.split('/').slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join('/')))))
+const changedFolders = computed(() => new Set(props.store.files.filter((x) => x.isDirty).flatMap((x) => props.store.parentsOf(x.path))))
 
 /** Parts of a name, to show what was found in it. */
 function partsOf(name: string) {
@@ -62,7 +69,7 @@ function partsOf(name: string) {
 }
 
 const KIND_NOTES = { folder: '', text: '', binary: 'Not text, so it doesn’t open here', link: 'A link to somewhere else, which isn’t followed', closed: 'Holds the keys of the panel, so it doesn’t open here' }
-const titleOf = (x: FileEntry) => [x.name, KIND_NOTES[x.kind], x.kind === 'folder' ? '' : bytes(x.size), x.modified ? `Changed ${date(x.modified / 1000)}` : ''].filter(Boolean).join('\n')
+const titleOf = (x: FileEntry) => [x.name, KIND_NOTES[x.kind], props.store.isStart(x.path) ? 'A folder of Carbon, outside of the server’s folder' : '', x.kind === 'folder' ? '' : bytes(x.size), x.modified ? `Changed ${date(x.modified / 1000)}` : ''].filter(Boolean).join('\n')
 
 // ---------- What is on screen ----------
 
@@ -165,7 +172,7 @@ function onKey(event: KeyboardEvent) {
 
 // ---------- Making, renaming, moving, deleting ----------
 
-const mayChange = (entry: FileEntry) => props.store.mayEdit && entry.kind !== 'link' && entry.kind !== 'closed'
+const mayChange = (entry: FileEntry) => props.store.mayEdit && !props.store.isStart(entry.path) && entry.kind !== 'link' && entry.kind !== 'closed'
 const READ_ONLY = 'Your account may read files, but not change them.'
 /** Where something new goes: into the folder that is chosen, or next to the file that is. */
 const folderHere = computed(() => {
@@ -246,10 +253,12 @@ async function move(from: string, folder: string) {
   }
 }
 async function askWhere(entry: FileEntry) {
-  const suggestions = [...props.store.folders.values()].flatMap((x) => x.entries ?? []).filter((x) => x.kind === 'folder' && !isInside(x.path, entry.path)).map((x) => x.path)
-  const answer = await ask({ title: `Move ${entry.name}`, text: 'Type the folder it goes to, like carbon/plugins. Empty is the folder the server runs in.', confirm: 'Move', input: { label: 'Folder', value: folderOfPath(entry.path), maxLength: 1000, suggestions: suggestions.sort() } })
+  const suggestions = [...props.store.starts, ...[...props.store.folders.values()].flatMap((x) => x.entries ?? []).filter((x) => x.kind === 'folder' && !isInside(x.path, entry.path)).map((x) => x.path)]
+  const answer = await ask({ title: `Move ${entry.name}`, text: `Type the folder it goes to, like ${props.store.placeOf('plugins') || 'carbon/plugins'}. Empty is the folder the server runs in.`, confirm: 'Move', input: { label: 'Folder', value: folderOfPath(entry.path), maxLength: 1000, suggestions: suggestions.sort() } })
   if (answer === null) return
-  const folder = answer.trim().replaceAll('\\', '/').replace(/^\/+|\/+$/g, '')
+  const typed = answer.trim().replaceAll('\\', '/').replace(/\/+$/, '')
+  // A slash in front only means something for folders outside of the server's.
+  const folder = props.store.starts.some((x) => isInside(typed, x)) ? typed : typed.replace(/^\/+/, '')
   if (folder !== folderOfPath(entry.path)) await move(entry.path, folder)
 }
 

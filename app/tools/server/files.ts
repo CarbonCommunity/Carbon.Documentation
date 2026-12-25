@@ -1,6 +1,6 @@
 import type { Reader, ServerConnection } from './types'
 
-/** Files of the server. Only its owner gets answers. Paths are relative to the server's folder, with slashes, and '' is that folder itself. */
+/** Files of the server. Only its owner gets answers. Paths are relative to the server's folder, with slashes, and '' is that folder itself. Those of Carbon's folders outside of it are whole paths on the machine. */
 
 /** In the order of the server's FileKinds. `closed` ones hold the keys of the panel, `link` ones lead somewhere else. */
 export const FILE_KINDS = ['folder', 'text', 'binary', 'link', 'closed'] as const
@@ -15,6 +15,18 @@ export interface FileEntry {
   size: number
   /** Unix milliseconds. */
   modified: number
+}
+
+/** Carbon's folders, in the order of the server's CarbonFolders. */
+export const FILE_PLACES = ['carbon', 'settings', 'plugins', 'configs', 'data', 'modifiers', 'modules', 'extensions', 'lang', 'logs', 'profiles', 'harmony'] as const
+export type FilePlaceKind = (typeof FILE_PLACES)[number]
+
+/** Where one of them is. Switches like -carbon.scriptdir can put it anywhere. */
+export interface FilePlace {
+  kind: FilePlaceKind
+  path: string
+  /** Not inside of the server's folder or another place, so it has to be shown on its own. */
+  isStart: boolean
 }
 
 export interface FileFacts {
@@ -49,6 +61,7 @@ const read = (r: Reader) => {
 const facts = (r: Reader): FileFacts => ({ size: Number(r.int64()), modified: Number(r.int64()) })
 const encoder = new TextEncoder()
 
+/** `places` only comes with the server's own folder, and is null from servers that don't say. */
 export const listFiles = (server: ServerConnection, folder: string) =>
   server.call(
     'FileList',
@@ -59,7 +72,9 @@ export const listFiles = (server: ServerConnection, folder: string) =>
         const name = r.string()
         return { name, path: folder ? `${folder}/${name}` : name, kind: FILE_KINDS[r.int32()] ?? 'closed', ...facts(r) }
       })
-      return { entries, isCut }
+      const places = r.remaining ? Array.from({ length: r.int32() }, () => ({ kind: FILE_PLACES[r.int32()], path: r.string(), isStart: r.bool() })) : null
+      // A newer server can have places this page doesn't know.
+      return { entries, isCut, places: places?.filter((x): x is FilePlace => !!x.kind) ?? null }
     },
     (w) => w.string(folder)
   )

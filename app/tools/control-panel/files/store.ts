@@ -1,7 +1,7 @@
 import type { EditorState, Text, TransactionSpec } from '@codemirror/state'
 import type { EditorView, ViewUpdate } from '@codemirror/view'
-import { markRaw, reactive, ref, shallowReactive, watch } from 'vue'
-import { ChangedOnServer, createFile, deleteFile, fileState, listFiles, moveFile, readFile, saveFile, type FileEntry, type FileFacts } from '../../server/files'
+import { markRaw, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
+import { ChangedOnServer, createFile, deleteFile, fileState, listFiles, moveFile, readFile, saveFile, type FileEntry, type FileFacts, type FilePlace, type FilePlaceKind } from '../../server/files'
 import type { ServerEntry } from '../../server/servers'
 import { messageOf, toast } from '../toasts'
 import type { Session } from '../session'
@@ -52,8 +52,6 @@ export interface OpenFile {
 
 export const nameOfPath = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 export const folderOfPath = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')))
-/** The folders on the way to it, the outermost first. */
-export const parentsOf = (path: string) => path.split('/').slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join('/'))
 
 export const isInside = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`)
 
@@ -63,6 +61,9 @@ watch(isWrapping, (isOn) => localStorage.setItem(WRAP_KEY, isOn ? '1' : '0'))
 
 const order = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 const isFolder = (entry: FileEntry) => entry.kind === 'folder'
+const isWhole = (path: string) => /^(\/|[a-z]:\/)/i.test(path)
+/** Where they are unless the server says something else. Older ones don't. */
+const USUAL_PLACES: FilePlace[] = [{ kind: 'carbon', path: 'carbon', isStart: false }, ...(['plugins', 'configs', 'data', 'logs'] as const).map((kind) => ({ kind, path: `carbon/${kind}`, isStart: false }))]
 const NO_FACTS: FileFacts = { size: 0, modified: 0 }
 
 /** The smallest change that makes one text out of the other, so the cursor and folds stay where they are. */
@@ -80,6 +81,7 @@ export class FileStore {
   readonly folders = reactive(new Map<string, Folder>())
   readonly expanded = reactive(new Set<string>())
   readonly files = shallowReactive<OpenFile[]>([])
+  private readonly places = shallowRef(USUAL_PLACES)
   session!: Session
 
   get link() {
@@ -92,11 +94,46 @@ export class FileStore {
 
   // ---------- Folders ----------
 
+  /** Where one of Carbon's folders is, as far as it is known by now. */
+  placeOf(kind: FilePlaceKind) {
+    return this.places.value.find((x) => x.kind === kind)?.path
+  }
+  /** Asks the server first if it hasn't said yet. */
+  async findPlace(kind: FilePlaceKind) {
+    if (!this.folders.get('')?.entries) await this.loadFolder('')
+    const problem = this.folders.get('')?.problem
+    if (problem) throw new Error(problem)
+    return this.placeOf(kind)
+  }
+  /** Carbon's folders that aren't in the server's. */
+  get starts() {
+    return [...new Set(this.places.value.filter((x) => x.isStart).map((x) => x.path))]
+  }
+  isStart = (path: string) => this.starts.includes(path)
+
+  /** The folders on the way to it, the outermost first. */
+  parentsOf(path: string) {
+    const start = this.starts.filter((x) => isInside(path, x)).sort((a, b) => b.length - a.length)[0]
+    if (start === undefined && isWhole(path)) return []
+    if (path === start) return []
+    const names = path.slice(start === undefined ? 0 : start.length + 1).split('/').slice(0, -1)
+    const parents = names.map((_, i) => [...(start === undefined ? [] : [start]), ...names.slice(0, i + 1)].join('/'))
+    return start === undefined ? parents : [start, ...parents]
+  }
+
+  /** Unfolds everything around it. */
+  private async unfoldTo(path: string) {
+    // Only the server knows where a whole path starts.
+    if (isWhole(path) && !this.folders.get('')?.entries) await this.loadFolder('')
+    for (const parent of this.parentsOf(path)) this.toggle(parent, true)
+  }
+
   async loadFolder(path: string) {
     if (!this.folders.has(path)) this.folders.set(path, { entries: null, isCut: false, problem: '' })
     try {
-      const { entries, isCut } = await listFiles(this.link, path)
+      const { entries, isCut, places } = await listFiles(this.link, path)
       entries.sort((a, b) => Number(isFolder(b)) - Number(isFolder(a)) || order.compare(a.name, b.name))
+      if (!path) this.places.value = places ?? USUAL_PLACES
       this.folders.set(path, { entries: markRaw(entries), isCut, problem: '' })
     } catch (error) {
       if (path && this.folders.get(path)?.entries && this.link.state.value.status === 'online') this.expanded.delete(path)
@@ -106,7 +143,9 @@ export class FileStore {
 
   /** Everything that is unfolded. */
   async refreshFolders() {
-    const paths = ['', ...this.expanded].filter((x) => !x || parentsOf(x).every((y) => this.expanded.has(y)))
+    if (this.link.state.value.status !== 'online') return
+    await this.loadFolder('')
+    const paths = [...this.expanded].filter((x) => this.parentsOf(x).every((y) => this.expanded.has(y)))
     for (const path of paths) {
       if (this.link.state.value.status !== 'online') return
       await this.loadFolder(path)
@@ -163,7 +202,7 @@ export class FileStore {
   find = (path: string) => this.files.find((x) => x.path === path)
 
   open(path: string) {
-    for (const parent of parentsOf(path)) this.toggle(parent, true)
+    void this.unfoldTo(path)
     const known = this.find(path)
     if (known) {
       if (known.status === 'failed') void this.load(known)

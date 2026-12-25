@@ -89,7 +89,7 @@ const isTwin = (x: OpenFile) => store.files.some((y) => y !== x && y.name === x.
 
 // ---------- Plugins ----------
 
-const isPlugin = computed(() => !!file.value && /(^|\/)plugins\/[^/]+\.cs$/i.test(file.value.path))
+const isPlugin = computed(() => !!file.value && /\.cs$/i.test(file.value.name) && folderOfPath(file.value.path) === store.placeOf('plugins'))
 const plugin = computed(() => (isPlugin.value ? session.data.plugins?.loaded.find((x) => withoutExtension(x.file) === withoutExtension(file.value!.name)) : undefined))
 const errors = computed(() => (isPlugin.value ? (session.data.plugins?.failed.find((x) => withoutExtension(x.file) === withoutExtension(file.value!.name))?.errors ?? []) : null))
 
@@ -156,22 +156,27 @@ async function copyPath(path: string) {
 }
 
 function showFolder(path: string) {
-  store.toggle(path, true)
+  for (const folder of [...store.parentsOf(path), path]) if (folder) store.toggle(folder, true)
   showsTree.value = true
 }
-const crumbs = computed(() => (file.value ? folderOfPath(file.value.path).split('/').filter(Boolean).map((name, i, all) => ({ name, path: all.slice(0, i + 1).join('/') })) : []))
+const crumbs = computed(() => (file.value ? store.parentsOf(file.value.path).map((path) => ({ name: store.isStart(path) ? path : nameOfPath(path), path })) : []))
 
 // ---------- Where to start ----------
 
 const PLACES = [
-  { path: 'carbon/plugins', what: 'The .cs files of your plugins' },
-  { path: 'carbon/configs', what: 'What your plugins are set to' },
-  { path: 'carbon/data', what: 'What your plugins remember' },
-  { path: 'carbon/logs', what: 'What Carbon wrote down' },
-  { path: 'server', what: 'Map, save and server.cfg' },
-]
-void store.loadFolder('carbon')
-const places = computed(() => PLACES.filter(({ path }) => store.folders.get(folderOfPath(path))?.entries?.some((x) => x.path === path && x.kind === 'folder')))
+  { kind: 'plugins', what: 'The .cs files of your plugins' },
+  { kind: 'configs', what: 'What your plugins are set to' },
+  { kind: 'data', what: 'What your plugins remember' },
+  { kind: 'logs', what: 'What Carbon wrote down' },
+] as const
+const places = computed(() => {
+  if (!root.value?.entries) return []
+  const carbon = PLACES.flatMap(({ kind, what }) => {
+    const path = store.placeOf(kind)
+    return path ? [{ path, what }] : []
+  })
+  return root.value.entries.some((x) => x.path === 'server' && x.kind === 'folder') ? [...carbon, { path: 'server', what: 'Map, save and server.cfg' }] : carbon
+})
 
 // ---------- Width of the folders ----------
 
@@ -212,8 +217,8 @@ function resizeByKey(event: KeyboardEvent) {
           <p>Pick a file on the left to read{{ store.mayEdit ? ' or change' : '' }} it. Text opens here: plugins, configs, logs and the like.{{ store.mayEdit ? ' Right-click anything to rename, move or delete it.' : '' }}</p>
           <ul v-if="places.length">
             <li v-for="place in places" :key="place.path">
-              <button type="button" @click="showFolder(folderOfPath(place.path)), showFolder(place.path)">
-                <span class="mono">{{ place.path }}</span><span class="small-text">{{ place.what }}</span><ChevronRight :size="16" />
+              <button type="button" @click="showFolder(place.path)">
+                <span class="mono" :title="place.path">{{ place.path }}</span><span class="small-text">{{ place.what }}</span><ChevronRight :size="16" />
               </button>
             </li>
           </ul>
@@ -369,13 +374,18 @@ function resizeByKey(event: KeyboardEvent) {
 
 .start li button {
   display: grid;
-  grid-template-columns: 130px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(130px, auto) minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   width: 100%;
   padding: 7px 6px;
   border-bottom: 1px solid var(--line);
   text-align: left;
+}
+
+.start li .mono {
+  max-width: 260px;
+  overflow-wrap: anywhere;
 }
 
 .start li button:hover {
