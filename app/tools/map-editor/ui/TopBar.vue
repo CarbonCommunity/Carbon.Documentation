@@ -59,7 +59,8 @@ function letGo(event: MouseEvent) {
   display: flex;
   height: 37px;
   border-bottom: 1px solid var(--edge);
-  background: var(--panel);
+  background: var(--glass);
+  backdrop-filter: var(--frost);
   pointer-events: auto;
 }
 

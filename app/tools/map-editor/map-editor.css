@@ -70,6 +70,47 @@
   isolation: isolate;
 }
 
+/* The panels are frosted glass over the map. What is below them gets darker too, so they can be read over snow. */
+.map-editor .workspace {
+  --glass: rgb(35 36 31 / 0.76);
+  --frost: blur(14px) brightness(0.6) saturate(1.2);
+  --shade: rgb(20 21 17 / 0.5);
+  --well: rgb(14 15 12 / 0.55);
+  --well-hover: rgb(24 25 20 / 0.7);
+}
+
+/* With the map between them there is nothing below, except for what lies loose on it. */
+.map-editor .workspace.fitted {
+  background: var(--panel);
+}
+
+.map-editor .workspace.fitted :is(.dock-window:not(.floating), .group, .strip, .line) {
+  --glass: var(--panel);
+  --frost: none;
+  --shade: #1d1e1a;
+  --well: #161713;
+  --well-hover: #1d1e19;
+}
+
+.map-editor .workspace.fitted > .top {
+  border-bottom: 1px solid var(--edge);
+}
+
+.map-editor .workspace.fitted > .top > .group {
+  height: 36px;
+  border-bottom: 0;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .map-editor .workspace {
+    --glass: var(--panel);
+    --frost: none;
+    --shade: #1d1e1a;
+    --well: #161713;
+    --well-hover: #1d1e19;
+  }
+}
+
 .map-editor canvas {
   outline: none;
 }
@@ -148,7 +189,8 @@
   gap: 7px;
   height: 36px;
   padding: 0 11px 0 10px;
-  background: var(--panel);
+  background: var(--glass);
+  backdrop-filter: var(--frost);
   box-shadow: 0 0 0 1px var(--edge);
   color: var(--muted);
   font-weight: 560;

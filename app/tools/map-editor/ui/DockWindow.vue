@@ -167,7 +167,8 @@ function resize(event: PointerEvent) {
   flex-direction: column;
   overflow: hidden;
   border: 0 solid var(--edge);
-  background: var(--panel);
+  background: var(--glass);
+  backdrop-filter: var(--frost);
   contain: strict;
   container-type: inline-size;
 }
@@ -284,7 +285,8 @@ h2 small {
   padding: 4px;
   border: 1px solid var(--edge);
   outline: none;
-  background: var(--panel);
+  background: var(--glass);
+  backdrop-filter: var(--frost);
 }
 
 .choices-list button {

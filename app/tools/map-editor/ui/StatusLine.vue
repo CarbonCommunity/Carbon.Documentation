@@ -39,7 +39,8 @@ const percent = computed(() => (props.loading.total ? Math.floor((props.loading.
 
 .across {
   border-top: 1px solid var(--edge);
-  background: var(--panel);
+  background: var(--glass);
+  backdrop-filter: var(--frost);
 }
 
 p {
@@ -47,7 +48,8 @@ p {
   padding: 0 11px;
   overflow: hidden;
   border-top: 1px solid var(--edge);
-  background: var(--panel);
+  background: var(--glass);
+  backdrop-filter: var(--frost);
   line-height: 26px;
   white-space: nowrap;
   cursor: default;
@@ -62,6 +64,7 @@ p,
 .across p {
   border: 0;
   background: none;
+  backdrop-filter: none;
 }
 
 /* What doesn't fit goes as a whole, from the end. */

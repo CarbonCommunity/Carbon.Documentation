@@ -1,6 +1,6 @@
 import { computed, reactive, ref, watch } from 'vue'
 
-/** Where the editor's panels are. The map fills everything, they lie on top along its edges. Only their rectangles change, so nothing in them starts over when one is moved. */
+/** Where the editor's panels are. The map fills everything, they lie on top along its edges, unless it is fitted between them. Only their rectangles change, so nothing in them starts over when one is moved. */
 export type WindowId = 'tool' | 'prefabs' | 'objects' | 'map' | 'graphics' | 'clothes' | 'keys' | 'check' | 'reports' | 'share'
 export type Side = 'left' | 'right' | 'bottom'
 
@@ -53,10 +53,17 @@ const FITTING: ReadonlySet<WindowId> = new Set(['tool', 'map', 'graphics', 'chec
 const TAKING_TURNS: ReadonlySet<WindowId> = new Set(['objects', 'map', 'graphics', 'clothes', 'keys', 'check', 'reports', 'share'])
 
 const panel = (id: WindowId, place: WindowState['place'], order: number, isOpen = false): WindowState => ({ id, isOpen, place, order, weight: 1, isCollapsed: false, x: 80 + order * 28, y: 60 + order * 28, width: 300, height: 460, z: order })
+/** Wide enough for all settings next to each other, in the middle. */
+function settings(wide: number): WindowState {
+  const width = Math.max(300, Math.min(860, wide - 160))
+  return { ...panel('graphics', 'float', 2), x: Math.round((wide - width) / 2), y: TOP + 28, width, height: TALLEST }
+}
+
 const defaults = ({ innerWidth: wide = 1920 }: { innerWidth?: number } = globalThis) => ({
+  isFitted: false,
   /** The bottom one is as high as this instead. */
   widths: wide <= SMALL ? { left: 237, right: 283, bottom: 251 } : { left: 273, right: 301, bottom: 251 },
-  windows: [panel('tool', 'right', 0, true), panel('prefabs', 'bottom', 0), panel('objects', 'left', 0), panel('map', 'left', 1), panel('graphics', 'left', 2), panel('clothes', 'left', 3), panel('keys', 'left', 4), panel('check', 'left', 5), panel('share', 'left', 6), panel('reports', 'left', 7)],
+  windows: [panel('tool', 'right', 0, true), panel('prefabs', 'bottom', 0), panel('objects', 'left', 0), panel('map', 'left', 1), settings(wide), panel('clothes', 'left', 3), panel('keys', 'left', 4), panel('check', 'left', 5), panel('share', 'left', 6), panel('reports', 'left', 7)],
 })
 
 function load() {
@@ -65,8 +72,13 @@ function load() {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null')
     // An older layout had other panels in other places.
     if (saved?.version !== VERSION) return start
+    start.isFitted = saved.isFitted === true
     Object.assign(start.widths, saved.widths)
-    for (const x of start.windows) Object.assign(x, saved.windows.find((y: WindowState) => y.id === x.id))
+    for (const x of start.windows) {
+      // Settings used to be at the side, in one long column.
+      if (x.id === 'graphics' && saved.isFitted === undefined) continue
+      Object.assign(x, saved.windows.find((y: WindowState) => y.id === x.id))
+    }
   } catch {
     return defaults()
   }
@@ -84,6 +96,9 @@ export class Workspace {
   /** The panel in someone's hand, and where it would go. */
   readonly dragged = ref<WindowId | null>(null)
   readonly drop = ref<{ side: Side; index: number } | null>(null)
+
+  /** The map is only drawn where no panel is, instead of going on below them. Less to draw, and stays when the panels are put back. */
+  readonly isFitted = computed({ get: () => this.state.isFitted, set: (value) => (this.state.isFitted = value) })
 
   /** Only the map, until the panels are wanted back. They stay as they were. */
   readonly isHidden = ref(false)
@@ -117,6 +132,9 @@ export class Workspace {
     const left = taken('left')
     return { x: x + left, y, width: Math.max(80, width - left - taken('right')), height: Math.max(80, height - this.below.value) }
   })
+
+  /** Where the map is drawn. */
+  readonly picture = computed<Box>(() => (this.isFitted.value ? this.free.value : { x: 0, y: 0, ...this.area }))
 
   /** Where the panels at the right begin. */
   readonly edge = computed(() => {
@@ -195,8 +213,8 @@ export class Workspace {
       if (!this.isShown(x) || (x.place !== 'float' && x.id !== this.dragged.value)) continue
       const wide = Math.min(x.width, width)
       const y = Math.max(TOP, Math.min(x.y, height - TITLE))
-      // Those that grow with what is in them stop at the bottom of the window, and scroll.
-      const tall = FITTING.has(x.id) ? Math.min(x.height, this.fit(x.id), Math.max(160, height - FOOT - y)) : x.height
+      // Those that grow with what is in them stop at the bottom of the window, and scroll. Loose ones have a line above and below.
+      const tall = FITTING.has(x.id) ? Math.min(x.height, this.fit(x.id) + 1, Math.max(160, height - FOOT - y)) : x.height
       out.set(x.id, { x: Math.max(60 - wide, Math.min(x.x, width - 60)), y, width: wide, height: x.isCollapsed ? TITLE : Math.min(tall, height - TOP) })
     }
     return out
@@ -406,8 +424,15 @@ export class Workspace {
     const it = this.get(id)
     if (it.place === 'float') {
       const { place, order } = defaults().windows.find((x) => x.id === id)!
-      Object.assign(it, { place, order })
+      Object.assign(it, { place: place === 'float' ? 'left' : place, order })
       this.makeRoom(it)
+      return
+    }
+    const usual = defaults().windows.find((x) => x.id === id)!
+    if (usual.place === 'float') {
+      const { place, x, y, width, height } = usual
+      Object.assign(it, { place, x, y, width, height, isCollapsed: false })
+      this.raise(id)
       return
     }
     const box = this.boxes.value.get(id)!

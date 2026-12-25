@@ -110,7 +110,7 @@ const current = computed(() => TOOLS.find((x) => x.id === tool.value)!)
 // ---------- Panels ----------
 
 const workspace = new Workspace()
-const { free: room, splits, target } = workspace
+const { free: room, splits, target, picture, isFitted } = workspace
 const layer = useTemplateRef('layer')
 const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(([{ contentRect }]) => Object.assign(workspace.area, { width: contentRect.width, height: contentRect.height }))
 
@@ -205,13 +205,14 @@ async function draw() {
       mapNote.value?.show(`Flying speed ${speed} m/s`)
     },
   })
-  view.scene.aimAt(room.value, workspace.area)
+  aim()
   view.scene.player.be(shared.steamId.value || undefined)
   return true
 }
 
 // What is looked at goes to the middle of what the panels leave free.
-watch(room, (box) => view?.scene.aimAt(box, workspace.area))
+const aim = () => view?.scene.aimAt({ ...room.value, x: room.value.x - picture.value.x, y: room.value.y - picture.value.y }, picture.value)
+watch([room, picture], aim)
 
 // ---------- The game's files ----------
 
@@ -917,16 +918,16 @@ function toggleMenu() {
 <template>
   <div ref="root" class="map-editor" :class="{ whole: document && !isStarting && !isLeaving }" @dragover.prevent @drop.prevent="onDrop">
     <h1 class="sr-only">Map Editor</h1>
-    <div ref="layer" class="workspace">
-      <div ref="canvas" class="canvas" />
+    <div ref="layer" class="workspace" :class="{ fitted: isFitted }">
+      <div ref="canvas" class="canvas" :style="isFitted ? { left: `${picture.x}px`, top: `${picture.y}px`, width: `${picture.width}px`, height: `${picture.height}px` } : undefined" />
       <p v-if="graphics !== 'fine'" class="lost" role="alert">{{ graphics === 'missing' ? 'This browser can’t draw in 3D. Turn on hardware acceleration in its settings, or try another one.' : 'The graphics card stopped drawing. Your map is still here: save it, then reload the page.' }}</p>
       <template v-if="document">
         <template v-if="!workspace.isHidden.value">
           <TopBar :workspace="workspace" :is-menu-open="isMenuOpen" :is-view-open="isViewOpen" :is-camera-open="isCameraOpen" @camera="isCameraOpen = !isCameraOpen" :is-walking="isWalking" :is-full="isFull" :is-saving="isSaving" :saved-part="savedPart" :keep-problem="keepProblem" :saved-note="savedNote" :people="shared.role.value === 'none' ? 0 : shared.people.value.length" :unread="shared.unread.value" @menu="toggleMenu" @view="isViewOpen = !isViewOpen" @save="save" @search="isSearching = true" @map="toggleMap(true)" @walk="walk(!isWalking)" @full="toggleFull" />
           <ToolStrip :workspace="workspace" :bad="check.bad.value" :warnings="check.warnings.value" :reports="reports.open.value.length" @pick="pickTool" />
-          <StatusLine :hints="hints" :loading="loading" :is-across="workspace.hasDrawer.value" />
+          <StatusLine :hints="hints" :loading="loading" :is-across="workspace.hasDrawer.value || isFitted" />
           <MainMenu v-if="isMenuOpen" :menus="menus" @close="isMenuOpen = false" />
-          <ViewPanel v-if="isViewOpen" :style="{ top: `${room.y}px`, right: `${workspace.area.width - workspace.edge.value}px`, maxHeight: `${room.height}px` }" :kept="kept" :free="free" @close="isViewOpen = false" @keep="keepView" @go="goToView" @all="seeAll" />
+          <ViewPanel v-if="isViewOpen" v-model:is-fitted="isFitted" :style="{ top: `${room.y}px`, right: `${workspace.area.width - workspace.edge.value}px`, maxHeight: `${room.height}px` }" :kept="kept" :free="free" @close="isViewOpen = false" @keep="keepView" @go="goToView" @all="seeAll" />
           <CameraPanel v-if="isCameraOpen" :style="{ top: `${room.y}px`, right: `${workspace.area.width - workspace.edge.value}px`, maxHeight: `${room.height}px` }" :is-walking="isWalking" @close="isCameraOpen = false" />
         </template>
         <button v-else type="button" class="bring-back" title="Bring the panels back (Tab)" @click="workspace.isHidden.value = false"><PanelsTopLeft :size="16" /> Show panels</button>
@@ -940,7 +941,7 @@ function toggleMenu() {
         <DockWindow id="prefabs" title="Prefabs" hotkey="O" :workspace="workspace"><PrefabsPanel :thumbnails="thumbnails" :files="files" @open="showsFiles = true" /></DockWindow>
         <DockWindow id="map" title="Map settings" hotkey="Shift M" :workspace="workspace"><MapPanel @check="(workspace.open('check'), check.start())" /></DockWindow>
         <DockWindow id="tool" :title="current.name" :hotkey="current.key" :workspace="workspace"><template #actions><button type="button" class="show-me" :title="lessonFor(tool) ? 'Show me how, step by step' : 'First steps'" @pointerdown.stop @dblclick.stop @click="guide.start(lessonFor(tool)?.id ?? 'first')"><GraduationCap :size="15" /> Show me</button></template><ContextPanel :tool="current" :thumbnails="thumbnails" @fit="fit" /></DockWindow>
-        <DockWindow id="graphics" title="Settings" hotkey="," :workspace="workspace"><GraphicsPanel /></DockWindow>
+        <DockWindow id="graphics" title="Settings" hotkey="," :workspace="workspace"><GraphicsPanel :workspace="workspace" /></DockWindow>
         <DockWindow id="clothes" title="Clothes" hotkey="C" :workspace="workspace"><ClothingPanel :client="editor.client.value" :state="player" /></DockWindow>
         <DockWindow id="keys" title="Keys" hotkey="?" :workspace="workspace"><KeysPanel /></DockWindow>
         <DockWindow id="check" title="Map check" :workspace="workspace"><CheckPanel :check="check" /></DockWindow>

@@ -176,6 +176,8 @@ export class MapScene {
   /** Canvas size in CSS pixels, kept from resize() so the frame loop never reads layout. */
   private viewWidth = 1
   private viewHeight = 1
+  /** A new size empties the canvas, so it waits for the next frame, which fills it again. */
+  private isResized = false
   /** Says how large the picture is drawn and how long loading may take. */
   private readonly pacer = new FramePacer(() => this.sizePicture())
   private readonly canvasSize = new THREE.Vector2(1, 1)
@@ -325,7 +327,10 @@ export class MapScene {
       updateMatrices(light)
     }
 
-    this.resizeObserver = new ResizeObserver(() => this.resize())
+    this.resizeObserver = new ResizeObserver(() => {
+      this.isResized = true
+      this.pacer.wake()
+    })
     this.resizeObserver.observe(container)
     this.resize()
 
@@ -921,6 +926,7 @@ export class MapScene {
   }
 
   private resize() {
+    this.isResized = false
     const width = Math.max(1, this.container.clientWidth)
     const height = Math.max(1, this.container.clientHeight)
     this.viewWidth = width
@@ -1326,6 +1332,7 @@ export class MapScene {
     if (this.isResting) return
     const frameStart = performance.now()
     if (!this.pacer.isDue(frameStart, this.isBusy(frameStart))) return
+    if (this.isResized) this.resize()
     this.lastVersion = this.props.version
     const profiler = frameProfiler
     profiler.begin()

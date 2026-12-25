@@ -113,6 +113,7 @@ export function useMenus(editor: Editor, workspace: Workspace, guide: Guide, act
         // The others are in the first column.
         ...PANELS.slice(0, PANELS.findIndex((x) => x.id === 'map')).map((x) => ({ name: x.name, key: x.id === 'tool' ? 'U or K' : x.key, isOn: workspace.isSeen(x.id), words: 'panel window', run: () => workspace.toggle(x.id) })),
         { name: 'Only the map', key: 'Tab', starts: true, icon: PanelsTopLeft, words: 'hide panels windows focus mode', run: () => (workspace.isHidden.value = !workspace.isHidden.value) },
+        { name: 'Fit the map between the panels', isOn: workspace.isFitted.value, words: 'viewport render only visible area performance dock transparent blur behind below', run: () => (workspace.isFitted.value = !workspace.isFitted.value) },
         { name: 'Swap left and right', icon: ArrowLeftRight, words: 'layout sides panels', run: () => workspace.swap() },
         { name: 'Put all panels back', icon: RotateCcw, words: 'reset layout default windows', run: () => workspace.reset() },
         { name: 'Whole map from above', key: 'Home', starts: true, icon: MapPinned, words: 'zoom out overview top', run: act.seeAll },

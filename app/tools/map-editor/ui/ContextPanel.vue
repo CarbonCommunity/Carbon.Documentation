@@ -60,7 +60,9 @@ const name = computed(() => {
   height: 38px;
   padding: 0 5px 0 11px;
   border-top: 1px solid var(--line);
-  background: #1d1e1a;
+  /* What scrolls goes on below it. */
+  background: var(--shade);
+  backdrop-filter: var(--frost);
 }
 
 /* Unfolded, it goes with what is below it. */
@@ -97,6 +99,6 @@ const name = computed(() => {
 }
 
 .more {
-  background: #1d1e1a;
+  background: var(--shade);
 }
 </style>

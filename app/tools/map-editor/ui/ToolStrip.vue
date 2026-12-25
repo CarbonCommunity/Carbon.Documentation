@@ -47,7 +47,8 @@ function letGo(event: MouseEvent) {
   width: 55px;
   overflow: hidden auto;
   border-right: 1px solid var(--edge);
-  background: var(--panel);
+  background: var(--glass);
+  backdrop-filter: var(--frost);
   scrollbar-width: none;
 }
 
