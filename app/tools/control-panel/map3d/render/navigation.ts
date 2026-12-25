@@ -405,13 +405,15 @@ export class Navigation {
     if (along || flat || side || up) {
       this.glide.stop()
       this.settling = SETTLE_TIME
+      // Hills don't push up what flies.
+      this.scene.staysAbove = false
       camera.getWorldDirection(this.ahead)
       this.right.crossVectors(this.ahead, UP).normalize()
       way.addScaledVector(this.ahead, along).addScaledVector(this.right, side).addScaledVector(UP, up)
       if (flat) way.addScaledVector(this.ahead.setY(0).normalize(), flat)
       this.scene.halt()
     }
-    this.fly.update(dt, way, this.heightAt(camera.position), !!held('ShiftLeft', 'ShiftRight'))
+    this.fly.update(dt, way, !!held('ShiftLeft', 'ShiftRight'))
     if (this.fly.isMoving) {
       camera.position.add(way)
       controls.target.add(way)

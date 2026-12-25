@@ -90,6 +90,7 @@ export class EditorView {
   private readonly gizmo: TransformControls
   private readonly handle = new THREE.Object3D()
   private isCtrl = false
+  private isShift = false
   private readonly boxes = new Boxes(PICKED)
   /** Around what a click would select. */
   private readonly hoverBox = new Boxes('#ffffff', 1.5)
@@ -137,7 +138,7 @@ export class EditorView {
   private bending: { nodes: Vec3[]; weights: number[]; start: THREE.Matrix4; now: Vec3[] } | null = null
   private bends = 0
   private land = new LandMemory()
-  private moving: { objects: MapObject[]; matrices: THREE.Matrix4[]; start: THREE.Matrix4; heights: number[]; crowd: Crowd | null; now: THREE.Matrix4[]; from: THREE.Vector2; sticksAt: THREE.Vector2 | null; wait: number; isEnding: boolean; isCopy: boolean; isStale: boolean; isRough: boolean; isFinal: boolean; isCancelled: boolean; room: Boxed | null; isFlush: boolean } | null = null
+  private moving: { objects: MapObject[]; matrices: THREE.Matrix4[]; start: THREE.Matrix4; heights: number[]; crowd: Crowd | null; now: THREE.Matrix4[]; from: THREE.Vector2; sticksAt: THREE.Vector2 | null; wait: number; isEnding: boolean; isCopy: boolean; isStale: boolean; isRough: boolean; isFinal: boolean; isCancelled: boolean; room: Boxed | null; isFlush: boolean; isTilted: boolean } | null = null
   private ghost: { id: string; prefab: number; group: THREE.Group; release: () => void } | null = null
   /** Where the button went down while placing. Dragging from there turns it. */
   private anchor: { spot: Vec3; facing: number | null } | null = null
@@ -201,8 +202,8 @@ export class EditorView {
     container.append(this.frame)
     // Before the camera controls hear of it.
     canvas.addEventListener('pointerdown', this.onDown, true)
-    window.addEventListener('keydown', this.onCtrl)
-    window.addEventListener('keyup', this.onCtrl)
+    window.addEventListener('keydown', this.onHeld)
+    window.addEventListener('keyup', this.onHeld)
     canvas.addEventListener('pointermove', this.onMove)
     // Not only on the canvas: the name of a monument can lie under the pointer by then, and the stroke would never end.
     window.addEventListener('pointerup', this.onUp)
@@ -747,12 +748,14 @@ export class EditorView {
     return this.navigation.isHeld(code)
   }
 
-  private readonly onCtrl = (event: KeyboardEvent) => {
+  private readonly onHeld = (event: KeyboardEvent) => {
     this.isCtrl = event.ctrlKey || event.metaKey
+    this.isShift = event.shiftKey
   }
 
-  private aim(event: { clientX: number; clientY: number; ctrlKey?: boolean; metaKey?: boolean }) {
+  private aim(event: { clientX: number; clientY: number; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean }) {
     if (event.ctrlKey !== undefined) this.isCtrl = event.ctrlKey || !!event.metaKey
+    if (event.shiftKey !== undefined) this.isShift = event.shiftKey
     const rect = this.scene.renderer.domElement.getBoundingClientRect()
     this.pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
   }
@@ -1362,8 +1365,9 @@ export class EditorView {
     this.handle.updateMatrix()
     const heights = objects.map(({ position: [x, y, z] }) => y - this.document!.heightAt(x, z))
     const isRough = objects.length > MOST_HELD
-    const isCopy = this.wasShift
-    const moving: NonNullable<EditorView['moving']> = { objects, matrices, start: this.handle.matrix.clone(), heights, crowd: null, now: matrices, from: this.pointer.clone(), sticksAt: null, wait: Infinity, isEnding: false, isCopy, isStale: false, isRough, isFinal: false, isCancelled: false, room: this.roomOf(objects, matrices), isFlush: false }
+    // With Ctrl as well, Shift tilts it.
+    const isCopy = this.wasShift && !this.isSticking
+    const moving: NonNullable<EditorView['moving']> = { objects, matrices, start: this.handle.matrix.clone(), heights, crowd: null, now: matrices, from: this.pointer.clone(), sticksAt: null, wait: Infinity, isEnding: false, isCopy, isStale: false, isRough, isFinal: false, isCancelled: false, room: this.roomOf(objects, matrices), isFlush: false, isTilted: false }
     this.moving = moving
     this.setHovered(null)
     if (isRough || !this.shapes) return
@@ -1433,11 +1437,14 @@ export class EditorView {
     return { matrix: new THREE.Matrix4().setPosition(middle), box: all.translate(middle.clone().negate()) }
   }
 
-  /** With Ctrl, what is held by its middle goes to the surface under the pointer. */
+  /** With Ctrl, what is held by its middle goes to the surface under the pointer. With Shift too, it tilts the way the ground does there. */
   private stick() {
     const { moving } = this
     if (!moving) return
-    if (!moving.isEnding) moving.sticksAt = this.isSticking ? this.pointer : null
+    if (!moving.isEnding) {
+      moving.sticksAt = this.isSticking ? this.pointer : null
+      moving.isTilted = this.isSticking && this.isShift
+    }
     const { sticksAt } = moving
     const isLooking = !moving.isRough && !!this.shapes
     if (isLooking && moving.wait > 0) moving.wait--
@@ -1462,7 +1469,7 @@ export class EditorView {
       this.handle.updateMatrix()
       const axis = this.gizmo.axis ?? ''
       const isFlat = this.gizmo.mode === 'translate' ? !axis.includes('Y') : this.gizmo.mode === 'rotate' ? axis === 'Y' : axis !== 'Y'
-      return this.bend(mirrored(new THREE.Matrix4().multiplyMatrices(this.handle.matrix, this.bending.start.clone().invert())), isFlat && this.editor.snap.followsGround)
+      return this.bend(mirrored(new THREE.Matrix4().multiplyMatrices(this.handle.matrix, this.bending.start.clone().invert())), isFlat)
     }
     if (this.gizmo.mode === 'scale') this.grow()
     // With the next frame, as the mouse can be faster than that.
@@ -1502,7 +1509,8 @@ export class EditorView {
     const { snap, gizmo } = this.editor
     const { value: mode } = gizmo
     this.applyTyped()
-    const isAlongGround = mode === 'move' && snap.followsGround && !moving.sticksAt && !this.gizmo.axis?.includes('Y')
+    const isSideways = mode === 'move' && !moving.sticksAt && !this.gizmo.axis?.includes('Y')
+    const isAlongGround = isSideways && snap.followsGround
     moving.isFlush = false
     if (mode === 'move' && snap.toObjects && !moving.sticksAt && this.readout.number === null) this.pullToOthers(isAlongGround)
     this.handle.updateMatrix()
@@ -1530,7 +1538,7 @@ export class EditorView {
         const { elements } = next
         elements[13] = this.document!.heightAt(elements[12], elements[14]) + moving.heights[i]
       }
-      if (mode === 'move' && snap.leans && !moving.isFlush && (isAlongGround || moving.sticksAt)) this.lean(next, moving.objects[i], !!moving.sticksAt)
+      if (moving.isTilted || (snap.leans && !moving.isFlush && (isSideways || (mode === 'move' && moving.sticksAt)))) this.lean(next, moving.objects[i], !!moving.sticksAt)
       return next
     })
     this.outline(this.boxes, moving.objects, moving.now)
@@ -1546,7 +1554,8 @@ export class EditorView {
     const own = quaternionOf(object.rotation)
     const was = new THREE.Vector3(...this.document!.normalAt(object.position[0], object.position[2]))
     const stood = up.clone().applyQuaternion(own)
-    const from = stood.distanceTo(was) < stood.distanceTo(up) ? was : up
+    // Tilted with Shift it lies flat on the ground, also when it leaned some other way. What was laid on its side stays so.
+    const from = this.moving?.isTilted && stood.y > 0.5 ? stood : stood.distanceTo(was) < stood.distanceTo(up) ? was : up
     const to = isAnywhere && !this.isOnGround([x, y, z]) ? up : new THREE.Vector3(...this.document!.normalAt(x, z))
     const turn = new THREE.Quaternion().setFromUnitVectors(from, to).multiply(own)
     const place = new THREE.Vector3(x, y, z)
@@ -1667,6 +1676,7 @@ export class EditorView {
       // The last bit of the way, or a click too short to have shown anything yet.
       moving.isEnding = true
       moving.sticksAt = this.pointer.clone()
+      moving.isTilted = this.isShift
       return
     }
     // The last move may not have been drawn yet, and many are only worked out now.
@@ -1688,7 +1698,7 @@ export class EditorView {
       const { position, rotation } = placeOfMatrix(moving.now[i])
       // Only what was meant to change, so nothing drifts from being worked out again and again.
       if (mode === 'turn') return { ...object, position: isEach ? object.position : position, rotation }
-      return { ...object, position, rotation: snap.leans ? rotation : object.rotation }
+      return { ...object, position, rotation: snap.leans || moving.isTilted ? rotation : object.rotation }
     })
     // Someone else who edits the map may have deleted some of them meanwhile.
     const changed = moving.isCopy ? moved : moved.filter((x) => document!.objects.has(x.key))
@@ -2120,8 +2130,8 @@ export class EditorView {
   dispose() {
     window.removeEventListener('pointerup', this.onUp)
     document.removeEventListener('pointerlockchange', this.onLock)
-    window.removeEventListener('keydown', this.onCtrl)
-    window.removeEventListener('keyup', this.onCtrl)
+    window.removeEventListener('keydown', this.onHeld)
+    window.removeEventListener('keyup', this.onHeld)
     this.doors?.dispose()
     this.brushes.dispose()
     this.ground?.dispose()

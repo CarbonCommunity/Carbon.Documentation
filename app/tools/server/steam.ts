@@ -71,8 +71,8 @@ async function findName() {
       steamName.value = String(known.name)
       if (Date.now() - known.at < NAME_LASTS) return
     }
-    // The site asks Steam, which only lets its own pages read it. The Windows app has no site behind it.
-    const response = await fetch(`/_steam/${id}`)
+    // The site asks Steam, which only lets its own pages read it. The Windows app has no site behind it and asks the real one.
+    const response = await fetch(`${location.protocol === 'app:' ? 'https://carbonmod.gg' : ''}/_steam/${id}`)
     if (!response.ok) return
     const { name } = (await response.json()) as { name: string }
     if (id !== steamId.value) return

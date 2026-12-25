@@ -1,30 +1,25 @@
 import type { Vector3 } from 'three'
 
-/** Metres a second for each metre above the ground, and the least and most of it. */
-const BY_HEIGHT = 0.9
-const LEAST = 12
-const MOST = 450
+/** Metres a second, wherever the camera is. */
+const CRUISE = 60
 const FAST = 4
 /** How quickly the camera gets to its speed and stops again, as a part of what is left each second. */
 const RUN_UP = 12
-/** The same for how fast it wants to go. A ridge or a cliff below isn't a reason to jerk, but coming down it has to slow in time. */
-const CALMER = 2
-const SLOWER = 6
+/** The same for getting faster with Shift. */
 const BOOST = 6
 /** One notch of the wheel. */
 const NOTCH = 0.18
 
 const left = (rate: number, dt: number) => Math.exp(-rate * dt)
 
-/** How fast the camera flies. The same at any frame rate, and without a jerk when the ground below or a key changes. */
+/** How fast the camera flies. The same at any frame rate, and without a jerk when a key changes. */
 export class FlyMotion {
   /** The wheel makes it faster or slower. */
   pace = 1
   private vx = 0
   private vy = 0
   private vz = 0
-  /** By the height, and by Shift. */
-  private cruise = LEAST
+  /** By Shift. */
   private boost = 1
 
   get isMoving() {
@@ -38,18 +33,15 @@ export class FlyMotion {
   }
 
   /** `way` is where the keys point, of any length, and becomes how far to go now. */
-  update(dt: number, way: Vector3, height: number, isFast: boolean) {
-    const wanted = Math.min(MOST, Math.max(LEAST, Math.abs(height) * BY_HEIGHT))
+  update(dt: number, way: Vector3, isFast: boolean) {
     const isAsked = way.lengthSq() > 0
     if (!this.isMoving) {
-      this.cruise = wanted
       this.boost = isFast ? FAST : 1
       if (!isAsked) return
     }
-    this.cruise = wanted * (this.cruise / wanted) ** left(wanted < this.cruise ? SLOWER : CALMER, dt)
     const boost = isFast ? FAST : 1
     this.boost = boost + (this.boost - boost) * left(BOOST, dt)
-    if (isAsked) way.setLength(this.cruise * this.boost * this.pace)
+    if (isAsked) way.setLength(CRUISE * this.boost * this.pace)
     const { x, y, z } = way
     const rest = left(RUN_UP, dt)
     // Not the speed at the end for all of the time, or slower computers would get somewhere else.

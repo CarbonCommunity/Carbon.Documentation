@@ -23,7 +23,6 @@ const OPEN = 1
 const DATA = 2
 const HEADER = 5
 
-const NAME_KEY = 'map-editor-name'
 /** The longest text someone can send at once. */
 export const MAX_TEXT = 500
 /** Older ones go. */
@@ -99,8 +98,6 @@ export class SharedMap {
   readonly link = ref('')
   /** Why it ended, or didn't start. */
   readonly problem = ref('')
-  /** For those whose Steam name isn't known. */
-  readonly name = ref(load(NAME_KEY))
   /** Of whoever is signed in on this site. */
   readonly steamId = steamId
   /** Tells where people are, and hears where the others are. */
@@ -125,14 +122,13 @@ export class SharedMap {
   private round = 0
 
   /** Until the page goes. */
-  readonly stopWatching = watch([this.name, this.steamId, steamName, () => outfit.worn], () => {
-    keep(NAME_KEY, this.name.value)
+  readonly stopWatching = watch([this.steamId, steamName, () => outfit.worn], () => {
     if (this.role.value === 'host') this.tellPeople()
     else if (this.role.value === 'guest') this.host?.send({ type: 'about', about: this.about })
   })
 
   private get about(): About {
-    return { name: steamName.value || this.name.value, steamId: this.steamId.value || undefined, worn: [...outfit.worn] }
+    return { name: steamName.value, steamId: this.steamId.value || undefined, worn: [...outfit.worn] }
   }
 
   // ---------- Where everyone is ----------
@@ -509,22 +505,6 @@ export class SharedMap {
     this.guests.clear()
     for (const { peer } of guests) peer.close()
     this.stopJoining?.(new DOMException('Stopped', 'AbortError'))
-  }
-}
-
-function load(key: string) {
-  try {
-    return localStorage.getItem(key) ?? ''
-  } catch {
-    return ''
-  }
-}
-
-function keep(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value)
-  } catch {
-    // Then it's asked for again next time.
   }
 }
 

@@ -2,6 +2,8 @@ import { createError, defineEventHandler, getRouterParam, setResponseHeader } fr
 
 /** The name on a public Steam profile, for whoever signed in. Steam doesn't let other sites' pages read it, so this asks. Nothing is kept. */
 export default defineEventHandler(async (event) => {
+  // The Windows app of the Map Editor.
+  setResponseHeader(event, 'Access-Control-Allow-Origin', 'app://editor')
   const id = getRouterParam(event, 'id') ?? ''
   if (!/^7656119\d{10}$/.test(id)) throw createError({ statusCode: 404 })
   let text: string

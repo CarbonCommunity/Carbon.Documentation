@@ -10,7 +10,7 @@ import JoinField from './JoinField.vue'
 
 const { shared } = defineProps<{ shared: SharedMap }>()
 const emit = defineEmits<{ start: []; join: [token: string]; find: [id: number] }>()
-const { role, isReachable, isStarting, people, me, link, problem, name, steamId } = shared
+const { role, isReachable, isStarting, people, me, link, problem, steamId } = shared
 
 /** Steam's window comes back to the browser, and the app never hears of it. There the number gets pasted by hand. */
 const isApp = !!desktopApp()
@@ -46,8 +46,6 @@ onBeforeUnmount(() => clearTimeout(timer))
 <template>
   <div class="panel-body">
     <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
-    <div v-if="steamName" class="named">Your name <b>{{ steamName }}</b></div>
-    <label v-else class="named">Your name <input :value="name" class="field" type="text" maxlength="32" placeholder="Shown to the others" autocomplete="off" @change="name = ($event.target as HTMLInputElement).value.trim()" /></label>
     <template v-if="isApp">
       <label class="named">Steam ID <input :value="steamId" class="field" type="text" placeholder="7656119…" autocomplete="off" spellcheck="false" title="The others see your player with the face the game gives you" @change="paste" /></label>
       <p v-if="isWrong" class="problem" role="alert">A Steam ID has 17 digits and starts with 7656119.</p>
@@ -55,8 +53,9 @@ onBeforeUnmount(() => clearTimeout(timer))
         <button type="button" class="button ask" @click="account">Find it with Steam</button>
         <p class="note">Your browser opens. Sign in there, copy the number and paste it here.</p>
       </template>
+      <div v-else-if="steamName" class="named">Name <b>{{ steamName }}</b></div>
     </template>
-    <div v-else class="named">Steam ID <button v-if="steamId" type="button" class="who" title="See what it’s used for, or sign out" @click="account">{{ steamId }}</button><button v-else type="button" class="button" title="The others then see your Steam name, and your player with the face the game gives you" @click="account">Sign in with Steam</button></div>
+    <div v-else class="named">Steam <button v-if="steamId" type="button" class="who" title="See what it’s used for, or sign out" @click="account"><b v-if="steamName">{{ steamName }}</b> <span>{{ steamId }}</span></button><button v-else type="button" class="button" title="The others then see your Steam name, and your player with the face the game gives you" @click="account">Sign in with Steam</button></div>
     <p v-if="isBlocked" class="problem" role="alert">The browser blocked the window. Allow pop-ups for this site and try again.</p>
     <template v-if="role === 'none'">
       <section>
@@ -97,7 +96,19 @@ onBeforeUnmount(() => clearTimeout(timer))
 }
 
 .who {
+  display: grid;
   justify-self: start;
+  min-width: 0;
+  text-align: left;
+}
+
+.who b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who span {
   text-decoration: underline;
 }
 
