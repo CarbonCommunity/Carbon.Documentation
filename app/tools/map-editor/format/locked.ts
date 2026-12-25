@@ -9,8 +9,7 @@ const CIPHER = /^[A-Za-z0-9+/=]+$/
 const startOf = (data: Uint8Array) => new TextDecoder().decode(data.subarray(0, 64)).trim()
 
 function isLocked(map: FileMap) {
-  // RustEdit's own is `mappassword`. Other editors have no reason to name anything else like this either.
-  if (/password/i.test(map.name)) return true
+  if (map.name === 'rustedit:mappassword') return true
   // RustEdit 2 has a list in plain JSON here, or a cipher when the map has a key.
   if (map.name === SECOND) return CIPHER.test(startOf(partsOf(map).get('entities') ?? new Uint8Array()))
   // The number of objects changed, so its name can't be read. All else that RustEdit keeps is XML, which has its name from what is in it.
