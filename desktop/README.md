@@ -64,6 +64,31 @@ A `POST` to `app://editor/workshop/skins/<skin ID>` downloads a skin. `src/steam
 
 `app://editor/workshop/list` has the skins on Steam's Workshop. Steam's API for that needs a key, so `src/workshop.ts` reads the data out of the Workshop's web page. When Steam changes that page, the window with the skins says it can't read the list. Downloading by ID still works then.
 
+## Testing a map in the game
+
+`server-mod/` is a Harmony mod for a Rust server on Ferrite. It puts another map on the running server while the players stay connected: they see the loading screen, and are back on the new map about half a minute later. Restarting the server instead takes longer and sends everybody to the main menu. The app doesn't use it yet, and it isn't in the releases.
+
+```bash
+dotnet build server-mod -c Release -p:Rust=C:\server\bin   # .NET 11 and the DLLs of a Ferrite server
+```
+
+`server-mod/bin/Release/MapTest.dll` goes into `HarmonyMods` in the server's folder. It doesn't need Carbon, and was made for a server that only runs on the user's own computer.
+
+The app starts the server with `-noconsole` and talks with it through its input and output, one line of JSON at a time (`Talk.cs`):
+
+```
+{"url":"http://127.0.0.1:29581/2/my-map.map","file":"C:\\maps\\my-map.map","at":[120,15,-40]}
+@map {"state":"changed","url":"http://127.0.0.1:29581/2/my-map.map","seconds":15.6,"memory":4582}
+```
+
+- `url` has to be a new one for every version of the map. The server and the game keep what they downloaded from an old one. A number in front of the name is enough.
+- `file` is the same map on this computer. The mod reads it first, and leaves the old map in place if it can't.
+- `at` is where the players go. Without it they stay where they were. If that is under water or outside of the map, they get a spawn point.
+- `started`, `changing` and `changed` say how far the server is, `refused` that a map can't be used. After `broken` the server closes itself and has to be started again.
+- Each change leaves 100 to 200 MB behind in the server. `memory` says in MB what it takes, so the app can start it again when that gets too much.
+
+`OldWorld.cs` has what Rust would still use or keep of the old map. If a new version of Rust crashes in a second change, look there first: something new probably reads a map that is gone.
+
 ## What makes it fast
 
 - The scripts keep their compiled form between starts (`codeCache`), and the graphics card's shaders are kept in `GPUCache`, both in the app's folder in AppData.

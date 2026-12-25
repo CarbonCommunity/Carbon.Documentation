@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A Harmony mod for Rust's Ferrite server. Rust is the folder with the server's DLLs: dotnet build -p:Rust=C:\server\bin -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>MapTest</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <DebugType>embedded</DebugType>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!-- Rust's DLLs disagree about versions of each other. -->
+    <NoWarn>$(NoWarn);MSB3277;CS1701;CS1702</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="$(Rust)/*.dll" Private="false" />
+  </ItemGroup>
+
+  <Target Name="NeedsRust" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(Rust)/Assembly-CSharp.dll')">
+    <Error Text="Say where the DLLs of a Ferrite server are: -p:Rust=C:\server\bin" />
+  </Target>
+</Project>
