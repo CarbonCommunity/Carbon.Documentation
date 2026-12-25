@@ -113,7 +113,7 @@ input[type='range'] {
   content: '';
   width: 5px;
   height: 5px;
-  border-radius: 1px;
+  border-radius: var(--radius);
   background: var(--faint);
 }
 

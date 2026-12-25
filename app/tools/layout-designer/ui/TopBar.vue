@@ -171,7 +171,7 @@ function close(id: string, e: MouseEvent) {
   width: 22px;
   height: 22px;
   margin: 0 5px;
-  border-radius: 3px;
+  border-radius: var(--radius);
   color: var(--faint);
 }
 

@@ -107,7 +107,7 @@ figcaption {
 
 button {
   aspect-ratio: 1;
-  border-radius: 2px;
+  border-radius: var(--radius);
   background: var(--raised);
 }
 

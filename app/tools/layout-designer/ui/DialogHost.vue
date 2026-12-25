@@ -93,7 +93,7 @@ small {
   max-width: min(560px, calc(100vw - 32px));
   padding: 10px 12px 10px 16px;
   border: 1px solid var(--line-strong);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--raised);
   box-shadow: 0 12px 34px rgb(0 0 0 / 0.5);
   font-size: 14.5px;

@@ -279,7 +279,7 @@ dd {
 
 .code {
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--bg-sunken);
 }
 
@@ -360,7 +360,7 @@ details ul {
 details li {
   padding: 1px 8px;
   border: 1px solid var(--line-strong);
-  border-radius: 3px;
+  border-radius: var(--radius);
   color: var(--muted);
   font-size: 12.5px;
   overflow-wrap: anywhere;

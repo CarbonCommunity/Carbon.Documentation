@@ -22,7 +22,7 @@ defineProps<{ author: string; date: string; tags: string[] }>()
 span,
 a {
   padding: 3px 9px;
-  border-radius: 3px;
+  border-radius: var(--radius);
   background: rgb(236 232 226 / 0.1);
   color: #cdc6bc;
   font-size: 13px;

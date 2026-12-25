@@ -31,8 +31,9 @@
   --font: 'Archivo Variable', system-ui, sans-serif;
   --mono: 'JetBrains Mono Variable', ui-monospace, Consolas, monospace;
 
-  --radius: 4px;
-  --radius-large: 8px;
+  /* Everything on the site has square corners. Dots, dials and the like are round on their own. */
+  --radius: 0px;
+  --radius-large: 0px;
   --bar: 60px;
   --sidebar: 272px;
   --outline: 216px;

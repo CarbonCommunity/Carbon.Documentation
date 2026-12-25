@@ -262,7 +262,7 @@ img {
 .player span {
   position: absolute;
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: var(--radius);
   background: rgb(15 14 14 / 0.72);
   color: var(--text);
   font-size: 12px;

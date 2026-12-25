@@ -59,7 +59,7 @@ const part = computed(() => (props.length ? Math.min(props.time / props.length, 
   place-items: center;
   width: 34px;
   height: 34px;
-  border-radius: 50%;
+  border-radius: var(--radius);
 }
 
 .play {
@@ -108,13 +108,13 @@ input {
 
 input::-webkit-slider-runnable-track {
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius);
   background: linear-gradient(to right, var(--ember) var(--part), var(--line-strong) var(--part));
 }
 
 input::-moz-range-track {
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius);
   background: linear-gradient(to right, var(--ember) var(--part), var(--line-strong) var(--part));
 }
 
@@ -122,7 +122,7 @@ input::-webkit-slider-thumb {
   width: 14px;
   height: 14px;
   margin-top: -5px;
-  border-radius: 50%;
+  border-radius: var(--radius);
   background: var(--text);
   appearance: none;
 }
@@ -131,7 +131,7 @@ input::-moz-range-thumb {
   width: 14px;
   height: 14px;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--radius);
   background: var(--text);
 }
 

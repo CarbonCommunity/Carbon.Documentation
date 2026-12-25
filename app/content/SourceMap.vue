@@ -209,7 +209,7 @@ dt::before {
   height: 9px;
   margin-right: 8px;
   border: 2px solid var(--info);
-  border-radius: 2px;
+  border-radius: var(--radius);
   content: '';
 }
 

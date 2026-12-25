@@ -112,7 +112,7 @@ function whenOf(time: number) {
   margin: auto;
   padding: 0;
   border: 1px solid var(--line-strong);
-  border-radius: 5px;
+  border-radius: var(--radius);
   background: var(--surface);
   color: var(--text);
 }
@@ -179,7 +179,7 @@ img,
   flex: none;
   width: 44px;
   height: 44px;
-  border-radius: 2px;
+  border-radius: var(--radius);
   background: var(--well);
 }
 
@@ -215,7 +215,7 @@ li p span {
   min-height: 24px;
   padding: 0 9px;
   border: 0;
-  border-radius: 2px;
+  border-radius: var(--radius);
   background: var(--line-strong);
   color: var(--text);
   font-size: 12.5px;

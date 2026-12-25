@@ -118,7 +118,7 @@
 
 .prose :not(pre) > code {
   padding: 2px 5px;
-  border-radius: 3px;
+  border-radius: var(--radius);
   background: var(--raised);
   font-size: 0.865em;
   overflow-wrap: anywhere;
@@ -129,7 +129,7 @@ kbd {
   padding: 1px 6px;
   border: 1px solid var(--line-strong);
   border-bottom-width: 2px;
-  border-radius: 3px;
+  border-radius: var(--radius);
   background: var(--surface);
   font-size: 12px;
 }

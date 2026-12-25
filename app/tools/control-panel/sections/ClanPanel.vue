@@ -157,7 +157,7 @@ const countOf = (role: number) => details.value?.members.filter((x) => x.role ==
   width: 12px;
   height: 12px;
   margin-right: 6px;
-  border-radius: 3px;
+  border-radius: var(--radius);
 }
 
 .with-copy {

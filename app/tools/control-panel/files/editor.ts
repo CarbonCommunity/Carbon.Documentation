@@ -23,8 +23,8 @@ const theme = EditorView.theme(
     '.cm-cursor, .cm-dropCursor': { borderLeft: '2px solid var(--ember)' },
     '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'rgb(255 91 56 / 0.24)' },
     '.cm-activeLine': { backgroundColor: 'rgb(255 255 255 / 0.03)' },
-    '.cm-selectionMatch': { backgroundColor: 'rgb(127 169 201 / 0.2)', borderRadius: '2px' },
-    '&.cm-focused .cm-matchingBracket': { backgroundColor: 'rgb(255 91 56 / 0.2)', color: 'inherit', outline: '1px solid var(--ember-line)', borderRadius: '2px' },
+    '.cm-selectionMatch': { backgroundColor: 'rgb(127 169 201 / 0.2)', borderRadius: 'var(--radius)' },
+    '&.cm-focused .cm-matchingBracket': { backgroundColor: 'rgb(255 91 56 / 0.2)', color: 'inherit', outline: '1px solid var(--ember-line)', borderRadius: 'var(--radius)' },
     '&.cm-focused .cm-nonmatchingBracket': { backgroundColor: 'rgb(239 107 98 / 0.25)' },
 
     '.cm-gutters': { backgroundColor: 'var(--bg-sunken)', color: '#6d675f', border: 'none', paddingLeft: '4px' },
@@ -60,7 +60,7 @@ const theme = EditorView.theme(
     '.cm-button:hover': { borderColor: 'var(--faint)' },
     '.cm-panel input[type=checkbox]': { accentColor: 'var(--ember-deep)', margin: '0' },
     '.cm-panel.cm-search [name=close], .cm-panel .cm-dialog-close': { position: 'absolute', top: '7px', right: '8px', width: '30px', height: '30px', color: 'var(--muted)', fontSize: '20px', cursor: 'pointer' },
-    '.cm-searchMatch': { backgroundColor: 'rgb(224 171 79 / 0.28)', borderRadius: '2px' },
+    '.cm-searchMatch': { backgroundColor: 'rgb(224 171 79 / 0.28)', borderRadius: 'var(--radius)' },
     '.cm-searchMatch-selected': { backgroundColor: 'rgb(255 91 56 / 0.5)' },
 
     '.cm-tooltip': { overflow: 'hidden', border: '1px solid var(--line-strong)', borderRadius: 'var(--radius-large)', backgroundColor: 'var(--surface)', color: 'var(--text)', boxShadow: '0 14px 40px rgb(0 0 0 / 0.5)' },
@@ -92,8 +92,8 @@ const theme = EditorView.theme(
 
     '&.cm-merge-b .cm-changedLine, .cm-insertedLine': { backgroundColor: 'rgb(127 191 122 / 0.1)' },
     '&.cm-merge-a .cm-changedLine, .cm-deletedChunk': { backgroundColor: 'rgb(239 107 98 / 0.1)' },
-    '&.cm-merge-b .cm-changedText, &.cm-merge-b .cm-insertedText': { background: 'rgb(127 191 122 / 0.28)', borderRadius: '2px' },
-    '&.cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText': { background: 'rgb(239 107 98 / 0.3)', borderRadius: '2px' },
+    '&.cm-merge-b .cm-changedText, &.cm-merge-b .cm-insertedText': { background: 'rgb(127 191 122 / 0.28)', borderRadius: 'var(--radius)' },
+    '&.cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText': { background: 'rgb(239 107 98 / 0.3)', borderRadius: 'var(--radius)' },
     '.cm-collapsedLines': { background: 'var(--surface)', color: 'var(--muted)', fontFamily: 'var(--font)' },
   },
   { dark: true }
