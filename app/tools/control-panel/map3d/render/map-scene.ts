@@ -1172,6 +1172,8 @@ export class MapScene {
     this.collision?.dispose()
     this.collision = null
     this.props.dispose()
+    this.impostors.clear()
+    this.client = null
     this.terrain?.setTextureArrays(null, null)
     for (const texture of this.terrainTextures) {
       texture.dispose()

@@ -101,6 +101,11 @@ export class AssetClient {
     return !this.isDisposed && !this.hasCrashed
   }
 
+  /** Whoever still waited for something gets an error, which is none to tell people about. */
+  get isStopped() {
+    return this.isDisposed
+  }
+
   /** Different for every version of the game. */
   async fingerprint() {
     const files = this.source.files.map(({ path, file }) => `${path}|${file.size}|${file.lastModified}`).sort()

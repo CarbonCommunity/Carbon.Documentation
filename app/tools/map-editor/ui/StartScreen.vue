@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowRight, CircleCheck, Dices, Download, FileUp, FolderOpen, LoaderCircle, Mountain, Pause, Play, Sparkles, Trash2, X } from '@lucide/vue'
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import FolderPicker from '../../rust-files/FolderPicker.vue'
 import type { RustFiles } from '../../rust-files/use-rust-files'
 import { LandPainter } from '../format/files'
@@ -200,7 +200,19 @@ function dress() {
   // Without some of it the island is only plainer.
   if (library.value && client.value) model?.dress(client.value).catch(() => {})
 }
-watch(() => props.files.library.value, dress)
+watch(() => props.files.library.value, (isOpen) => (isOpen ? dress() : void undress()))
+
+/** The files were closed: a plain island takes the place of the one that is made of them, which gives back its memory. */
+async function undress() {
+  if (!model?.isDressed || isLeaving.value) return
+  model.dispose()
+  model = null
+  isShown.value = false
+  // A canvas that gave its context back never gets another one.
+  round.value++
+  await nextTick()
+  await wake()
+}
 
 /** While a map is made there is nothing but the island. */
 function place() {

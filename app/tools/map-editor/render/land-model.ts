@@ -144,6 +144,11 @@ export class LandModel {
     }))
   }
 
+  /** It is made of the game's files, or on its way there. */
+  get isDressed() {
+    return this.models !== null
+  }
+
   /** Roads and places, as they come into being. */
   mark(lines: Float32Array[], pins: Pin[]) {
     this.life.mark(lines, pins, this.size)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { X } from '@lucide/vue'
+import { PowerOff, X } from '@lucide/vue'
 import { computed } from 'vue'
 import FolderPicker from './FolderPicker.vue'
 import { useRustFiles } from './use-rust-files'
@@ -8,7 +8,7 @@ import { useRustFiles } from './use-rust-files'
 
 // Looking at this is no reason to read gigabytes. A folder picked here stays open for the page after it.
 const files = useRustFiles(30_000, false)
-const { folder, step, found, indexed, library, known, error, forget } = files
+const { folder, step, found, indexed, library, known, error, unload, forget } = files
 
 const count = (value: number, one: string, many: string) => `${value.toLocaleString('en-US')} ${value === 1 ? one : many}`
 const about = computed(() => {
@@ -32,6 +32,7 @@ const about = computed(() => {
     </p>
     <p v-if="error" class="problem" role="alert">{{ error }}</p>
     <FolderPicker :files="files">
+      <button v-if="library" type="button" class="button small quiet" title="Frees the memory the files take. The folder stays picked and opens again when a page needs it" @click="unload"><PowerOff :size="15" /> Unload</button>
       <button v-if="library || known || step" type="button" class="button small quiet" title="Unloads the files and forgets the folder" @click="forget"><X :size="15" /> Remove</button>
     </FolderPicker>
   </div>

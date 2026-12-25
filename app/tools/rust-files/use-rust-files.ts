@@ -29,6 +29,8 @@ const client = shallowRef<AssetClient | null>(null)
 const held = shallowRef<PickedFolder | null>(null)
 /** The name of the folder that is open, or would be once a page needs it. */
 const known = computed(() => folder.value || remembered.value?.name || held.value?.name || '')
+/** The name of a folder that is closed, but can be opened without picking it. */
+const closed = computed(() => remembered.value?.name || (!library.value && !step.value && held.value?.name) || '')
 /** Goes up whenever a folder is opened or closed, so a slower one before it can't win. */
 let opening = 0
 let openName = ''
@@ -115,10 +117,19 @@ async function pickFromInput(files: FileList) {
 
 async function reopen() {
   const current = opening
-  const picked = await remembered.value?.open(onScan)
+  const picked = remembered.value ? await remembered.value.open(onScan) : held.value
   if (current !== opening) return
   if (picked) await open(picked)
   else fail('The browser wasn’t allowed to read the folder.')
+}
+
+/** Gives back the memory the files take. The folder stays picked. */
+async function unload() {
+  close()
+  const current = opening
+  // Read afresh when it can be: the game may have been updated by then.
+  const value = await rememberedFolder()
+  if (value && value.name === held.value?.name && current === opening && !client.value && !step.value) remembered.value = value
 }
 
 async function forget() {
@@ -156,7 +167,7 @@ export function useRustFiles(linger = 0, isOpening = true) {
     if (linger) resting = setTimeout(close, linger)
     else close()
   })
-  return { folder, step, found, indexed, library, known, error, remembered, refused, isPlain, client, pick, pickFromInput, reopen, forget }
+  return { folder, step, found, indexed, library, known, closed, error, remembered, refused, isPlain, client, pick, pickFromInput, reopen, unload, forget }
 }
 
 export type RustFiles = ReturnType<typeof useRustFiles>

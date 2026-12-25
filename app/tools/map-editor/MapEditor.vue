@@ -207,6 +207,7 @@ watch(library, async (value) => {
   itemNames.value = {}
   editor.prefabs.clear()
   editor.client.value = null
+  view?.unloadAssets()
   const from = client.value
   if (!value || !from) return
   try {

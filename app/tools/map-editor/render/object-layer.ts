@@ -134,6 +134,8 @@ export class ObjectLayer {
     const objects: MapObject[] = []
     this.unknown.clear()
     for (const object of this.document.objects.values()) {
+      // Those that are hidden come once they are shown again.
+      if (this.lifted.has(object.key)) continue
       if (this.prefabs.pathOf(object.prefab)) objects.push(object)
       else this.unknown.add(object.key)
     }
@@ -158,6 +160,17 @@ export class ObjectLayer {
   /** The scene has everything from `start`. From here on changes go to it. */
   begin() {
     this.isStreaming = true
+    this.isMarksDirty = true
+  }
+
+  /** The game's files were closed. All of it is drawn as blocks, until `start`. */
+  unload() {
+    this.isStreaming = false
+    this.zones?.dispose()
+    this.zones = this.growth = this.spawns = null
+    for (const x of [this.cells, this.homes, this.dirty, this.busy, this.sizes, this.unknown]) x.clear()
+    this.missing = 0
+    this.marking = null
     this.isMarksDirty = true
   }
 
@@ -291,7 +304,8 @@ export class ObjectLayer {
         all.set(cell, placed.concat(this.growth?.at(path, cell) ?? [], this.spawns?.at(path, cell) ?? []))
       }
       this.dirty.delete(path)
-      this.busy.set(path, loader.setPlacements(path, all).catch(() => {}).finally(() => this.busy.delete(path)))
+      const work: Promise<void> = loader.setPlacements(path, all).catch(() => {}).finally(() => this.busy.get(path) === work && this.busy.delete(path))
+      this.busy.set(path, work)
       if (performance.now() > until) break
     }
   }

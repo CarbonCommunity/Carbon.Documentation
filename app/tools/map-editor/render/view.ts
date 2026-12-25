@@ -332,13 +332,31 @@ export class EditorView {
     void this.loadAssets()
   }
 
-  /** Call when the game's files were opened or closed. */
+  /** Call when the game's files were closed: everything on the map is a plain block again, and the memory of the models is free. */
+  unloadAssets() {
+    this.walk(false)
+    this.letGo()
+    this.ghost?.release()
+    this.ghost = null
+    this.ghostId = ''
+    this.growth = this.spawns = null
+    this.objects?.unload()
+    this.shapes?.dispose()
+    this.shapes = this.procedural = null
+    this.isShapeless.clear()
+    this.scene.onPlaced = null
+    this.scene.clearAssets()
+    this.isMonumentsDirty = true
+    this.events.onLoad('', 0, 0)
+  }
+
+  /** Call when the game's files were opened. */
   async loadAssets() {
     const { document, info, objects } = this
     const client = this.editor.client.value
     if (!document || !info || !objects) return
     if (!client || !this.editor.prefabs.isKnown.value) return
-    const isCurrent = () => !this.isDisposed && this.document === document && this.editor.client.value === client
+    const isCurrent = () => !this.isDisposed && !client.isStopped && this.document === document && this.editor.client.value === client
     this.isMonumentsDirty = true
     this.editor.skins.use(client)
     // Doors belong to the files that were open.
@@ -379,7 +397,7 @@ export class EditorView {
         async () => null,
         async () => [],
         ({ label, done, total }) => this.events.onLoad(total && done >= total * 0.97 ? '' : label, done, total),
-        (text) => this.events.onProblem(text)
+        (text) => isCurrent() && this.events.onProblem(text)
       )
     } catch (ex) {
       if (isCurrent()) this.events.onProblem(ex instanceof Error ? ex.message : String(ex))

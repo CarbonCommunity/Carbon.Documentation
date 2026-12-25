@@ -385,8 +385,8 @@ export class Impostors {
     return cards
   }
 
-  dispose() {
-    this.disposed = true
+  /** Gives back all cards. Each of their pages takes a lot of graphics memory, also when no tree uses it anymore. */
+  clear() {
     for (const page of this.pages) {
       page.albedo.dispose()
       page.normal.dispose()
@@ -396,5 +396,10 @@ export class Impostors {
     this.group.clear()
     this.pages.length = 0
     this.items.clear()
+  }
+
+  dispose() {
+    this.disposed = true
+    this.clear()
   }
 }
