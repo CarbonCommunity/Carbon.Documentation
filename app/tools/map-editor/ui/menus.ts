@@ -111,7 +111,7 @@ export function useMenus(editor: Editor, workspace: Workspace, guide: Guide, act
       ] },
       { id: 'Windows', name: 'Panels', items: [
         // The others are in the first column.
-        ...PANELS.slice(0, 5).map((x) => ({ name: x.name, key: x.id === 'tool' ? 'U or K' : x.key, isOn: workspace.isSeen(x.id), words: 'panel window', run: () => workspace.toggle(x.id) })),
+        ...PANELS.slice(0, PANELS.findIndex((x) => x.id === 'map')).map((x) => ({ name: x.name, key: x.id === 'tool' ? 'U or K' : x.key, isOn: workspace.isSeen(x.id), words: 'panel window', run: () => workspace.toggle(x.id) })),
         { name: 'Only the map', key: 'Tab', starts: true, icon: PanelsTopLeft, words: 'hide panels windows focus mode', run: () => (workspace.isHidden.value = !workspace.isHidden.value) },
         { name: 'Swap left and right', icon: ArrowLeftRight, words: 'layout sides panels', run: () => workspace.swap() },
         { name: 'Put all panels back', icon: RotateCcw, words: 'reset layout default windows', run: () => workspace.reset() },

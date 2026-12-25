@@ -27,6 +27,7 @@ export const WHAT: Record<Permission, string> = {
   content_edit: 'Remove what players made',
   files_view: 'Read the files of the server, with the passwords and keys in them',
   files_edit: 'Change, make, move and delete files',
+  map_reports: 'See map reports and mark them as done',
 }
 
 /** The same in fewer words, for next to the name of their group. */
@@ -34,7 +35,7 @@ export const GROUPS: { label: string; rights: Partial<Record<Permission, string>
   { label: 'Console', rights: { console_view: 'Read', console_input: 'Run commands' } },
   { label: 'Chat', rights: { chat_view: 'Read', chat_input: 'Send messages' } },
   { label: 'Players', rights: { players_view: 'See players, teams and clans', players_ip: 'See IP addresses', players_inventory: 'See and move items' } },
-  { label: 'Map', rights: { map_view: 'See the map', map_entities: 'Players on it', map_terrain: '3D terrain', map_data: '3D objects' } },
+  { label: 'Map', rights: { map_view: 'See the map', map_entities: 'Players on it', map_terrain: '3D terrain', map_data: '3D objects', map_reports: 'Reports' } },
   { label: 'Entities', rights: { entities_view: 'Look up', entities_edit: 'Change and kill' } },
   { label: 'Plugins', rights: { plugins_view: 'See', plugins_edit: 'Load and unload' } },
   { label: 'Files', rights: { files_view: 'Read', files_edit: 'Change' } },
@@ -49,7 +50,7 @@ const ALL = Object.keys(WHAT) as Permission[]
 /** Starting points for an account. */
 export const PRESETS: { label: string; what: string; rights: Permission[] }[] = [
   { label: 'Nothing', what: 'No rights', rights: [] },
-  { label: 'Look only', what: 'Sees everything except IP addresses and files, changes nothing', rights: ALL.filter((x) => (x.endsWith('_view') && x !== 'files_view') || x.startsWith('map_')) },
+  { label: 'Look only', what: 'Sees everything except IP addresses and files, changes nothing', rights: ALL.filter((x) => (x.endsWith('_view') && x !== 'files_view') || (x.startsWith('map_') && x !== 'map_reports')) },
   {
     label: 'Moderator',
     what: 'Console to read, chat, players and their items, map, and what players made',

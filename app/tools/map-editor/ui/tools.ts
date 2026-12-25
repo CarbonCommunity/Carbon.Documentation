@@ -1,6 +1,7 @@
 import { Brush, Cable, MousePointer2, Package, Route, Ruler, Shovel } from '@lucide/vue'
 import type { Component } from 'vue'
 import type { ToolId } from '../editor'
+import { HAS_NEXT_CARBON } from '../model/awaited'
 import LogicPanel from './LogicPanel.vue'
 import MeasurePanel from './MeasurePanel.vue'
 import PaintPanel from './PaintPanel.vue'
@@ -37,6 +38,7 @@ export const PANELS: { id: WindowId; name: string; key?: string }[] = [
   { id: 'tool', name: 'Tool and selection', key: 'K' },
   { id: 'clothes', name: 'Clothes', key: 'C' },
   { id: 'check', name: 'Map check' },
+  ...(HAS_NEXT_CARBON ? [{ id: 'reports' as const, name: 'Reports' }] : []),
   { id: 'map', name: 'Map settings', key: 'Shift M' },
   { id: 'graphics', name: 'Settings', key: ',' },
   { id: 'keys', name: 'Keys', key: '?' },
