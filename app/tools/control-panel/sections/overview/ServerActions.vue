@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Power, Save, Sun } from '@lucide/vue'
+import { Power, Save } from '@lucide/vue'
 import { ref } from 'vue'
 import { usePanel } from '../../panel'
 import { change, messageOf, toast } from '../../toasts'
@@ -9,7 +9,6 @@ import RestartWindow from './RestartWindow.vue'
 defineProps<{ isRestarting: boolean }>()
 const { session, can } = usePanel()
 
-const MORNING = 9
 const isSaving = ref(false)
 const isAsking = ref(false)
 
@@ -35,17 +34,11 @@ function tell(write: () => void, done: string) {
     toast('bad', `The command wasn’t sent. ${messageOf(error)}`)
   }
 }
-
-function makeDay() {
-  tell(() => session.run(`env.time ${MORNING}`), `Set the time in the game to ${MORNING}:00`)
-  void session.refreshInfo().catch(() => {})
-}
 </script>
 
 <template>
   <div class="actions" role="group" aria-label="Actions">
     <button type="button" class="button small" :disabled="isSaving" title="server.save" @click="save"><Save :size="14" />{{ isSaving ? 'Saving' : 'Save the world' }}</button>
-    <button type="button" class="button small" :title="`env.time ${MORNING}`" @click="makeDay"><Sun :size="14" />Make it day</button>
     <button v-if="!isRestarting" type="button" class="button small" title="restart" @click="isAsking = true"><Power :size="14" />Restart</button>
     <RestartWindow v-if="isAsking" @close="isAsking = false" />
   </div>

@@ -100,8 +100,6 @@ export class DemoConnection extends Link {
   /** Goes up with every restart that is started or stopped, which ends the one before. */
   private restartRun = 0
   private isRestarting = false
-  /** Minutes the clock in the game was moved by. */
-  private clockShift = 0
 
   constructor() {
     super()
@@ -322,10 +320,6 @@ export class DemoConnection extends Link {
       this.after(400, () => this.log('Log', 'Saving complete'))
       return ''
     },
-    'env.time': ([hour]) => {
-      if (hour !== undefined) this.clockShift = Number(hour) * 60 - ((now() * 0.6) % 1440)
-      return `env.time: "${hour ?? ''}"`
-    },
     'c.reload': ([name = '']) => {
       const plugin = DEMO_PLUGINS.find((x) => plain(x.file).toLowerCase() === name.toLowerCase())
       if (!plugin) return `Couldn't find plugin or plugin with name '${name}'`
@@ -505,7 +499,7 @@ export class DemoConnection extends Link {
     },
     ServerInfo: (w) => {
       const online = this.online.length
-      const minutes = Math.floor((((now() * 0.6 + this.clockShift) % 1440) + 1440) % 1440)
+      const minutes = Math.floor((now() * 0.6) % 1440)
       w.string('Carbon demo server')
       for (const value of [100, online, 0, 0, 0, 21_400 + (now() % 60)]) w.int32(value)
       w.string(`12/24/2026 ${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`)
