@@ -18,6 +18,12 @@ export interface AppUpdate {
   news: { version: string; changes: string[] }[]
 }
 
+/** Who signed in with Steam. No ID when they didn't, with what went wrong if anything did. */
+export interface SignedIn {
+  id: string | null
+  problem?: string
+}
+
 /** All the editor can ask of the Windows app. Its preload script puts it on the window. */
 export interface DesktopApp {
   /** Called when there is a newer version, and with every step of its download. Null when the download failed. */
@@ -28,6 +34,11 @@ export interface DesktopApp {
   onOpen(listener: (id: string, name: string) => void): void
   /** Puts a file on the list of the taskbar. */
   noteFile(file: File): void
+  /** Opens Steam in the user's browser and waits for its answer. Asking again ends the wait before. */
+  signIn(): Promise<SignedIn>
+  cancelSignIn(): void
+  /** The name on a public Steam profile, or null when Steam doesn't say. */
+  steamName(id: string): Promise<string | null>
   /** How far something is, from 0 to 1, for the button in the taskbar. Null when nothing is going on. */
   setProgress(part: number | null): void
 }

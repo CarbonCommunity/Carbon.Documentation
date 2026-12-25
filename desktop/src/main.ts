@@ -3,6 +3,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell } f
 import { ORIGIN, serveFiles } from './files'
 import { openFrom, startMaps, stopSending } from './maps'
 import { lastPlace, rememberPlace } from './place'
+import { startSteam } from './steam'
 import { installIfAsked, startUpdates, stay } from './updates'
 
 const SITE = 'https://carbonmod.gg'
@@ -43,6 +44,7 @@ function start() {
   own.on('file-system-access-restricted', (_event, { origin }, answer) => answer(isOurs(origin) ? 'allow' : 'deny'))
 
   startMaps(() => window)
+  startSteam(() => window)
   ipcMain.on('progress', (_event, part: number | null) => {
     window?.setProgressBar(part ?? -1)
     // Windows gives a window behind others little of the processor, and opening or making a map took several times as long there.

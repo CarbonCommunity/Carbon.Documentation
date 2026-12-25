@@ -52,6 +52,10 @@ A `.map` file opens in the app by a double click once the installer has told Win
 
 The page never gets a path. `src/maps.ts` gives it a number for each of these files, and `app://editor/files/<number>` reads and writes only those. A file picked in the page itself goes through the browser's own file handles, which are faster than this.
 
+## Steam
+
+"Sign in with Steam" opens the user's own browser. Steam sends it back to an address on this computer, `http://127.0.0.1:<port>`, where `src/steam.ts` listens until the answer is there. It asks Steam whether the answer is real. The app also reads the name from the public profile by itself, as Steam often turns down the relay that does it for the site.
+
 ## Skins
 
 The page asks `app://editor/skins/<skin ID>/<file>` for a skin. `src/skins.ts` finds Steam in the registry and looks through all of its library folders, then through the skins the app downloaded itself. It only gives out files of skins.

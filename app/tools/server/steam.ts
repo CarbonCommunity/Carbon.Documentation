@@ -1,4 +1,5 @@
 import { ref, watch } from 'vue'
+import { desktopApp } from '../map-editor/model/desktop'
 import { createNonce, forgetKeys, hashText } from './keys'
 import { RELAY } from './relay-address'
 
@@ -62,6 +63,14 @@ export const steamId = ref('')
 /** The name on their profile. Empty while it isn't known, as Steam doesn't always answer. */
 export const steamName = ref('')
 
+/** Steam only lets its own pages read it, and this site is only files. So the app asks, or the relay: relay/src/steam-name.ts. */
+async function lookUpName(id: string) {
+  const app = desktopApp()
+  if (app) return app.steamName(id)
+  const response = await fetch(`${RELAY.replace(/^ws/, 'http')}/steam-name/${id}`).catch(() => null)
+  return response?.ok ? ((await response.json()) as { name: string }).name : null
+}
+
 async function findName() {
   const id = steamId.value
   steamName.value = ''
@@ -72,13 +81,16 @@ async function findName() {
       steamName.value = String(known.name)
       if (Date.now() - known.at < NAME_LASTS) return
     }
-    // Steam only lets its own pages read it, and this site is only files. So the relay asks: relay/src/steam-name.ts.
-    const response = await fetch(`${RELAY.replace(/^ws/, 'http')}/steam-name/${id}`)
-    if (!response.ok) return
-    const { name } = (await response.json()) as { name: string }
-    if (id !== steamId.value) return
-    steamName.value = name
-    keep(NAME_KEY, JSON.stringify({ id, name, at: Date.now() }))
+    // Steam turns down about every second question of the relay.
+    for (const wait of [0, 1000, 2000, 4000, 8000]) {
+      await new Promise((resolve) => setTimeout(resolve, wait))
+      if (id !== steamId.value) return
+      const name = await lookUpName(id)
+      if (id !== steamId.value) return
+      if (!name) continue
+      steamName.value = name
+      return keep(NAME_KEY, JSON.stringify({ id, name, at: Date.now() }))
+    }
   } catch {
     // The ID says enough.
   }

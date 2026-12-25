@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { Check, Copy } from '@lucide/vue'
 import { onBeforeUnmount, ref } from 'vue'
-import { openAccount, setSteamId, steamName } from '../../server/steam'
+import { openAccount, setSteamId, signOutOfSteam, steamName } from '../../server/steam'
 import { desktopApp } from '../model/desktop'
-import { type SharedMap, steamIdIn } from '../share/shared-map'
+import type { SharedMap } from '../share/shared-map'
 import { colorOf } from '../share/colors'
 import ChatBox from './ChatBox.vue'
 import JoinField from './JoinField.vue'
@@ -12,19 +12,21 @@ const { shared } = defineProps<{ shared: SharedMap }>()
 const emit = defineEmits<{ start: []; join: [token: string]; find: [id: number] }>()
 const { role, isReachable, isStarting, people, me, link, problem, steamId } = shared
 
-/** Steam's window comes back to the browser, and the app never hears of it. There the number gets pasted by hand. */
-const isApp = !!desktopApp()
-const isWrong = ref(false)
-function paste(event: Event) {
-  const field = event.target as HTMLInputElement
-  const found = steamIdIn(field.value)
-  isWrong.value = !!field.value.trim() && !found
-  if (isWrong.value) return
-  setSteamId((field.value = found ?? ''))
-}
-
 const isBlocked = ref(false)
-const account = () => (isBlocked.value = !openAccount('map-editor') && !isApp)
+const account = () => (isBlocked.value = !openAccount('map-editor'))
+
+/** The app has no page for the account, so signing in and out is here. */
+const app = desktopApp()
+const isWaiting = ref(false)
+const steamProblem = ref('')
+async function signIn() {
+  isWaiting.value = true
+  steamProblem.value = ''
+  const { id, problem } = await app!.signIn()
+  isWaiting.value = false
+  if (id) setSteamId(id)
+  steamProblem.value = problem ?? ''
+}
 
 const isCopied = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -46,14 +48,12 @@ onBeforeUnmount(() => clearTimeout(timer))
 <template>
   <div class="panel-body">
     <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
-    <template v-if="isApp">
-      <label class="named">Steam ID <input :value="steamId" class="field" type="text" placeholder="7656119…" autocomplete="off" spellcheck="false" title="The others see your player with the face the game gives you" @change="paste" /></label>
-      <p v-if="isWrong" class="problem" role="alert">A Steam ID has 17 digits and starts with 7656119.</p>
-      <template v-if="!steamId">
-        <button type="button" class="button ask" @click="account">Find it with Steam</button>
-        <p class="note">Your browser opens. Sign in there, copy the number and paste it here.</p>
-      </template>
-      <div v-else-if="steamName" class="named">Name <b>{{ steamName }}</b></div>
+    <template v-if="app">
+      <div v-if="steamId" class="named">Steam <span class="signed-in"><span class="who"><b v-if="steamName">{{ steamName }}</b> <small>{{ steamId }}</small></span><button type="button" class="button" @click="signOutOfSteam">Sign out</button></span></div>
+      <div v-else-if="isWaiting" class="named">Steam <button type="button" class="button" @click="app.cancelSignIn()">Cancel</button></div>
+      <div v-else class="named">Steam <button type="button" class="button" title="The others then see your Steam name, and your player with the face the game gives you" @click="signIn">Sign in with Steam</button></div>
+      <p v-if="isWaiting" class="note" role="status">Sign in with Steam in your browser. This goes on by itself then.</p>
+      <p v-if="steamProblem" class="problem" role="alert">{{ steamProblem }}</p>
     </template>
     <div v-else class="named">Steam <button v-if="steamId" type="button" class="who" title="See what it’s used for, or sign out" @click="account"><b v-if="steamName">{{ steamName }}</b> <span>{{ steamId }}</span></button><button v-else type="button" class="button" title="The others then see your Steam name, and your player with the face the game gives you" @click="account">Sign in with Steam</button></div>
     <p v-if="isBlocked" class="problem" role="alert">The browser blocked the window. Allow pop-ups for this site and try again.</p>
@@ -90,9 +90,16 @@ onBeforeUnmount(() => clearTimeout(timer))
 </template>
 
 <style scoped>
-/* Below the field it fills in. */
-.ask {
-  margin-left: 86px;
+.signed-in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.signed-in small {
+  color: var(--faint);
 }
 
 .who {
@@ -108,7 +115,7 @@ onBeforeUnmount(() => clearTimeout(timer))
   white-space: nowrap;
 }
 
-.who span {
+.who > span {
   text-decoration: underline;
 }
 

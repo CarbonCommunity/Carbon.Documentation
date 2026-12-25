@@ -1,0 +1,128 @@
+import { randomBytes } from 'node:crypto'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { type BrowserWindow, ipcMain, net, shell } from 'electron'
+import type { SignedIn } from '../../app/tools/map-editor/model/desktop'
+
+/**
+ * Signs in with Steam in the user's own browser, where they often are already and can see that it is Steam. Steam sends the
+ * browser back to an address on this computer that the app listens on until then.
+ */
+const LOGIN = 'https://steamcommunity.com/openid/login'
+const NAMESPACE = 'http://specs.openid.net/auth/2.0'
+const ANYONE = `${NAMESPACE}/identifier_select`
+const MUST_BE_SIGNED = ['op_endpoint', 'claimed_id', 'identity', 'return_to', 'response_nonce', 'assoc_handle']
+/** How long someone may take at Steam (ms). */
+const PATIENCE = 15 * 60_000
+
+let stop: (() => void) | null = null
+
+export function startSteam(getWindow: () => BrowserWindow | null) {
+  ipcMain.handle('steam-sign-in', async () => {
+    const answer = await signIn()
+    const window = getWindow()
+    if (answer.id && window) {
+      if (window.isMinimized()) window.restore()
+      window.focus()
+    }
+    return answer
+  })
+  ipcMain.on('steam-cancel', () => stop?.())
+  ipcMain.handle('steam-name', (_event, id: unknown) => (typeof id === 'string' && /^7656119\d{10}$/.test(id) ? nameOf(id) : null))
+}
+
+/** Without an ID and a problem, nobody signed in. */
+export function signIn(open: (url: string) => Promise<void> = (url) => shell.openExternal(url)): Promise<SignedIn> {
+  stop?.()
+  return new Promise((resolve) => {
+    // Only the browser that was sent to Steam knows it.
+    const state = randomBytes(24).toString('hex')
+    let origin = ''
+    let isAsking = false
+
+    const server: Server = createServer(async (request, response) => {
+      const url = new URL(request.url ?? '/', origin)
+      const reply = (status: number, title: string, text: string) => {
+        response.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', Connection: 'close' })
+        response.end(pageOf(title, text))
+      }
+      if (request.method !== 'GET' || `http://${request.headers.host}` !== origin || url.pathname !== '/' || url.searchParams.get('state') !== state || isAsking) return reply(404, 'Nothing here', 'The Map Editor didn’t ask for this.')
+      isAsking = true
+      const answer = await check(url, `${origin}/?state=${state}`)
+      if (answer.id) reply(200, 'Signed in', 'Go back to the Map Editor. You can close this tab.')
+      else reply(200, 'Not signed in', `${answer.problem ?? 'Steam didn’t say who you are.'} You can try again in the Map Editor.`)
+      finish(answer)
+    })
+
+    const timer = setTimeout(() => finish({ id: null }), PATIENCE)
+    function finish(answer: SignedIn) {
+      clearTimeout(timer)
+      if (stop === cancel) stop = null
+      server.close()
+      resolve(answer)
+    }
+    const cancel = () => finish({ id: null })
+    stop = cancel
+
+    server.on('error', () => finish({ id: null, problem: 'The app couldn’t listen for Steam’s answer on this computer.' }))
+    server.listen(0, '127.0.0.1', () => {
+      origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+      const asked = new URLSearchParams({
+        'openid.ns': NAMESPACE,
+        'openid.mode': 'checkid_setup',
+        'openid.return_to': `${origin}/?state=${state}`,
+        'openid.realm': origin,
+        'openid.identity': ANYONE,
+        'openid.claimed_id': ANYONE,
+      })
+      open(`${LOGIN}?${asked}`).catch(() => finish({ id: null, problem: 'Your browser didn’t open.' }))
+    })
+  })
+}
+
+/** Reads what the browser brought back, and asks Steam if it is from there. */
+async function check({ searchParams }: URL, returnTo: string): Promise<SignedIn> {
+  const get = (name: string) => searchParams.get(`openid.${name}`) ?? ''
+  if (get('mode') !== 'id_res') return { id: null }
+
+  const signed = get('signed').split(',')
+  const id = /^https?:\/\/steamcommunity\.com\/openid\/id\/(7656119\d{10})$/.exec(get('claimed_id'))?.[1]
+  // With two values for one name, Steam could look at the other one.
+  const isPlain = new Set(searchParams.keys()).size === [...searchParams.keys()].length
+  if (!id || !isPlain || get('op_endpoint') !== LOGIN || get('return_to') !== returnTo || MUST_BE_SIGNED.some((x) => !signed.includes(x))) return { id: null, problem: 'That wasn’t an answer from Steam.' }
+
+  const fields = new URLSearchParams([...searchParams].filter(([name]) => name.startsWith('openid.')))
+  fields.set('openid.mode', 'check_authentication')
+  try {
+    const response = await net.fetch(LOGIN, { method: 'POST', body: fields.toString(), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, credentials: 'omit', signal: AbortSignal.timeout(15_000), bypassCustomProtocolHandlers: true })
+    if (!response.ok) throw new Error(`Steam answered ${response.status}`)
+    return (await response.text()).split('\n').includes('is_valid:true') ? { id } : { id: null, problem: 'Steam didn’t confirm that.' }
+  } catch {
+    return { id: null, problem: 'Steam didn’t answer.' }
+  }
+}
+
+/** The name on a public profile, or null when Steam doesn't say. */
+export async function nameOf(id: string) {
+  try {
+    const response = await net.fetch(`https://steamcommunity.com/profiles/${id}?xml=1`, { credentials: 'omit', signal: AbortSignal.timeout(10_000), bypassCustomProtocolHandlers: true })
+    if (!response.ok) return null
+    return /<steamID><!\[CDATA\[([\s\S]*?)\]\]><\/steamID>/.exec(await response.text())?.[1]?.trim().slice(0, 64) || null
+  } catch {
+    return null
+  }
+}
+
+const pageOf = (title: string, text: string) => `<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>${title}</title>
+<style>
+body { display: grid; place-content: center; min-height: 100vh; margin: 0; padding: 20px; box-sizing: border-box; background: #141312; color: #ece8e2; font: 16px/1.5 system-ui, sans-serif; }
+h1 { margin: 0 0 6px; font-size: 26px; }
+p { margin: 0; color: #a8a29a; }
+</style>
+<h1>${title}</h1>
+<p>${text}</p>
+</html>`
