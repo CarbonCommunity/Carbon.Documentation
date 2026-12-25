@@ -89,6 +89,8 @@ export class MapDocument {
   readonly logic = new Map<number, LogicItem>()
   /** What RustEdit has in the map for its own extension. */
   readonly old = new Map<number, RustEditData>()
+  /** The names of what else the file has that isn't known here. It is written back as it was. */
+  readonly unknown: readonly string[]
   readonly grids: Grids
   readonly size: number
   /** Goes up with every change to a list, for what is worked out from them. */
@@ -131,6 +133,7 @@ export class MapDocument {
     const { grids, rest } = gridsOf(file.maps, file.size)
     this.grids = grids
     this.size = file.size
+    this.unknown = file.unknown ?? []
     this.name.value = name
     if (shared) {
       this.takeShared(file, shared)

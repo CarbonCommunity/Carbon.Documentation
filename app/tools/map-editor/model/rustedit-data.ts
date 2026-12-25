@@ -32,6 +32,8 @@ export interface OldLink {
 const WIRES = 'rustedit:ioentitydata'
 /** RustEdit 2 has everything in one. */
 export const SECOND = 'rustedit'
+/** What building blocks are made of, the only one with a plain name. */
+export const BLOCKS = 'buildingblocks'
 const THING = /<SerializedIOEntity>[^]*?<\/SerializedIOEntity>/g
 const END = /<SerializedConnectionData>[^]*?<\/SerializedConnectionData>/g
 const PATH = /<fullPath>([^<]*)</
@@ -39,7 +41,7 @@ const PLACE = /<position>\s*<x>([^<]*)<\/x>\s*<y>([^<]*)<\/y>\s*<z>([^<]*)<\/z>/
 const NOTHING = '<SerializedConnectionData xsi:nil="true" />'
 
 export const textOf = ({ data }: FileMap) => new TextDecoder().decode(data)
-export const isRustEdit = ({ name }: FileMap) => name === SECOND || name.startsWith('rustedit:')
+export const isRustEdit = ({ name }: FileMap) => name === SECOND || name === BLOCKS || name.startsWith('rustedit:')
 
 const LETTERS: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
 export const plain = (text: string) => text.replace(/&(?:(\w+)|#(\d+)|#x([\da-f]+));/gi, (all, name, code, hex) => (name ? LETTERS[name] ?? all : String.fromCodePoint(code ? Number(code) : parseInt(hex, 16))))

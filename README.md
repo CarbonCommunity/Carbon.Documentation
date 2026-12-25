@@ -40,7 +40,7 @@ It runs on [Nuxt](https://nuxt.com). `npm run host` is `dev` for other devices i
 ```bash
 npm run sync -- ../Carbon data     # from a Carbon checkout, needs the .NET 11 SDK
 node scripts/sync-live.mjs         # hooks, releases and release notes from api.carbonmod.gg
-node scripts/sync-plugins.mjs      # plugins from Codefling and OxideMod, for the carousel
+node scripts/sync-plugins.mjs      # plugins from Codefling, for the carousel
 npm run commits                    # history of Carbon's repositories, for the commits page
 ```
 

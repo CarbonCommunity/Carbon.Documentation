@@ -44,7 +44,7 @@ Nothing happened? Windows may have named the file `Hello.cs.txt`. In the Explore
 You don’t have to write any yourself. Two sites have thousands that are ready to download:
 
 - [Codefling](https://codefling.com/plugins/) has free and paid ones.
-- [OxideMod](https://oxidemod.com/marketplace/plugins), formerly uMod, has free and paid ones, written for Oxide.
+- OxideMod, formerly uMod, has free and paid ones, written for Oxide.
 
 <For edition="carbon minimal">
 

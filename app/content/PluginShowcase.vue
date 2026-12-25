@@ -2,7 +2,7 @@
 import { nextTick, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
 import { ArrowLeft, ArrowRight, Shuffle } from '@lucide/vue'
 
-/** A few random plugins from Codefling and OxideMod. data/plugins.json is written by scripts/sync-plugins.mjs. */
+/** A few random plugins from Codefling. data/plugins.json is written by scripts/sync-plugins.mjs. */
 interface Plugin {
   name: string
   author: string
@@ -12,12 +12,10 @@ interface Plugin {
   paid: boolean
 }
 
-type Card = Plugin & { source: 'Codefling' | 'OxideMod' }
+const SHOWN = 10
 
-const PER_SOURCE = 5
-
-let known: { codefling: Plugin[]; oxidemod: Plugin[] } | undefined
-const cards = shallowRef<Card[]>([])
+let known: { codefling: Plugin[] } | undefined
+const cards = shallowRef<Plugin[]>([])
 const failed = ref(false)
 const broken = ref(new Set<string>())
 const atStart = ref(true)
@@ -26,16 +24,12 @@ const track = useTemplateRef('track')
 
 function pick(list: Plugin[]) {
   const rest = [...list]
-  return Array.from({ length: Math.min(PER_SOURCE, rest.length) }, () => rest.splice(Math.floor(Math.random() * rest.length), 1)[0])
+  return Array.from({ length: Math.min(SHOWN, rest.length) }, () => rest.splice(Math.floor(Math.random() * rest.length), 1)[0])
 }
 
 async function shuffle() {
   if (!known) return
-  const oxidemod = pick(known.oxidemod)
-  cards.value = pick(known.codefling).flatMap((plugin, index) => [
-    { ...plugin, source: 'Codefling' as const },
-    ...(oxidemod[index] ? [{ ...oxidemod[index], source: 'OxideMod' as const }] : []),
-  ])
+  cards.value = pick(known.codefling)
   await nextTick()
   track.value?.scrollTo({ left: 0, behavior: 'instant' })
   measure()
@@ -77,7 +71,7 @@ onMounted(async () => {
     <ul ref="track" @scroll.passive="measure">
       <li v-for="card in cards" :key="card.url">
         <a class="plain" :href="card.url" target="_blank" rel="noopener">
-          <span class="picture" :class="{ icon: card.source === 'OxideMod' }">
+          <span class="picture">
             <span v-if="broken.has(card.image)" class="letter" aria-hidden="true">{{ card.name[0] }}</span>
             <img v-else :src="card.image" alt="" loading="lazy" referrerpolicy="no-referrer" @error="broken.add(card.image)" />
           </span>
@@ -85,7 +79,7 @@ onMounted(async () => {
             <strong>{{ card.name }}</strong>
             <span class="author">by {{ card.author }}</span>
             <span class="summary">{{ card.summary }}</span>
-            <span class="source">{{ card.source }}<span>{{ card.paid ? 'Paid' : 'Free' }}</span></span>
+            <span class="source">Codefling<span>{{ card.paid ? 'Paid' : 'Free' }}</span></span>
           </span>
         </a>
       </li>
@@ -162,25 +156,20 @@ onMounted(async () => {
 .picture {
   display: grid;
   place-items: center;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
+  flex: none;
+  height: 164px;
   background: var(--bg-sunken);
 }
 
+/* Authors upload all shapes. Each is shown whole, in the same square. */
 .picture img {
   width: 100%;
+  max-width: 132px;
   height: 100%;
+  max-height: 132px;
   margin: 0;
   border: 0;
   border-radius: 0;
-  object-fit: cover;
-}
-
-/* OxideMod has small square icons. */
-.picture.icon img {
-  width: 72px;
-  height: 72px;
-  border-radius: var(--radius);
   object-fit: contain;
 }
 

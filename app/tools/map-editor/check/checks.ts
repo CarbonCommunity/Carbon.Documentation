@@ -13,6 +13,7 @@ import { applyRoadbed } from '../terrain/roadbed'
 import { findCulprits } from './culprits'
 import { footingOf, layTopology, shapeLand } from './footing'
 import { findInTheWay } from './on-roads'
+import { checkPuzzles } from './puzzles'
 import { checkRustEdit } from './rustedit'
 import { seaAround } from './sea'
 import { addTopology } from './topology'
@@ -24,10 +25,14 @@ export interface Finding {
   level: 'bad' | 'warn' | 'info'
   title: string
   text: string
+  /** Above all others, however serious they are: it is about the whole map. */
+  isFirst?: boolean
   /** The objects it is about, or places on the map. */
   keys?: number[]
   places?: Vec3[]
   fix?: { name: string; run: () => void | Promise<void> }
+  /** What it is made up of, under headings. */
+  lists?: { title: string; isGood: boolean; rows: { text: string; count?: number; keys?: number[] }[] }[]
 }
 
 export interface CheckSource {
@@ -66,7 +71,8 @@ export async function checkMap(source: CheckSource) {
   await checkRoads(source)
   await checkTraffic(source)
   checkLogic(source)
-  checkRustEdit(source)
+  checkPuzzles(source)
+  await checkRustEdit(source)
   await checkMonuments(source)
 }
 

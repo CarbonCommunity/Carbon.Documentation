@@ -57,7 +57,7 @@ export class MapCheck {
     }
     if (run !== this.run) return
     this.progress.value = null
-    this.findings.value = found.sort((a, b) => LEVELS[a.level] - LEVELS[b.level])
+    this.findings.value = found.sort((a, b) => Number(!!b.isFirst) - Number(!!a.isFirst) || LEVELS[a.level] - LEVELS[b.level])
   }
 
   /** Does what a finding offers, then looks again whether that was all. */

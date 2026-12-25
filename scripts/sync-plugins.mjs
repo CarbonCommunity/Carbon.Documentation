@@ -1,4 +1,4 @@
-// Saves a selection of plugins from Codefling and OxideMod into data/plugins.json, for the carousel on
+// Saves a selection of plugins from Codefling into data/plugins.json, for the carousel on
 // "Add your first plugin". Codefling doesn't let browsers of other sites read its list, so it's read here.
 import { readFile, writeFile } from 'node:fs/promises'
 
@@ -47,7 +47,7 @@ async function codefling() {
       author: plain(x.author),
       summary: shorten(plain(x.description), 120),
       url: x.url,
-      image: `https://codefling.com/cdn-cgi/image/width=560,height=315,quality=75,fit=cover,format=webp/${x.primaryScreenshot}`,
+      image: `https://codefling.com/cdn-cgi/image/width=320,height=320,quality=80,fit=scale-down,anim=false,format=webp/${x.primaryScreenshot}`,
       paid: x.isPaid,
       updated: x.updated * 1000,
       downloads: x.downloads,
@@ -55,43 +55,10 @@ async function codefling() {
   return [...select(all.filter((x) => x.paid)), ...select(all.filter((x) => !x.paid))]
 }
 
-// uMod became OxideMod. OxideMod's own API needs a key, but the old search still answers without one.
-async function oxidemod() {
-  const all = []
-  for (let page = 1; page <= 8; page++) {
-    const { data } = await get(`https://umod.org/plugins/search.json?query=&page=${page}&sort=downloads&sortdir=desc&categories=rust`)
-    all.push(...data)
-  }
-  const plugins = select(
-    all
-      .filter((x) => !x.tags_all?.split(',').includes('api'))
-      .filter((x) => x.url?.startsWith('https://umod.org/plugins/') && x.icon_url?.startsWith('https://'))
-      .map((x) => ({
-        name: plain(x.title),
-        author: plain(x.author),
-        summary: shorten(plain(x.description), 120),
-        url: x.url,
-        image: x.icon_url,
-        paid: false,
-        updated: Date.parse(x.latest_release_at_atom),
-        downloads: x.downloads,
-      }))
-  )
-  for (const plugin of plugins) plugin.url = await newAddress(plugin.url)
-  return plugins.filter((x) => x.url)
-}
-
-/** The old address of a plugin leads to its page on OxideMod. */
-async function newAddress(url) {
-  const response = await fetch(url, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(30_000), headers: { 'User-Agent': 'carbonmod.gg-sync' } })
-  const address = response.headers.get('location')
-  return address?.startsWith('https://oxidemod.com/resources/') ? address : undefined
-}
-
-const plugins = { codefling: await codefling(), oxidemod: await oxidemod() }
+const plugins = { codefling: await codefling() }
 for (const [source, list] of Object.entries(plugins)) {
   if (list.length < 10) throw new Error(`Only ${list.length} plugins from ${source}, that can't be right`)
 }
 
 await writeFile(new URL('../data/plugins.json', import.meta.url), JSON.stringify(plugins, null, '\t') + '\n')
-console.log(`${plugins.codefling.length} plugins from Codefling, ${plugins.oxidemod.length} from OxideMod`)
+console.log(`${plugins.codefling.length} plugins from Codefling`)
