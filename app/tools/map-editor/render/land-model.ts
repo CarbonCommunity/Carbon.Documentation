@@ -12,8 +12,13 @@ import type { Models } from './diorama/models'
 const VIEW = 30
 /** How high the camera stands when nobody turns the model. */
 const TILT = 0.44
-/** Where the editor's camera is when a map opens, and what time it is there. */
-const EDITOR = { turn: 0.567, tilt: 0.605, hour: 11 }
+/**
+ * The editor's camera when a map opens, for a map that is 1 wide: how far it is from the middle to the east, up and to
+ * the south, how much it sees, and what time it is there. The same as in setWorld of the 3D map (map-scene.ts).
+ */
+const EDITOR = { x: 0.35, y: 0.45, z: 0.55, view: 60, hour: 11 }
+/** How long the island may take to get there once the map is about to open (ms). */
+const LANDING = 1100
 /** What a frame may take on the graphics card (ms). It draws fewer pixels until it does. */
 const BUDGET = 2.8
 /** Not every frame of a fast screen, as this moves slowly (ms). Between what screens do, so the frames that are drawn come evenly. */
@@ -67,6 +72,11 @@ export class LandModel {
   private speed = 0
   private spin = 0
   private isFacing = false
+  /** From where the island stands on the page, 0, to where the editor shows it, 1. */
+  private landing = 0
+  private isLanding = false
+  /** How much higher than the page the editor is, as it goes on under the bar of the site (pixels). */
+  private above = 0
   private readonly lean = { x: 0, y: 0, toX: 0, toY: 0 }
   private isHeld = false
   private frame = 0
@@ -163,8 +173,25 @@ export class LandModel {
   }
 
   /** Turns to where the editor will look from, so the map opens the way the model stood. */
-  face(isOn: boolean) {
+  face(isOn: boolean, above = 0) {
     this.isFacing = isOn
+    this.isLanding = false
+    this.above = above
+    this.isStale = true
+  }
+
+  /** Gets to exactly where the editor's camera starts. */
+  private async land() {
+    this.isFacing = this.isLanding = true
+    if (this.isStill || document.hidden) this.settle()
+    for (const end = performance.now() + LANDING; this.landing < 1 && performance.now() < end; ) await new Promise((resolve) => setTimeout(resolve, 30))
+    this.settle()
+  }
+
+  private settle() {
+    this.landing = 1
+    this.shownSize = this.size
+    this.light.hour = EDITOR.hour
   }
 
   /** Stops everything where it is, for people who don't want movement, or lets it go on. */
@@ -230,14 +257,37 @@ export class LandModel {
     const far = ((1 / fits / (2 * half)) / scale) * this.zoom * (1.5 - 0.5 * arrival)
     const tilt = Math.min(1.4, Math.max(0.12, this.tilt * (0.45 + 0.55 * arrival) + lean.y * 0.035))
     const turn = this.turn + lean.x * 0.07 + (1 - arrival) * 0.7
+    const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 }
+    if (!this.landing) return this.aimFrom({ far, tilt, turn, half, up: 0, ...middle })
+
+    // On the way to the editor. What counts for the eye is how large things are, so that goes evenly.
+    const share = this.landing * this.landing * (3 - 2 * this.landing)
+    const mix = (from: number, to: number) => from + (to - from) * share
+    const { picture } = this
+    const ground = (picture ? picture.heights[(picture.heights.length - 1) / 2] : 0) * (EDGE / this.shownSize)
+    const up = Math.max(0, ground)
+    const flat = Math.hypot(EDITOR.x, EDITOR.z) * EDGE
+    const rise = ground + EDITOR.y * EDGE - up
+    const full = height + this.above
+    const wide = Math.tan((EDITOR.view * Math.PI) / 360) * (height / full)
+    const view = mix(half, wide)
+    const end = Math.atan2(EDITOR.x, EDITOR.z)
+    const large = Math.exp(mix(Math.log(far * half), Math.log(Math.hypot(flat, rise) * wide)))
+    this.aimFrom({ far: large / view, tilt: mix(tilt, Math.atan2(rise, flat)), turn: turn + Math.atan2(Math.sin(end - turn), Math.cos(end - turn)) * share, half: view, up: mix(0, up), x: mix(middle.x, width / 2), y: mix(middle.y, (height - this.above) / 2) })
+  }
+
+  /** `half` is how much it sees, and x and y where on the canvas the middle of the island is. */
+  private aimFrom({ far, tilt, turn, half, up, x, y }: { far: number; tilt: number; turn: number; half: number; up: number; x: number; y: number }) {
+    const { camera, canvas: { clientWidth: width, clientHeight: height } } = this
     this.light.uniforms.far.value = far * 1.9 + 120
-    camera.position.set(Math.sin(turn) * Math.cos(tilt) * far, Math.sin(tilt) * far, Math.cos(turn) * Math.cos(tilt) * far)
-    camera.lookAt(0, 0, 0)
+    camera.position.set(Math.sin(turn) * Math.cos(tilt) * far, up + Math.sin(tilt) * far, Math.cos(turn) * Math.cos(tilt) * far)
+    camera.lookAt(0, up, 0)
+    camera.fov = (Math.atan(half) * 360) / Math.PI
     camera.aspect = width / height
     camera.updateProjectionMatrix()
     const { elements } = camera.projectionMatrix
-    elements[8] = 1 - (2 * (area.x + area.width / 2)) / width
-    elements[9] = (2 * (area.y + area.height / 2)) / height - 1
+    elements[8] = 1 - (2 * x) / width
+    elements[9] = (2 * y) / height - 1
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
     camera.updateMatrixWorld()
     this.clouds.unproject.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
@@ -263,6 +313,7 @@ export class LandModel {
       this.arrival = 1
       this.shownSize = this.size
       this.zoom = this.wantedZoom
+      this.landing = this.isFacing ? 1 : 0
       Object.assign(this.area, this.wantedArea)
       // With things a while on their way.
       this.time ||= 24
@@ -274,11 +325,8 @@ export class LandModel {
       if (this.wantedArea) for (const key of ['x', 'y', 'width', 'height'] as const) this.area[key] += (this.wantedArea[key] - this.area[key]) * Math.min(1, seconds * 4)
       lean.x += (lean.toX - lean.x) * Math.min(1, seconds * 2.2)
       lean.y += (lean.toY - lean.y) * Math.min(1, seconds * 2.2)
-      if (this.isFacing && !this.isHeld) {
-        const step = Math.min(1, seconds * 1.8)
-        this.turn += Math.atan2(Math.sin(EDITOR.turn - this.turn), Math.cos(EDITOR.turn - this.turn)) * step
-        this.tilt += (EDITOR.tilt - this.tilt) * step
-      } else if (!this.isHeld) {
+      this.landing = Math.min(1, Math.max(0, this.landing + (this.isFacing ? seconds / (this.isLanding ? 0.9 : 2.2) : -seconds / 1.4)))
+      if (!this.isHeld && !this.isFacing) {
         this.spin *= Math.exp(-seconds * 1.7)
         this.speed += (0.022 - this.speed) * Math.min(1, seconds * 2)
         this.turn += (this.speed + this.spin) * seconds
@@ -325,6 +373,7 @@ export class LandModel {
   /** A picture to keep on screen while the graphics card is needed elsewhere. Land that still changes gets a moment to end up right. */
   async still() {
     const { ground } = this
+    await this.land()
     if (ground.isMoving && !this.isStill) {
       ground.isHurried = true
       this.life.hurry()

@@ -9,7 +9,7 @@ import type { WorldParts } from '../generate/world'
 import { canDownload, DOWNLOAD } from '../model/desktop'
 import { type DraftInfo, draftInfo, dropDraft } from '../model/draft'
 import { BIOMES } from '../model/layers'
-import { forgetMap, lastPicture, loadLastPicture, type MapHandle, type RecentMap, recentMaps } from '../model/recent'
+import { forgetMap, type KeptLand, landOf, lastLand, lastPicture, loadLastLand, loadLastPicture, type MapHandle, type RecentMap, recentMaps } from '../model/recent'
 import type { LandModel } from '../render/land-model'
 import type { LandPicture } from '../terrain/land-picture'
 import type { LandOptions, LandShape } from '../terrain/landscape'
@@ -59,7 +59,11 @@ const latest = computed(() => props.current ?? draft.value)
 onMounted(async () => {
   void loadLastPicture()
   // The last map first: nothing else has to be read for it.
-  draft.value = await draftInfo()
+  ;[draft.value] = await Promise.all([draftInfo(), loadLastLand()])
+  // The island is the map somebody was working on.
+  if (latest.value && !hasPicked) visit(lastLand.value)
+  isDeciding = false
+  if (!visited.value) present()
   recent.value = await recentMaps()
 })
 onBeforeUnmount(() => {
@@ -78,6 +82,7 @@ const slide = (event: WheelEvent) => ((event.currentTarget as Element).scrollLef
 async function forget() {
   await dropDraft()
   draft.value = null
+  if (visited.value === lastLand.value) visit(null)
 }
 
 async function drop(map: RecentMap) {
@@ -87,6 +92,7 @@ async function drop(map: RecentMap) {
 
 async function openRecent(map: RecentMap) {
   trouble.value = ''
+  void visitRecent(map)
   try {
     // After a restart the browser asks once more.
     if ((await map.handle.requestPermission?.({ mode: 'read' })) === 'denied') throw new Error('The browser wasn’t allowed to read the file.')
@@ -170,7 +176,43 @@ let helper: LandPainter | null = null
 let isGone = false
 let change: 'small' | 'land' | 'island' = 'small'
 let resting: ReturnType<typeof setTimeout> | undefined
+/** The island of the settings. */
 let picture: LandPicture | null = null
+
+/** The map that the island is made of, in place of the one of the settings. */
+const visited = shallowRef<KeptLand | null>(null)
+/** Until it is known whether there is a last map. */
+let isDeciding = true
+let hasPicked = false
+
+/** Puts what is chosen on the model. */
+function present(how: 'small' | 'land' | 'island' = 'small') {
+  const land = visited.value ?? (picture && { picture, size: options.size })
+  if (!land || isDeciding || props.making) return
+  facts.value = { land: land.picture.land, highest: land.picture.highest }
+  model?.show(land.picture, land.size, how)
+}
+
+/** Null goes back to the island of the settings. */
+function visit(land: KeptLand | null) {
+  if (land === visited.value) return
+  visited.value = land
+  isDeciding = false
+  present('land')
+}
+
+async function visitRecent(map: RecentMap) {
+  const land = await landOf(map.key)
+  if (land && !props.making) visit(land)
+}
+
+/** Whoever stays on a map for a moment sees it as the island. The pointer only passing by changes nothing. */
+let lingering: ReturnType<typeof setTimeout> | undefined
+function linger(run: () => void) {
+  clearTimeout(lingering)
+  lingering = setTimeout(() => props.busy || run(), 220)
+}
+const leave = () => clearTimeout(lingering)
 
 const isUsable = () => Number.isFinite(options.seed) && options.seed >= 0
 const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => place())
@@ -186,6 +228,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   isGone = true
   clearTimeout(resting)
+  clearTimeout(lingering)
   observer?.disconnect()
   painter?.dispose()
   helper?.dispose()
@@ -198,7 +241,7 @@ async function wake() {
     if (isGone || !stage.value || model) return
     model = new LandModel(stage.value, isCalm.value, () => (isShown.value = true))
     place()
-    if (picture) model.show(picture, options.size)
+    present()
     dress()
   } catch {
     // Without 3D graphics the small pictures still show what is what.
@@ -230,7 +273,7 @@ function place() {
   if (!model || !page.value || !clear.value) return
   const all = page.value.getBoundingClientRect()
   const free = clear.value.getBoundingClientRect()
-  model.face(!!props.busy)
+  model.face(!!props.busy, all.top)
   model.place(props.busy ? { x: all.width * 0.06, y: all.height * 0.06, width: all.width * 0.88, height: all.height * 0.72 } : { x: free.x - all.x, y: free.y - all.y, width: free.width, height: free.height })
 }
 
@@ -249,13 +292,17 @@ function show(land: LandPicture, id: string) {
   // While a map is made the model shows that one.
   if (props.making) return
   picture = land
-  facts.value = { land: land.land, highest: land.highest }
-  model?.show(land, options.size, id === 'quick' ? change : 'small')
+  if (visited.value) return
+  present(id === 'quick' ? change : 'small')
   if (id === 'quick') change = 'small'
 }
 
 watch(options, () => {
   trouble.value = ''
+  hasPicked = true
+  // The new land comes in a moment, and the island flows right into that one.
+  if (visited.value) change = change === 'small' ? 'land' : change
+  visited.value = null
   paint()
 })
 watch(() => options.shape, () => change !== 'island' && (change = 'land'), { flush: 'sync' })
@@ -264,11 +311,16 @@ watch(() => props.busy, (now, before) => !now !== !before && place(), { flush: '
 
 // The world grows on the model while it is made.
 watch(() => props.making, (now, before) => {
-  if (now?.picture) model?.show((picture = now.picture), now.size ?? options.size, now.size ? 'island' : 'small')
+  if (now?.picture) {
+    const { size = options.size } = now
+    // What is there already doesn't rise out of the sea once more.
+    model?.show(now.picture, size, !now.size || visited.value?.size === size ? 'small' : 'island')
+  }
   if (now?.pins || now?.lines) model?.mark(now.lines ?? [], now.pins ?? [])
   // Stopped, or it didn't work out: back to the bare land.
   if (!now && before && !isLeaving.value) {
     model?.mark([], [])
+    present()
     paint()
   }
 })
@@ -395,10 +447,10 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
       <FeatureList v-if="hasFeatures" class="able solid" :inert="!!busy" @close="toggleFeatures" />
 
       <div ref="clear" class="clear">
-        <p v-if="facts && !busy" class="facts"><span><b>{{ facts.land.toFixed(1) }} km²</b> of land</span><span><b>{{ Math.round(facts.highest) }} m</b> at the highest</span><span class="turn">Drag to turn</span><button type="button" class="motion solid" :title="isCalm ? 'Let the sea, the clouds and the day move' : 'Stop everything that moves here'" @click="toggleMotion"><component :is="isCalm ? Play : Pause" :size="13" /> {{ isCalm ? 'Bring it to life' : 'Hold still' }}</button><button v-if="!hasFeatures" type="button" class="motion solid" @click="toggleFeatures"><ListChecks :size="13" /> What you can do here</button></p>
+        <p v-if="facts && !busy" class="facts"><span v-if="visited && visited === lastLand && latest" class="whose">{{ latest.name }}</span><span><b>{{ facts.land.toFixed(1) }} km²</b> of land</span><span><b>{{ Math.round(facts.highest) }} m</b> at the highest</span><span class="turn">Drag to turn</span><button type="button" class="motion solid" :title="isCalm ? 'Let the sea, the clouds and the day move' : 'Stop everything that moves here'" @click="toggleMotion"><component :is="isCalm ? Play : Pause" :size="13" /> {{ isCalm ? 'Bring it to life' : 'Hold still' }}</button><button v-if="!hasFeatures" type="button" class="motion solid" @click="toggleFeatures"><ListChecks :size="13" /> What you can do here</button></p>
       </div>
 
-      <section class="new solid" aria-label="New map" :inert="!!busy">
+      <section class="new solid" aria-label="New map" :inert="!!busy" @pointerenter="linger(() => visit(null))" @pointerleave="leave">
         <div class="row">
           <h2>New map</h2>
           <button type="button" class="surprise" title="Another island with other settings" @click="surprise"><Sparkles :size="14" /> Surprise me</button>
@@ -430,7 +482,7 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
       </section>
 
       <div class="shelf" :inert="!!busy">
-        <section v-if="latest" class="card last-map solid">
+        <section v-if="latest" class="card last-map solid" @pointerenter="linger(() => lastLand && visit(lastLand))" @pointerleave="leave">
           <button type="button" class="open" :title="current ? 'Back to the open map (Esc)' : 'Go on where you stopped'" @click="current ? emit('back') : emit('draft')">
             <span class="view"><img v-if="lastPicture" :src="pictureOf(lastPicture)" alt="" /><Mountain v-else :size="30" /></span>
             <span class="about">
@@ -447,7 +499,7 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
         <section class="card files solid" :class="{ filled: recent.length }">
           <h2>Open a map</h2>
           <ul v-if="recent.length" aria-label="Files you had open" @wheel.passive="slide">
-            <li v-for="x in recent" :key="x.key">
+            <li v-for="x in recent" :key="x.key" @pointerenter="linger(() => visitRecent(x))" @pointerleave="leave">
               <button type="button" class="file" :title="`${x.handle.name}, ${metres(x.size)}, ${things(x.objects)}`" @click="openRecent(x)">
                 <span class="view"><img v-if="x.picture" :src="pictureOf(x.picture)" alt="" /><Mountain v-else :size="20" /></span>
                 <span class="about"><strong>{{ x.name }}</strong><span>{{ metres(x.size) }}, {{ when(x.time) }}</span></span>
@@ -539,13 +591,6 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
   display: block;
   width: 100%;
   height: 100%;
-  animation: dive 2.4s cubic-bezier(0.35, 0, 0.6, 1) forwards;
-}
-
-@keyframes dive {
-  to {
-    transform: scale(1.7);
-  }
 }
 
 /* The words have to stay readable by day. */
@@ -638,6 +683,15 @@ header .problem {
 .facts b {
   color: #fff;
   font-weight: 600;
+}
+
+.facts .whose {
+  max-width: 26ch;
+  overflow: hidden;
+  color: var(--listed);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .facts .turn {

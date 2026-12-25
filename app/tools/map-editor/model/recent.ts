@@ -1,6 +1,7 @@
 import { shallowRef } from 'vue'
 import type { LandPicture } from '../terrain/land-picture'
 import { tinyPicture } from '../ui/tiny-land'
+import { keep, keepAll, kept } from './storage'
 
 /** Map files opened or saved before, so the start screen can open them again. Apart from the open map, which draft.ts keeps. */
 const NAME = 'carbon-map-editor-recent'
@@ -60,7 +61,15 @@ export async function recentMaps(): Promise<RecentMap[]> {
   }
 }
 
-export const forgetMap = (key: string) => ask('readwrite', (store) => store.delete(key)).catch(() => {})
+export const forgetMap = (key: string) => Promise.all([ask('readwrite', (store) => store.delete(key)), keepAll([], [landKey(key)])]).catch(() => {})
+
+/** The land of a map, for the island on the start screen. Too large to read with the list of maps. */
+export interface KeptLand {
+  picture: LandPicture
+  size: number
+}
+const landKey = (key: string) => `land-${key}`
+export const landOf = (key: string) => kept<KeptLand>(landKey(key)).catch(() => null)
 
 /** Remembers a file, or that it was used again. */
 export async function rememberMap(handle: MapHandle, map: { name: string; size: number; objects: number }, land: LandPicture | null) {
@@ -71,6 +80,7 @@ export async function rememberMap(handle: MapHandle, map: { name: string; size: 
     const picture = (land && (await tinyPicture(land, map.size))) ?? same?.picture ?? null
     const key = same?.key ?? crypto.randomUUID()
     await ask('readwrite', (store) => store.put({ ...map, key, time: Date.now(), picture, handle } satisfies RecentMap, key))
+    if (land) await keep(landKey(key), { picture: land, size: map.size } satisfies KeptLand)
     for (const x of all.filter((x) => x !== same).slice(MOST - 1)) await forgetMap(x.key)
   } catch {
     // Only a convenience: without storage, or for a file that can't be kept, there is one less to pick from.
@@ -89,4 +99,16 @@ export async function keepLastPicture(land: LandPicture, size: number) {
   if (!picture) return
   lastPicture.value = picture
   await ask('readwrite', (store) => store.put(picture, LAST)).catch(() => {})
+}
+
+/** The land of the map that is open, or was when the page closed. */
+export const lastLand = shallowRef<KeptLand | null>(null)
+
+export async function loadLastLand() {
+  lastLand.value ??= await landOf(LAST)
+}
+
+export async function keepLastLand(picture: LandPicture, size: number) {
+  lastLand.value = { picture, size }
+  await keep(landKey(LAST), lastLand.value).catch(() => {})
 }

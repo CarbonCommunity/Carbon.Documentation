@@ -34,7 +34,7 @@ import { onZoneKey } from './model/zone-actions'
 import { KINDS } from './model/kinds'
 import { useKeptViews } from './model/kept-views'
 import { itemNames } from './model/prefabs'
-import { keepLastPicture, type MapHandle, rememberMap } from './model/recent'
+import { keepLastLand, keepLastPicture, type MapHandle, rememberMap } from './model/recent'
 import { nextMapName } from './model/next-name'
 import { loadSession, restoreSession } from './model/session'
 import type { EditorView } from './render/view'
@@ -241,7 +241,17 @@ watch(editor.graphics, saveSettings)
 const TYPES = [{ description: 'Rust map', accept: { 'application/octet-stream': ['.map'] } }]
 /** Cells along each side of the picture that is kept of a map. */
 const SEEN = 128
-const lookAt = (map: MapDocument) => void keepLastPicture(pictureOf(map.grids, map.size, SEEN), map.size)
+const lookAt = (map: MapDocument) => {
+  void keepLastPicture(pictureOf(map.grids, map.size, SEEN), map.size)
+  if (seen?.map !== map || seen.revision !== map.revision.value && (isStarting.value || performance.now() - seen.at > SEEN_AGAIN)) {
+    seen = { map, revision: map.revision.value, at: performance.now() }
+    void keepLastLand(pictureOf(map.grids, map.size, ISLAND), map.size)
+  }
+}
+/** The start screen makes its island of this one. It takes a moment to work out, so not each time the map is kept (ms). */
+const ISLAND = 384
+const SEEN_AGAIN = 30_000
+let seen: { map: MapDocument; revision: number; at: number } | null = null
 const keeping = useKeeping(editor, () => view?.pose ?? null, lookAt)
 const { problem: keepProblem, note } = keeping
 const isSaving = ref(false)
@@ -385,7 +395,11 @@ async function reopenKept(version: Version) {
   restoreSession(editor, map, session)
   // The view gets to know of the map first, and looks at all of it.
   await nextTick()
-  if (view && session.camera) view.pose = session.camera
+  const { camera } = session
+  if (!view || !camera) return
+  // The start screen ended looking at all of the map. From there it goes on to where somebody was, once that has faded.
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) view.pose = camera
+  else setTimeout(() => document.value === map && view?.goTo(camera), 420)
 }
 
 /** The map that was open last. Only when asked for: the start screen tells which one it is. */
