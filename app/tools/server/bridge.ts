@@ -38,7 +38,6 @@ export class BridgeConnection extends SocketLink {
   serverId = ''
   /** The server turned out not to use its password anymore. */
   isPasswordObsolete = false
-  protected readonly noGreeting = 'It connected, but didn’t answer like Bridge. This may be the WebRCON port, or the server is still starting.'
 
   private password: string
   /** What Steam gave, for the next time it connects. It only works once. */
