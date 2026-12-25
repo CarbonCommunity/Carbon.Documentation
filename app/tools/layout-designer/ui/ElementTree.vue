@@ -228,7 +228,7 @@ function endDrag() {
   width: 11px;
   height: 11px;
   border: 1px solid rgb(255 255 255 / 0.2);
-  border-radius: 2px;
+  border-radius: var(--radius);
 }
 
 .more {

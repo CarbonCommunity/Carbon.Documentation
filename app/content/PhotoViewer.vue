@@ -184,7 +184,7 @@ p {
   width: max-content;
   max-width: calc(100vw - 24px);
   padding: 5px 12px;
-  border-radius: 3px;
+  border-radius: var(--radius);
   background: rgb(20 19 18 / 0.85);
   color: #cdc6bc;
   font-size: 13px;

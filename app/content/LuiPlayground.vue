@@ -196,7 +196,7 @@ const typed = (list: Rect, side: number, event: Event) => {
 
 .frame span {
   padding: 0 6px;
-  border-radius: 2px;
+  border-radius: var(--radius);
   background: rgb(0 0 0 / 0.55);
   color: #fff;
   font: 12px/1.5 var(--mono);

@@ -60,7 +60,7 @@ const ROWS = [34, 22, 41, 28, 37, 19, 31, 44, 25, 36, 29, 40, 23, 33]
 i {
   height: 13px;
   margin-right: auto;
-  border-radius: 3px;
+  border-radius: var(--radius);
   background: var(--line-strong);
 }
 

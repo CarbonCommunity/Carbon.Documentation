@@ -173,7 +173,7 @@ canvas {
   width: 24px;
   height: 24px;
   border: 1px solid var(--line-strong);
-  border-radius: 50%;
+  border-radius: var(--radius);
 }
 
 .backs .checks {
@@ -183,7 +183,6 @@ canvas {
 .backs [aria-pressed='true'] {
   outline: 2px solid var(--ember);
   outline-offset: 1px;
-  border-radius: 50%;
 }
 
 .reset {
@@ -200,7 +199,7 @@ input[type='color'] {
   height: 24px;
   padding: 0;
   border: 1px solid var(--line-strong);
-  border-radius: 3px;
+  border-radius: var(--radius);
   background: none;
   cursor: pointer;
 }

@@ -101,7 +101,7 @@ onMounted(() => props.isFocused && buttons()[0]?.focus({ preventScroll: true }))
   padding: 5px;
   overflow-y: auto;
   border: 1px solid var(--line-strong);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--surface);
   box-shadow: 0 12px 34px rgb(0 0 0 / 0.5);
 }
@@ -124,7 +124,7 @@ button {
   width: 100%;
   min-height: 32px;
   padding: 4px 10px;
-  border-radius: 3px;
+  border-radius: var(--radius);
   color: var(--text);
   font-size: 14px;
   line-height: 1.35;

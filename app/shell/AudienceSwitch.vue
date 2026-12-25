@@ -32,7 +32,7 @@ function pick(audience: Audience) {
   grid-template-columns: 1fr 1fr;
   padding: 3px;
   border: 1px solid var(--line-strong);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--bg-sunken);
 }
 
@@ -40,7 +40,7 @@ function pick(audience: Audience) {
 .switch::before {
   position: absolute;
   inset: 3px 50% 3px 3px;
-  border-radius: 3px;
+  border-radius: var(--radius);
   background: var(--ember-deep);
   content: '';
   transition: transform 0.28s var(--ease);

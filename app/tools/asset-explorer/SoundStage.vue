@@ -131,7 +131,7 @@ canvas {
   place-items: center;
   width: 44px;
   height: 44px;
-  border-radius: 50%;
+  border-radius: var(--radius);
   background: var(--ember-deep);
   color: #fff;
 }

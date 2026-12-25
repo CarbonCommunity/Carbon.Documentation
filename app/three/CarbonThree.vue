@@ -435,7 +435,7 @@ h1 button :deep(svg) {
 
 .ferrite code {
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: var(--radius);
   background: #dcd6cc;
   color: inherit;
   font-size: 0.88em;

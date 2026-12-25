@@ -156,7 +156,7 @@ const set = (corner: Corner, axis: Axis, value: number) => update(props.element.
   content: '';
   width: 5px;
   height: 5px;
-  border-radius: 1px;
+  border-radius: var(--radius);
   background: var(--faint);
 }
 

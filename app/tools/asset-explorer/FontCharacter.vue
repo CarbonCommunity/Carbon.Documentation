@@ -18,7 +18,7 @@ button {
   display: grid;
   place-items: center;
   height: 42px;
-  border-radius: 3px;
+  border-radius: var(--radius);
   overflow: hidden;
 }
 

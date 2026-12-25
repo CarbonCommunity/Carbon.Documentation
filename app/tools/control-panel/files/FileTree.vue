@@ -606,7 +606,7 @@ async function refresh() {
 }
 
 mark {
-  border-radius: 2px;
+  border-radius: var(--radius);
   background: rgb(255 91 56 / 0.35);
   color: inherit;
 }

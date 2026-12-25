@@ -186,7 +186,7 @@ function setJson(text: string) {
   width: 24px;
   height: 24px;
   margin: -4px 0 -4px 4px;
-  border-radius: 3px;
+  border-radius: var(--radius);
   color: var(--faint);
   vertical-align: middle;
 }
@@ -233,7 +233,7 @@ textarea.field {
   height: 22px;
   margin: 2px 0 0;
   border: 1px solid var(--line-strong);
-  border-radius: 11px;
+  border-radius: var(--radius);
   background: var(--bg-sunken);
   appearance: none;
   cursor: pointer;
@@ -246,7 +246,7 @@ textarea.field {
   left: 3px;
   width: 14px;
   height: 14px;
-  border-radius: 50%;
+  border-radius: var(--radius);
   background: var(--faint);
   transition: transform 0.15s var(--ease);
   content: '';

@@ -38,7 +38,7 @@ const problem = computed(() => (props.isSound ? player.problemOf(props.path) : '
   grid-template-columns: 44px minmax(0, 1fr) 44px;
   align-items: center;
   height: 100%;
-  border-radius: 6px;
+  border-radius: var(--radius);
 }
 
 .row:hover {
@@ -55,7 +55,7 @@ const problem = computed(() => (props.isSound ? player.problemOf(props.path) : '
   width: 34px;
   height: 34px;
   margin-left: 5px;
-  border-radius: 50%;
+  border-radius: var(--radius);
   color: var(--faint);
 }
 

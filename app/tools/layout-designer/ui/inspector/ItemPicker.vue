@@ -126,7 +126,7 @@ input:focus {
   padding: 4px;
   overflow-y: auto;
   border: 1px solid var(--line-strong);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--surface);
   box-shadow: 0 12px 34px rgb(0 0 0 / 0.5);
   font-size: 13.5px;
@@ -142,7 +142,7 @@ p {
   align-items: center;
   gap: 8px;
   padding: 3px 8px;
-  border-radius: 3px;
+  border-radius: var(--radius);
   cursor: pointer;
 }
 

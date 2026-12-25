@@ -168,7 +168,7 @@ code {
 }
 
 code mark {
-  border-radius: 2px;
+  border-radius: var(--radius);
   background: rgb(255 91 56 / 0.24);
   color: var(--text);
 }

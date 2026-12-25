@@ -130,7 +130,7 @@ const shown = computed(() => {
   flex: 1;
   height: 4px;
   overflow: hidden;
-  border-radius: 2px;
+  border-radius: var(--radius);
   background: var(--line-strong);
 }
 

@@ -238,7 +238,7 @@ textarea {
   bottom: 100%;
   left: -1.5px;
   padding: 0 6px;
-  border-radius: 2px 2px 0 0;
+  border-radius: var(--radius);
   background: var(--ember-deep);
   color: #fff;
   font-size: 11.5px;
@@ -280,7 +280,7 @@ textarea {
   width: 9px;
   height: 9px;
   border: 1.5px solid var(--ember-deep);
-  border-radius: 1px;
+  border-radius: var(--radius);
   background: #fff;
 }
 

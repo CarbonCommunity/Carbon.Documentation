@@ -39,7 +39,7 @@ if (url.value === undefined) {
   height: 100%;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--surface);
   transition: border-color 0.12s;
 }

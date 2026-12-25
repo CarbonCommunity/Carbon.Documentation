@@ -371,7 +371,7 @@ h2 {
 
 .search kbd {
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: var(--radius);
   pointer-events: none;
 }
 
@@ -394,7 +394,7 @@ h2 {
   min-height: 32px;
   padding: 0 13px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius);
   color: var(--muted);
   font-size: 13.5px;
   font-weight: 540;

@@ -107,7 +107,7 @@ watch(targets, ([first, ...others]) => first && !others.length && !target.value 
   width: min(340px, calc(100vw - 24px));
   padding: 16px;
   border: 1px solid var(--line-strong);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--surface);
   box-shadow: 0 12px 34px rgb(0 0 0 / 0.5);
   color: var(--muted);

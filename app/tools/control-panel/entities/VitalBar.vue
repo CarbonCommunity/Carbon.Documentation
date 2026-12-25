@@ -116,14 +116,14 @@ p input:hover {
   position: relative;
   height: 8px;
   margin: 3px 0;
-  border-radius: 4px;
+  border-radius: var(--radius);
   background: var(--raised);
 }
 
 .fill {
   position: absolute;
   inset: 0;
-  border-radius: 4px;
+  border-radius: var(--radius);
   background: var(--color);
   transform-origin: left;
 }
