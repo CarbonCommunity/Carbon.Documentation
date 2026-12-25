@@ -1,7 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 
 /** Where the editor's panels are. The map fills everything, they lie on top along its edges. Only their rectangles change, so nothing in them starts over when one is moved. */
-export type WindowId = 'tool' | 'prefabs' | 'objects' | 'map' | 'graphics' | 'clothes' | 'keys' | 'check' | 'share'
+export type WindowId = 'tool' | 'prefabs' | 'objects' | 'map' | 'graphics' | 'clothes' | 'keys' | 'check' | 'reports' | 'share'
 export type Side = 'left' | 'right' | 'bottom'
 
 const SIDES = ['left', 'right', 'bottom'] as const
@@ -48,15 +48,15 @@ const NARROW = 720
 /** Up to this width everything is a little smaller. The style sheet has it too. */
 const SMALL = 1500
 /** As tall as what is in them. The others take all the room there is. */
-const FITTING: ReadonlySet<WindowId> = new Set(['tool', 'map', 'graphics', 'check', 'share'])
+const FITTING: ReadonlySet<WindowId> = new Set(['tool', 'map', 'graphics', 'check', 'reports', 'share'])
 /** What opens where the hierarchy is, one at a time. */
-const TAKING_TURNS: ReadonlySet<WindowId> = new Set(['objects', 'map', 'graphics', 'clothes', 'keys', 'check', 'share'])
+const TAKING_TURNS: ReadonlySet<WindowId> = new Set(['objects', 'map', 'graphics', 'clothes', 'keys', 'check', 'reports', 'share'])
 
 const panel = (id: WindowId, place: WindowState['place'], order: number, isOpen = false): WindowState => ({ id, isOpen, place, order, weight: 1, isCollapsed: false, x: 80 + order * 28, y: 60 + order * 28, width: 300, height: 460, z: order })
 const defaults = ({ innerWidth: wide = 1920 }: { innerWidth?: number } = globalThis) => ({
   /** The bottom one is as high as this instead. */
   widths: wide <= SMALL ? { left: 237, right: 283, bottom: 251 } : { left: 273, right: 301, bottom: 251 },
-  windows: [panel('tool', 'right', 0, true), panel('prefabs', 'bottom', 0), panel('objects', 'left', 0), panel('map', 'left', 1), panel('graphics', 'left', 2), panel('clothes', 'left', 3), panel('keys', 'left', 4), panel('check', 'left', 5), panel('share', 'left', 6)],
+  windows: [panel('tool', 'right', 0, true), panel('prefabs', 'bottom', 0), panel('objects', 'left', 0), panel('map', 'left', 1), panel('graphics', 'left', 2), panel('clothes', 'left', 3), panel('keys', 'left', 4), panel('check', 'left', 5), panel('share', 'left', 6), panel('reports', 'left', 7)],
 })
 
 function load() {

@@ -39,6 +39,7 @@ export const PERMISSIONS = [
   'content_edit',
   'files_view',
   'files_edit',
+  'map_reports',
 ] as const
 
 export type Permission = (typeof PERMISSIONS)[number]
@@ -1029,6 +1030,59 @@ export const mapInfo = (server: ServerConnection) =>
     undefined,
     60_000
   )
+
+/** What a player reported on the map with /mapreport. Places are in Unity space. */
+export interface MapReport {
+  id: number
+  text: string
+  name: string
+  steamId: string
+  /** In Unix seconds. */
+  time: number
+  mapSize: number
+  /** Map square, like F12. */
+  square: string
+  eyes: [number, number, number]
+  direction: [number, number, number]
+  /** What they looked at. Null in the sky. */
+  point: [number, number, number] | null
+  /** Empty for the ground. */
+  prefab: string
+  /** Where that prefab is in the map file. Null when it isn't from there. */
+  object: [number, number, number] | null
+  isDone: boolean
+  doneBy: string
+  doneTime: number
+}
+
+const place = (r: Reader): [number, number, number] => {
+  const { x, y, z } = r.vec3()
+  return [x, y, z]
+}
+export const readMapReport = (r: Reader): MapReport => ({
+  id: r.int32(),
+  text: r.string(),
+  name: r.string(),
+  steamId: r.string(),
+  time: r.int32(),
+  mapSize: r.int32(),
+  square: r.string(),
+  eyes: place(r),
+  direction: place(r),
+  point: r.bool() ? place(r) : null,
+  prefab: r.string(),
+  object: r.bool() ? place(r) : null,
+  isDone: r.bool(),
+  doneBy: r.string(),
+  doneTime: r.int32(),
+})
+export const mapReports = (server: ServerConnection) => server.call('MapReports', (r) => list(r, readMapReport))
+/** Comes back to everyone as MapReport, like new ones. */
+export const finishMapReport = (server: ServerConnection, id: number, isDone: boolean) =>
+  server.send('FinishMapReport', (w) => {
+    w.int32(id)
+    w.bool(isDone)
+  })
 
 export const MAP_ENTITY = { online: 0, sleeping: 1 } as const
 

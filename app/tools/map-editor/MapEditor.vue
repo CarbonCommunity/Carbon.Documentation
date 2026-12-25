@@ -31,13 +31,17 @@ import { desktopApp } from './model/desktop'
 import { MapDocument, type MapPathItem, type SharedLists } from './model/document'
 import { dropOldDraft, lastKept, openOldDraft } from './model/draft'
 import { onZoneKey } from './model/zone-actions'
+import { HAS_NEXT_CARBON } from './model/awaited'
 import { KINDS } from './model/kinds'
 import { useKeptViews } from './model/kept-views'
 import { itemNames } from './model/prefabs'
 import { keepLastLand, keepLastPicture, type MapHandle, rememberMap } from './model/recent'
+import type { MapReport } from '../server/calls'
 import { nextMapName } from './model/next-name'
 import { loadSession, restoreSession } from './model/session'
 import type { EditorView } from './render/view'
+import { findReported, MapReports, poseOf } from './reports/reports'
+import ReportsPanel from './reports/ReportsPanel.vue'
 import { colorOf } from './share/colors'
 import { tokenIn } from './share/invite'
 import { SharedMap } from './share/shared-map'
@@ -477,6 +481,24 @@ function takeInvite() {
   join(token)
 }
 
+// ---------- Reports from a server ----------
+
+const reports = new MapReports()
+reports.onNew = (x) => workspace.isSeen('reports') || mapNote.value?.show(`${x.name} reported something`, 2600)
+// Only with a map open, as there is nowhere to go before.
+watch(document, (map) => map && HAS_NEXT_CARBON && reports.resume())
+
+/** Where they stood, looking the same way, with what they looked at selected. */
+function goToReport(report: MapReport) {
+  if (!document.value) return
+  walk(false)
+  const object = findReported(report, document.value)
+  tool.value = 'select'
+  editor.select(object ? [object.key] : [])
+  view?.goTo(poseOf(report))
+  if (!object && report.object) mapNote.value?.show('What they looked at isn’t on this map anymore', 2600)
+}
+
 /** Else the others only notice after half a minute. */
 const onHide = () => shared.leave()
 
@@ -842,6 +864,7 @@ onBeforeUnmount(() => {
   isGone = true
   guide.dispose()
   check.dispose()
+  reports.dispose()
   shared.leave()
   shared.stopWatching()
   removeEventListener('beforeunload', onLeave)
@@ -900,7 +923,7 @@ function toggleMenu() {
       <template v-if="document">
         <template v-if="!workspace.isHidden.value">
           <TopBar :workspace="workspace" :is-menu-open="isMenuOpen" :is-view-open="isViewOpen" :is-camera-open="isCameraOpen" @camera="isCameraOpen = !isCameraOpen" :is-walking="isWalking" :is-full="isFull" :is-saving="isSaving" :saved-part="savedPart" :keep-problem="keepProblem" :saved-note="savedNote" :people="shared.role.value === 'none' ? 0 : shared.people.value.length" :unread="shared.unread.value" @menu="toggleMenu" @view="isViewOpen = !isViewOpen" @save="save" @search="isSearching = true" @map="toggleMap(true)" @walk="walk(!isWalking)" @full="toggleFull" />
-          <ToolStrip :workspace="workspace" :bad="check.bad.value" :warnings="check.warnings.value" @pick="pickTool" />
+          <ToolStrip :workspace="workspace" :bad="check.bad.value" :warnings="check.warnings.value" :reports="reports.open.value.length" @pick="pickTool" />
           <StatusLine :hints="hints" :loading="loading" :is-across="workspace.hasDrawer.value" />
           <MainMenu v-if="isMenuOpen" :menus="menus" @close="isMenuOpen = false" />
           <ViewPanel v-if="isViewOpen" :style="{ top: `${room.y}px`, right: `${workspace.area.width - workspace.edge.value}px`, maxHeight: `${room.height}px` }" :kept="kept" :free="free" @close="isViewOpen = false" @keep="keepView" @go="goToView" @all="seeAll" />
@@ -921,6 +944,7 @@ function toggleMenu() {
         <DockWindow id="clothes" title="Clothes" hotkey="C" :workspace="workspace"><ClothingPanel :client="editor.client.value" :state="player" /></DockWindow>
         <DockWindow id="keys" title="Keys" hotkey="?" :workspace="workspace"><KeysPanel /></DockWindow>
         <DockWindow id="check" title="Map check" :workspace="workspace"><CheckPanel :check="check" /></DockWindow>
+        <DockWindow v-if="HAS_NEXT_CARBON" id="reports" title="Reports" :workspace="workspace"><ReportsPanel :reports="reports" @go="goToReport" /></DockWindow>
         <DockWindow id="share" title="Share" :workspace="workspace"><SharePanel :shared="shared" @start="share" @join="join" @find="findPerson" /></DockWindow>
         <WorldMap v-if="isMapOpen && !isStarting" ref="worldMap" :whereabouts="whereabouts" :is-sea="isSea" @close="toggleMap(false)" @go="goFromMap" />
         <GuideLayer v-if="!isStarting" :guide="guide" :room="room" :height="workspace.area.height" />
