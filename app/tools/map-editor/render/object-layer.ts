@@ -520,10 +520,15 @@ export class ObjectLayer {
 
   /** Everything a ray goes through up to a distance, from near to far. */
   async through(ray: THREE.Ray, hidden: ReadonlySet<number>, reach = 3000) {
+    return (await this.hits(ray, hidden, reach)).map((x) => x.key)
+  }
+
+  /** The same with how far away each is. Whole monuments are at the end, 100 km farther. */
+  async hits(ray: THREE.Ray, hidden: ReadonlySet<number>, reach = 3000) {
     const { loader } = this
     const shapes = this.shapes()
     const found: { key: number; far: number }[] = []
-    if (!loader || !shapes) return []
+    if (!loader || !shapes) return found
     const { origin, direction } = ray
     const inverse = new THREE.Matrix4()
     const local = new THREE.Ray()
@@ -558,7 +563,7 @@ export class ObjectLayer {
       const far = shape.parts.length ? missOf(local, shape.parts, matrix, origin) : at.applyMatrix4(matrix).distanceTo(origin) + 1e5
       if (far < (shape.parts.length ? reach : Infinity)) found.push({ key: placed.key, far })
     }
-    return found.sort((a, b) => a.far - b.far).map((x) => x.key)
+    return found.sort((a, b) => a.far - b.far)
   }
 
   private pickMark(ray: THREE.Ray, reach: number, hidden: ReadonlySet<number>) {

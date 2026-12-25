@@ -29,6 +29,6 @@ export const useHints = (editor: Editor, isWalking: Ref<boolean>, isNoclip: Ref<
   if (isOnZones(editor) && !editor.nodes.value.size) return logic.key === null ? [['Click', 'a zone to change it'], look] : [['Drag', 'a handle'], ['F', 'look at it'], ['Ctrl D', 'duplicate'], ['Del', 'delete'], ['Esc', 'done'], look]
   if (tool.value === 'logic' && logic.key !== null) return points
   if (tool.value === 'logic') return [look, ['Middle button', 'move the view'], ['Wheel', 'zoom']]
-  if (editor.selected.value.length) return [['W E R', 'move, turn, scale'], ...(gizmo.value === 'move' ? [['Ctrl drag', 'onto a surface'], ['Ctrl Shift drag', 'and tilt with the ground']] as [string, string][] : []), ['Alt drag', 'go around it'], ['Shift drag', 'a copy'], ['Right click', 'more'], look]
-  return [['Click', 'to select'], ['Drag', 'a box around several'], look, ['Middle button', 'move the view'], ['Wheel', 'zoom']]
+  if (editor.selected.value.length) return [['W E R', 'move, turn, scale'], ...(gizmo.value === 'move' ? [['Ctrl drag', 'onto a surface'], ['Ctrl Shift drag', 'and tilt with the ground']] as [string, string][] : []), ['Alt drag', 'go around it'], ['Shift drag', 'a copy'], ['Right click', 'more'], ['Shift right click', 'what is behind'], look]
+  return [['Click', 'to select'], ['Shift right click', 'all under the pointer'], ['Drag', 'a box around several'], look, ['Middle button', 'move the view'], ['Wheel', 'zoom']]
 })

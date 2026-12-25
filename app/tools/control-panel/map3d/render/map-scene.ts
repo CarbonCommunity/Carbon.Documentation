@@ -64,6 +64,12 @@ export interface WalkSettings {
   walkFov: number
   /** Of the mouse, 1 is as usual. */
   lookSpeed: number
+  /** Pushing the mouse forward looks down. */
+  walkInvert: boolean
+  /** Of walking, running and swimming, 1 is as in the game. */
+  walkSpeed: number
+  /** Metres a second when going through anything. */
+  noclipSpeed: number
 }
 
 export interface FrameStats {
@@ -445,7 +451,7 @@ export class MapScene {
   /** Where the camera went when walking ended. Going on from right there gets back into the body. */
   private leftFrom: { camera: THREE.Vector3; yaw: number; pitch: number; isNew: boolean } | null = null
   private readonly eye = { x: 0, y: 0, z: 0 }
-  private walkSettings: WalkSettings = { headMotion: 1, walkFov: 70, lookSpeed: 1 }
+  private walkSettings: WalkSettings = { headMotion: 1, walkFov: 70, lookSpeed: 1, walkInvert: false, walkSpeed: 1, noclipSpeed: 10 }
   private readonly head = new HeadMotion()
   /** Prefab colliders around the walker; built from the loaded props. */
   private collision: CollisionWorld | null = null
@@ -527,7 +533,7 @@ export class MapScene {
     this.mouse.read(e)
     const speed = LOOK_SENSITIVITY * this.walkSettings.lookSpeed
     this.walkYaw -= this.mouse.x * speed
-    this.walkPitch = THREE.MathUtils.clamp(this.walkPitch - this.mouse.y * speed, -1.5, 1.5)
+    this.walkPitch = THREE.MathUtils.clamp(this.walkPitch - this.mouse.y * speed * (this.walkSettings.walkInvert ? -1 : 1), -1.5, 1.5)
   }
 
   /** The ground, or the water over it (three.js space). */
@@ -552,7 +558,7 @@ export class MapScene {
     if (this.renderer.capabilities.reversedDepthBuffer) {
       this.camera.near = on ? NEAR_ON_FOOT : NEAR
     }
-    this.camera.fov = on ? this.walkSettings.walkFov : FOV
+    this.camera.fov = on ? this.walkSettings.walkFov : this.flyFov
     this.camera.updateProjectionMatrix()
     this.head.reset()
     const forward = this.camera.getWorldDirection(new THREE.Vector3())
@@ -676,8 +682,23 @@ export class MapScene {
     this.controls.target.set(eye.x, this.walker.y, -eye.z)
   }
 
+  private flyFov = FOV
+  private zoomSpeed = 1
+
+  /** For everything but walking. */
+  setFlyView(fov: number, zoomSpeed: number) {
+    this.zoomSpeed = zoomSpeed
+    if (fov === this.flyFov) return
+    this.flyFov = fov
+    if (this.walking) return
+    this.camera.fov = fov
+    this.camera.updateProjectionMatrix()
+  }
+
   setWalkSettings(settings: WalkSettings) {
     this.walkSettings = settings
+    this.walker.pace = settings.walkSpeed
+    this.walker.flySpeed = settings.noclipSpeed
     if (!this.walking || this.camera.fov === settings.walkFov) return
     this.camera.fov = settings.walkFov
     this.camera.updateProjectionMatrix()
@@ -701,7 +722,7 @@ export class MapScene {
     // Two fingers on a touchpad come as a wheel with Ctrl that hardly moves.
     const isPinch = e.ctrlKey && Math.abs(e.deltaY) < 50
     const lines = isPinch ? 6 : e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1
-    this.zoomAt(e.clientX, e.clientY, Math.max(-400, Math.min(400, e.deltaY * lines)) * 0.0016)
+    this.zoomAt(e.clientX, e.clientY, Math.max(-400, Math.min(400, e.deltaY * lines)) * 0.0016 * this.zoomSpeed)
   }
 
   /** Two fingers: the controls turn the view, the change in their distance zooms. */

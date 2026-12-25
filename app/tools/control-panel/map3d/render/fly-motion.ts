@@ -1,11 +1,33 @@
 import type { Vector3 } from 'three'
 
-/** Metres a second, wherever the camera is. */
-const CRUISE = 60
-const FAST = 4
-/** How quickly the camera gets to its speed and stops again, as a part of what is left each second. */
-const RUN_UP = 12
-/** The same for getting faster with Shift. */
+/** How the camera flies. */
+export interface FlySettings {
+  /** Metres a second, wherever the camera is. */
+  flySpeed: number
+  /** Shift makes it this many times as fast. */
+  flyBoost: number
+  /** How much faster it gets each second of flying on, as a part of its speed. */
+  flyGrowth: number
+  /** It gets no more than this many times as fast by that. */
+  flyGrowthMost: number
+  /** About how long it takes to get to its speed and to stop again (s). */
+  flyEase: number
+  /** Of the mouse, 1 is as usual. */
+  flyLook: number
+  /** Pushing the mouse forward looks down. */
+  flyInvert: boolean
+  /** Degrees from the bottom of the view to its top. */
+  flyFov: number
+  /** Of the wheel, 1 is as usual. */
+  zoomSpeed: number
+}
+
+export const FLYING: Readonly<FlySettings> = { flySpeed: 60, flyBoost: 4, flyGrowth: 0, flyGrowthMost: 8, flyEase: 0.25, flyLook: 1, flyInvert: false, flyFov: 60, zoomSpeed: 1 }
+export const FLY_SPEEDS = { min: 1, max: 500 }
+
+/** Three times this and there is only a twentieth left of a change in speed. */
+const EASED = 3
+/** How quickly it gets faster with Shift, as a part of what is left each second. */
 const BOOST = 6
 /** One notch of the wheel. */
 const NOTCH = 0.18
@@ -14,38 +36,45 @@ const left = (rate: number, dt: number) => Math.exp(-rate * dt)
 
 /** How fast the camera flies. The same at any frame rate, and without a jerk when a key changes. */
 export class FlyMotion {
-  /** The wheel makes it faster or slower. */
-  pace = 1
+  settings: FlySettings = { ...FLYING }
   private vx = 0
   private vy = 0
   private vz = 0
   /** By Shift. */
   private boost = 1
+  /** By flying on. */
+  private grown = 1
 
   get isMoving() {
     return this.vx !== 0 || this.vy !== 0 || this.vz !== 0
   }
 
+  /** The wheel makes it faster or slower. */
   setPace({ deltaY, deltaMode }: WheelEvent) {
     // Touchpads send many small steps where a wheel sends one.
     const notches = deltaMode ? Math.sign(deltaY) : Math.min(1, Math.max(-1, deltaY / 100))
-    this.pace = Math.min(12, Math.max(0.08, this.pace * Math.exp(-notches * NOTCH)))
+    const speed = this.settings.flySpeed * Math.exp(-notches * NOTCH)
+    // The settings show it, so no more digits than people would type.
+    this.settings.flySpeed = Math.min(FLY_SPEEDS.max, Math.max(FLY_SPEEDS.min, Number(speed.toFixed(speed < 20 ? 1 : 0))))
   }
 
   /** `way` is where the keys point, of any length, and becomes how far to go now. */
   update(dt: number, way: Vector3, isFast: boolean) {
     const isAsked = way.lengthSq() > 0
+    const { flySpeed, flyBoost, flyGrowth, flyGrowthMost, flyEase } = this.settings
+    this.grown = isAsked ? Math.min(Math.max(1, flyGrowthMost), this.grown * (1 + flyGrowth) ** dt) : 1
     if (!this.isMoving) {
-      this.boost = isFast ? FAST : 1
+      this.boost = isFast ? flyBoost : 1
       if (!isAsked) return
     }
-    const boost = isFast ? FAST : 1
+    const boost = isFast ? flyBoost : 1
     this.boost = boost + (this.boost - boost) * left(BOOST, dt)
-    if (isAsked) way.setLength(CRUISE * this.boost * this.pace)
+    if (isAsked) way.setLength(flySpeed * this.boost * this.grown)
     const { x, y, z } = way
-    const rest = left(RUN_UP, dt)
+    const rate = EASED / Math.max(0.005, flyEase)
+    const rest = left(rate, dt)
     // Not the speed at the end for all of the time, or slower computers would get somewhere else.
-    const part = (1 - rest) / RUN_UP
+    const part = (1 - rest) / rate
     way.set(x * dt + (this.vx - x) * part, y * dt + (this.vy - y) * part, z * dt + (this.vz - z) * part)
     this.vx = x + (this.vx - x) * rest
     this.vy = y + (this.vy - y) * rest
@@ -55,6 +84,7 @@ export class FlyMotion {
 
   stop() {
     this.vx = this.vy = this.vz = 0
+    this.grown = 1
   }
 }
 

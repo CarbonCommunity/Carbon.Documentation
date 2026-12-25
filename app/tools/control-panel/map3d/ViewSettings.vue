@@ -74,6 +74,15 @@ const megabytes = (bytes: number) => Math.round(bytes / 1024 / 1024).toLocaleStr
         <span>Mouse speed</span><output>{{ Math.round(settings.lookSpeed * 100) }}%</output>
         <input v-model.number="settings.lookSpeed" type="range" min="0.1" max="3" step="0.05" />
       </label>
+      <label class="check"><input v-model="settings.walkInvert" type="checkbox" /> Invert up and down</label>
+      <label class="range">
+        <span>Walking speed</span><output>{{ Math.round(settings.walkSpeed * 100) }}%</output>
+        <input v-model.number="settings.walkSpeed" type="range" min="0.5" max="3" step="0.05" />
+      </label>
+      <label class="range">
+        <span>Noclip speed</span><output>{{ settings.noclipSpeed }} m/s</output>
+        <input v-model.number="settings.noclipSpeed" type="range" min="1" max="100" step="1" />
+      </label>
     </div>
 
     <div class="group">

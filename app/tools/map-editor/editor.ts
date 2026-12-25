@@ -55,6 +55,8 @@ export interface MapMenu {
   y: number
   key: number | null
   spot: Vec3 | null
+  /** All that is under the pointer, from near to far, to pick one of them instead. `far` is in metres, or null for what is all around. */
+  under?: { key: number; far: number | null }[]
 }
 
 type Clip = Omit<MapObject, 'key'>
@@ -108,6 +110,10 @@ export class Editor {
   readonly locked = shallowRef<ReadonlySet<number>>(new Set())
   readonly untouchable = computed<ReadonlySet<number>>(() => (!this.locked.value.size ? this.hidden.value : !this.hidden.value.size ? this.locked.value : new Set([...this.hidden.value, ...this.locked.value])))
   readonly menu = shallowRef<MapMenu | null>(null)
+  /** Shown on the map while the pointer is on its line in that menu. */
+  readonly pointed = shallowRef<number | null>(null)
+  /** Lists what is under a point of the page. */
+  listUnder: (x: number, y: number) => void = () => {}
   /** The search for a prefab in the middle of the map, and what happens with the one that is picked. */
   readonly quick = shallowRef<{ use: 'place' | 'replace' | 'mix'; at: Vec3 | null } | null>(null)
   /** Copies that would be made, to be seen before they are. */

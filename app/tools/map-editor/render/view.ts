@@ -8,7 +8,7 @@ import { Navigation, type Pose, type Side } from '../../control-panel/map3d/rend
 import { outfit } from '../../control-panel/map3d/outfit'
 import type { PlayerState } from '../../control-panel/map3d/render/player'
 import { type HeldShape, Shapes } from '../../control-panel/map3d/render/shapes'
-import { viewerSettings, walkSettings } from '../../control-panel/map3d/settings'
+import { flySettings, viewerSettings, walkSettings } from '../../control-panel/map3d/settings'
 import type { MapWorldInfo, Monument, SplatType } from '../../control-panel/map3d/world/map-data'
 import { gridOf, skyAt } from '../../control-panel/map3d/world/places'
 import type { AssetClient } from '../../rust-files/client'
@@ -191,8 +191,9 @@ export class EditorView {
     this.probe = new DepthProbe(this.scene)
     this.scene.surfaceAt = (at) => this.probe.surfaceAt(at)
     const { controls, renderer, camera } = this.scene
-    this.navigation = new Navigation(this.scene, { middle: () => this.middle(), altClick: (event) => this.pickUp(event), rightClick: (event) => void this.openMenu(event) })
+    this.navigation = new Navigation(this.scene, { middle: () => this.middle(), altClick: (event) => this.pickUp(event), rightClick: (event) => void (event.shiftKey ? this.listUnder(event) : this.openMenu(event)) })
     this.navigation.onPace = events.onPace
+    this.scope.run(() => watch(() => flySettings(editor.graphics), (value) => this.navigation.setFlySettings(value), { immediate: true }))
     const canvas = renderer.domElement
     canvas.setAttribute('aria-label', 'The map. Alt and the left button go around the selection, the right button looks around, the middle one moves the view and the wheel zooms.')
     this.gizmo = new TransformControls(camera, canvas)
@@ -235,6 +236,7 @@ export class EditorView {
     this.brushes = this.scope.run(() => new BrushTool(this.scene, container, editor, this.overlay, { document: () => this.document, ground: () => this.ground, pick: (x, y) => this.pickAt(x, y), isFree: () => this.isOver && !this.press && !this.isFlying && !this.isWalking }))!
     canvas.addEventListener('wheel', this.onWheel, { capture: true, passive: false })
     this.editor.focus = (position, far) => this.scene.focus(position, far)
+    this.editor.listUnder = (clientX, clientY) => void this.listUnder({ clientX, clientY })
     this.editor.finishDrawing = () => this.finishDrawing()
     this.editor.cancelDrawing = () => this.cancelDrawing()
     this.editor.removeNodes = () => this.removeNodes()
@@ -273,6 +275,11 @@ export class EditorView {
     })
     watch([editor.selection, editor.tool, editor.locked], () => this.forget())
     watch(editor.selection, (keys) => this.objects?.showZonesOf(keys))
+    watch(editor.pointed, (key) => {
+      const object = key === null ? undefined : this.document?.objects.get(key)
+      this.outline(this.hoverBox, object ? [object] : [])
+      this.forget()
+    })
     watch(editor.preview, (objects) => this.outline(this.copyBoxes, objects))
     // How much room each needs, before the brush asks.
     watch([() => editor.place.mix.map((x) => x.path), () => editor.place.isScatter, editor.client], ([paths, isScatter]) => isScatter && void editor.readShapes(paths.filter(Boolean)))
@@ -1011,6 +1018,8 @@ export class EditorView {
 
   /** Shows what a click would select. It never waits: the answer comes a few frames later. */
   private hover() {
+    // The menu shows what its line is about.
+    if (this.editor.pointed.value !== null) return
     if (!this.canHover) {
       if (this.hovered !== null || this.isHoverKnown) this.setHovered(null)
       return this.forget()
@@ -1038,6 +1047,30 @@ export class EditorView {
     // The rest of its group would be selected with it.
     this.outline(this.hoverBox, object ? [object] : [])
     this.scene.renderer.domElement.classList.toggle('over', key !== null)
+  }
+
+  /** All that is under the pointer, to pick what is behind something else. */
+  private async listUnder(event: { clientX: number; clientY: number }) {
+    const { editor, objects } = this
+    if (!this.document || !objects || this.isWalking || this.press) return
+    this.aim(event)
+    const [x, y] = [event.clientX, event.clientY]
+    const ray = this.mapRay(this.pointer)
+    const at = this.pointer.clone()
+    const front = await this.pickObject()
+    const { value: past } = editor.untouchable
+    const ground = this.groundOn(at)
+    const land = ground ? new THREE.Vector3(...ground).distanceTo(ray.origin) + 0.5 : Infinity
+    const hits = await objects.hits(ray, past)
+    // Tunnels below the land would only be in the way, unless that is where the camera is.
+    const isBelow = !!hits[0] && hits[0].far > land
+    const under = hits.filter((hit) => isBelow || hit.far < land || hit.far >= 1e5).map(({ key, far }) => ({ key, far: far >= 1e5 ? null : far }))
+    // What a click would select, also where that is a whole monument.
+    const first = under.findIndex((hit) => hit.key === front)
+    if (front !== null) under.unshift(first < 0 ? { key: front, far: null } : under.splice(first, 1)[0])
+    if (this.isDisposed) return
+    if (editor.tool.value !== 'select' && !editor.nodes.value.size) editor.tool.value = 'select'
+    editor.menu.value = { x, y, key: null, spot: null, under }
   }
 
   private async openMenu(event: PointerEvent) {

@@ -1,9 +1,10 @@
 import { reactive } from 'vue'
+import { FLYING, type FlySettings } from './render/fly-motion'
 import type { ViewerSettings, WalkSettings } from './render/map-scene'
 
 const KEY = 'carbon-map-viewer-settings'
 
-export interface MapSettings extends ViewerSettings, WalkSettings {
+export interface MapSettings extends ViewerSettings, WalkSettings, FlySettings {
   /** Monument names on the map. */
   labels: boolean
   /** The squares of the map, and height lines. */
@@ -37,10 +38,13 @@ export const isQuality = (settings: MapSettings, values: Quality) => (Object.key
 /** People can tell their system that things moving on the screen bother them. */
 export const asksForCalm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
+/** On foot, as in the game. */
+export const walkingDefaults = (): WalkSettings => ({ headMotion: asksForCalm() ? 0 : 1, walkFov: 70, lookSpeed: 1, walkInvert: false, walkSpeed: 1, noclipSpeed: 10 })
+
 /** The saved settings, or defaults that fit the device. Phones start on Low. */
 export function loadSettings(): MapSettings {
   const quality = QUALITY[matchMedia('(pointer: coarse)').matches ? 0 : 2].values
-  const settings: MapSettings = { ...quality, frameGoal: 120, environmentVolumes: true, fog: 0.5, labels: true, grid: false, contours: false, zones: false, followServerTime: true, hour: 12, headMotion: asksForCalm() ? 0 : 1, walkFov: 70, lookSpeed: 1 }
+  const settings: MapSettings = { ...quality, frameGoal: 120, environmentVolumes: true, fog: 0.5, labels: true, grid: false, contours: false, zones: false, followServerTime: true, hour: 12, ...walkingDefaults(), ...FLYING }
   let saved: Record<string, unknown> = {}
   try {
     saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}
@@ -64,7 +68,9 @@ export function saveSettings(settings: MapSettings) {
   }
 }
 
-export const walkSettings = ({ headMotion, walkFov, lookSpeed }: MapSettings): WalkSettings => ({ headMotion, walkFov, lookSpeed })
+export const walkSettings = ({ headMotion, walkFov, lookSpeed, walkInvert, walkSpeed, noclipSpeed }: MapSettings): WalkSettings => ({ headMotion, walkFov, lookSpeed, walkInvert, walkSpeed, noclipSpeed })
+
+export const flySettings = ({ flySpeed, flyBoost, flyGrowth, flyGrowthMost, flyEase, flyLook, flyInvert, flyFov, zoomSpeed }: MapSettings): FlySettings => ({ flySpeed, flyBoost, flyGrowth, flyGrowthMost, flyEase, flyLook, flyInvert, flyFov, zoomSpeed })
 
 export const viewerSettings = ({ shadows, grass, detail, textureSize, viewDistance, postProcessing, volumetricFog, temporalSmoothing, clouds, environmentVolumes, fog, frameGoal }: MapSettings): ViewerSettings => ({
   shadows,

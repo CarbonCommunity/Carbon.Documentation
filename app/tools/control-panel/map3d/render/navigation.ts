@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { FlyMotion, Glide } from './fly-motion'
+import { type FlySettings, FlyMotion, Glide } from './fly-motion'
 import type { MapScene } from './map-scene'
 import { lockMouse, MouseLook } from './mouse-look'
 
@@ -59,8 +59,8 @@ export class Navigation {
   private glides: 'orbit' | 'pan' = 'pan'
   /** For this long (s) after flying, what the camera looks at still goes to the ground in the middle of the view. */
   private settling = 0
-  /** Flying got faster or slower: 1 is as usual. */
-  onPace: ((pace: number) => void) | null = null
+  /** The wheel made flying faster or slower (m/s). */
+  onPace: ((speed: number) => void) | null = null
   private readonly ahead = new THREE.Vector3()
   private readonly right = new THREE.Vector3()
   private readonly canvas: HTMLCanvasElement
@@ -82,6 +82,11 @@ export class Navigation {
     this.canvas.addEventListener('lostpointercapture', this.onLost)
     document.addEventListener('pointerlockchange', this.onLock)
     this.canvas.addEventListener('wheel', this.onWheel, { capture: true, passive: false })
+  }
+
+  setFlySettings(settings: FlySettings) {
+    this.fly.settings = { ...settings }
+    this.scene.setFlyView(settings.flyFov, settings.zoomSpeed)
   }
 
   /** While looking around, letters fly and don't pick tools. */
@@ -195,7 +200,9 @@ export class Navigation {
   }
 
   private look(x: number, y: number) {
-    this.turn(this.scene.camera.position, -x * this.lookSpeed, -y * this.lookSpeed)
+    const { flyLook, flyInvert } = this.fly.settings
+    const speed = this.lookSpeed * flyLook
+    this.turn(this.scene.camera.position, -x * speed, (flyInvert ? y : -y) * speed)
   }
 
   /** Radians per pixel: what is in the middle of the view moves as far as the mouse does. */
@@ -236,7 +243,7 @@ export class Navigation {
     event.preventDefault()
     event.stopImmediatePropagation()
     this.fly.setPace(event)
-    this.onPace?.(this.fly.pace)
+    this.onPace?.(this.fly.settings.flySpeed)
   }
 
   private pointOf(event: PointerEvent) {

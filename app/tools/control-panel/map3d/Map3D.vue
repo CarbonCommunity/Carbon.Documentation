@@ -89,7 +89,7 @@ async function draw() {
       onAim: (text) => (prompt.value = text),
       onSpot: (at) => (spot.value = at),
     })
-    tools.navigation.onPace = (pace) => mapNote.value?.show(`Flying speed ${Math.round(pace * 100)}%`)
+    tools.navigation.onPace = (speed) => mapNote.value?.show(`Flying speed ${speed} m/s`)
     tools.setSettings({ ...settings })
     drawn.onContextLost = () => {
       stop(true)

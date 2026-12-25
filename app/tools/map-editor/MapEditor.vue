@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FolderOpen, GraduationCap, ListChecks, PanelsTopLeft, X } from '@lucide/vue'
+import { FolderOpen, GraduationCap, ListChecks, PanelsTopLeft, Video, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { Thumbnails } from '../asset-explorer/thumbnails'
 import { giveKeysBack, takeKeys } from '../control-panel/map3d/browser-keys'
@@ -46,6 +46,7 @@ import type { LandOptions } from './terrain/landscape'
 import { addActions } from './ui/actions'
 import CommandPalette from './ui/CommandPalette.vue'
 import type { Command } from './ui/commands'
+import CameraPanel from './ui/CameraPanel.vue'
 import GraphicsPanel from './ui/GraphicsPanel.vue'
 import ContextMenu from './ui/ContextMenu.vue'
 import ContextPanel from './ui/ContextPanel.vue'
@@ -122,6 +123,7 @@ let hadView = false
 watch(isWalking, (isOn) => {
   workspace.isOnFoot.value = isOn
   if (isOn) hadView = isViewOpen.value
+  isCameraOpen.value = false
   isViewOpen.value = !isOn && (hadView || isViewOpen.value)
 })
 
@@ -134,9 +136,14 @@ watch(() => workspace.isSeen('check'), (isSeen) => isSeen && document.value && !
 const isSearching = ref(false)
 const isMenuOpen = ref(false)
 const isViewOpen = ref(false)
-watch(() => workspace.isHidden.value, (isHidden) => isHidden && (isMenuOpen.value = isViewOpen.value = false))
+/** In the same place, so one at a time. */
+const isCameraOpen = ref(false)
+watch(isViewOpen, (isOpen) => isOpen && (isCameraOpen.value = false))
+watch(isCameraOpen, (isOpen) => isOpen && (isViewOpen.value = false))
+watch(() => workspace.isHidden.value, (isHidden) => isHidden && (isMenuOpen.value = isViewOpen.value = isCameraOpen.value = false))
 addActions(editor, guide)
 editor.commands.add(
+  { id: 'camera', name: 'Camera settings', kind: 'View', icon: Video, words: 'speed fly flying walk walking ease acceleration sensitivity mouse invert fov field of view zoom', about: 'How it flies and walks.', run: () => ((workspace.isHidden.value = false), (isCameraOpen.value = true)) },
   ...TOOLS.map((x): Command => ({ id: `tool-${x.id}`, name: x.name, kind: 'Tool', key: x.key, about: `${x.about}.`, icon: x.icon, run: () => pickTool(x.id) })),
   { id: 'check', name: 'Check the map', kind: 'Panels', icon: ListChecks, words: 'errors problems validate test', about: 'Finds what would go wrong on a server.', run: () => (workspace.open('check'), check.start()) },
   ...('desktop' in window ? [] : [{ id: 'site', name: 'Search all of the Carbon site', kind: 'Help', words: 'docs documentation', run: () => openPalette() }])
@@ -189,7 +196,10 @@ async function draw() {
     onNoclip: (isOn) => (isNoclip.value = isOn),
     onPlayer: (state) => (player.value = state),
     onAim: (text) => (prompt.value = text),
-    onPace: (pace) => mapNote.value?.show(`Flying speed ${Math.round(pace * 100)}%`),
+    onPace: (speed) => {
+      editor.graphics.flySpeed = speed
+      mapNote.value?.show(`Flying speed ${speed} m/s`)
+    },
   })
   view.scene.aimAt(room.value, workspace.area)
   view.scene.player.be(shared.steamId.value || undefined)
@@ -574,7 +584,7 @@ const isSea = (x: number, z: number) => view?.isSea(x, z) ?? true
 function toggleMap(isOpen = !isMapOpen.value) {
   if (isOpen) {
     view?.freeMouse()
-    isMenuOpen.value = isViewOpen.value = false
+    isMenuOpen.value = isViewOpen.value = isCameraOpen.value = false
     editor.menu.value = null
   }
   isMapOpen.value = isOpen
@@ -888,14 +898,15 @@ function toggleMenu() {
       <p v-if="graphics !== 'fine'" class="lost" role="alert">{{ graphics === 'missing' ? 'This browser can’t draw in 3D. Turn on hardware acceleration in its settings, or try another one.' : 'The graphics card stopped drawing. Your map is still here: save it, then reload the page.' }}</p>
       <template v-if="document">
         <template v-if="!workspace.isHidden.value">
-          <TopBar :workspace="workspace" :is-menu-open="isMenuOpen" :is-view-open="isViewOpen" :is-walking="isWalking" :is-full="isFull" :is-saving="isSaving" :saved-part="savedPart" :keep-problem="keepProblem" :saved-note="savedNote" :people="shared.role.value === 'none' ? 0 : shared.people.value.length" :unread="shared.unread.value" @menu="toggleMenu" @view="isViewOpen = !isViewOpen" @save="save" @search="isSearching = true" @map="toggleMap(true)" @walk="walk(!isWalking)" @full="toggleFull" />
+          <TopBar :workspace="workspace" :is-menu-open="isMenuOpen" :is-view-open="isViewOpen" :is-camera-open="isCameraOpen" @camera="isCameraOpen = !isCameraOpen" :is-walking="isWalking" :is-full="isFull" :is-saving="isSaving" :saved-part="savedPart" :keep-problem="keepProblem" :saved-note="savedNote" :people="shared.role.value === 'none' ? 0 : shared.people.value.length" :unread="shared.unread.value" @menu="toggleMenu" @view="isViewOpen = !isViewOpen" @save="save" @search="isSearching = true" @map="toggleMap(true)" @walk="walk(!isWalking)" @full="toggleFull" />
           <ToolStrip :workspace="workspace" :bad="check.bad.value" :warnings="check.warnings.value" @pick="pickTool" />
           <StatusLine :hints="hints" :loading="loading" :is-across="workspace.hasDrawer.value" />
           <MainMenu v-if="isMenuOpen" :menus="menus" @close="isMenuOpen = false" />
           <ViewPanel v-if="isViewOpen" :style="{ top: `${room.y}px`, right: `${workspace.area.width - workspace.edge.value}px`, maxHeight: `${room.height}px` }" :kept="kept" :free="free" @close="isViewOpen = false" @keep="keepView" @go="goToView" @all="seeAll" />
+          <CameraPanel v-if="isCameraOpen" :style="{ top: `${room.y}px`, right: `${workspace.area.width - workspace.edge.value}px`, maxHeight: `${room.height}px` }" :is-walking="isWalking" @close="isCameraOpen = false" />
         </template>
         <button v-else type="button" class="bring-back" title="Bring the panels back (Tab)" @click="workspace.isHidden.value = false"><PanelsTopLeft :size="16" /> Show panels</button>
-        <Compass v-if="!isWalking" ref="compass" :style="{ left: `${workspace.edge.value - 88 - (isViewOpen ? 263 : 0)}px`, top: `${workspace.isHidden.value ? 46 : room.y + 9}px` }" @look="(side) => view?.lookTo(side)" />
+        <Compass v-if="!isWalking" ref="compass" :style="{ left: `${workspace.edge.value - 88 - (isViewOpen || isCameraOpen ? 263 : 0)}px`, top: `${workspace.isHidden.value ? 46 : room.y + 9}px` }" @look="(side) => view?.lookTo(side)" />
         <button v-if="!editor.prefabs.isKnown.value" type="button" class="rust" :style="{ left: `${room.x + 10}px`, top: `${room.y + 10}px` }" :disabled="!!step" @click="showsFiles = !showsFiles"><FolderOpen :size="14" /> {{ step || library ? 'Opening Rust’s folder' : 'Show Rust’s models' }}</button>
         <WalkSight v-if="isWalking" :prompt="prompt" :style="{ left: `${room.x + room.width / 2}px`, top: `${room.y + room.height / 2}px` }" />
         <MapNote ref="mapNote" :style="{ left: `${room.x + room.width / 2}px`, top: `${room.y + 14}px` }" />

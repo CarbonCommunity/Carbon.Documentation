@@ -24,9 +24,9 @@ const WALK_SPEED = 2.8
 const RUN_SPEED = 5.5
 const DUCK_SPEED = 1.7
 const JUMP_SPEED = 9
-const FLY_SPEED = 10
-const FLY_FAST = 50
-const FLY_SLOW = 2
+/** Going through anything with Shift and crouched, times its speed. */
+const FLY_FAST = 5
+const FLY_SLOW = 0.2
 const GRAVITY = 9.81 * 2.5
 const SWIM_GRAVITY = 9.81 * 0.1
 const MOST_SPEED = 50
@@ -65,6 +65,10 @@ const towards = (rate: number, dt: number) => clamp(rate * dt, 0, 1)
  * same at any frame rate.
  */
 export class Walker {
+  /** Of walking, running and swimming, 1 is as in the game. */
+  pace = 1
+  /** Going through anything (m/s). */
+  flySpeed = 10
   /** Where the feet are. */
   x = 0
   y = 0
@@ -145,7 +149,7 @@ export class Walker {
     const x = sin * flat * input.forward + cos * input.right
     const y = Math.sin(input.pitch) * input.forward + (input.jump ? 1 : 0)
     const z = cos * flat * input.forward - sin * input.right
-    const speed = (input.run ? FLY_FAST : input.duck ? FLY_SLOW : FLY_SPEED) / Math.max(1, Math.hypot(x, y, z))
+    const speed = (this.flySpeed * (input.run ? FLY_FAST : input.duck ? FLY_SLOW : 1)) / Math.max(1, Math.hypot(x, y, z))
     const k = towards(12, dt)
     this.vx += (x * speed - this.vx) * k
     this.vy += (y * speed - this.vy) * k
@@ -239,7 +243,7 @@ export class Walker {
       speed = input.run && input.forward > 0 ? DUCK_SPEED : DUCK_SPEED * 0.5
     }
     const length = Math.hypot(tx, ty, tz)
-    const scale = length > 1e-6 ? speed / length : 0
+    const scale = length > 1e-6 ? (speed * this.pace) / length : 0
     tx *= scale
     ty *= scale
     tz *= scale
