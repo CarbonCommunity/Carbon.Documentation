@@ -10,8 +10,6 @@ import Notice from './ui/Notice.vue'
 import { useMapView } from './use-map-view'
 
 /** The 2D map with players on it. Fills the box it is in. */
-/** `isPreview` leaves only the picture, with nothing to press. */
-defineProps<{ isPreview?: boolean }>()
 const { entry, session, can, open } = usePanel()
 const settings = computed(() => entry.saved.MapSettings)
 const hasPlayers = computed(() => can('map_entities') && can('players_view'))
@@ -81,8 +79,8 @@ onUnmounted(() => document.removeEventListener('fullscreenchange', onFull))
 </script>
 
 <template>
-  <div ref="root" class="map" :inert="isPreview">
-    <div v-if="!isPreview" v-show="map" class="bar">
+  <div ref="root" class="map">
+    <div v-show="map" class="bar">
       <template v-if="hasPlayers">
         <button type="button" class="button small" :aria-pressed="settings.trackedTypes.includes(MAP_ENTITY.online)" @click="toggleType(MAP_ENTITY.online)"><i class="dot" />Players <span class="numbers">{{ number(counts[0]) }}</span></button>
         <button type="button" class="button small" :aria-pressed="settings.trackedTypes.includes(MAP_ENTITY.sleeping)" @click="toggleType(MAP_ENTITY.sleeping)"><i class="dot sleeping" />Sleepers <span class="numbers">{{ number(counts[1]) }}</span></button>
@@ -116,7 +114,7 @@ onUnmounted(() => document.removeEventListener('fullscreenchange', onFull))
       </div>
     </div>
 
-    <div v-if="!isPreview" v-show="map" class="zoom">
+    <div v-show="map" class="zoom">
       <button type="button" class="button small" aria-label="Zoom in" title="Zoom in" :disabled="view.zoom >= MAX_ZOOM" @click="zoom(1.5)"><Plus :size="15" /></button>
       <button type="button" class="button small" aria-label="Zoom out" title="Zoom out" :disabled="view.zoom <= 1" @click="zoom(1 / 1.5)"><Minus :size="15" /></button>
       <button v-if="view.zoom > 1" type="button" class="button small" @click="reset">Reset</button>

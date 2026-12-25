@@ -3,7 +3,7 @@ import { ArrowDown, Download, Eraser } from '@lucide/vue'
 import { computed, ref, useTemplateRef } from 'vue'
 import { clock, number } from '../format'
 import { usePanel } from '../panel'
-import type { LogEntry } from '../session'
+import { isError, type LogEntry } from '../session'
 import { messageOf, toast } from '../toasts'
 import CommandInput from '../ui/CommandInput.vue'
 import Notice from '../ui/Notice.vue'
@@ -13,14 +13,14 @@ const HISTORY = 60
 /** Carbon can cut longer commands off without a word. */
 const SAFE_LENGTH = 256
 
-const { entry, session, can } = usePanel()
+const { entry, session, can, detail } = usePanel()
 const list = useTemplateRef('list')
 
 const search = ref('')
-const level = ref<'all' | 'warnings' | 'errors'>('all')
+/** The Overview leads to the errors. */
+const level = ref<'all' | 'warnings' | 'errors'>(detail.value === 'errors' ? 'errors' : 'all')
 const command = ref('')
 
-const isError = (line: LogEntry) => line.type === 'Error' || line.type === 'Exception' || line.type === 'Assert'
 const matches = {
   all: () => true,
   warnings: (line: LogEntry) => line.type === 'Warning',

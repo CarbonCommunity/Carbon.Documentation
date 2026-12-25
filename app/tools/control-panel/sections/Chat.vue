@@ -1,20 +1,19 @@
 <script setup lang="ts">
 import { ArrowDown } from '@lucide/vue'
 import { computed, ref, useTemplateRef } from 'vue'
-import { CHAT_CHANNELS, chatInput, chatTail } from '../../server/calls'
+import { CHAT_CHANNELS } from '../../server/calls'
 import { clock, number } from '../format'
 import { usePanel } from '../panel'
 import type { ChatEntry } from '../session'
-import { change, messageOf, toast } from '../toasts'
 import Notice from '../ui/Notice.vue'
 import RustText from '../ui/RustText.vue'
 import VirtualList from '../ui/VirtualList.vue'
+import { SAFE_LENGTH, useChatSender } from '../use-chat-sender'
 
 const { entry, session, can, open } = usePanel()
 const list = useTemplateRef('list')
 const search = ref('')
-const text = ref('')
-const isSending = ref(false)
+const { text, isSending, send } = useChatSender(() => list.value?.toEnd())
 
 /** Channels newer than the list here share one number. */
 const OTHER = -1
@@ -40,41 +39,7 @@ const messages = computed(() => {
   if (!needle && !hidden.value.size) return session.chat.value
   return session.chat.value.filter((x) => !hidden.value.has(channelOf(x)) && (!needle || x.message.toLowerCase().includes(needle) || x.username.toLowerCase().includes(needle)))
 })
-/** Carbon can cut longer messages off without a word. */
-const SAFE_LENGTH = 256
 const isPerson = (message: ChatEntry) => message.userId.length === 17
-
-async function send() {
-  const message = text.value.trim()
-  if (!message) return
-  const { ChatUsername: username, ChatColor: color, ChatUserId: userId } = entry.saved
-  const write = () => chatInput(session.link, { username, color, userId, message })
-  isSending.value = true
-  try {
-    if (!can('chat_view')) {
-      write()
-      toast('info', 'Sent. Your account can’t read the chat, so there’s no way to see it arrive.')
-      text.value = ''
-      return
-    }
-    // The server doesn't repeat messages sent from here, so the history shows whether it took it.
-    const last = Math.max(0, ...session.chat.value.map((x) => x.time))
-    const isSent = await change({
-      write,
-      check: async () => (await chatTail(session.link, 20)).some((x) => x.time >= last && [message, message.slice(0, SAFE_LENGTH).trim()].includes(x.message.trim())),
-      done: 'Message sent',
-      failed: 'The message didn’t show up in the server’s chat.',
-    })
-    if (!isSent) return
-    text.value = ''
-    await session.refreshChat()
-    list.value?.toEnd()
-  } catch (error) {
-    toast('bad', messageOf(error))
-  } finally {
-    isSending.value = false
-  }
-}
 </script>
 
 <template>

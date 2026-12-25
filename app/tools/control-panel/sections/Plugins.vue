@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { FileCode, RotateCw } from '@lucide/vue'
-import { computed, ref, shallowReactive } from 'vue'
+import { computed, ref } from 'vue'
 import SortHead from '../../../lib/SortHead.vue'
 import { useSort } from '../../../lib/sort'
-import { pluginDetails, type Plugin, type PluginDetails } from '../../server/calls'
+import type { Plugin } from '../../server/calls'
 import { bytes, duration, number, plural, withoutExtension } from '../format'
 import { usePanel, usePoll } from '../panel'
 import { usePluginActions } from '../plugin-actions'
 import { usePluginFiles } from '../plugin-files'
 import Notice from '../ui/Notice.vue'
+import { MUCH_TIME, percent, usePluginCosts, type PluginCost } from '../use-plugin-costs'
 import PluginPanel from './PluginPanel.vue'
 
 const panel = usePanel()
@@ -18,8 +19,6 @@ const { canOpen, openSource } = usePluginFiles(panel)
 
 /** All of them are marked in the file. */
 const MAX_ERRORS = 5
-/** Of the time the server has. Above this a plugin is worth a look. */
-const MUCH_TIME = 0.05
 
 const search = ref('')
 const canEdit = computed(() => can('plugins_edit'))
@@ -28,42 +27,7 @@ const plugins = computed(() => session.data.plugins)
 // Older versions of Carbon don't announce failed ones, so the list is asked for now and then.
 usePoll(() => (busy.size ? undefined : session.refreshPlugins()), 15_000)
 
-// ---------- What each one takes ----------
-
-interface Cost {
-  uptime: number
-  /** Part of the server's time that went into its hooks, from 0 to 1. */
-  share: number
-  time: number
-  calls: number
-  memory: number
-  spikes: number
-}
-
-const costs = shallowReactive(new Map<string, Cost>())
-/** The server doesn't answer about some, and every one of those would hold up the others. */
-const silent = new Set<string>()
-const keyOf = (plugin: Plugin) => `${plugin.file} ${plugin.version}`
-
-function costOf({ uptime, memory, hooks }: PluginDetails): Cost {
-  const sum = (key: 'time' | 'fires' | 'lagSpikes') => hooks.reduce((total, x) => total + x[key], 0)
-  const time = sum('time')
-  return { uptime, share: uptime > 0 ? time / (uptime * 1000) : 0, time, calls: sum('fires'), memory, spikes: sum('lagSpikes') }
-}
-
-usePoll(async () => {
-  for (const plugin of plugins.value?.loaded ?? []) {
-    const key = keyOf(plugin)
-    if (silent.has(key) || session.link.state.value.status !== 'online') continue
-    try {
-      costs.set(key, costOf(await pluginDetails(session.link, plugin.name)))
-    } catch {
-      if (session.link.state.value.status === 'online' && plugins.value?.loaded.some((x) => keyOf(x) === key)) silent.add(key)
-    }
-  }
-}, () => (plugins.value ? 10_000 : 500))
-
-const percent = (share: number) => (share > 0 && share < 0.0001 ? '< 0.01%' : `${(share * 100).toFixed(share < 0.1 ? 2 : 1)}%`)
+const costOf = usePluginCosts(session, 10_000)
 
 // ---------- The list ----------
 
@@ -71,7 +35,7 @@ const fits = (...texts: string[]) => {
   const needle = search.value.trim().toLowerCase()
   return !needle || texts.some((x) => x.toLowerCase().includes(needle))
 }
-const sort = useSort<{ plugin: Plugin; cost?: Cost }, 'name' | 'time' | 'calls' | 'memory' | 'uptime'>(
+const sort = useSort<{ plugin: Plugin; cost?: PluginCost }, 'name' | 'time' | 'calls' | 'memory' | 'uptime'>(
   {
     name: { label: 'Name', value: (x) => x.plugin.name },
     time: { label: 'Server time', value: (x) => x.cost?.share, isDown: true, hint: 'Part of the server’s time that went into its hooks since it was loaded' },
@@ -82,7 +46,7 @@ const sort = useSort<{ plugin: Plugin; cost?: Cost }, 'name' | 'time' | 'calls' 
   'name',
   (a, b) => a.plugin.name.localeCompare(b.plugin.name)
 )
-const loaded = computed(() => sort.apply((plugins.value?.loaded ?? []).filter((x) => fits(x.name, x.file, x.author, x.description)).map((plugin) => ({ plugin, cost: costs.get(keyOf(plugin)) }))))
+const loaded = computed(() => sort.apply((plugins.value?.loaded ?? []).filter((x) => fits(x.name, x.file, x.author, x.description)).map((plugin) => ({ plugin, cost: costOf(plugin) }))))
 const failed = computed(() => (plugins.value?.failed ?? []).filter((x) => fits(x.file)))
 const isLoaded = (file: string) => plugins.value!.loaded.some((x) => withoutExtension(x.file) === file)
 const unloaded = computed(() => (plugins.value?.unloaded ?? []).filter((x) => fits(x) && !isLoaded(x)).sort())

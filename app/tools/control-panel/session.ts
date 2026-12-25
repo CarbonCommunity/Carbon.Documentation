@@ -12,6 +12,8 @@ export interface LogEntry extends calls.LogLine {
   isRestart?: boolean
 }
 
+export const isError = (line: calls.LogLine) => line.type === 'Error' || line.type === 'Exception' || line.type === 'Assert'
+
 export interface ChatEntry extends calls.ChatMessage {
   id: number
 }
@@ -21,6 +23,7 @@ export interface Sample {
   at: number
   framerate: number
   players: number
+  entities: number
   memory: number
   networkIn: number
   networkOut: number
@@ -30,6 +33,8 @@ const MAX_LOGS = 3000
 /** As many as a server keeps, unless its historysize is changed. */
 const MAX_CHAT = 1000
 const MAX_SAMPLES = 180
+/** Rust prints how long is left at least once a minute. Quiet for longer means someone stopped it. */
+const RESTART_QUIET = 70_000
 
 const EMPTY = {
   permissions: null as calls.AccountPermissions | null,
@@ -38,6 +43,8 @@ const EMPTY = {
   problem: '',
   info: null as calls.ServerInfo | null,
   infoAt: 0,
+  /** The last thing the console said about a restart, in milliseconds. */
+  restart: null as { at: number; heardAt: number } | null,
   carbon: '',
   description: '',
   headerImage: '',
@@ -147,6 +154,7 @@ export class Session {
       const time = lines[0]?.time ?? Math.floor(Date.now() / 1000)
       older = [...before, { message: 'Server restarted', type: 'Log', time, id: nextId++, isRestart: true }]
     }
+    for (const line of lines) this.hearRestart(line, line.time * 1000)
     this.logs.value = [...older, ...[...lines, ...inputs].map((x) => ({ ...x, id: nextId++ }))].slice(-MAX_LOGS)
     this.logsBefore = null
     this.hasRestarted = false
@@ -203,12 +211,34 @@ export class Session {
     this.data.infoAt = Date.now()
     if (info.maxPlayers === 0) return
     if (wasBooting) this.catchUp()
-    const { framerate, players, memory, networkIn, networkOut } = info
-    this.samples.push({ at: Date.now(), framerate, players, memory, networkIn, networkOut })
+    const { framerate, players, entities, memory, networkIn, networkOut } = info
+    this.samples.push({ at: Date.now(), framerate, players, entities, memory, networkIn, networkOut })
     if (this.samples.length > MAX_SAMPLES) this.samples.shift()
   }
 
+  private hearRestart(line: calls.LogLine, heardAt: number) {
+    const seconds = /^Restarting in (\d+) seconds$/.exec(line.message.trim())?.[1]
+    if (seconds) this.data.restart = { at: heardAt + Number(seconds) * 1000, heardAt }
+  }
+
+  /**
+   * Seconds until the server restarts, or null. The server itself keeps saying that it restarts after someone
+   * stopped the countdown, so this goes by the console.
+   */
+  restartsIn(now: number) {
+    const { restart } = this.data
+    if (!restart || now - restart.heardAt > RESTART_QUIET) return null
+    return Math.max(0, Math.round((restart.at - now) / 1000))
+  }
+
+  /** Rust ends the countdown that runs when it gets a new one, and doesn't start one below zero. */
+  stopRestart() {
+    this.run('restart -1')
+    this.data.restart = null
+  }
+
   private addLog(line: calls.LogLine, isInput = false) {
+    if (!isInput) this.hearRestart(line, Date.now())
     this.logs.value.push({ ...line, id: nextId++, isInput })
     if (this.logs.value.length > MAX_LOGS) this.logs.value.splice(0, 200)
     triggerRef(this.logs)
