@@ -9,7 +9,7 @@ import type { EffectData } from './effect'
 import type { FontData } from './font'
 import type { FigureData, FigureRequest, Garment } from './figure'
 import type { LibraryInfo, ProceduralAssets, TerrainTextureSet } from './library'
-import type { Skin } from './skin'
+import type { GameSkin, Skin } from './skin'
 import type { ClipData } from './unity/clip'
 import type { MaterialData } from './unity/material'
 import type { MeshData } from './unity/mesh'
@@ -36,6 +36,7 @@ export type AssetRequest =
   | { type: 'prefab'; path: string; withSkinned?: boolean }
   | { type: 'skin'; skin: Skin }
   | { type: 'skinTypes'; path: string }
+  | { type: 'gameSkin'; skinId: string }
   | { type: 'level'; name: string }
   | { type: 'mesh'; key: string }
   | { type: 'material'; key: string }
@@ -76,6 +77,7 @@ export interface AssetResults {
   prefab: TemplateData | null
   skin: null
   skinTypes: string[]
+  gameSkin: GameSkin | null
   level: TemplateData | null
   mesh: MeshData | null
   material: MaterialData | null

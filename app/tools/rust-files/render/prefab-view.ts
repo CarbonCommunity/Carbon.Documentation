@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { AssetClient } from '../client'
 import type { EffectData } from '../effect'
+import { splitSkin } from '../skin'
 import { HIDDEN, ModelAssets, TEXTURE_SIZE, type LoadedMesh, type UsedAssets } from './model-assets'
 import { ParticleLook } from './particle-look'
 import { ParticleEffect, type ShapeMesh } from './particles'
@@ -208,7 +209,7 @@ export class PrefabView {
       const place = placeOf(parts[i])
       return finest(x?.items ?? []).map((item) => ({ item, place }))
     })
-    const isModel = parts.every((x) => x.paths.every((path) => !path.toLowerCase().endsWith('.prefab')))
+    const isModel = parts.every((x) => x.paths.every((path) => !splitSkin(path).name.toLowerCase().endsWith('.prefab')))
     return this.present(items, { ...options, missing: isModel ? PLAIN : HIDDEN, nodes: isRigged ? templates[0]?.nodes : undefined, effect: effectData })
   }
 

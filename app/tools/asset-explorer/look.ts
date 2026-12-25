@@ -22,5 +22,8 @@ export const playback = reactive({ speed: 1, isLooping: true, isMuted: false })
 /** What fonts write and how large, from one to the next. Without a text each font shows one of its own. */
 export const writing = reactive({ text: '', size: 34 })
 
+/** Whether skins are shown on what they are for, or as their icon. */
+export const skinView = ref<'icon' | 'model'>('icon')
+
 /** The kind of code someone copies, by its name. */
 export const codeTab = ref('')

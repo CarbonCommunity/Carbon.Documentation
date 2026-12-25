@@ -16,6 +16,8 @@ export interface Skin {
   itemType: string
   groups: SkinGroup[]
   files: Map<string, Blob>
+  /** Of a skin that comes with the game, where its pictures are instead. */
+  keys?: Map<string, AssetKey>
   /** Not from Steam: somebody's own picture, for whatever players can paint on. */
   isPicture?: boolean
 }
@@ -24,6 +26,14 @@ export interface Skin {
 export interface Skinnable {
   itemType: string
   materials: (AssetKey | null)[]
+  /** The prefab the workshop shows its skins on. */
+  prefab: string
+}
+
+/** A skin that comes with the game, and the prefab to see it on. */
+export interface GameSkin {
+  skin: Skin
+  prefab: string
 }
 
 /** What a material has a picture on it as. The game puts it into one of its decals, which one depends on the shader. */
@@ -85,6 +95,8 @@ export function wear(material: MaterialData, { textures, floats, colors }: SkinG
     // The names of maps say how they are read, and one picture may be used as two.
     else out.textures[name] = { scale: material.textures[name]?.scale ?? [1, 1], offset: material.textures[name]?.offset ?? [0, 0], key: withSkin(`${name}/${file}`, id) }
   }
+  // The game cuts away what a skin's picture has as see-through, also where the plain material is solid.
+  if (textures._MainTex && floats._Cutoff > 0 && !out.keywords.includes('_ALPHATEST_ON')) out.keywords = [...out.keywords, '_ALPHATEST_ON']
   const glow = colors._EmissionColor
   if (glow && glow[0] + glow[1] + glow[2] > 0 && !out.keywords.includes('_EMISSION')) out.keywords = [...out.keywords, '_EMISSION']
   return out

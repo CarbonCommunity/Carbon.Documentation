@@ -13,12 +13,14 @@ import { cutTexture, decodeTexture, type TextureData } from './texture'
 import { type Catalog, emptyCatalog, isSkinPath, type Sound, sortCatalog } from '../catalog'
 import { type FontData, isTextMeshFont, readFont, readTextMeshFont } from '../font'
 import { AssetLibrary, type FoundTexture, type LibraryInfo } from '../library'
+import { filesOf, readSkinList, type Skin } from '../skin'
 import { decodeBank } from '../sound/fsb'
 import { vorbisSetups } from '../sound/vorbis-setups'
 
 const CLASS_GAMEOBJECT = 1
 const CLASS_MATERIAL = 21
 const CLASS_TEXTURE = 28
+const CLASS_TEXTASSET = 49
 const CLASS_ANIMATIONCLIP = 74
 const CLASS_AUDIOCLIP = 83
 const CLASS_MONOBEHAVIOUR = 114
@@ -223,7 +225,7 @@ export class UnityLibrary extends AssetLibrary {
       if (path.endsWith('.prefab')) prefabs.add(path)
       else if (classes.has(CLASS_TEXTURE)) {
         if (path.endsWith('.asset') && classes.has(CLASS_MONOBEHAVIOUR) && (await this.textMeshFont(keys))) paths.font.push(path)
-        // The other pictures of a skin are packed in a way browsers can't undo.
+        // The other pictures of a skin only make sense on its model.
         if (isSkinPath(path)) {
           if (classes.has(CLASS_SPRITE)) paths.skin.push(path)
           continue
@@ -239,6 +241,24 @@ export class UnityLibrary extends AssetLibrary {
     paths.prefab = [...prefabs]
     paths.model = [...models]
     return sortCatalog(catalog)
+  }
+
+  override async skin(id: string): Promise<Skin | null> {
+    const paths = await this.paths()
+    const folder = `assets/skins/${id}/`
+    const text = await this.objectAt(paths.get(`${folder}manifest.txt`), CLASS_TEXTASSET)
+    const list = text && readSkinList((await text.file.read(text.info)).m_Script)
+    if (!list) {
+      return null
+    }
+    const keys = new Map<string, AssetKey>()
+    for (const name of filesOf(list.groups)) {
+      const found = await this.objectAt(paths.get(folder + name.toLowerCase()), CLASS_TEXTURE)
+      if (found) {
+        keys.set(name, assetKey(found.file, found.info.pathID))
+      }
+    }
+    return { id, ...list, files: new Map(), keys }
   }
 
   protected async findTexture(path: string, maxSize: number): Promise<FoundTexture | null> {

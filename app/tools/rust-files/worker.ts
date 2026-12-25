@@ -125,6 +125,8 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
       return { result: null, transfer }
     case 'skinTypes':
       return { result: await skins.typesFor(message.path), transfer }
+    case 'gameSkin':
+      return { result: await skins.fromGame(message.skinId), transfer }
     case 'level':
       return { result: await library.level(message.name), transfer }
     case 'mesh': {

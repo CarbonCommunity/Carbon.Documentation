@@ -26,7 +26,7 @@ export const SECTIONS: SectionInfo[] = [
   { id: 'sound', name: 'Sounds', icon: Volume2, about: 'Every recording in the game. Press play to hear one.', example: 'door, footstep metal', isList: true },
   { id: 'animation', name: 'Animations', icon: Clapperboard, about: 'How players, animals, weapons and doors move. Each plays on a model that fits.', example: 'reload, wave, run', isList: true },
   { id: 'font', name: 'Fonts', icon: Type, about: 'What the game writes with. Type something to see how each one looks.', example: 'roboto, icons' },
-  { id: 'skin', name: 'Skins', icon: Shirt, about: 'The icons of accepted workshop skins, by their workshop number.', example: '1058431260' },
+  { id: 'skin', name: 'Skins', icon: Shirt, about: 'Accepted workshop skins by their workshop number, as icons and in 3D.', example: '1058431260' },
   { id: 'other', name: 'Everything else', icon: File, about: 'Data, shaders and other files without anything to look at.', example: 'lootspawn, .shader', isList: true },
 ]
 

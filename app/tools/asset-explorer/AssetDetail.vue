@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { Check, Copy, ExternalLink, Link, X } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import type { Catalog, PrefabFacts } from '../rust-files/catalog'
+import { type Catalog, isSkinPath, type PrefabFacts } from '../rust-files/catalog'
 import type { AssetClient } from '../rust-files/client'
+import { type GameSkin, withSkin } from '../rust-files/skin'
 import { prefabId } from '../server/protocol'
 import { linkTo } from './address'
 import FontStage from './FontStage.vue'
 import { folderOf, nameOf, type Section, titleOf } from './kinds'
-import { codeTab, look } from './look'
+import { codeTab, look, skinView } from './look'
 import ModelStage from './ModelStage.vue'
 import PictureStage from './PictureStage.vue'
 import { fontNameOf, fontSnippets, materialSnippets, prefabSnippets, type Snippet, spriteSnippets, textureSnippets } from './snippets'
@@ -26,6 +27,8 @@ const { isCopied: isLinkCopied, copy: copyLink } = useCopy()
 /** Facts that only show up once the asset is read, by their name. */
 const facts = ref<[name: string, value: string][]>([])
 const prefab = shallowRef<PrefabFacts | null>(null)
+/** A skin with what it is for. Null when there is no model of that. */
+const gameSkin = shallowRef<GameSkin | null>(null)
 /** Only a sprite with edges can be sliced, whatever the setting says. */
 const isSliceable = ref(false)
 
@@ -34,6 +37,7 @@ const id = computed(() => (props.section === 'prefab' ? String(prefabId(props.pa
 const isPicture = computed(() => ['cui', 'sprite', 'texture', 'skin'].includes(props.section))
 const isModel = computed(() => ['prefab', 'model', 'material', 'animation'].includes(props.section))
 const isSprite = computed(() => isPicture.value && (props.section !== 'texture' || props.catalog.paths.sprite.includes(props.path)))
+const isWorn = computed(() => !!gameSkin.value && skinView.value === 'model')
 const isKnown = computed(() => {
   const { paths } = props.catalog
   return props.section === 'cui' ? paths.sprite.includes(props.path) || paths.skin.includes(props.path) : paths[props.section].includes(props.path)
@@ -51,7 +55,7 @@ const snippet = computed(() => snippets.value.find((x) => x.name === codeTab.val
 const kindName = computed(() => {
   if (prefab.value?.entity) return 'Entity'
   if (prefab.value?.isEffect) return 'Effect'
-  return { cui: 'Sprite', prefab: 'Prefab', model: 'Model', texture: isSprite.value ? 'Texture and sprite' : 'Texture', sprite: 'Sprite', material: 'Material', sound: 'Sound', animation: 'Animation', font: 'Font', skin: 'Skin icon', other: 'File' }[props.section]
+  return { cui: 'Sprite', prefab: 'Prefab', model: 'Model', texture: isSprite.value ? 'Texture and sprite' : 'Texture', sprite: 'Sprite', material: 'Material', sound: 'Sound', animation: 'Animation', font: 'Font', skin: 'Skin', other: 'File' }[props.section]
 })
 
 /** What someone should know before they use the path. */
@@ -73,6 +77,13 @@ const note = computed(() => {
 if (props.section === 'prefab' && isKnown.value) {
   void props.client.prefabFacts(props.path).then(
     (x) => (prefab.value = x),
+    () => {}
+  )
+}
+
+if (isSkinPath(props.path) && isKnown.value) {
+  void props.client.gameSkin(titleOf(props.path)).then(
+    (x) => (gameSkin.value = x),
     () => {}
   )
 }
@@ -103,7 +114,12 @@ onBeforeUnmount(() => {
     <button type="button" class="close" aria-label="Close" title="Close" @click="$emit('close')"><X :size="18" /></button>
 
     <template v-if="isKnown">
-      <PictureStage v-if="isPicture" :path="path" :client="client" :is-sprite="isSprite" @facts="facts = $event" @sliceable="isSliceable = true" />
+      <div v-if="gameSkin" class="segments views" role="group" aria-label="View">
+        <button type="button" :aria-pressed="!isWorn" @click="skinView = 'icon'">Icon</button>
+        <button type="button" :aria-pressed="isWorn" @click="skinView = 'model'">3D</button>
+      </div>
+      <ModelStage v-if="gameSkin && isWorn" :path="withSkin(gameSkin.prefab, titleOf(path))" section="skin" :catalog="catalog" :client="client" :thumbnails="thumbnails" :is-effect="false" @facts="facts = $event" />
+      <PictureStage v-else-if="isPicture" :path="path" :client="client" :is-sprite="isSprite" @facts="facts = $event" @sliceable="isSliceable = true" />
       <ModelStage v-else-if="isModel" :path="path" :section="section" :catalog="catalog" :client="client" :thumbnails="thumbnails" :is-effect="!!prefab?.isEffect" @facts="facts = $event" />
       <FontStage v-else-if="section === 'font'" :path="path" :client="client" @facts="facts = $event" />
       <SoundStage v-else-if="section === 'sound'" :path="path" @facts="facts = $event" />
@@ -121,7 +137,8 @@ onBeforeUnmount(() => {
         <button v-if="id" type="button" class="button" @click="copyId(id)"><Check v-if="isIdCopied" :size="16" /><Copy v-else :size="16" /> {{ isIdCopied ? 'Copied' : 'Copy ID' }}</button>
       </div>
 
-      <dl v-if="facts.length || prefab?.entity">
+      <dl v-if="facts.length || prefab?.entity || gameSkin">
+        <div v-if="gameSkin"><dt>Skin for</dt><dd>{{ gameSkin.skin.itemType }}</dd></div>
         <div v-if="prefab?.entity"><dt>Class</dt><dd>{{ prefab.entity }}</dd></div>
         <div v-for="[name, value] in facts" :key="name"><dt>{{ name }}</dt><dd>{{ value }}</dd></div>
       </dl>
@@ -175,6 +192,14 @@ onBeforeUnmount(() => {
   width: 36px;
   height: 36px;
   border-radius: var(--radius);
+  background: rgb(15 14 14 / 0.6);
+}
+
+.views {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
   background: rgb(15 14 14 / 0.6);
 }
 

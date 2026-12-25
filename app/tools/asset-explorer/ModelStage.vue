@@ -4,6 +4,7 @@ import type { AnimationInfo } from '../rust-files/animations'
 import type { Catalog } from '../rust-files/catalog'
 import type { AssetClient } from '../rust-files/client'
 import type { EffectData } from '../rust-files/effect'
+import { splitSkin } from '../rust-files/skin'
 import { PrefabView } from '../rust-files/render/prefab-view'
 import { candidatesFor } from './animation-models'
 import ClipList from './ClipList.vue'
@@ -14,7 +15,7 @@ import ModelPicker from './ModelPicker.vue'
 import PlaybackBar from './PlaybackBar.vue'
 import type { Thumbnails } from './thumbnails'
 
-/** A prefab or model to turn around, a material on a ball, or an animation on a model it fits. */
+/** A prefab or model to turn around, a material on a ball, an animation on a model it fits, or a skin, whose path is that of its prefab `withSkin`. */
 const props = defineProps<{ path: string; section: Section; catalog: Catalog; client: AssetClient; thumbnails: Thumbnails; isEffect: boolean }>()
 const emit = defineEmits<{ facts: [facts: [string, string][]] }>()
 
@@ -42,6 +43,7 @@ const model = ref('')
 const isMaterial = computed(() => props.section === 'material')
 const isAnimation = computed(() => props.section === 'animation')
 const hasEffect = computed(() => !!effect.value && (!!effect.value.sounds.length || effect.value.systems.some((x) => x.look)))
+const isSkin = computed(() => !!splitSkin(props.path).id)
 const isPlayable = computed(() => (clip.value ? state.value === 'shown' && !clipProblem.value : hasEffect.value && (state.value === 'shown' || state.value === 'empty')))
 const metres = (value: number) => (value < 10 ? value.toFixed(2) : Math.round(value).toString())
 /** Nothing starts by itself for people who don't want things to move. */
@@ -67,7 +69,7 @@ async function show() {
       return
     }
     const isPrefab = props.section === 'prefab'
-    const [foundClips, foundEffect] = await Promise.all([props.client.animations(props.path).catch(() => []), isPrefab ? props.client.effect(props.path).catch(() => null) : null])
+    const [foundClips, foundEffect] = await Promise.all([isSkin.value ? [] : props.client.animations(props.path).catch(() => []), isPrefab ? props.client.effect(props.path).catch(() => null) : null])
     if (isGone) return
     clips.value = foundClips.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))
     effect.value = foundEffect
@@ -214,7 +216,7 @@ const emptyText = computed(() => {
       ref="canvas"
       :class="{ shown: state === 'shown' }"
       role="img"
-      :aria-label="`${isAnimation ? model : path} in 3D. The left and right arrow keys turn it.`"
+      :aria-label="`${isAnimation ? model : splitSkin(path).name} in 3D. The left and right arrow keys turn it.`"
       :tabindex="state === 'shown' ? 0 : -1"
       @keydown.left.prevent="view?.turn(-0.3)"
       @keydown.right.prevent="view?.turn(0.3)"

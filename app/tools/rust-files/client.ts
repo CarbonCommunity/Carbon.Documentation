@@ -128,6 +128,15 @@ export class AssetClient {
     return this.request(this.geometry, { type: 'skinTypes', path })
   }
 
+  /** Adds a skin that comes with the game and tells what it goes on. The worker that listed everything finds it the fastest. */
+  async gameSkin(id: string) {
+    const found = await this.request(this.textures, { type: 'gameSkin', skinId: id })
+    if (found) {
+      await this.request(this.geometry, { type: 'skin', skin: found.skin })
+    }
+    return found
+  }
+
   level(name: string) {
     return this.request(this.geometry, { type: 'level', name })
   }

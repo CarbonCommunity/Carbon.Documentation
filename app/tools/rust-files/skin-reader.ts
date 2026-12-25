@@ -1,6 +1,6 @@
 import type { AssetLibrary } from './library'
 import { readPicture } from './skin-picture'
-import { isPaintable, paint, type Skin, type Skinnable, splitSkin, wear, withSkin } from './skin'
+import { isPaintable, paint, type GameSkin, type Skin, type Skinnable, splitSkin, wear, withSkin } from './skin'
 import type { MaterialData } from './unity/material'
 import type { RenderItem, TemplateData } from './unity/scene-extract'
 import type { TextureData } from './unity/texture'
@@ -14,6 +14,17 @@ export class SkinReader {
 
   add(skin: Skin) {
     this.skins.set(skin.id, skin)
+  }
+
+  /** Adds a skin that comes with the game. Null when it isn't in the files, or what it is for isn't. */
+  async fromGame(id: string): Promise<GameSkin | null> {
+    const skin = await this.library.skin(id)
+    const prefab = skin && (await this.skinnables()).get(skin.itemType)?.prefab
+    if (!prefab) {
+      return null
+    }
+    this.add(skin)
+    return { skin, prefab }
   }
 
   private skinnables() {
@@ -69,7 +80,12 @@ export class SkinReader {
       return this.library.texture(key, maxSize)
     }
     const [map, file] = name.split('/')
-    const picture = this.skins.get(id)?.files.get(file)
+    const skin = this.skins.get(id)
+    const inGame = skin?.keys?.get(file)
+    if (inGame) {
+      return this.library.texture(inGame, maxSize)
+    }
+    const picture = skin?.files.get(file)
     return picture ? readPicture(picture, map, maxSize) : null
   }
 }

@@ -1,4 +1,5 @@
 import type { AssetDatabase, StreamingInfo } from './asset-database'
+import { unpackCrunch } from './crunch'
 
 /** Pixel formats the viewer can upload (block-compressed ones go straight to the GPU). */
 export type PixelFormat = 'DXT1' | 'DXT5' | 'BC4' | 'BC5' | 'BC7' | 'RGBA8' | 'RGB8' | 'R8' | 'RG8' | 'BGRA8' | 'ARGB8'
@@ -35,6 +36,8 @@ const TEXTURE_FORMATS: Record<number, PixelFormat> = {
   62: 'RG8',
   63: 'R8',
 }
+/** DXT1Crunched and DXT5Crunched. */
+const CRUNCHED = [28, 29]
 
 // UnityEngine.Experimental.Rendering.GraphicsFormat (Texture2DArray.m_Format) → [format, sRGB]
 const GRAPHICS_FORMATS: Record<number, [PixelFormat, boolean]> = {
@@ -137,6 +140,9 @@ function layoutOf(texture: any): Layout | null {
  * uploaded are read from disk. Unity stores rows bottom-up, which matches GL texture space as-is.
  */
 export async function decodeTexture(texture: any, db: AssetDatabase, maxSize = 1024): Promise<TextureData | null> {
+  if (CRUNCHED.includes(texture.m_TextureFormat)) {
+    return decodeCrunched(texture, db, maxSize)
+  }
   const layout = layoutOf(texture)
   if (!layout || layout.width <= 0 || layout.height <= 0) {
     return null
@@ -218,6 +224,36 @@ export async function decodeTexture(texture: any, db: AssetDatabase, maxSize = 1
     mips,
     wrapU: texture.m_TextureSettings?.m_WrapU ?? 0,
     wrapV: texture.m_TextureSettings?.m_WrapV ?? 0,
+  }
+}
+
+async function decodeCrunched(texture: any, db: AssetDatabase, maxSize: number): Promise<TextureData | null> {
+  const { m_Width: width, m_Height: height, m_MipCount: mipCount, m_TextureSettings: settings } = texture
+  const inline: Uint8Array | undefined = texture['image data']
+  const bytes = inline?.length ? inline : texture.m_StreamData && (await db.readStream(texture.m_StreamData))
+  let first = 0
+  while (first < mipCount - 1 && Math.max(width >> first, height >> first) > maxSize) {
+    first++
+  }
+  const unpacked = bytes ? unpackCrunch(bytes, first) : null
+  if (!unpacked?.levels.length) {
+    return null
+  }
+  // The same levels are left out as of other compressed pictures.
+  const isWhole = (size: number) => size > 0 && size % 4 === 0
+  const partial = unpacked.levels.findIndex((_, i) => i > 0 && !(isWhole(width >> (first + i)) && isWhole(height >> (first + i))))
+  return {
+    name: texture.m_Name ?? '',
+    format: unpacked.format,
+    srgb: texture.m_ColorSpace === 1,
+    width: Math.max(1, width >> first),
+    height: Math.max(1, height >> first),
+    fullWidth: width,
+    fullHeight: height,
+    depth: 1,
+    mips: partial < 0 ? unpacked.levels : unpacked.levels.slice(0, partial),
+    wrapU: settings?.m_WrapU ?? 0,
+    wrapV: settings?.m_WrapV ?? 0,
   }
 }
 

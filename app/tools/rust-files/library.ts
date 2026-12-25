@@ -7,7 +7,7 @@ import { type AssetKey, assetKey } from './unity/asset-database'
 import { backwards, endsOpen, type DoorData, type DoorMove, pickDoorClips, readDoorEffects, readSlidingDoor } from './door'
 import { type EffectData, type EffectSound, readEffect } from './effect'
 import type { FontData } from './font'
-import type { Skinnable } from './skin'
+import type { Skin, Skinnable } from './skin'
 import type { ClipData } from './unity/clip'
 import type { MaterialData } from './unity/material'
 import type { MeshData } from './unity/mesh'
@@ -266,9 +266,14 @@ export abstract class AssetLibrary {
         continue
       }
       const materials = await Promise.all(data.Groups.map((x: any) => this.db.resolve(found.file, x.Material)))
-      out.push({ itemType: data.Name, materials: materials.map((x) => x && assetKey(x.file, x.info.pathID)) })
+      out.push({ itemType: data.Name, materials: materials.map((x) => x && assetKey(x.file, x.info.pathID)), prefab: String(data.EntityPrefabName ?? '').toLowerCase() })
     }
     return out
+  }
+
+  /** A skin that comes with the game, by its workshop number. Only Unity's files have all of it. */
+  async skin(_id: string): Promise<Skin | null> {
+    return null
   }
 
   /** A picture by its path, no larger than `maxSize` where it has smaller levels. */
