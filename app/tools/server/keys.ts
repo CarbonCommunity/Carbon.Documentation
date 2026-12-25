@@ -98,6 +98,15 @@ export async function deviceKey(serverId: string): Promise<DeviceKey> {
   }
 }
 
+/** Every server then takes this browser for a new one. */
+export async function forgetKeys() {
+  unsaved.clear()
+  await withStore('readwrite', (store) => run(store.clear())).catch(() => {})
+}
+
+/** Whether some server may know this browser. */
+export const hasKeys = () => withStore('readonly', (store) => run(store.count())).then((count) => count + unsaved.size > 0, () => unsaved.size > 0)
+
 /** What the server's owner sees next to a signed-in browser. */
 export function deviceName() {
   const agent = navigator.userAgent

@@ -1,5 +1,6 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { RELAY } from '../../server/relay-address'
+import { steamId, steamName } from '../../server/steam'
 import { outfit } from '../../control-panel/map3d/outfit'
 import type { PlayerPlace } from '../../control-panel/map3d/render/other-players'
 import type { MapDocument, Op, SharedLists } from '../model/document'
@@ -23,7 +24,6 @@ const DATA = 2
 const HEADER = 5
 
 const NAME_KEY = 'map-editor-name'
-const STEAM_KEY = 'map-editor-steam-id'
 /** The longest text someone can send at once. */
 export const MAX_TEXT = 500
 /** Older ones go. */
@@ -100,7 +100,8 @@ export class SharedMap {
   /** Why it ended, or didn't start. */
   readonly problem = ref('')
   readonly name = ref(load(NAME_KEY))
-  readonly steamId = ref(steamIdIn(load(STEAM_KEY)) ?? '')
+  /** Of whoever is signed in on this site. */
+  readonly steamId = steamId
   /** Tells where people are, and hears where the others are. */
   whereAmI: (() => PlayerPlace | null) | null = null
   onPlace: ((id: number, place: PlayerPlace) => void) | null = null
@@ -123,15 +124,14 @@ export class SharedMap {
   private round = 0
 
   /** Until the page goes. */
-  readonly stopWatching = watch([this.name, this.steamId, () => outfit.worn], () => {
+  readonly stopWatching = watch([this.name, this.steamId, steamName, () => outfit.worn], () => {
     keep(NAME_KEY, this.name.value)
-    keep(STEAM_KEY, this.steamId.value)
     if (this.role.value === 'host') this.tellPeople()
     else if (this.role.value === 'guest') this.host?.send({ type: 'about', about: this.about })
   })
 
   private get about(): About {
-    return { name: this.name.value, steamId: this.steamId.value || undefined, worn: [...outfit.worn] }
+    return { name: this.name.value || steamName.value, steamId: this.steamId.value || undefined, worn: [...outfit.worn] }
   }
 
   // ---------- Where everyone is ----------

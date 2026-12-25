@@ -9,6 +9,7 @@ import { rustlas, tools, topNav } from '../nav'
 import AudienceSwitch from './AudienceSwitch.vue'
 import Rotor from './Rotor.vue'
 import Sidebar from './Sidebar.vue'
+import SteamButton from './SteamButton.vue'
 
 // Only for those who open the menu: it brings what reads the game's files with it.
 const FolderManager = defineAsyncComponent(() => import('../tools/rust-files/FolderManager.vue'))
@@ -72,6 +73,7 @@ watch(isMenuOpen, (open) => (document.documentElement.style.overflow = open ? 'h
     <button type="button" class="search" @click="openPalette()">
       <Search :size="16" /><span>Search</span><kbd>{{ isMac ? '⌘' : 'Ctrl' }} K</kbd>
     </button>
+    <SteamButton />
     <button type="button" class="toggle" :aria-expanded="isMenuOpen" aria-label="Menu" @click="isMenuOpen = !isMenuOpen">
       <X v-if="isMenuOpen" :size="22" /><Menu v-else :size="22" />
     </button>
@@ -290,9 +292,10 @@ details[open] summary::before {
 @media (max-width: 1080px) {
   .search {
     min-width: 0;
+    padding: 0 11px;
   }
 
-  .search kbd {
+  .search :is(span, kbd) {
     display: none;
   }
 }

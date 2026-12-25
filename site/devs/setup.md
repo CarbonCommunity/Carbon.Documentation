@@ -40,7 +40,7 @@ In Rust, press <kbd>F1</kbd> and connect:
 client.connect localhost:28015
 ```
 
-Then type this in the server's console, with your own Steam ID and name, and join again:
+Then type this in the server's console, with your own [Steam ID](/steam) and name, and join again:
 
 ```console
 ownerid 76561198000000000 "You"

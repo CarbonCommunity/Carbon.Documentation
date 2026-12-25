@@ -17,7 +17,7 @@ You picked Carbon Minimal, which has no in-game panel. Use the [browser panel](/
 
 ## Get in for the first time
 
-The panel opens for server owners only. If you haven't made yourself one yet, type this in the server console, with your own [Steam ID](https://steamid.io):
+The panel opens for server owners only. If you haven't made yourself one yet, type this in the server console, with your own [Steam ID](/steam):
 
 ```console
 ownerid 76561198000000000 YourName

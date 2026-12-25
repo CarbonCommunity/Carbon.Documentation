@@ -1,8 +1,9 @@
 import { computed, effectScope, reactive, ref, shallowReactive, watch, type ComputedRef } from 'vue'
 import { BridgeConnection } from './bridge'
-import { readServerInfo, type ProfileFlags } from './calls'
+import { readServerInfo, signOut, type ProfileFlags } from './calls'
 import { RconConnection } from './rcon'
 import { isServerId, RelayConnection } from './relay'
+import { onSignedOut } from './steam'
 import type { ConnectionState, ServerLink } from './types'
 
 const KEY = 'rcon-servers'
@@ -204,6 +205,24 @@ function disconnect(entry: ServerEntry) {
   entry.connection = null
 }
 
+/** Someone signed out of Steam on this site. Servers with a password have nothing to do with it. */
+function leaveAll() {
+  for (const entry of list) {
+    const { connection } = entry
+    if (entry.isDemo || !(connection instanceof BridgeConnection)) continue
+    // It waits for Steam with a key that is gone now.
+    if (stateOf(entry).status === 'signin') connection.retry()
+    if (!connection.account.value) continue
+    try {
+      signOut(connection)
+    } catch {
+      // Not connected right now. Without its key this browser doesn't get in there anymore either.
+    }
+    // The server gets a moment to hear it.
+    setTimeout(() => entry.connection === connection && disconnect(entry), 500)
+  }
+}
+
 function insert(entry: ServerEntry) {
   list.push(entry)
   return entry
@@ -293,6 +312,7 @@ function load() {
   selectedKey.value = list.find((x) => x.saved.Address === last)?.key ?? null
   for (const entry of list) if (entry.saved.AutoConnect) connect(entry)
 
+  onSignedOut(leaveAll)
   window.addEventListener('storage', (event) => {
     if (event.key === KEY) takeOver(event.newValue)
   })

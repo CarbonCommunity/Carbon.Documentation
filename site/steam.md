@@ -1,7 +1,7 @@
 ---
 layout: app
-title: Signing in with Steam
-description: What the tools on this site use your Steam ID for, and where it goes.
+title: Your Steam account
+description: Sign in or out with Steam, and see what the tools on this site use your Steam ID for.
 search: false
 ---
 

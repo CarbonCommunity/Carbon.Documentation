@@ -17,7 +17,7 @@ c.webpanel.setrelay true
 c.webpanel.setenabled true
 ```
 
-The first one takes your own Steam ID. Whoever has it is the owner: they can do everything in the panel and give others access.
+The first one takes your own Steam ID, which you get by [signing in with Steam](/steam). Whoever has it is the owner: they can do everything in the panel and give others access.
 
 You should see the ID of your server:
 
@@ -28,7 +28,7 @@ Connected to the relay. ID for the Control Panel: jzw253uuo3lcnehkxh5jg32d4domst
 `c.webpanel.setrelay` without anything after it prints the ID again.
 
 ::: tip You don't know your Steam ID?
-Skip the first command, connect and sign in. The panel then shows the whole command with your Steam ID in it.
+[Sign in with Steam](/steam) on this site. **Add a server** in the Control Panel then has the whole command with your Steam ID in it.
 :::
 
 ## Connect

@@ -3,6 +3,7 @@ import { ChevronLeft } from '@lucide/vue'
 import { computed, nextTick, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import CopyButton from '../../content/CopyButton.vue'
 import { openConnection, useServers } from '../server/servers'
+import { openAccount, steamId } from '../server/steam'
 import type { ServerLink } from '../server/types'
 import { BridgeConnection } from '../server/bridge'
 import ConnectionHelp from './ConnectionHelp.vue'
@@ -92,10 +93,11 @@ onUnmounted(cancel)
       </div>
       <p v-if="target.Relay">The console then prints <code>Connected to the relay</code> and the ID of your server.</p>
       <p v-else>The console then prints <code>Started Carbon.Bridge on port {{ PORT }} (WebControlPanel)</code>.</p>
-      <p>If the server is yours, also say who you are, with the 17 digits of your Steam ID. If you don’t know it, connect and sign in first, and this page tells you the whole command. Everyone else gets an account from you in the panel.</p>
-      <div class="command">
-        <code>c.webpanel.setowner 7656119…</code><CopyButton text="c.webpanel.setowner " />
+      <p>If the server is yours, also say who you are. Everyone else gets an account from you in the panel.</p>
+      <div v-if="steamId" class="command">
+        <code>c.webpanel.setowner {{ steamId }}</code><CopyButton :text="`c.webpanel.setowner ${steamId}`" />
       </div>
+      <button v-else type="button" class="button owner" @click="openAccount()">Sign in with Steam to get the command</button>
     </section>
 
     <form @submit.prevent="connect">
@@ -212,6 +214,10 @@ section code {
   padding: 4px 6px 4px 14px;
   border-radius: var(--radius);
   background: var(--bg-sunken);
+}
+
+.owner {
+  margin-top: 10px;
 }
 
 .help {

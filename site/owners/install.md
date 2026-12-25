@@ -163,7 +163,7 @@ No answer, or the console doesn’t know the command? See [when it doesn’t loa
 
 ### Make yourself an owner
 
-Rust decides who’s in charge by SteamID, a 17-digit number. Yours is in Steam under **Account details**, below your account name. In the server console:
+Rust decides who’s in charge by SteamID, a 17-digit number. [Sign in with Steam](/steam) to see yours, or look in Steam under **Account details**, below your account name. In the server console:
 
 ```console
 ownerid 76561198000000000 "YourName" "me"
