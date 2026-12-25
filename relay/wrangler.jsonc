@@ -9,6 +9,6 @@
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }, { "name": "MEETINGS", "class_name": "Meeting" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["Meeting"] }],
   // New connections from one address. Generous, because a host can run many servers behind one.
-  "ratelimits": [{ "name": "CONNECTS", "namespace_id": "28507", "simple": { "limit": 60, "period": 60 } }, { "name": "MEETS", "namespace_id": "28508", "simple": { "limit": 30, "period": 60 } }],
+  "ratelimits": [{ "name": "CONNECTS", "namespace_id": "28507", "simple": { "limit": 60, "period": 60 } }, { "name": "MEETS", "namespace_id": "28508", "simple": { "limit": 30, "period": 60 } }, { "name": "NAMES", "namespace_id": "28509", "simple": { "limit": 20, "period": 60 } }],
   "observability": { "enabled": false }
 }

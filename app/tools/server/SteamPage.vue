@@ -149,7 +149,7 @@ onBeforeUnmount(() => clearTimeout(timer))
           <dd>{{ use.end }}</dd>
         </dl>
       </section>
-      <p class="note">Your Steam ID is the public number of your profile. You sign in on steamcommunity.com, so this site never sees your password, and Steam gives out nothing but the ID. It’s kept in this browser. carbonmod.gg has no accounts and doesn’t save it. It only looks up the name on your public profile, to show it here.</p>
+      <p class="note">Your Steam ID is the public number of your profile. You sign in on steamcommunity.com, so this site never sees your password, and Steam gives out nothing but the ID. It’s kept in this browser. carbonmod.gg has no accounts and doesn’t save it. Carbon’s relay looks up the name on your public profile, to show it here, and doesn’t save it either.</p>
     </template>
   </div>
 </template>

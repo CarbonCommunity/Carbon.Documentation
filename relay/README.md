@@ -4,6 +4,8 @@ Connects the [Control Panel](https://carbonmod.gg/tools/control-panel/) to a ser
 
 It also introduces people who edit a map together in the [Map Editor](https://carbonmod.gg/tools/map-editor/). See [Shared maps](#shared-maps).
 
+And it looks up the Steam name of whoever signed in on the site: `/steam-name/<Steam ID>`, in `src/steam-name.ts`. Steam doesn’t let the site’s pages read it, and GitHub Pages can’t run code that asks. Only carbonmod.gg, the Map Editor app and localhost get an answer.
+
 ## Who holds what
 
 - **The server** has a key in `carbon/config.webpanel.json`. Its ID is the first 20 bytes of the SHA-256 of the public half, in base32. To connect it signs random bytes from the relay, so nobody can take somebody else’s ID.
@@ -65,6 +67,7 @@ A deploy disconnects everyone for a moment. Servers and panels come back by them
 | Shared maps: messages | 40 in all from a guest, 400 at once and then 10 a second from the host |
 | Shared maps: size of a message | 16 KB |
 | Shared maps: new connections | 30 a minute per address, counted apart |
+| Steam names | 20 a minute per address, counted apart. A browser keeps the name for a day. |
 
 An IPv6 address counts as its whole /64.
 

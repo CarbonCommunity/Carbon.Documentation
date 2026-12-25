@@ -1,5 +1,6 @@
 import { ref, watch } from 'vue'
 import { createNonce, forgetKeys, hashText } from './keys'
+import { RELAY } from './relay-address'
 
 /**
  * Who uses this browser, for every tool that needs to know. steam.md of this site is where people sign in and out: it
@@ -71,8 +72,8 @@ async function findName() {
       steamName.value = String(known.name)
       if (Date.now() - known.at < NAME_LASTS) return
     }
-    // The site asks Steam, which only lets its own pages read it. The Windows app has no site behind it and asks the real one.
-    const response = await fetch(`${location.protocol === 'app:' ? 'https://carbonmod.gg' : ''}/_steam/${id}`)
+    // Steam only lets its own pages read it, and this site is only files. So the relay asks: relay/src/steam-name.ts.
+    const response = await fetch(`${RELAY.replace(/^ws/, 'http')}/steam-name/${id}`)
     if (!response.ok) return
     const { name } = (await response.json()) as { name: string }
     if (id !== steamId.value) return
