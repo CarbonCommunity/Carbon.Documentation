@@ -225,6 +225,8 @@ The `permissions_` rights do nothing on your edition, the panel can only edit pe
 
 **Files** shows the folder your server runs in, with everything below it. The owner sees that page, and so does everyone with the `files_view` right. Changing anything takes `files_edit` as well. If several people run the server with you, put them in a group with both under **Accounts**.
 
+If you moved folders of Carbon with [switches](/references/switches/) like `-carbon.rootdir` or `-carbon.scriptdir`, those outside of the server's folder are at the top of the list, with their whole path. **Files** shows everything in them too, so don't point a switch at a folder with private things in it.
+
 ::: warning Only for people you trust with the whole server
 Whoever can change files can add a plugin that does anything. The console of the server says who changed, made, moved or deleted what.
 :::
