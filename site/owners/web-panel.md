@@ -33,7 +33,7 @@ Skip the first command, connect and sign in. The panel then shows the whole comm
 
 ## Connect
 
-Open the [Control Panel](/tools/control-panel/), add a server and enter the ID. Then sign in with Steam in the window that opens.
+Open the [Control Panel](/tools/control-panel/), add a server and enter the ID. Then press **Sign in with Steam**. The window that opens says [what your Steam ID is used for](/steam), and goes on to Steam.
 
 The server remembers your browser, so you only do that once. After 30 days without using it, or on another browser, you sign in again.
 

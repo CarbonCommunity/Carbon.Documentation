@@ -3,7 +3,7 @@ import { BROKEN, EncryptedSocket, NO_CRYPTO, NOT_CARBON, WRONG_SERVER } from './
 import { createNonce, deviceKey, deviceName, signerOf } from './keys'
 import { SocketLink, type SocketLike, type Target } from './link'
 import { BinaryReader, decodeMessage, encodeCall, rpcId } from './protocol'
-import { steamAddress, steamIdIn } from './steam'
+import { requestForServer, steamIdIn } from './steam'
 import type { Reader, SignedIn, Writer } from './types'
 
 const LOGIN_VERSION = 1
@@ -158,7 +158,7 @@ export class BridgeConnection extends SocketLink {
       const device = await deviceKey(serverId)
       // The server's ID is in there, so another server can't pass this on and get in as this browser.
       const proof = await device.sign(`carbon-panel-1 login ${serverId} ${mine} ${theirs} ${device.id}`)
-      const address = await steamAddress(serverId, device.id)
+      const request = await requestForServer(serverId, device.id, this.target.address)
       if (isOver()) return
       const steamAnswer = this.steamAnswer
       this.steamAnswer = ''
@@ -183,7 +183,7 @@ export class BridgeConnection extends SocketLink {
       this.account.value = null
       this.stop({
         status: 'signin',
-        address,
+        request,
         reason: this.reasonFor(answer.result, steamId),
         command: answer.result === 'noOwner' && steamId ? `c.webpanel.setowner ${steamId}` : undefined,
         newServer: this.target.serverId ? undefined : serverId,

@@ -35,7 +35,7 @@ Your maps stay on your computer. Nothing is uploaded.
 2. Pick **Make an invite link** and send the link to up to eight people.
 3. Keep the page open. The others are connected to your computer, and the link works until you stop sharing.
 
-You see each other as players on the map, where each of you is looking from or walking, with your names above. Enter your Steam ID in **Share** to look the way you do in the game. The others need Rust's folder open to see it, and see a plain figure without it. Pick a name in the list to go there.
+You see each other as players on the map, where each of you is looking from or walking, with your names above. Press **Sign in with Steam** in **Share**, or enter your Steam ID there, to look the way you do in the game. [What it's used for](/steam). The others need Rust's folder open to see it, and see a plain figure without it. Pick a name in the list to go there.
 
 Write to everyone under **Chat** in the same panel. While it is closed, **Share** at the top shows how many new messages there are. Messages aren't kept: people who join later don't see the earlier ones, and they are gone once you stop sharing or leave.
 

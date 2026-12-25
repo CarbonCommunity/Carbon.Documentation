@@ -91,6 +91,7 @@ const PAGES: Record<string, string> = {
   'references/metadata': 'pipes',
   api: 'blueprint',
 
+  steam: 'keypad',
   tools: 'toolbox',
   'tools/control-panel': 'control-room',
   'tools/layout-designer': 'blueprint',

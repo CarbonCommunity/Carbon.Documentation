@@ -14,7 +14,7 @@ let stop: (() => void) | null = null
 
 function open() {
   stop?.()
-  stop = openSteam(props.state.address, (answer) => emit('answer', answer))
+  stop = openSteam(props.state.request, (answer) => emit('answer', answer))
   isWaiting.value = stop !== null
   isBlocked.value = stop === null
 }
@@ -29,7 +29,7 @@ onUnmounted(() => stop?.())
     <div v-if="state.command" class="command">
       <code>{{ state.command }}</code><CopyButton :text="state.command" />
     </div>
-    <p>Steam tells the server your Steam ID and nothing else. Your password stays with Steam. After that, the server remembers this browser until you haven’t used it for 30 days.</p>
+    <p>Steam tells the server your Steam ID and nothing else. A window opens that says what happens with it, and goes on to Steam. After that, the server remembers this browser until you haven’t used it for 30 days.</p>
     <p v-if="state.newServer">
       This browser hasn’t been on this server before. Its ID is <code>{{ state.newServer }}</code>. If you don’t trust the network you’re on, check that the server console shows the same one when the panel starts.
     </p>

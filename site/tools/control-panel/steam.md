@@ -1,14 +1,16 @@
 ---
 layout: app
-title: Signing in
-description: Steam sends you back here after you sign in to the Control Panel.
+title: Signing in with Steam
+description: What the tools on this site use your Steam ID for, and where it goes.
 search: false
 ---
 
 <script setup>
-import SteamReturn from '@/tools/control-panel/SteamReturn.vue'
+import SteamPage from '@/tools/server/SteamPage.vue'
 </script>
 
+<!-- Steam sends people back here from the Control Panel. Game servers only accept this address (SteamSignIn.cs), so it stays. -->
+
 <ClientOnly>
-<SteamReturn />
+<SteamPage />
 </ClientOnly>

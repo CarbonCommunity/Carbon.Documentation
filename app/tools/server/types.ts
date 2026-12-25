@@ -1,4 +1,5 @@
 import type { Ref } from 'vue'
+import type { SteamRequest } from './steam'
 
 /** Reads the little-endian values of one message, in the order the server wrote them. */
 export interface Reader {
@@ -32,7 +33,7 @@ export type ConnectionState =
   | { status: 'failed'; reason: string }
   /** The server doesn't know this browser yet. The address is Steam's, the reason why it didn't work before, the command one for the server console.
    * newServer is the ID of a server this browser never signed in on, so nothing vouches for it yet. */
-  | { status: 'signin'; address: string; reason: string; command?: string; newServer?: string }
+  | { status: 'signin'; request: SteamRequest; reason: string; command?: string; newServer?: string }
 
 /** Who is signed in on a server. */
 export interface SignedIn {

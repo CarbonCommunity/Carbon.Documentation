@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Check, Copy } from '@lucide/vue'
 import { onBeforeUnmount, ref } from 'vue'
+import { openSteam, requestForMap, steamIdIn as steamIdFrom } from '../../server/steam'
+import { desktopApp } from '../model/desktop'
 import { type SharedMap, steamIdIn } from '../share/shared-map'
 import { colorOf } from '../share/colors'
 import ChatBox from './ChatBox.vue'
@@ -19,6 +21,19 @@ function setSteamId(event: Event) {
   steamId.value = field.value = found ?? ''
 }
 
+/** Steam's window comes back to the browser, and the app never hears of it. There the number gets copied by hand. */
+const asking = ref<'no' | 'waiting' | 'blocked' | 'elsewhere'>('no')
+let stopAsking: (() => void) | null = null
+function askSteam() {
+  stopAsking?.()
+  stopAsking = openSteam(requestForMap(), (answer) => {
+    steamId.value = steamIdFrom(answer) || steamId.value
+    isWrong.value = false
+    asking.value = 'no'
+  })
+  asking.value = desktopApp() ? 'elsewhere' : stopAsking ? 'waiting' : 'blocked'
+}
+
 const isCopied = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
 async function copy(event: Event) {
@@ -33,7 +48,10 @@ async function copy(event: Event) {
     field?.select()
   }
 }
-onBeforeUnmount(() => clearTimeout(timer))
+onBeforeUnmount(() => {
+  clearTimeout(timer)
+  stopAsking?.()
+})
 </script>
 
 <template>
@@ -42,6 +60,12 @@ onBeforeUnmount(() => clearTimeout(timer))
     <label class="named">Your name <input :value="name" class="field" type="text" maxlength="32" placeholder="Shown to the others" autocomplete="off" @change="name = ($event.target as HTMLInputElement).value.trim()" /></label>
     <label class="named">Steam ID <input :value="steamId" class="field" type="text" placeholder="7656119…" autocomplete="off" spellcheck="false" title="17 digits, or the address of your Steam profile. The others see your player with the face the game gives you" @change="setSteamId" /></label>
     <p v-if="isWrong" class="problem" role="alert">A Steam ID has 17 digits and starts with 7656119. It’s in Steam under Account details.</p>
+    <template v-if="!steamId">
+      <button type="button" class="button ask" title="Fills in your Steam ID. First you see what it’s used for" @click="askSteam">{{ asking === 'waiting' ? 'Open Steam again' : 'Sign in with Steam' }}</button>
+      <p v-if="asking === 'waiting'" class="note" role="status">Waiting for the Steam window.</p>
+      <p v-else-if="asking === 'elsewhere'" class="note" role="status">Sign in in your browser. It then shows the number to copy and paste here.</p>
+      <p v-else-if="asking === 'blocked'" class="problem" role="alert">The browser blocked the window. Allow pop-ups for this site and try again.</p>
+    </template>
     <template v-if="role === 'none'">
       <section>
         <h3>Share this map</h3>
@@ -75,6 +99,11 @@ onBeforeUnmount(() => clearTimeout(timer))
 </template>
 
 <style scoped>
+/* Below the field it fills in. */
+.ask {
+  margin-left: 86px;
+}
+
 .link {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
