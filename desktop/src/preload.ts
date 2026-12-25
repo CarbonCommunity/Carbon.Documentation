@@ -14,6 +14,9 @@ const desktop: DesktopApp = {
     ipcRenderer.send('can-open-maps')
   },
   noteFile: (file) => ipcRenderer.send('note-map', webUtils.getPathForFile(file)),
+  signIn: () => ipcRenderer.invoke('steam-sign-in'),
+  cancelSignIn: () => ipcRenderer.send('steam-cancel'),
+  steamName: (id) => ipcRenderer.invoke('steam-name', id),
   setProgress: (part) => ipcRenderer.send('progress', part),
 }
 
