@@ -31,7 +31,8 @@ const hasFailed = ref(false)
 const problem = ref('')
 
 const isReady = computed(() => update.value?.state === 'ready')
-const isStuck = computed(() => update.value?.state === 'blocked' || (isReady.value && hasFailed.value))
+const isMoved = computed(() => update.value?.state === 'moved')
+const isStuck = computed(() => isMoved.value || update.value?.state === 'blocked' || (isReady.value && hasFailed.value))
 /** In the middle of the window, as there is nothing else to do. */
 const isInFront = computed(() => isReady.value && !isStuck.value && !props.hasMap && props.isFree)
 const clock = computed(() => (left.value >= 60 ? `${Math.floor(left.value / 60)}:${String(Math.floor(left.value % 60)).padStart(2, '0')}` : `${Math.ceil(left.value)} s`))
@@ -102,7 +103,7 @@ onBeforeUnmount(() => {
         <TriangleAlert v-else-if="isStuck" class="sign" :size="20" />
         <ArrowDownToLine v-else class="sign" :size="20" />
         <div>
-          <h2 id="update-title" role="status">{{ update.state === 'loading' ? `Downloading version ${update.version}` : isStuck ? `Version ${update.version} needs your help` : `Version ${update.version} is ready` }}</h2>
+          <h2 id="update-title" role="status">{{ update.state === 'loading' ? `Downloading version ${update.version}` : isMoved ? 'This app gets no more updates' : isStuck ? `Version ${update.version} needs your help` : `Version ${update.version} is ready` }}</h2>
           <p>You have {{ update.current }}</p>
         </div>
         <button v-if="!isInFront && changes && !isStuck" type="button" class="icon" :title="isOpen ? 'Show less' : 'What’s new'" :aria-label="isOpen ? 'Show less' : 'What’s new'" :aria-expanded="isOpen" @click="isOpen = !isOpen"><component :is="isOpen ? ChevronDown : ChevronUp" :size="16" /></button>
@@ -114,7 +115,16 @@ onBeforeUnmount(() => {
         <p>{{ update.part >= 1 ? 'Unpacking' : update.size ? `${megabytes(update.part * update.size)} of ${megabytes(update.size)} MB` : `${Math.round(update.part * 100)}%` }}. You can go on working.</p>
       </div>
 
-      <p v-if="update.state === 'blocked'" class="text">The app may not change the folder it is in. Download the new version and unzip it into a folder of your own, like one in your documents. Your maps are still there.</p>
+      <template v-if="isMoved">
+        <p class="text">The Map Editor doesn’t need to be installed any more. It comes as a zip now, which keeps itself up to date.</p>
+        <ol class="text">
+          <li>Download it, and unzip it into a folder of your own.</li>
+          <li>Save your map, close this app, and open the new one from that folder.</li>
+          <li>Uninstall this one in Windows’ settings.</li>
+        </ol>
+        <p class="text">Your settings and the safety copies of your maps come along.</p>
+      </template>
+      <p v-else-if="update.state === 'blocked'" class="text">The app may not change the folder it is in. Download the new version and unzip it into a folder of your own, like one in your documents. Your maps are still there.</p>
       <p v-else-if="isStuck" class="text">It couldn’t be put in place the last time. Close other programs that use the app’s folder and try again, or download it and unzip it over the old one.</p>
 
       <div v-if="changes && (isOpen || isInFront) && !isStuck" class="news" tabindex="0" aria-label="What’s new">
@@ -289,6 +299,14 @@ ul {
   color: var(--muted);
   font-size: 13.5px;
   list-style: square;
+}
+
+ol {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 0 18px;
+  color: var(--text);
+  list-style: decimal;
 }
 
 ul + h3 {

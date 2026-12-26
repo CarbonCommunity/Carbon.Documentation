@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process'
-import { access, mkdir, rm, writeFile } from 'node:fs/promises'
+import { execFile, spawn } from 'node:child_process'
+import { access, mkdir, open, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, net } from 'electron'
 import { RUST } from './skins'
@@ -49,6 +49,20 @@ export function getSkin(id: string): Answer {
   return answer
 }
 
+/** Has the tool do something once it is free, as two of them get in each other's way. `onLine` gets what it says. Gives its code, null when it was stopped. */
+export function runTool(args: string[], { onLine, signal, silence }: Watched = {}) {
+  const answer = line.then(async () => {
+    if (signal?.aborted) return null
+    if (!(await hasTool())) await install()
+    // The first run may only update the tool, and says so with this code.
+    let code: number | null = 7
+    for (let i = 0; i < 3 && code === 7; i++) code = await watch(tool(), args, { onLine, signal, silence })
+    return code
+  })
+  line = answer.catch(() => {})
+  return answer
+}
+
 /** Gives what went wrong, by skin. */
 async function run(ids: string[]) {
   const problems = new Map<string, string>()
@@ -91,25 +105,65 @@ async function install() {
 
 const start = (args: string[]) => watch(tool(), args)
 
+interface Watched {
+  onLine?: (line: string) => void
+  signal?: AbortSignal
+  silence?: number
+}
+
+/** Gives every new line of a file. Through a pipe the tool says nothing about how far a download is, but it logs that. The answer reads the rest and ends it. */
+function follow(path: string, onLine: (line: string) => void) {
+  const size = () => stat(path).then((x) => x.size, () => 0)
+  let begun = ''
+  let at = size()
+  const read = async (from: number) => {
+    const to = await size()
+    if (to <= from) return to
+    const file = await open(path)
+    try {
+      const { buffer, bytesRead } = await file.read(Buffer.alloc(to - from), 0, to - from, from)
+      const lines = (begun + buffer.toString('utf8', 0, bytesRead)).split(/\r?\n/)
+      begun = lines.pop()!
+      // They begin with the time.
+      for (const line of lines) onLine(line.replace(/^\[[^\]]*\] ?/, ''))
+      return from + bytesRead
+    } finally {
+      await file.close()
+    }
+  }
+  const next = () => (at = at.then((from) => read(from).catch(() => from)))
+  const timer = setInterval(next, 500)
+  return async () => {
+    clearInterval(timer)
+    await next()
+  }
+}
+
 /** Resolves with the code a program ends with, null when it had to be stopped. */
-function watch(path: string, args: string[]) {
+function watch(path: string, args: string[], { onLine, signal, silence = SILENCE }: Watched = {}) {
   return new Promise<number | null>((resolve, reject) => {
     const child = spawn(path, args, { cwd: folder(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     let timer: NodeJS.Timeout
     const wait = () => {
       clearTimeout(timer)
-      timer = setTimeout(() => child.kill(), SILENCE)
+      timer = setTimeout(() => kill(), silence)
     }
     wait()
+    // After it updated itself it goes on in processes of its own, which don't end with this one.
+    const kill = () => void execFile('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }, () => {})
+    signal?.addEventListener('abort', kill, { once: true })
+    const unfollow = onLine && follow(join(folder(), 'logs', 'console_log.txt'), (line) => (wait(), onLine(line)))
     child.stdout.on('data', wait)
     child.stderr.on('data', wait)
-    child.on('error', (ex) => {
+    const done = () => {
       clearTimeout(timer)
+      signal?.removeEventListener('abort', kill)
+      return unfollow?.()
+    }
+    child.on('error', (ex) => {
+      void done()
       reject(ex)
     })
-    child.on('exit', (code) => {
-      clearTimeout(timer)
-      resolve(code)
-    })
+    child.on('exit', (code) => void Promise.resolve(done()).then(() => resolve(code)))
   })
 }

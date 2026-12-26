@@ -8,8 +8,8 @@ export interface AppUpdate {
   version: string
   /** The one that runs now. */
   current: string
-  /** Blocked: the app may not write into its own folder, as in Program Files. */
-  state: 'loading' | 'ready' | 'blocked'
+  /** Blocked: the app may not write into its own folder, as in Program Files. Moved: it was installed, and only the zip gets new versions. */
+  state: 'loading' | 'ready' | 'blocked' | 'moved'
   /** How much is downloaded, from 0 to 1. */
   part: number
   /** Of the download, in bytes. 0 when it isn't known. */
@@ -22,6 +22,44 @@ export interface AppUpdate {
 export interface SignedIn {
   id: string | null
   problem?: string
+}
+
+/** Which of Rust's versions a map is tested with. */
+export type TestBranch = 'public' | 'release' | 'staging'
+
+/** How far testing the map in the game is. */
+export interface MapTest {
+  /** Loading: the server is downloaded or brought up to date. Carbon: that one is. On: Rust can join, and the map can be changed. */
+  step: 'off' | 'loading' | 'carbon' | 'starting' | 'on' | 'changing' | 'stopping'
+  /** Of the download, from 0 to 1. Null when it isn't known. */
+  part: number | null
+  branch: TestBranch
+  /** The folder the servers are in. */
+  home: string
+  isInstalled: boolean
+  /** Somebody is on the server. */
+  isPlaying: boolean
+  /** Where Rust can join. */
+  address: string
+  /** What the server takes, in MB. 0 until the map was changed once. */
+  memory: number
+  problem: string
+}
+
+/** The map itself goes to `/test/map?at=x,y,z` with a PUT, which starts the test or changes the map of the one that runs. */
+export interface MapTests {
+  onChange(listener: (test: MapTest) => void): void
+  /** Finds out again what is installed. */
+  look(): void
+  setBranch(branch: TestBranch): void
+  pickHome(): void
+  install(): void
+  remove(): void
+  /** Takes the player somewhere (Unity space). */
+  bring(at: number[]): void
+  /** Also stops a download, which goes on from there the next time. */
+  stop(): void
+  showLog(): void
 }
 
 /** All the editor can ask of the Windows app. Its preload script puts it on the window. */
@@ -41,6 +79,7 @@ export interface DesktopApp {
   steamName(id: string): Promise<string | null>
   /** How far something is, from 0 to 1, for the button in the taskbar. Null when nothing is going on. */
   setProgress(part: number | null): void
+  readonly test: MapTests
 }
 
 /** Null on the site. */

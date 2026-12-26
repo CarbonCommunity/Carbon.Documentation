@@ -2,6 +2,7 @@ import { Brush, Cable, MousePointer2, Package, Route, Ruler, Shovel } from '@luc
 import type { Component } from 'vue'
 import type { ToolId } from '../editor'
 import { HAS_NEXT_CARBON } from '../model/awaited'
+import { desktopApp } from '../model/desktop'
 import LogicPanel from './LogicPanel.vue'
 import MeasurePanel from './MeasurePanel.vue'
 import PaintPanel from './PaintPanel.vue'
@@ -43,4 +44,5 @@ export const PANELS: { id: WindowId; name: string; key?: string }[] = [
   { id: 'graphics', name: 'Settings', key: ',' },
   { id: 'keys', name: 'Keys', key: '?' },
   { id: 'share', name: 'Share' },
+  ...(desktopApp() ? [{ id: 'test' as const, name: 'Test in game' }] : []),
 ]

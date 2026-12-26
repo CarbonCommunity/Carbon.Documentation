@@ -121,6 +121,12 @@ export class MapDocument {
   private readonly others = ref(0)
   private readonly savedOthers = ref(0)
   readonly isChanged = computed(() => (this.past.value.at(-1) ?? null) !== this.savedAt.value || this.others.value !== this.savedOthers.value)
+  /** Notes how the map is now, for something that got a copy of it. The answer says whether it still is like that. */
+  mark() {
+    const [step, others] = [this.past.value.at(-1) ?? null, this.others.value]
+    return () => (this.past.value.at(-1) ?? null) === step && this.others.value === others
+  }
+
   /** Gets everything done here, while the map is shared. */
   onOp: ((op: Op) => void) | null = null
   private readonly waiting: (() => void)[] = []

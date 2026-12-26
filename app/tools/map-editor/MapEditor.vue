@@ -68,6 +68,7 @@ import QuickPrefab from './ui/QuickPrefab.vue'
 import { showsSelected } from './ui/selected-row'
 import SharePanel from './ui/SharePanel.vue'
 import StartScreen from './ui/StartScreen.vue'
+import TestPanel from './ui/TestPanel.vue'
 import StatusLine from './ui/StatusLine.vue'
 import { settingGroups } from './ui/settings-list'
 import { PANELS, TOOLS } from './ui/tools'
@@ -77,6 +78,7 @@ import TopBar from './ui/TopBar.vue'
 import ViewPanel from './ui/ViewPanel.vue'
 import { VIEWS } from './ui/views'
 import { useKeeping } from './ui/use-keeping'
+import { useMapTest } from './ui/use-map-test'
 import { useWindow } from './ui/use-window'
 import WorldMap from './ui/WorldMap.vue'
 import VersionsWindow from './ui/VersionsWindow.vue'
@@ -485,6 +487,17 @@ function takeInvite() {
   history.replaceState(history.state, '', location.pathname + location.search)
   join(token)
 }
+
+// ---------- Testing in the game ----------
+
+const tester = useMapTest(document, () => keeping.keeper, () => view?.focus ?? null)
+const testStatus = computed(() => tester?.status.value ?? null)
+const testing = computed(() => {
+  if (!tester) return null
+  const step = tester.test.value?.step ?? 'off'
+  return tester.sending.value !== null || (step !== 'off' && step !== 'on') ? 'busy' : step
+})
+if (tester) editor.commands.add({ id: 'test-in-game', name: 'Put the map in the game', kind: 'File', key: 'F5', about: 'Test this map in Rust, or update it there', run: () => (workspace.open('test'), void tester.send()) })
 
 // ---------- Reports from a server ----------
 
@@ -929,9 +942,11 @@ function toggleMenu() {
       <p v-if="graphics !== 'fine'" class="lost" role="alert">{{ graphics === 'missing' ? 'This browser can’t draw in 3D. Turn on hardware acceleration in its settings, or try another one.' : 'The graphics card stopped drawing. Your map is still here: save it, then reload the page.' }}</p>
       <template v-if="document">
         <template v-if="!workspace.isHidden.value">
-          <TopBar :workspace="workspace" :is-menu-open="isMenuOpen" :is-view-open="isViewOpen" :is-camera-open="isCameraOpen" @camera="isCameraOpen = !isCameraOpen" :is-walking="isWalking" :is-full="isFull" :is-saving="isSaving" :saved-part="savedPart" :keep-problem="keepProblem" :saved-note="savedNote" :people="shared.role.value === 'none' ? 0 : shared.people.value.length" :unread="shared.unread.value" @menu="toggleMenu" @view="isViewOpen = !isViewOpen" @save="save" @search="isSearching = true" @map="toggleMap(true)" @walk="walk(!isWalking)" @full="toggleFull" />
+          <TopBar :workspace="workspace" :is-menu-open="isMenuOpen" :is-view-open="isViewOpen" :is-camera-open="isCameraOpen" @camera="isCameraOpen = !isCameraOpen" :is-walking="isWalking" :is-full="isFull" :is-saving="isSaving" :saved-part="savedPart" :keep-problem="keepProblem" :saved-note="savedNote" :people="shared.role.value === 'none' ? 0 : shared.people.value.length" :unread="shared.unread.value" :testing="testing" @menu="toggleMenu" @view="isViewOpen = !isViewOpen" @save="save" @search="isSearching = true" @map="toggleMap(true)" @walk="walk(!isWalking)" @full="toggleFull" />
           <ToolStrip :workspace="workspace" :bad="check.bad.value" :warnings="check.warnings.value" :reports="reports.open.value.length" @pick="pickTool" />
-          <StatusLine :hints="hints" :loading="loading" :is-across="workspace.hasDrawer.value || isFitted" :spot="editor.spot.value" :size="document.size" />
+          <StatusLine :hints="hints" :loading="loading" :is-across="workspace.hasDrawer.value || isFitted" :spot="editor.spot.value" :size="document.size">
+            <template v-if="testStatus" #default><button type="button" class="test-status" :class="testStatus.kind" title="The server this map is tested on. Click for more" @click="workspace.open('test')"><i />{{ testStatus.text }}</button></template>
+          </StatusLine>
           <MainMenu v-if="isMenuOpen" :menus="menus" @close="isMenuOpen = false" />
           <ViewPanel v-if="isViewOpen" v-model:is-fitted="isFitted" v-model:hour="editor.view.hour" :views="VIEWS" :view="editor.view" :graphics="editor.graphics" dark-key="Shift D" :style="{ top: `${room.y}px`, right: `${workspace.area.width - workspace.edge.value}px`, maxHeight: `${room.height}px` }" :kept="kept" :free="free" @close="isViewOpen = false" @keep="keepView" @go="goToView" @all="seeAll" />
           <CameraPanel v-if="isCameraOpen" :style="{ top: `${room.y}px`, right: `${workspace.area.width - workspace.edge.value}px`, maxHeight: `${room.height}px` }" :graphics="editor.graphics" :is-walking="isWalking" @close="isCameraOpen = false" />
@@ -952,6 +967,7 @@ function toggleMenu() {
         <DockWindow id="keys" title="Keys" hotkey="?" :workspace="workspace"><KeysPanel :groups="keys" elsewhere="Ctrl K finds commands without one too." /></DockWindow>
         <DockWindow id="check" title="Map check" :workspace="workspace"><CheckPanel :check="check" /></DockWindow>
         <DockWindow v-if="HAS_NEXT_CARBON" id="reports" title="Reports" :workspace="workspace"><ReportsPanel :reports="reports" @go="goToReport" /></DockWindow>
+        <DockWindow v-if="tester" id="test" title="Test in game" :workspace="workspace"><TestPanel :tester="tester" /></DockWindow>
         <DockWindow id="share" title="Share" :workspace="workspace"><SharePanel :shared="shared" @start="share" @join="join" @find="findPerson" /></DockWindow>
         <WorldMap v-if="isMapOpen && !isStarting && seenFromAbove" ref="worldMap" :map="seenFromAbove" :whereabouts="whereabouts" @close="toggleMap(false)" @go="goFromMap" />
         <GuideLayer v-if="!isStarting" :guide="guide" :room="room" :height="workspace.area.height" />

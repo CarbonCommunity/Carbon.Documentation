@@ -1,10 +1,11 @@
 import { app, type BrowserWindow, ipcMain } from 'electron'
-import updater from 'electron-updater'
 import type { AppUpdate } from '../../app/tools/map-editor/model/desktop'
 import { CantWrite, isNewer, isPortable, newest, prepare, putInPlace, type Release } from './portable'
 
-const { autoUpdater } = updater
 const EVERY = 4 * 60 * 60 * 1000
+
+/** Only releases get a version. Without one, somebody built the app to try their own code, and a release would take its place. */
+const isRelease = app.isPackaged && app.getVersion() !== '0.0.0'
 
 /** The version that is downloaded and only has to be put in place. */
 let ready = ''
@@ -15,22 +16,8 @@ export const stay = () => (isRestarting = false)
 /** Installs the new version if that is why the app closes. Gives whether it is. */
 export function installIfAsked() {
   if (!isRestarting) return false
-  if (isPortable) app.quit()
-  else autoUpdater.quitAndInstall(true, true)
+  app.quit()
   return true
-}
-
-/** Downloads with the installer's updater. */
-async function download(onPart: (part: number) => void) {
-  const onProgress = ({ percent }: { percent: number }) => onPart(percent / 100)
-  autoUpdater.on('download-progress', onProgress)
-  try {
-    const found = await autoUpdater.checkForUpdates()
-    if (!found?.downloadPromise) throw new Error('The installer’s updater found nothing')
-    await found.downloadPromise
-  } finally {
-    autoUpdater.off('download-progress', onProgress)
-  }
 }
 
 /** What is new since the version that runs. */
@@ -42,18 +29,18 @@ export function startUpdates(window: () => BrowserWindow | null) {
   let update: AppUpdate | null = null
   const tell = (next: AppUpdate | null) => window()?.webContents.send('update', (update = next))
 
-  autoUpdater.autoInstallOnAppQuit = true
-  autoUpdater.on('error', (error) => console.warn('Update:', error.message))
-  // Whoever closes the app before it restarts gets it now. The installer's updater does that by itself.
-  if (isPortable) app.on('will-quit', () => ready && putInPlace(isRestarting))
+  // There are no installers after this version, so an installed app can only tell people to get the zip.
+  if (isRelease && !isPortable) update = { version: app.getVersion(), current: app.getVersion(), state: 'moved', part: 0, size: 0, news: [] }
+  // Whoever closes the app before it restarts gets it now.
+  app.on('will-quit', () => ready && putInPlace(isRestarting))
 
   const check = async () => {
-    if (!app.isPackaged || isChecking || ready) return
+    if (!isRelease || !isPortable || isChecking || ready) return
     isChecking = true
     try {
       const release = await newest()
       if (release) {
-        const found: AppUpdate = { version: release.version, current: app.getVersion(), state: 'loading', part: 0, size: (isPortable && release.size) || 0, news: newsOf(release) }
+        const found: AppUpdate = { version: release.version, current: app.getVersion(), state: 'loading', part: 0, size: release.size || 0, news: newsOf(release) }
         tell(found)
         let told = 0
         const onPart = (part: number) => {
@@ -61,7 +48,7 @@ export function startUpdates(window: () => BrowserWindow | null) {
           told = Date.now()
           tell({ ...found, part })
         }
-        await (isPortable ? prepare(release, onPart) : download(onPart))
+        await prepare(release, onPart)
         ready = release.version
         tell({ ...found, state: 'ready', part: 1 })
       }

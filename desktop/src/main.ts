@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell } from 'electron'
 import { ORIGIN, serveFiles } from './files'
+import { startMapTest, stop as stopMapTest } from './map-test'
 import { openFrom, startMaps, stopSending } from './maps'
 import { lastPlace, rememberPlace } from './place'
 import { startSteam } from './steam'
@@ -29,7 +30,7 @@ else {
     window?.focus()
     openFrom(args, folder)
   })
-  app.on('window-all-closed', () => installIfAsked() || app.quit())
+  app.on('window-all-closed', () => void stopMapTest().catch(() => {}).then(() => installIfAsked() || app.quit()))
   void app.whenReady().then(start)
 }
 
@@ -45,6 +46,7 @@ function start() {
 
   startMaps(() => window)
   startSteam(() => window)
+  startMapTest(() => window)
   ipcMain.on('progress', (_event, part: number | null) => {
     window?.setProgressBar(part ?? -1)
     // Windows gives a window behind others little of the processor, and opening or making a map took several times as long there.

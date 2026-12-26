@@ -411,6 +411,9 @@ export class EditorView {
       }
       this.shapes?.dispose()
       this.shapes = new Shapes(client, () => this.scene.loader)
+      this.isShapeless.clear()
+      // What was selected before has a box by guess.
+      this.showSelection()
       objects.useZones(client)
       const { procedural } = this
       void this.learnSizes(document.objects.values())
@@ -608,6 +611,15 @@ export class EditorView {
     const { camera } = this.scene
     camera.getWorldDirection(this.looking)
     return { x: camera.position.x, z: -camera.position.z, heading: Math.atan2(this.looking.x, -this.looking.z) }
+  }
+
+  /** What is in the middle of the picture, or where who walks is (Unity space). */
+  get focus(): Vec3 {
+    const { position: { x, y, z } } = this.scene.camera
+    if (this.isWalking) return [x, y, -z]
+    const middle = new THREE.Vector2()
+    const point = this.probe.around(middle)[0]?.point
+    return point ? [point.x, point.y, -point.z] : this.groundOn(middle) ?? [x, y, -z]
   }
 
   /** Whether the sea is there where the land is low enough (Unity space). */

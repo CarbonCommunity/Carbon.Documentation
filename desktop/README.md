@@ -7,8 +7,10 @@ npm install                 # in the root of the repository, for the editor
 cd desktop && npm install   # for the app
 npm start                   # builds it and opens it, F12 for the developer tools
 npm run check               # types
-npm run pack                # release/Carbon-Map-Editor.zip and the installer
+npm run pack                # release/Carbon-Map-Editor.zip, and the same in release/win-unpacked
 ```
+
+`start.cmd` and `pack.cmd` do the same with a double click. Apps built like this have no version and never update themselves.
 
 ## Make a release
 
@@ -35,10 +37,10 @@ What is new comes from the commits since the last version that start with `Map E
 There are two kinds of apps, and each release has the files for both:
 
 - **The zip** is what the site offers. It updates itself in its own folder (`src/portable.ts`, `src/swap.ts`): the new version is downloaded, checked and unpacked into `.update` beside the app. After the app closed, the new version renames its files into place, and undoes that if one of them can't be moved. Other files in the folder stay. It reads the version from `latest-portable.json`, which `portable.mjs` writes.
-- **The installer** is for those who have the app installed. That one updates with electron-updater.
+- **The installer** is only there one last time, for those who have the app installed: they still get this version by themselves, and it tells them to switch to the zip. It doesn't look for updates any more. Once it is released, `nsis` and what belongs to it can go from `electron-builder.yml` and the workflow.
 
 - The app reads the release GitHub calls "Latest". A release of anything else in this repository must not be marked as that, or the apps find no update.
-- `latest-portable.json` and `latest.yml` have to stay in each release. The apps read the version from them.
+- `latest-portable.json` and `latest.yml` have to stay in each release. The apps read the version from them, `latest.yml` only the installed ones.
 - The tag has to look like `map-editor-v1.2.3`, with three numbers.
 - The app isn't signed, so Windows warns about it when it is opened for the first time after the download.
 
@@ -66,13 +68,20 @@ A `POST` to `app://editor/workshop/skins/<skin ID>` downloads a skin. `src/steam
 
 ## Testing a map in the game
 
-`server-mod/` is a Harmony mod for a Rust server on Ferrite. It puts another map on the running server while the players stay connected: they see the loading screen, and are back on the new map about half a minute later. Restarting the server instead takes longer and sends everybody to the main menu. The app doesn't use it yet, and it isn't in the releases.
+`server-mod/` is a Harmony mod for a Rust server on Ferrite. It puts another map on the running server while the players stay connected: they see the loading screen, and are back on the new map about half a minute later. Restarting the server instead takes longer and sends everybody to the main menu.
+
+In the editor that is "Test in game" (`page` side: `ui/TestPanel.vue` and `ui/use-map-test.ts`). `src/map-test.ts` runs the test, `src/rust-server.ts` the server:
+
+- The server comes from Steam with SteamCMD, about 9 GB for each branch, into `rust-server` in the app's folder in AppData or a folder somebody picks. `build.mjs` puts the mod into the app if it was built. The release workflow doesn't build it yet, and stops because of that.
+- Carbon is always on it, from its Ferrite build for that branch (`edge_ferrite_build`, `release_ferrite_build`, `rustbeta_staging_ferrite_build`). It does what the editor puts on a map for it: wires, loot, NPCs, zones. The app looks for newer versions of both when the last look is six hours ago.
+- The server only listens on this computer, and everybody on it is an admin. The app shows the `connect` command to paste into Rust. It never starts Rust itself.
+- When the test is stopped or the app closes, players are kicked with a word about it before the server ends.
 
 ```bash
 dotnet build server-mod -c Release -p:Rust=C:\server\bin   # .NET 11 and the DLLs of a Ferrite server
 ```
 
-`server-mod/bin/Release/MapTest.dll` goes into `HarmonyMods` in the server's folder. It doesn't need Carbon, and was made for a server that only runs on the user's own computer.
+`server-mod/bin/Release/MapTest.dll` goes into `HarmonyMods` in the server's folder. It works with and without Carbon, and was made for a server that only runs on the user's own computer.
 
 The app starts the server with `-noconsole` and talks with it through its input and output, one line of JSON at a time (`Talk.cs`):
 
@@ -84,8 +93,11 @@ The app starts the server with `-noconsole` and talks with it through its input 
 - `url` has to be a new one for every version of the map. The server and the game keep what they downloaded from an old one. A number in front of the name is enough.
 - `file` is the same map on this computer. The mod reads it first, and leaves the old map in place if it can't.
 - `at` is where the players go. Without it they stay where they were. If that is under water or outside of the map, they get a spawn point.
+- Without `url` the players only go to `at`. `{"end":true}` kicks them, and the app ends the server after `ended`.
 - `started`, `changing` and `changed` say how far the server is, `refused` that a map can't be used. After `broken` the server closes itself and has to be started again.
 - Each change leaves 100 to 200 MB behind in the server. `memory` says in MB what it takes, so the app can start it again when that gets too much.
+
+`CarbonMap.cs` has Carbon forget the old map and set up the new one, as Carbon only does that when a server starts. It finds `WorldExtras` and `MapZones` by name, so look there if Carbon changes those.
 
 `OldWorld.cs` has what Rust would still use or keep of the old map. If a new version of Rust crashes in a second change, look there first: something new probably reads a map that is gone.
 

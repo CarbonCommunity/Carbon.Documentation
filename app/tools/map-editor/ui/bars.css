@@ -410,6 +410,56 @@
   backdrop-filter: none;
 }
 
+.map-editor .workspace > .top .light {
+  width: 7px;
+  height: 7px;
+  background: var(--ember);
+}
+
+.map-editor .workspace > .top .light.busy {
+  background: var(--warn);
+}
+
+.map-editor .workspace > .line .test-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 -11px;
+  padding: 0 11px;
+  color: var(--text);
+}
+
+.map-editor .workspace > .line .test-status:hover {
+  background: var(--hover);
+}
+
+.map-editor .workspace > .line .test-status:focus-visible {
+  outline: 1px solid var(--ember);
+  outline-offset: -1px;
+}
+
+.map-editor .workspace > .line .test-status i {
+  width: 7px;
+  height: 7px;
+  background: var(--faint);
+}
+
+.map-editor .workspace > .line .test-status:is(.ready, .playing) i {
+  background: var(--ember);
+}
+
+.map-editor .workspace > .line .test-status.busy i {
+  background: var(--warn);
+}
+
+.map-editor .workspace > .line .test-status.problem {
+  color: var(--warn);
+}
+
+.map-editor .workspace > .line .test-status.problem i {
+  background: var(--warn);
+}
+
 /* What doesn't fit goes as a whole, from the end. */
 .map-editor .workspace > .line .hints {
   display: flex;

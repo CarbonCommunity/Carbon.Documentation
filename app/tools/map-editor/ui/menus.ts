@@ -1,10 +1,10 @@
-import { ArrowDownToLine, ArrowLeftRight, ArrowRightLeft, BookOpen, Boxes, ClipboardPaste, Copy, CopyPlus, Crosshair, Download, Eye, EyeOff, FolderCog, FolderOpen, Footprints, GraduationCap, Group, History, Keyboard, Lock, LockOpen, Map as MapIcon, MapPinned, Maximize, Mountain, PackageSearch, PanelsTopLeft, Play, Redo2, Replace, ReplaceAll, RotateCcw, Save, SaveAll, ScanEye, Scissors, Search, Server, SlidersHorizontal, SquareDashed, Trash2, Undo2, Ungroup, Unlink, Users } from '@lucide/vue'
+import { ArrowDownToLine, ArrowLeftRight, ArrowRightLeft, BookOpen, Boxes, ClipboardPaste, Copy, CopyPlus, Crosshair, Download, Eye, EyeOff, FolderCog, FolderOpen, Footprints, Gamepad2, GraduationCap, Group, History, Keyboard, Lock, LockOpen, Map as MapIcon, MapPinned, Maximize, Mountain, PackageSearch, PanelsTopLeft, Play, Redo2, Replace, ReplaceAll, RotateCcw, Save, SaveAll, ScanEye, Scissors, Search, Server, SlidersHorizontal, SquareDashed, Trash2, Undo2, Ungroup, Unlink, Users } from '@lucide/vue'
 import { type Component, computed, type ComputedRef, type Ref } from 'vue'
 import type { Editor } from '../editor'
 import type { Guide } from '../guide/guide'
 import { lessonFor } from '../guide/lessons'
 import { HAS_NEXT_CARBON } from '../model/awaited'
-import { canDownload, DOWNLOAD } from '../model/desktop'
+import { canDownload, desktopApp, DOWNLOAD } from '../model/desktop'
 import { readableName } from '../model/prefabs'
 import type { Command } from './commands'
 import { PANELS, TOOLS } from './tools'
@@ -80,6 +80,7 @@ export function useMenus(editor: Editor, workspace: Workspace, guide: Guide, act
         { name: 'Import or export heights', icon: Mountain, words: 'height map heightmap png raw terrain', run: () => workspace.open('map') },
         { name: 'Map settings', key: 'Shift M', icon: MapIcon, words: 'name size', run: () => workspace.open('map') },
         { name: act.hasFiles.value ? 'Change Rust’s folder' : 'Open Rust’s folder', icon: FolderCog, words: 'bundles models game files', run: act.openFiles },
+        ...(desktopApp() ? [{ name: 'Test in game', icon: Gamepad2, words: 'play rust server try live local', run: () => workspace.open('test') }] : []),
         { name: 'Use it on your server', icon: Server, words: 'custom map upload levelurl', href: '/owners/custom-maps' },
         ...(HAS_NEXT_CARBON && map.old.size ? [{ name: 'Convert to Carbon', icon: ArrowRightLeft, words: 'rustedit rustscape migrate move import puzzles', run: act.check }] : []),
         { name: 'Settings', key: ',', icon: SlidersHorizontal, starts: true, words: 'graphics sound options quality fps', run: () => workspace.open('graphics') },
@@ -113,7 +114,7 @@ export function useMenus(editor: Editor, workspace: Workspace, guide: Guide, act
       { id: 'Windows', name: 'Panels', items: [
         // The others are in the first column.
         ...PANELS.slice(0, PANELS.findIndex((x) => x.id === 'map')).map((x) => ({ name: x.name, key: x.id === 'tool' ? 'U or K' : x.key, isOn: workspace.isSeen(x.id), words: 'panel window', run: () => workspace.toggle(x.id) })),
-        { name: 'Only the map', key: 'Tab', starts: true, icon: PanelsTopLeft, words: 'hide panels windows focus mode', run: () => (workspace.isHidden.value = !workspace.isHidden.value) },
+        { name: 'Hide panels', key: 'Tab', starts: true, icon: PanelsTopLeft, words: 'only the map toggle ui show windows focus mode', run: () => (workspace.isHidden.value = !workspace.isHidden.value) },
         { name: 'Fit the map between the panels', isOn: workspace.isFitted.value, words: 'viewport render only visible area performance dock transparent blur behind below', run: () => (workspace.isFitted.value = !workspace.isFitted.value) },
         { name: 'Swap left and right', icon: ArrowLeftRight, words: 'layout sides panels', run: () => workspace.swap() },
         { name: 'Put all panels back', icon: RotateCcw, words: 'reset layout default windows', run: () => workspace.reset() },

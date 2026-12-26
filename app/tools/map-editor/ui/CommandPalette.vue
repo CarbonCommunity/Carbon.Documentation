@@ -32,7 +32,7 @@ const list = useTemplateRef('list')
 const finder = new Finder(editor)
 const found = shallowRef<Found[]>([])
 
-const START = ['lesson-first', 'check', 'menu View Walk around', 'menu View Whole map from above', 'menu View Only the map', 'menu Help Keys and shortcuts']
+const START = ['lesson-first', 'check', 'menu View Walk around', 'menu View Whole map from above', 'menu View Hide panels', 'menu Help Keys and shortcuts']
 /** Before anything is typed: what was used last, then where to begin. */
 const starters = computed(() => {
   const byId = new Map(props.commands.map((x) => [x.id, x]))

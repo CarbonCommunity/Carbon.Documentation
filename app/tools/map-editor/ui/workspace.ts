@@ -1,7 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 
 /** Where the editor's panels are. The map fills everything, they lie on top along its edges, unless it is fitted between them. Only their rectangles change, so nothing in them starts over when one is moved. */
-export type WindowId = 'tool' | 'prefabs' | 'objects' | 'map' | 'graphics' | 'clothes' | 'keys' | 'check' | 'reports' | 'share' | 'places' | 'models'
+export type WindowId = 'tool' | 'prefabs' | 'objects' | 'map' | 'graphics' | 'clothes' | 'keys' | 'check' | 'reports' | 'share' | 'test' | 'places' | 'models'
 export type Side = 'left' | 'right' | 'bottom'
 
 const SIDES = ['left', 'right', 'bottom'] as const
@@ -47,9 +47,9 @@ const NARROW = 720
 /** Up to this width everything is a little smaller. The style sheet has it too. */
 const SMALL = 1500
 /** As tall as what is in them. The others take all the room there is. */
-const FITTING: ReadonlySet<WindowId> = new Set(['tool', 'map', 'graphics', 'check', 'reports', 'share', 'models'])
+const FITTING: ReadonlySet<WindowId> = new Set(['tool', 'map', 'graphics', 'check', 'reports', 'share', 'test', 'models'])
 /** What opens where the hierarchy is, one at a time. */
-const TAKING_TURNS: ReadonlySet<WindowId> = new Set(['objects', 'places', 'map', 'graphics', 'clothes', 'keys', 'check', 'reports', 'share'])
+const TAKING_TURNS: ReadonlySet<WindowId> = new Set(['objects', 'places', 'map', 'graphics', 'clothes', 'keys', 'check', 'reports', 'share', 'test'])
 
 const panel = (id: WindowId, place: WindowState['place'], order: number, isOpen = false): WindowState => ({ id, isOpen, place, order, weight: 1, isCollapsed: false, x: 80 + order * 28, y: 60 + order * 28, width: 300, height: 460, z: order })
 /** Wide enough for all settings next to each other, in the middle. */
@@ -70,7 +70,7 @@ export interface Layout {
 export const EDITOR: Layout = {
   key: 'map-editor-windows',
   main: 'objects',
-  windows: (wide) => [panel('tool', 'right', 0, true), panel('prefabs', 'bottom', 0), panel('objects', 'left', 0), panel('map', 'left', 1), settings(wide), panel('clothes', 'left', 3), panel('keys', 'left', 4), panel('check', 'left', 5), panel('share', 'left', 6), panel('reports', 'left', 7)],
+  windows: (wide) => [panel('tool', 'right', 0, true), panel('prefabs', 'bottom', 0), panel('objects', 'left', 0), panel('map', 'left', 1), settings(wide), panel('clothes', 'left', 3), panel('keys', 'left', 4), panel('check', 'left', 5), panel('share', 'left', 6), panel('reports', 'left', 7), panel('test', 'left', 8)],
 }
 
 /** The 3D map of a server, where there is nothing to change. */

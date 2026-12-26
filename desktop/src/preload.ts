@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { AppUpdate, DesktopApp } from '../../app/tools/map-editor/model/desktop'
+import type { AppUpdate, DesktopApp, MapTest } from '../../app/tools/map-editor/model/desktop'
 
 const desktop: DesktopApp = {
   onUpdate: (listener) => {
@@ -18,6 +18,21 @@ const desktop: DesktopApp = {
   cancelSignIn: () => ipcRenderer.send('steam-cancel'),
   steamName: (id) => ipcRenderer.invoke('steam-name', id),
   setProgress: (part) => ipcRenderer.send('progress', part),
+  test: {
+    onChange: (listener) => {
+      ipcRenderer.removeAllListeners('test')
+      ipcRenderer.on('test', (_event, test: MapTest) => listener(test))
+      ipcRenderer.send('test-watch')
+    },
+    look: () => ipcRenderer.send('test-watch'),
+    setBranch: (branch) => ipcRenderer.send('test-branch', branch),
+    pickHome: () => ipcRenderer.send('test-home'),
+    install: () => ipcRenderer.send('test-install'),
+    remove: () => ipcRenderer.send('test-remove'),
+    bring: (at) => ipcRenderer.send('test-bring', at),
+    stop: () => ipcRenderer.send('test-stop'),
+    showLog: () => ipcRenderer.send('test-log'),
+  },
 }
 
 contextBridge.exposeInMainWorld('desktop', desktop)

@@ -103,7 +103,7 @@ export async function prepare({ version, sha512, size }: Release, onPart: (part:
     await remove(work)
     throw new Error(`The download of ${version} is damaged`)
   }
-  await unpack()
+  await unzip(at.zip, at.app)
   for (const name of [EXE, 'resources/app.asar']) if (!files.existsSync(join(at.app, name))) throw new Error(`${version} came without ${basename(name)}`)
   await remove(at.zip)
   // Last: only a version that is all there counts as ready.
@@ -111,8 +111,8 @@ export async function prepare({ version, sha512, size }: Release, onPart: (part:
 }
 
 /** Windows has had a tar that reads zip files since 2018. */
-const unpack = promisify((done: (error: Error | null) => void) => {
-  const tar = spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', at.zip, '-C', at.app], { stdio: 'ignore', windowsHide: true })
+export const unzip = promisify((zip: string, folder: string, done: (error: Error | null) => void) => {
+  const tar = spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', zip, '-C', folder], { stdio: 'ignore', windowsHide: true })
   tar.on('error', done)
   tar.on('exit', (code) => done(code === 0 ? null : new Error(`Unpacking failed: ${code}`)))
 })

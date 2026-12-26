@@ -1,5 +1,5 @@
 /** Builds the editor as a page of its own, and the app around it. Vite, Vue and Tailwind come from the site's node_modules. */
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
@@ -29,10 +29,16 @@ for (const [name, format, file] of [['main', 'es', 'main.js'], ['preload', 'cjs'
       outDir: at('dist'),
       emptyOutDir: false,
       target: 'esnext',
-      rollupOptions: { external: ['electron', 'electron-updater', 'original-fs'], output: { format, entryFileNames: file } },
+      rollupOptions: { external: ['electron', 'original-fs'], output: { format, entryFileNames: file } },
     },
   })
 }
+
+// It needs Rust's own files to build, see the README. Without it the app works, but can't test maps in the game.
+const mod = at('server-mod/bin/Release/MapTest.dll')
+if (existsSync(mod)) copyFileSync(mod, at('dist/MapTest.dll'))
+else if (process.env.CI) throw new Error('The server mod isn’t built.')
+else console.warn('No server mod: testing maps in the game won’t work.')
 
 // Rust's items come along, so the pickers for loot and shops work even if the app never was online.
 const response = await fetch('https://api.carbonmod.gg/meta/rust/items.json')

@@ -46,6 +46,18 @@ public static class MapChange
 		ServerMgr.Instance.StartCoroutine(Watch(Change(order, checksum, size), order));
 	}
 
+	/// <summary>Takes the players somewhere on the same map.</summary>
+	public static void Bring(float[] at)
+	{
+		foreach (var player in BasePlayer.activePlayerList.Where(x => x.IsConnected && !x.IsDead()).ToArray())
+			Try(() =>
+			{
+				player.EnsureDismounted();
+				player.SetParent(null, true);
+				player.Teleport(PlaceFor(player, at));
+			});
+	}
+
 	private static IEnumerator Change(Order order, string checksum, uint size)
 	{
 		var clock = Stopwatch.StartNew();
@@ -64,6 +76,7 @@ public static class MapChange
 		// A map that didn't come from the app isn't ours to remove.
 		var oldFile = string.IsNullOrEmpty(World.Url) ? null : MapFile;
 
+		Try(CarbonMap.Forget);
 		yield return KillAllBut(kept);
 		var oldWorld = new OldWorld();
 		oldWorld.Leave();
@@ -79,6 +92,7 @@ public static class MapChange
 
 		Rust.Application.isLoading = false;
 		SetTimers(true);
+		Try(CarbonMap.SetUp);
 		foreach (var player in players) if (player != null && player.IsConnected && !player.IsDead()) Try(() => Place(player, order.At));
 		IsRunning = false;
 		Waiting.LetIn();
@@ -87,6 +101,15 @@ public static class MapChange
 		if (oldFile != null && oldFile != MapFile) RemoveMap(oldFile);
 		Resources.UnloadUnusedAssets();
 		Talk.Say(new News("changed", order.Url, Math.Round(clock.Elapsed.TotalSeconds, 1), Memory));
+	}
+
+	/// <summary>Has everybody leave with a word about it. The app ends the server once it hears that.</summary>
+	public static IEnumerator End()
+	{
+		foreach (var connection in Net.sv.connections.ToArray()) Net.sv.Kick(connection, "The map test is over.");
+		// The players still have to get that.
+		for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 500;) yield return null;
+		Talk.Say(new News("ended"));
 	}
 
 	/// <summary>For somebody who is still joining, and has the old map.</summary>
@@ -141,17 +164,23 @@ public static class MapChange
 		Try(() => BaseGameMode.CreateGameMode());
 	}
 
-	/// <summary>Where the player was, on whatever is there now. On another map that may be nowhere.</summary>
 	private static void Place(BasePlayer player, float[] at)
 	{
-		var place = at is [var x, var y, var z] ? new Vector3(x, y, z) : player.transform.position;
-		var ground = TerrainMeta.HeightMap.GetHeight(place);
-		var isOnMap = Math.Abs(place.x) < World.Size / 2f && Math.Abs(place.z) < World.Size / 2f;
-		if (!isOnMap || Math.Max(place.y, ground) < WaterSystem.OceanLevel) place = ServerMgr.FindSpawnPoint(player).pos;
-		else if (TransformUtil.GetGroundInfo(place + Vector3.up * 1.5f, out Vector3 floor, out _, 500f, Rust.Layers.Solid, player.transform) && floor.y >= ground - 0.5f) place = floor;
-		else place.y = ground;
-		player.MovePosition(place);
+		player.MovePosition(PlaceFor(player, at));
 		player.SetServerFall(true);
+	}
+
+	/// <summary>On the ground at that spot, or where the player is. On another map that may be nowhere.</summary>
+	private static Vector3 PlaceFor(BasePlayer player, float[] at)
+	{
+		var place = at is [var x, var y, var z] ? new Vector3(x, y, z) : player.transform.position;
+		if (Math.Abs(place.x) >= World.Size / 2f || Math.Abs(place.z) >= World.Size / 2f) return ServerMgr.FindSpawnPoint(player).pos;
+		var ground = TerrainMeta.HeightMap.GetHeight(place);
+		if (TransformUtil.GetGroundInfo(place + Vector3.up * 1.5f, out Vector3 floor, out _, 500f, Rust.Layers.Solid, player.transform) && floor.y >= ground - 0.5f) place = floor;
+		else place.y = ground;
+		if (place.y >= WaterSystem.OceanLevel) return place;
+		// Whoever asked to be there can swim.
+		return at == null ? ServerMgr.FindSpawnPoint(player).pos : place with { y = WaterSystem.OceanLevel };
 	}
 
 	/// <summary>Everything that Rust does later or again and again, like making players hungry.</summary>

@@ -18,12 +18,26 @@ async function steam() {
   return /SteamPath\s+REG_SZ\s+(.+)/.exec(stdout)?.[1].trim() ?? join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Steam')
 }
 
-/** The folders with Rust's skins, in any of the places Steam keeps games. */
-async function find() {
+/** Everywhere Steam keeps games. */
+async function libraries() {
   const own = await steam()
   const list = await readFile(join(own, 'steamapps', 'libraryfolders.vdf'), 'utf8').catch(() => '')
-  const all = new Set([own, ...[...list.matchAll(FOLDER)].map((x) => x[1].replaceAll('\\\\', '\\'))])
-  const found = await Promise.all([...all].map(async (library) => {
+  return [...new Set([own, ...[...list.matchAll(FOLDER)].map((x) => x[1].replaceAll('\\\\', '\\'))])]
+}
+
+/** Where Steam put a game, or null. */
+export async function findGame(id: string) {
+  for (const library of await libraries()) {
+    const about = await readFile(join(library, 'steamapps', `appmanifest_${id}.acf`), 'utf8').catch(() => '')
+    const name = /"installdir"\s+"([^"]+)"/.exec(about)?.[1]
+    if (name) return join(library, 'steamapps', 'common', name)
+  }
+  return null
+}
+
+/** The folders with Rust's skins. */
+async function find() {
+  const found = await Promise.all((await libraries()).map(async (library) => {
     const folder = join(library, 'steamapps', 'workshop', 'content', RUST)
     return (await readdir(folder).catch(() => [])).length ? [folder] : []
   }))

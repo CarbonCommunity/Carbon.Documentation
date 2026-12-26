@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { Eye, Video, Footprints, Maximize, Map as MapIcon, Menu, MessageSquare, PanelsTopLeft, Redo2, Save, Search, Undo2, Users } from '@lucide/vue'
+import { Eye, Gamepad2, Video, Footprints, Maximize, Map as MapIcon, Menu, MessageSquare, PanelsTopLeft, Redo2, Save, Search, Undo2, Users } from '@lucide/vue'
 import { inject } from 'vue'
 import Rotor from '../../../shell/Rotor.vue'
 import { editorKey } from '../editor'
 import type { Workspace } from './workspace'
 
 /** Two groups in the corners at the top: the map and its file, and how to look at it. */
-defineProps<{ workspace: Workspace; isMenuOpen: boolean; isViewOpen: boolean; isCameraOpen: boolean; isWalking: boolean; isFull: boolean; isSaving: boolean; /** How much of it is written, from 0 to 1. */ savedPart: number; /** Why no copy is kept in the browser. */ keepProblem: string; /** Shown for a moment after saving. */ savedNote: string; /** How many edit this map together, or 0. */ people: number; /** How many chat messages nobody here has seen. */ unread: number }>()
+defineProps<{ workspace: Workspace; isMenuOpen: boolean; isViewOpen: boolean; isCameraOpen: boolean; isWalking: boolean; isFull: boolean; isSaving: boolean; /** How much of it is written, from 0 to 1. */ savedPart: number; /** Why no copy is kept in the browser. */ keepProblem: string; /** Shown for a moment after saving. */ savedNote: string; /** How many edit this map together, or 0. */ people: number; /** How many chat messages nobody here has seen. */ unread: number; /** Null where maps can’t be tested in the game. */ testing: 'off' | 'busy' | 'on' | null }>()
 const emit = defineEmits<{ menu: []; view: []; camera: []; save: [isNew: boolean]; search: []; map: []; walk: []; full: [] }>()
 const { document } = inject(editorKey)!
 /** The app has no site to go back to. */
@@ -31,11 +31,12 @@ function letGo(event: MouseEvent) {
     <div class="group right">
       <button type="button" class="find" title="Search tools, settings, prefabs and places (Ctrl K)" aria-label="Search" @click="emit('search')"><Search :size="15" /><span>Search</span><kbd>Ctrl K</kbd></button>
       <button type="button" class="more" :aria-label="unread ? `Share, new messages: ${unread}` : 'Share'" :title="unread ? `New messages: ${unread}` : 'Edit this map together with others'" :aria-pressed="workspace.isSeen('share')" @click="workspace.toggle('share')"><Users :size="16" /><span>Share</span><b v-if="people">{{ people }}</b><i v-if="unread" class="unread"><MessageSquare :size="13" />{{ unread }}</i></button>
+      <button v-if="testing" type="button" class="more" aria-label="Test in game" :title="testing === 'busy' ? 'The test server is busy' : testing === 'on' ? 'The test server is ready' : 'Play this map in Rust, and see your changes there'" :aria-pressed="workspace.isSeen('test')" @click="workspace.toggle('test')"><Gamepad2 :size="16" /><span>Test</span><i v-if="testing !== 'off'" class="light" :class="testing" /></button>
       <button type="button" class="more" aria-label="Map" title="The whole map, as in the game (M)" @click="emit('map')"><MapIcon :size="16" /><span>Map</span></button>
       <button type="button" class="more" data-guide="walk" aria-label="Walk" title="Walk around the map on foot (G)" :aria-pressed="isWalking" @click="emit('walk')"><Footprints :size="16" /><span>Walk</span></button>
       <button type="button" class="more" aria-label="Camera" title="How fast the camera flies and walks, the mouse and the field of view" aria-controls="camera-panel" :aria-expanded="isCameraOpen" @click="emit('camera')"><Video :size="16" /><span>Camera</span></button>
       <button type="button" data-guide="view" aria-label="View" title="What the map shows, and the time of day" aria-controls="view-panel" :aria-expanded="isViewOpen" @click="emit('view')"><Eye :size="16" /><span>View</span></button>
-      <button type="button" class="more" title="Only the map, without the panels (Tab)" aria-label="Only the map" @click="workspace.isHidden.value = true"><PanelsTopLeft :size="16" /><span>Only map</span></button>
+      <button type="button" class="more" title="Hide panels (Tab)" aria-label="Hide panels" @click="workspace.isHidden.value = true"><PanelsTopLeft :size="16" /><span>Hide panels</span></button>
       <button type="button" class="more" title="Fill the screen (F11). Ctrl W can’t close the page then" aria-label="Fullscreen" :aria-pressed="isFull" @click="emit('full')"><Maximize :size="16" /><span>Fullscreen</span></button>
     </div>
   </header>

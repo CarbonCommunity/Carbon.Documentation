@@ -18,6 +18,25 @@ public static class ServerStarted
 	public static void Postfix() => Talk.Say(new News("started", World.Url));
 }
 
+[HarmonyPatch(typeof(BasePlayer), nameof(BasePlayer.PlayerInit))]
+public static class PlayerJoined
+{
+	public static void Postfix() => Talk.Say(new News("joined"));
+}
+
+[HarmonyPatch(typeof(BasePlayer), nameof(BasePlayer.OnDisconnected))]
+public static class PlayerLeft
+{
+	public static void Postfix() => Talk.Say(new News("left"));
+}
+
+/// <summary>Whoever tests a map wants to fly through it. Only this computer can reach the server.</summary>
+[HarmonyPatch(typeof(ConnectionAuth), nameof(ConnectionAuth.OnNewConnection))]
+public static class EverybodyIsOwner
+{
+	public static void Prefix(Connection connection) => ServerUsers.Set(connection.userid, ServerUsers.UserGroup.Owner, connection.username, "Map test");
+}
+
 /// <summary>
 /// While the world is gone nothing may look at it: the terrain's memory is freed, and reading it ends the server.
 /// Only the connections go on, or players would time out.
@@ -27,7 +46,13 @@ public static class ServerUpdate
 {
 	public static bool Prefix()
 	{
-		if (!MapChange.IsRunning && Talk.Next() is { } order) MapChange.Start(order);
+		// Also in the middle of a change.
+		if (Talk.IsOver()) ServerMgr.Instance.StartCoroutine(MapChange.End());
+		if (!MapChange.IsRunning && Talk.Next() is { } order)
+		{
+			if (order.Url == null) MapChange.Bring(order.At);
+			else MapChange.Start(order);
+		}
 		if (!MapChange.IsRunning) return true;
 		Net.sv.Cycle();
 		return false;

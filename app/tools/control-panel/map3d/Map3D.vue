@@ -468,7 +468,7 @@ function setHour(value: number) {
             <button v-if="!isTouch" type="button" class="more" aria-label="Walk" title="Walk around the map on foot (G)" :aria-pressed="isWalking" :disabled="!world || graphics !== 'ready'" @click="toggleWalk"><Footprints :size="16" /><span>Walk</span></button>
             <button type="button" class="more" aria-label="Camera" title="How fast the camera flies and walks, the mouse and the field of view" aria-controls="camera-panel" :aria-expanded="popup === 'camera'" @click="togglePopup('camera')"><Video :size="16" /><span>Camera</span></button>
             <button type="button" aria-label="View" title="What the map shows, and the time of day" aria-controls="view-panel" :aria-expanded="popup === 'view'" @click="togglePopup('view')"><Eye :size="16" /><span>View</span></button>
-            <button type="button" class="more" aria-label="Only the map" title="Only the map, without the panels (Tab)" @click="isHidden = true"><PanelsTopLeft :size="16" /><span>Only map</span></button>
+            <button type="button" class="more" aria-label="Hide panels" title="Hide panels (Tab)" @click="isHidden = true"><PanelsTopLeft :size="16" /><span>Hide panels</span></button>
             <button type="button" :aria-label="isFull || isCovering ? 'Leave full screen' : 'Full screen'" :title="isFull || isCovering ? 'Leave full screen (F)' : 'Fill the screen (F)'" :aria-pressed="isFull || isCovering" @click="toggleFull"><component :is="isFull || isCovering ? Minimize : Maximize" :size="16" /><span>Fullscreen</span></button>
           </div>
         </header>
