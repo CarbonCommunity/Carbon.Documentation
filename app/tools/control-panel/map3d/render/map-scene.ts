@@ -194,6 +194,8 @@ export class MapScene {
   onFrame: ((seconds: number) => void) | null = null
   /** Drawn on the ground of the next world. */
   terrainOverlay: TerrainOverlay | null = null
+  /** Runs once the picture is on the canvas, to draw over it. */
+  onDrawn: (() => void) | null = null
 
   private readonly timer = new THREE.Timer()
   readonly keys = new Set<string>()
@@ -1456,6 +1458,7 @@ export class MapScene {
     const field = this.field
     const groundUnderCamera = field ? field.surfaceAt(this.camera.position.x, -this.camera.position.z) : this.controls.target.y
     this.post.render(this.camera, groundUnderCamera, this.environment.volumetricInput)
+    this.onDrawn?.()
     this.gpuTimer.end()
     if (programList.length > programs) {
       // Built synchronously mid-render: name them, so a missed warm-up shows which variant it was.

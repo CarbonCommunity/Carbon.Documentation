@@ -30,6 +30,6 @@ export const useHints = (editor: Editor, isWalking: Ref<boolean>, isNoclip: Ref<
   if (tool.value === 'logic' && logic.key !== null) return points
   if (tool.value === 'logic' && logic.tab === 'npcs') return [['Click', 'a route to change it'], look]
   if (tool.value === 'logic') return [look, ['Middle button', 'move the view'], ['Wheel', 'zoom']]
-  if (editor.selected.value.length) return [['W E R', 'move, turn, scale'], ...(gizmo.value === 'move' ? [['Ctrl drag', 'onto a surface'], ['Ctrl Shift drag', 'and tilt with the ground']] as [string, string][] : []), ['Alt drag', 'go around it'], ['Shift drag', 'a copy'], ['Right click', 'more'], ['Shift right click', 'what is behind'], look]
+  if (editor.selected.value.length) return [['W E R', 'move, turn, scale'], ...(gizmo.value === 'move' ? [['Ctrl drag the middle', 'onto a surface'], ['Ctrl Shift', 'and tilt with the ground']] as [string, string][] : []), ['Ctrl drag', 'slowly'], ['Alt drag', 'go around it'], ['Shift drag', 'a copy'], ['Right click', 'more'], ['Shift right click', 'what is behind'], look]
   return [['Click', 'to select'], ['Shift right click', 'all under the pointer'], ['Drag', 'a box around several'], look, ['Middle button', 'move the view'], ['Wheel', 'zoom']]
 })

@@ -91,6 +91,8 @@ export interface TerrainOverlay {
   declarations: string
   /** Adds to `totalEmissiveRadiance`, or changes `diffuseColor`. `vTerrainXZ` and `vTerrainHeight` are there. */
   fragment: string
+  /** GLSL that says whether the ground is drawn at this pixel even though there is a hole. */
+  coversHoles?: string
 }
 
 /** Quads per side of what the ground casts its shadow with, and how much wider than the shadows' box it is. */
@@ -581,7 +583,7 @@ TerrainSurface terrainSurface(vec2 xz, vec3 baseNormal, float viewDistance) {
         '#include <map_fragment>',
         /* glsl */ `
 #ifdef USE_HOLES
-  if (texture2D(tAlpha, terrainUvF(vTerrainXZ)).r < 0.5) discard;
+  if (texture2D(tAlpha, terrainUvF(vTerrainXZ)).r < 0.5 && !(${this.overlay?.coversHoles ?? 'false'})) discard;
 #endif
   vec2 terrainNormalUv = (terrainUvF(vTerrainXZ) * (terrainHeightRes - 1.0) + 0.5) / terrainHeightRes;
   vec3 terrainBaseNormal = normalize(texture2D(tTerrainNormal, terrainNormalUv).xyz * 2.0 - 1.0);

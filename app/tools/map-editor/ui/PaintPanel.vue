@@ -104,7 +104,7 @@ function runRules() {
           <optgroup label="Where animals can spawn"><option value="animals">All animals</option><option v-for="x in animals" :key="x" :value="x">{{ x }}</option></optgroup>
         </select>
       </label>
-      <RangeField v-if="paint.spawns || ['splat', 'biome', 'topology'].includes(paint.layer)" v-model="paint.opacity" :label="paint.spawns ? 'How strong it shows' : 'Show the layer'" :min="0" :max="1" :step="0.05" :scale="100" unit="%" />
+      <RangeField v-if="paint.spawns || ['splat', 'biome', 'topology', 'alpha'].includes(paint.layer)" v-model="paint.opacity" :label="paint.spawns ? 'How strong it shows' : 'Show the layer'" :min="0" :max="1" :step="0.05" :scale="100" unit="%" />
     </BrushFields>
 
     <section v-if="paint.layer !== 'look'">

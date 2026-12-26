@@ -191,6 +191,7 @@ uniform vec4 tint;
 uniform vec3 glow;
 uniform vec4 channel;
 uniform float fire;
+uniform float daylight;
 varying vec2 vUv;
 varying vec2 vNextUv;
 varying float vPart;
@@ -230,6 +231,9 @@ void main() {
       vec3 normal = normalize(vRight * out2.x + vUp * out2.y + vec3(0.0, 0.0, 0.75));
       light = vec3(0.5, 0.52, 0.56) + vec3(1.0, 0.95, 0.88) * (0.5 + 0.5 * dot(normal, sun)) * 0.55;
     #endif
+  #endif
+  #if defined(LIT) || defined(SIDES)
+    light *= daylight;
   #endif
   color.rgb = color.rgb * light + texel.rgb * vColor.rgb * glow;
   #ifdef FIRE
@@ -326,6 +330,7 @@ export class ParticleLook {
       glow: { value: new THREE.Vector3(...surface.glow) },
       channel: { value: new THREE.Vector4(...(surface.channel ?? WHITE)) },
       fire: { value: surface.fire?.strength ?? 0 },
+      daylight: { value: 1 },
       sheet: { value: new THREE.Vector2(this.data.frames?.columns ?? 1, this.data.frames?.rows ?? 1) },
       pivot: { value: new THREE.Vector3(...pivot) },
       stretch: { value: new THREE.Vector2(lengthScale, speedScale) },
@@ -376,8 +381,9 @@ export class ParticleLook {
     this.mesh.renderOrder = order + 1 + (isOpaque ? -0.5 : 0)
   }
 
-  /** Has it look like the system is now. `camera` is where the viewer is, below the root of the effect. */
-  update(camera: THREE.Vector3) {
+  /** Has it look like the system is now. `camera` is where the viewer is, below the root of the effect. `daylight` goes from 0 to 1, for what doesn't glow. */
+  update(camera: THREE.Vector3, daylight = 1) {
+    this.mesh.material.uniforms.daylight.value = daylight
     let { particles } = this.system
     if (this.isSorted && particles.length > 1) {
       // What is far away goes first.

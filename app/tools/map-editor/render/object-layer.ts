@@ -4,6 +4,7 @@ import type { MapScene } from '../../control-panel/map3d/render/map-scene'
 import type { Placement } from '../../control-panel/map3d/render/prop-renderer'
 import type { PrefabSet } from '../../control-panel/map3d/world/map-data'
 import type { MapDocument } from '../model/document'
+import { EffectLayer, type PlacedEffect } from './effect-layer'
 import type { GrowthLayer } from './growth-layer'
 import type { SpawnLayer } from './spawn-layer'
 import type { Vec3 } from '../format/world-file'
@@ -49,6 +50,7 @@ export class ObjectLayer {
   readonly markers = new THREE.Group()
   /** Once the game's files are open. */
   zones: ZoneLayer | null = null
+  effects: EffectLayer | null = null
   /** What grows by itself. The scene gets it together with the placed ones of the same prefab. */
   growth: GrowthLayer | null = null
   /** What the server puts there by itself. */
@@ -101,6 +103,9 @@ export class ObjectLayer {
     this.zones.group.visible = this.isEditing
     this.zones.setRange(this.zoneRange)
     this.scene.root.add(this.zones.group)
+    this.effects?.dispose()
+    this.effects = new EffectLayer(client, this.scene, () => (this.hasNews = true))
+    this.scene.root.add(this.effects.group)
   }
 
   /** All zones up to `range`, or only those of what is selected. On foot there are none. */
@@ -169,7 +174,8 @@ export class ObjectLayer {
   unload() {
     this.isStreaming = false
     this.zones?.dispose()
-    this.zones = this.growth = this.spawns = null
+    this.effects?.dispose()
+    this.zones = this.effects = this.growth = this.spawns = null
     for (const x of [this.cells, this.homes, this.dirty, this.busy, this.sizes, this.unknown]) x.clear()
     this.missing = 0
     this.marking = null
@@ -209,6 +215,7 @@ export class ObjectLayer {
 
   change(items: { key: number }[]) {
     this.isMarksDirty = true
+    this.effects?.change()
     const { loader } = this.scene
     if (!loader) return
     for (const { key } of items) this.place(key)
@@ -251,6 +258,7 @@ export class ObjectLayer {
     const before = this.lifted
     this.lifted = this.held.size && this.hidden.size ? new Set([...this.held, ...this.hidden]) : this.held.size ? this.held : this.hidden
     this.isMarksDirty = true
+    this.effects?.change()
     if (!this.scene.loader) return Promise.resolve()
     const paths = new Set<string>()
     const place = (key: number) => {
@@ -312,8 +320,9 @@ export class ObjectLayer {
     }
   }
 
-  update() {
+  update(seconds: number) {
     this.flush(FLUSH_SHARE)
+    this.effects?.update(seconds, () => this.placedEffects())
     // Which prefabs draw nothing only turns out as they are read.
     if (this.isStreaming && performance.now() - this.checked > 2000) {
       this.checked = performance.now()
@@ -322,6 +331,7 @@ export class ObjectLayer {
         const { name } = splitSkin(path)
         if (loader.isUnseen(path)) void this.zones.read(name)
         else if (loader.isSeen(path)) void this.zones.read(name, true)
+        if (loader.isBare(path)) void this.effects?.read(name)
       }
       const { missing } = loader ?? { missing: 0 }
       if (missing !== this.missing) {
@@ -358,9 +368,30 @@ export class ObjectLayer {
     }
     yield* this.unknown
     for (const [path, cells] of this.cells) {
-      if ((this.showsZones && this.zones?.has(splitSkin(path).name)) || !this.scene.loader?.isEmpty(path)) continue
+      if ((this.showsZones && this.zones?.has(splitSkin(path).name)) || !(this.scene.loader?.isEmpty(path) || this.effects?.has(splitSkin(path).name))) continue
       for (const keys of cells.values()) yield* keys
     }
+  }
+
+  /** Where effects are that are all there is of a prefab. */
+  private *placedEffects(): Iterable<PlacedEffect> {
+    for (const [look, cells] of this.cells) {
+      const path = splitSkin(look).name
+      if (!this.effects!.has(path)) continue
+      for (const keys of cells.values()) {
+        for (const key of keys) {
+          const object = this.document.objects.get(key)
+          if (object) yield { key, path, position: object.position, matrix: () => matrixOf(this.prefabs.shown(object)) }
+        }
+      }
+    }
+  }
+
+  /** How wide its block is (m). Next to an effect it is only there to be clicked. */
+  private blockOf({ category, prefab }: MapObject) {
+    if (!this.isStreaming) return category === 'Monument' ? 8 : 2.2
+    const path = this.prefabs.pathOf(prefab)
+    return path && this.effects?.has(path) ? 0.3 : category === 'Monument' ? 8 : 0.8
   }
 
   private *showPicked(zones: ZoneLayer): Generator<void, void> {
@@ -401,9 +432,9 @@ export class ObjectLayer {
     const colors = new Float32Array(objects.length * 3)
     const matrix = new THREE.Matrix4()
     const size = new THREE.Matrix4()
-    const width = this.isStreaming ? 0.8 : 2.2
-    for (const [i, { position, rotation, category }] of objects.entries()) {
-      const wide = category === 'Monument' ? 8 : width
+    for (const [i, object] of objects.entries()) {
+      const { position, rotation, category } = object
+      const wide = this.blockOf(object)
       matrixOf({ position, rotation, scale: FULL }, matrix).multiply(size.makeScale(wide, wide * 1.2, wide)).toArray(matrices, i * 16)
       markerColor(category).toArray(colors, i * 3)
       if (++n % MARKS_STEP === 0) yield
@@ -577,7 +608,7 @@ export class ObjectLayer {
       if (hidden.has(key)) continue
       const object = this.document.objects.get(key)
       if (!object) continue
-      const half = (object.category === 'Monument' ? 8 : this.isStreaming ? 0.8 : 2.2) / 2
+      const half = this.blockOf(object) / 2
       const [x, y, z] = object.position
       box.min.set(x - half, y - half, z - half)
       box.max.set(x + half, y + half * 2.4, z + half)
@@ -593,6 +624,7 @@ export class ObjectLayer {
   dispose() {
     this.isGone = true
     this.zones?.dispose()
+    this.effects?.dispose()
     this.marks?.geometry.dispose()
     ;(this.marks?.material as THREE.Material | undefined)?.dispose()
     this.marks?.dispose()

@@ -37,7 +37,7 @@ import { shaping } from '../check/footing'
 import { fitsLand, guessUnder, laidUnder, LandTrial, layLand, onlyParts, partsIn, type Standing } from '../terrain/monument-land'
 import { MONUMENT, type MonumentSeat, seatHeight, seatOf } from '../terrain/monument-seat'
 import { type Boxed, snapBox, snapTo } from './box-snap'
-import { Boxes } from './boxes'
+import { type Mark, Outlines } from './outline'
 import { BrushTool } from './brush-tool'
 import { Crowd } from './crowd'
 import { DepthProbe, type Seen } from './depth-probe'
@@ -60,6 +60,10 @@ const CLICK = 4
 const GRAB = 11
 /** Objects that are drawn while they are being moved. More only show their boxes, which move as one. */
 const MOST_HELD = 4000
+/** Objects that are outlined along their own edges. More get boxes. */
+const MOST_OUTLINED = 300
+/** Whole monuments among them. */
+const MOST_WHOLE = 3
 /** The most monuments that show their land while they are moved. */
 const MOST_LANDS = 6
 /** The ground under them is painted once they rest for so long, if that takes a while (ms). */
@@ -76,6 +80,10 @@ const HOVER_EVERY = 45
 const DOUBLE = 420
 /** Green goes unseen on grass, so what is picked is this on the map. */
 const PICKED = '#ffd54a'
+/** Holes in the ground, while they are painted. */
+const HOLES = '#ff5a3c'
+/** How much slower everything that is dragged goes with Ctrl. */
+const FINE = 0.1
 /** How often the numbers of the place under the mouse change (ms). */
 const SPOT_TIME = 60
 const WIRES: Record<string, string> = { Gray: '#9a9a9a', Red: '#e04a3f', Green: '#58b95a', Blue: '#4a7fe0', Yellow: '#e8c93f', Pink: '#ee7fb5', Purple: '#9a5fd0', Orange: '#ee8a3a', White: '#f2f2f2', LightBlue: '#7fd0ee', Invisible: '#5b5b5b' }
@@ -97,11 +105,13 @@ export class EditorView {
   private readonly handle = new THREE.Object3D()
   private isCtrl = false
   private isShift = false
-  private readonly boxes = new Boxes(PICKED)
+  private readonly outlines: Outlines
+  /** Around what is selected. */
+  private readonly picks: Mark
   /** Around what a click would select. */
-  private readonly hoverBox = new Boxes('#ffffff', 1.5)
+  private readonly hoverMark: Mark
   /** Around copies that aren't made yet. */
-  private readonly copyBoxes = new Boxes('#7fd0ee', 1.5)
+  private readonly copyMark: Mark
   private readonly readout: Readout
   private readonly tape: Tape
   private readonly tapeLines = new Lines()
@@ -185,6 +195,11 @@ export class EditorView {
     this.scene.terrainOverlay = this.overlay
     this.scene.onFrame = this.update
     this.scene.onContextLost = () => events.onLost()
+    this.outlines = new Outlines(this.scene)
+    this.hoverMark = this.outlines.add('#ffffff', 1.5)
+    this.copyMark = this.outlines.add('#7fd0ee', 1.5)
+    this.picks = this.outlines.add(PICKED)
+    this.scene.onDrawn = this.outlines.draw
     this.scene.onWalkChange = this.onWalk
     this.scene.onNoclipChange = (isOn) => events.onNoclip(isOn)
     this.scene.player.onState = (state) => events.onPlayer(state)
@@ -203,14 +218,18 @@ export class EditorView {
     this.gizmo.addEventListener('dragging-changed', ({ value }) => {
       controls.enabled = !value
       if (value) this.startMove()
-      else this.endMove()
+      else {
+        this.endMove()
+        this.setFine(false)
+      }
     })
     this.gizmo.addEventListener('objectChange', () => this.move())
+    this.slowDown()
     this.readout = new Readout(container)
     this.tape = new Tape(container, this.tapeLines, this.tapeDots)
     this.tapeDots.points.visible = false
     this.scattering = new Scatter(editor)
-    this.scene.root.add(this.boxes.mesh, this.hoverBox.mesh, this.copyBoxes.mesh, this.tapeLines.group, this.tapeDots.points, this.routes.group, this.sketch.group, this.wires.group, this.dots.points)
+    this.scene.root.add(this.picks.boxes.mesh, this.hoverMark.boxes.mesh, this.copyMark.boxes.mesh, this.tapeLines.group, this.tapeDots.points, this.routes.group, this.sketch.group, this.wires.group, this.dots.points)
     this.dots.points.visible = false
     this.zones = new ZoneTool({
       root: this.scene.root, camera, container, editor,
@@ -278,10 +297,10 @@ export class EditorView {
     watch(editor.selection, (keys) => this.objects?.showZonesOf(keys))
     watch(editor.pointed, (key) => {
       const object = key === null ? undefined : this.document?.objects.get(key)
-      this.outline(this.hoverBox, object ? [object] : [])
+      this.outline(this.hoverMark, object ? [object] : [])
       this.forget()
     })
-    watch(editor.preview, (objects) => this.outline(this.copyBoxes, objects))
+    watch(editor.preview, (objects) => this.outline(this.copyMark, objects))
     // How much room each needs, before the brush asks.
     watch([() => editor.place.mix.map((x) => x.path), () => editor.place.isScatter, editor.client], ([paths, isScatter]) => isScatter && void editor.readShapes(paths.filter(Boolean)))
     watch(() => [editor.view.zones, editor.view.zoneRange], () => this.showZones())
@@ -291,7 +310,7 @@ export class EditorView {
     watch(() => editor.logic.isDrawing, () => this.zones.cancel())
     watchEffect(() => {
       // Moving goes by steps in inSteps().
-      const { isOn, turn, scale } = editor.snap
+      const { isOn, turn, scale } = this.steps
       this.gizmo.setRotationSnap(isOn ? turn * THREE.MathUtils.DEG2RAD : null)
       this.gizmo.setScaleSnap(isOn ? scale : null)
     })
@@ -309,10 +328,11 @@ export class EditorView {
     watchEffect(() => {
       const { layer, topology, opacity, spawns } = editor.paint
       if (this.showsMarks.value) return this.overlay.show('topology', 0.09, T.Monument, PICKED)
-      const rules = editor.spawnRules.value.filter((x) => x.group === spawns || x.name === spawns)
+      // Trees and ore have no name of their own, so nothing picked must not find them.
+      const rules = spawns ? editor.spawnRules.value.filter((x) => x.group === spawns || x.name === spawns) : []
       if (editor.tool.value === 'paint' && rules.length) return this.overlay.showSpawns(rules, opacity, SPAWN_COLORS[rules[0].group])
-      if (editor.tool.value !== 'paint' || layer === 'alpha' || layer === 'water') return this.overlay.show('none', 0)
-      if (layer === 'look') return this.overlay.show('none', 0)
+      if (editor.tool.value === 'paint' && layer === 'alpha') return this.overlay.show('holes', opacity, 0, HOLES)
+      if (editor.tool.value !== 'paint' || layer === 'water' || layer === 'look') return this.overlay.show('none', 0)
       if (layer !== 'topology') return this.overlay.show(layer === 'splat' ? 'ground' : 'biome', opacity)
       const only = TOPOLOGIES.find((x) => 1 << x.index === topology)
       this.overlay.show('topology', opacity, topology, only?.color ?? PICKED)
@@ -377,9 +397,11 @@ export class EditorView {
     this.ghostId = ''
     this.growth = this.spawns = null
     this.objects?.unload()
+    for (const mark of [this.picks, this.hoverMark, this.copyMark]) mark.clear()
     this.shapes?.dispose()
     this.shapes = this.procedural = null
     this.isShapeless.clear()
+    this.showSelection()
     this.scene.onPlaced = null
     this.scene.clearAssets()
     this.isMonumentsDirty = true
@@ -409,6 +431,7 @@ export class EditorView {
         colors?.()
         this.scene.refreshTerrainMaps(info)
       }
+      for (const mark of [this.picks, this.hoverMark, this.copyMark]) mark.clear()
       this.shapes?.dispose()
       this.shapes = new Shapes(client, () => this.scene.loader)
       this.isShapeless.clear()
@@ -419,6 +442,8 @@ export class EditorView {
       void this.learnSizes(document.objects.values())
       this.scene.onPlaced = () => {
         objects.begin()
+        // Their own edges can be drawn from here on.
+        this.showSelection()
         void this.startGrowth(client, objects, isCurrent)
         this.spawns = objects.spawns = null
         this.showSpawns()
@@ -573,12 +598,12 @@ export class EditorView {
     this.showTrial()
     this.showTape(spot)
     this.hover()
-    for (const boxes of [this.boxes, this.copyBoxes]) boxes.update()
+    for (const { boxes } of [this.picks, this.copyMark]) boxes.update()
     this.brushes.update(spot, seconds, (at) => this.onScreen(at))
     this.ground?.update(this.brushes.isWorking)
     this.growth?.update(this.scene.camera.position.x, -this.scene.camera.position.z)
     this.spawns?.update(this.scene.camera.position.x, -this.scene.camera.position.z)
-    this.objects?.update()
+    this.objects?.update(seconds)
     // What the server puts there may only be known later.
     if (this.doors && this.doorsVersion !== (this.spawns?.version ?? 0)) this.dropDoors()
     if (this.isWalking && !this.doors) this.findDoors()
@@ -697,8 +722,8 @@ export class EditorView {
     // On foot the map looks the way it does in the game, without names and what only helps editing.
     this.scene.setMarkersEnabled(this.editor.view.labels && !isOn)
     this.showZones()
-    const { boxes, hoverBox, copyBoxes, routes, sketch, wires, objects } = this
-    if (isOn) for (const x of [boxes, hoverBox, copyBoxes]) x.clear()
+    const { picks, hoverMark, copyMark, routes, sketch, wires, objects } = this
+    if (isOn) for (const x of [picks, hoverMark, copyMark]) x.clear()
     for (const group of [routes.group, sketch.group, wires.group, objects?.markers]) if (group) group.visible = !isOn
     this.zones.isVisible = !isOn
     this.scene.props.version++
@@ -1082,7 +1107,7 @@ export class EditorView {
     this.hovered = key
     const object = key === null || this.editor.selection.value.has(key) ? undefined : this.document?.objects.get(key)
     // The rest of its group would be selected with it.
-    this.outline(this.hoverBox, object ? [object] : [])
+    this.outline(this.hoverMark, object ? [object] : [])
     this.scene.renderer.domElement.classList.toggle('over', key !== null)
   }
 
@@ -1340,6 +1365,8 @@ export class EditorView {
     // The rest is for what can't be seen anyway, not for what couldn't be read.
     const zones = this.objects?.zones
     if (shape === null) {
+      const effect = await this.objects?.effects?.hold(path)
+      if (effect) return effect
       const only = await zones?.hold(path)
       return only ? { ...only, casters: [], place: () => {} } : null
     }
@@ -1497,14 +1524,14 @@ export class EditorView {
     const { value: selected } = editor.selected
     if (editor.tool.value !== 'select' || !selected.length) {
       this.gizmo.detach()
-      this.outline(this.boxes, editor.tool.value === 'select' || editor.tool.value === 'place' ? selected : [])
+      this.outline(this.picks, editor.tool.value === 'select' || editor.tool.value === 'place' ? selected : [])
       return
     }
     this.placeHandle(selected)
     this.gizmo.attach(this.handle)
     this.gizmo.setMode(editor.gizmo.value === 'move' ? 'translate' : editor.gizmo.value === 'turn' ? 'rotate' : 'scale')
     this.gizmo.setSpace(editor.snap.space === 'local' || editor.gizmo.value === 'scale' ? 'local' : 'world')
-    this.outline(this.boxes, selected)
+    this.outline(this.picks, selected)
     void this.readBoxes(selected)
     // Before any of them is made larger or smaller.
     void this.learnSizes(selected, true)
@@ -1573,10 +1600,14 @@ export class EditorView {
       if (paths.size >= MOST_READ) break
     }
     if (!paths.size) return
-    await Promise.all([...paths].map((x) => shapes.of(x).then((shape) => !shape && this.isShapeless.add(x))))
+    await Promise.all([...paths].map((x) => shapes.of(x).then(async (shape) => {
+      if (shape) return
+      this.isShapeless.add(x)
+      await this.objects?.effects?.read(x)
+    })))
     if (!this.isDisposed && !this.moving && this.editor.tool.value === 'select') {
       const { value: now } = this.editor.selected
-      this.outline(this.boxes, now)
+      this.outline(this.picks, now)
       // The middle is only known with them.
       if (now.length && !this.bending && !this.editor.nodes.value.size) this.placeHandle(now)
     }
@@ -1585,17 +1616,27 @@ export class EditorView {
   /** Read before, and there was nothing to draw. */
   private readonly isShapeless = new Set<string>()
 
-  private outline(boxes: Boxes, objects: MapObject[], matrices: THREE.Matrix4[] | null = null) {
-    if (!objects.length) return boxes.clear()
-    const { prefabs } = this.editor
+  private outline(mark: Mark, objects: MapObject[], matrices: THREE.Matrix4[] | null = null) {
+    if (!objects.length) return mark.clear()
+    const { prefabs, skins } = this.editor
+    const { shapes } = this
     const zones = this.objects?.zones
-    boxes.set(objects.length, (i, matrix) => {
+    // Of very many only the boxes are drawn.
+    const looks = shapes && this.scene.loader && objects.length <= MOST_OUTLINED ? objects.map((x) => skins.lookOf(x.key, prefabs.pathOf(x.prefab))) : null
+    const isWhole = (look: string | undefined) => !!look && shapes!.peek(look)?.parts.length === 0
+    mark.isCalm = !!looks?.some(isWhole)
+    // Drawing a whole monument takes too long for only passing over it, and too much memory for a lot of them.
+    const isFew = mark !== this.hoverMark && (looks?.filter(isWhole).length ?? 0) <= MOST_WHOLE
+    looks?.forEach((x, i) => {
+      if (isWhole(x) ? !isFew : x && looks.length > MOST_WHOLE && !shapes!.peek(x)) looks[i] = undefined
+    })
+    mark.set(objects.length, (i, matrix) => {
       const object = objects[i]
       if (matrices) matrix.copy(matrices[i])
       else matrixOf(prefabs.shown(object), matrix)
       const path = prefabs.pathOf(object.prefab)
-      return (path && (this.shapes?.peek(path)?.box ?? zones?.boxOf(path))) || (object.category === 'Monument' ? LARGE_BLOCK : BLOCK)
-    })
+      return (path && (this.shapes?.peek(path)?.box ?? zones?.boxOf(path) ?? (this.objects?.effects?.has(path) ? SMALL_BLOCK : null))) || (object.category === 'Monument' ? LARGE_BLOCK : BLOCK)
+    }, looks, (look, count, first) => shapes!.hold(look, count, this.biomeAt(objects[first].position)))
   }
 
   private showNodeGizmo(nodes: Vec3[]) {
@@ -1608,7 +1649,7 @@ export class EditorView {
     // One point has no turn or size.
     this.gizmo.setMode(nodes.length < 2 || mode === 'move' ? 'translate' : mode === 'turn' ? 'rotate' : 'scale')
     this.gizmo.setSpace('world')
-    this.boxes.clear()
+    this.picks.clear()
   }
 
   private startMove() {
@@ -1719,11 +1760,50 @@ export class EditorView {
     return this.isCtrl && this.gizmo.axis === 'XYZ' && this.gizmo.mode === 'translate'
   }
 
+  /** Ctrl was held during this drag. It stays that way until the end, or things would jump back to the larger steps. */
+  private readonly isFine = shallowRef(false)
+  /** Where the handle takes the pointer to be. */
+  private readonly held = new THREE.Vector2()
+
+  private setFine(isOn: boolean) {
+    this.isFine.value = isOn
+  }
+
+  /** What Snap goes by, with a tenth of it for fine moves. */
+  private get steps() {
+    const { isOn, move, turn, scale } = this.editor.snap
+    const by = this.isFine.value ? FINE : 1
+    return { isOn, move: move * by, turn: turn * by, scale: scale * by }
+  }
+
+  /** With Ctrl the handle follows the pointer only a tenth of the way. It goes on from there without it. */
+  private slowDown() {
+    const gizmo = this.gizmo as TransformControls & { _getPointer: (event: PointerEvent) => { x: number; y: number; button: number } }
+    const last = new THREE.Vector2()
+    const getPointer = gizmo._getPointer
+    gizmo._getPointer = (event) => {
+      const real = getPointer(event)
+      const { held } = this
+      // Held by its middle, Ctrl puts things onto what is under the pointer.
+      if (!gizmo.dragging || (this.moving && gizmo.axis === 'XYZ' && gizmo.mode === 'translate')) held.set(real.x, real.y)
+      else {
+        const isFine = event.ctrlKey || event.metaKey
+        if (isFine && !this.isFine.value && (real.x !== last.x || real.y !== last.y)) this.setFine(true)
+        const by = isFine ? FINE : 1
+        held.x += (real.x - last.x) * by
+        held.y += (real.y - last.y) * by
+      }
+      last.set(real.x, real.y)
+      return { x: held.x, y: held.y, button: real.button }
+    }
+  }
+
   /** Moves by even steps from where it was, or with Grid from line to line of the map. */
   private inSteps() {
     const { handle, gizmo } = this
     const start = (this.bending ?? this.moving)?.start
-    const { isOn, move, space } = this.editor.snap
+    const { isOn, move } = this.steps
+    const { space } = this.editor.snap
     if (!start || gizmo.mode !== 'translate' || this.isSticking || !(isOn || space === 'grid')) return
     const axis = gizmo.axis ?? ''
     const from = new THREE.Vector3()
@@ -1754,14 +1834,14 @@ export class EditorView {
   private grow() {
     const { handle, moving } = this
     const gizmo = this.gizmo as TransformControls & { pointStart: THREE.Vector3; pointEnd: THREE.Vector3 }
-    const { isOn, scale: step } = this.editor.snap
+    const { isOn, scale: step } = this.steps
     const { camera, renderer } = this.scene
     const axis = gizmo.axis ?? ''
     if (!moving) return
     const sized = (by: number) => Math.max(isOn ? step : 0.01, isOn ? Math.round(by / step) * step : by)
     if (axis === 'XYZ') {
       const { clientWidth, clientHeight } = renderer.domElement
-      const pixels = ((this.pointer.x - moving.from.x) * clientWidth + (this.pointer.y - moving.from.y) * clientHeight) / 2
+      const pixels = ((this.held.x - moving.from.x) * clientWidth + (this.held.y - moving.from.y) * clientHeight) / 2
       handle.scale.setScalar(sized(2 ** (pixels / 150)))
       return
     }
@@ -1786,7 +1866,7 @@ export class EditorView {
     const isSideways = mode === 'move' && !moving.sticksAt && !this.gizmo.axis?.includes('Y')
     const isAlongGround = isSideways && snap.followsGround
     moving.isFlush = false
-    if (mode === 'move' && snap.toObjects && !moving.sticksAt && this.readout.number === null) this.pullToOthers(isAlongGround)
+    if (mode === 'move' && snap.toObjects && !moving.sticksAt && !this.isFine.value && this.readout.number === null) this.pullToOthers(isAlongGround)
     this.handle.updateMatrix()
     this.showReadout()
     // What the handle did, in the map's own space.
@@ -1794,7 +1874,7 @@ export class EditorView {
     // Too many to go through: their boxes move as one, and each finds its place at the end.
     if (moving.isRough && !moving.isFinal) {
       moving.now = []
-      return this.boxes.shift(step)
+      return this.picks.boxes.shift(step)
     }
     this.liftLand()
     const { around } = moving
@@ -1830,7 +1910,7 @@ export class EditorView {
       if (moving.isTilted || (snap.leans && !moving.isFlush && (isSideways || (mode === 'move' && moving.sticksAt)))) this.lean(next, moving.objects[i], !!moving.sticksAt)
       return next
     })
-    this.outline(this.boxes, moving.objects, moving.now)
+    this.outline(this.picks, moving.objects, moving.now)
     moving.crowd?.place(moving.now)
     this.castHeld()
   }
@@ -1915,14 +1995,14 @@ export class EditorView {
     if (gizmo.mode === 'translate') {
       const by = handle.position.clone().sub(new THREE.Vector3().setFromMatrixPosition(moving.start))
       const far = axis === null ? by.length() : by.dot(this.wayOf(name)) * (name === 'Z' ? -1 : 1)
-      text = `${far.toFixed(2)} m`
+      text = `${far.toFixed(this.isFine.value ? 3 : 2)} m`
     } else if (gizmo.mode === 'rotate') {
       const from = new THREE.Quaternion().setFromRotationMatrix(moving.start)
       const turn = handle.quaternion.clone().multiply(from.invert())
       if (turn.w < 0) turn.set(-turn.x, -turn.y, -turn.z, -turn.w)
       const angle = 2 * Math.acos(Math.min(1, turn.w)) * THREE.MathUtils.RAD2DEG
       const sign = axis === null ? 1 : Math.sign(this.wayOf(name).dot(new THREE.Vector3(turn.x, turn.y, turn.z))) * (name === 'Z' ? 1 : -1)
-      text = `${(angle * sign).toFixed(1)}°`
+      text = `${(angle * sign).toFixed(this.isFine.value ? 2 : 1)}°`
     } else text = `× ${Math.max(handle.scale.x, handle.scale.y, handle.scale.z) === 1 ? Math.min(handle.scale.x, handle.scale.y, handle.scale.z).toFixed(2) : Math.max(handle.scale.x, handle.scale.y, handle.scale.z).toFixed(2)}`
     const here = this.pointerOnScreen
     this.readout.show(text, here.x, here.y, axis)
@@ -2412,7 +2492,7 @@ export class EditorView {
     this.isWiresDirty = false
     const { editor, document } = this
     if (editor.tool.value !== 'logic' || editor.logic.tab !== 'wires') {
-      if (this.isShowingWires) this.boxes.clear()
+      if (this.isShowingWires) this.picks.clear()
       this.isShowingWires = false
       return this.wires.clear()
     }
@@ -2432,7 +2512,7 @@ export class EditorView {
     const object = editor.logic.object === null ? null : document!.objects.get(editor.logic.object)
     const path = object && editor.prefabs.pathOf(object.prefab)
     if (path) await this.shapes?.of(path)
-    this.outline(this.boxes, object ? [object] : [])
+    this.outline(this.picks, object ? [object] : [])
   }
 
   private isShowingWires = false
@@ -2458,7 +2538,7 @@ export class EditorView {
     this.ghost?.release()
     this.moving?.crowd?.release()
     this.letGo()
-    for (const boxes of [this.boxes, this.hoverBox, this.copyBoxes]) boxes.dispose()
+    this.outlines.dispose()
     this.readout.dispose()
     this.tape.clear()
     this.tapeDots.dispose()
@@ -2506,6 +2586,7 @@ const blockOf = (half: number) => new THREE.Box3(new THREE.Vector3(-half, 0, -ha
 /** Around what has no shape of its own. */
 const BLOCK = blockOf(1.1)
 const LARGE_BLOCK = blockOf(4)
+const SMALL_BLOCK = blockOf(0.25)
 /** How far lines and points hang over the ground (m). */
 const LIFT = 0.6
 const lifted = ([x, y, z]: Vec3): Vec3 => [x, y + LIFT, z]

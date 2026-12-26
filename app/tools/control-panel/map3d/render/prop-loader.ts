@@ -942,6 +942,12 @@ export class PropLoader implements PathResources {
     return !!group && (group.missing || (!!group.template && group.template.items.length + group.template.refs.length + group.template.lights.length === 0))
   }
 
+  /** The same, or it only has lights besides. */
+  isBare(path: string) {
+    const group = this.byPath.get(path)
+    return !!group && (group.missing || (!!group.template && group.template.items.length + group.template.refs.length === 0))
+  }
+
   /** Whether what a prefab draws is known, and that it draws something. */
   isSeen(path: string) {
     return !!this.byPath.get(path)?.template && !this.isUnseen(path)

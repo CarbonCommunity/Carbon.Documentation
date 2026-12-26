@@ -6,9 +6,9 @@ import { BIOMES, GROUNDS, rgbOf } from '../model/layers'
 import type { SpawnRule } from '../../rust-files/spawn-rules'
 import { type Brush, FADE_HEIGHT, FADE_SLOPE, type Limits } from '../terrain/brush'
 
-export type GroundView = 'none' | 'topology' | 'biome' | 'ground' | 'spawns'
+export type GroundView = 'none' | 'topology' | 'biome' | 'ground' | 'spawns' | 'holes'
 
-const MODES: Record<GroundView, number> = { none: 0, topology: 1, biome: 2, ground: 3, spawns: 4 }
+const MODES: Record<GroundView, number> = { none: 0, topology: 1, biome: 2, ground: 3, spawns: 4, holes: 5 }
 const colorsOf = (list: { color: string }[]) => list.map((x) => new THREE.Color(...rgbOf(x.color)).convertSRGBToLinear())
 
 /** The most rules that count at once. */
@@ -94,6 +94,12 @@ ${LINES_DECLARATIONS}`
       }
       tint = editorTint;
     }
+#ifdef USE_HOLES
+    else if (editorMode == 5 && texture2D(tAlpha, uv).r < 0.5) {
+      diffuseColor.rgb = editorTint;
+      totalEmissiveRadiance += editorTint * 0.35;
+    }
+#endif
     diffuseColor.rgb = mix(diffuseColor.rgb, tint, amount * editorStrength);
     totalEmissiveRadiance += tint * amount * editorStrength * 0.18;${LINES_FRAGMENT}
     if (editorFade.x > 0.0) {
@@ -119,6 +125,9 @@ ${LINES_DECLARATIONS}`
     }
   }
 #include <emissivemap_fragment>`
+
+  /** Holes get stripes while they are painted. What is below shows between them. */
+  readonly coversHoles = 'editorMode == 5 && fract((gl_FragCoord.x + gl_FragCoord.y) / 12.0) < editorStrength * 0.6'
 
   setField(field: TerrainField) {
     this.uniforms.editorTopology.value = field.topologyTexture
