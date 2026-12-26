@@ -67,6 +67,24 @@ jobs:
       - run: npm run check
         working-directory: desktop
 
+      # Testing maps in the game needs a mod for Rust's server, which is built with the DLLs of the server itself.
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+
+      # Gets single files from Steam. Carbon's own builds use it too.
+      - uses: actions/checkout@v6
+        with:
+          repository: CarbonCommunity/Carbon.Depot
+          ref: 488fb4201cca0d950f827ce754f10d7028de0b92
+          path: depot
+
+      - name: Build the server mod
+        run: |
+          echo 'regex:^bin[\\/][^\\/]+\.dll$' > "$RUNNER_TEMP/dlls.txt"
+          dotnet run --project depot/DepotDownloader -- -os windows -app 258550 -branch new-engine -filelist "$RUNNER_TEMP/dlls.txt" -dir "$RUNNER_TEMP/rust"
+          dotnet build desktop/server-mod -c Release -p:Rust="$RUNNER_TEMP/rust/bin"
+
       - run: npm run build
         working-directory: desktop
 
