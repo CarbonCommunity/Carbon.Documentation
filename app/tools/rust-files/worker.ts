@@ -5,8 +5,10 @@ import { storeOf } from './content-store'
 import type { AssetLibrary } from './library'
 import { openLibrary } from './open-library'
 import type { AssetMessage, AssetReply } from './protocol'
+import { PreparedStore } from './prepared'
+import { splitSkin } from './skin'
 import { SkinReader } from './skin-reader'
-import { BlobSource } from './unity/source'
+import { BlobSource, failedReads } from './unity/source'
 import { type MeshData, packColors } from './unity/mesh'
 import { expandToRgba, type TextureData } from './unity/texture'
 import { mergeStatic, mergeTransferables } from './render/static-merge'
@@ -16,6 +18,33 @@ declare const self: DedicatedWorkerGlobalScope
 let library: AssetLibrary | null = null
 let figures: FigureReader | null = null
 let skins: SkinReader | null = null
+
+/** What was read before. Not while developing, when the code that reads changes without a new name. */
+let prepared: Promise<PreparedStore | null> = Promise.resolve(null)
+const CODE = import.meta.env.DEV ? '' : self.location.pathname.split('/').pop()!
+
+/** What takes long to gather and is small. The rest is in the game's files nearly as it is needed. */
+const KEPT = new Set<AssetMessage['type']>(['prefab', 'level', 'material', 'zones', 'parts', 'procedural', 'placedNames', 'wardrobe', 'catalog', 'worldRules', 'placed', 'spawnRules', 'growth', 'spread', 'effect', 'door', 'animations', 'fixedSize', 'ambience', 'footsteps', 'materialKey', 'prefabFacts'])
+
+/** What a request is kept under, or null when it isn't. Skins come and go, and aren't part of the game's files. */
+function keptAs({ id: _, ...request }: AssetMessage) {
+  if (!KEPT.has(request.type)) return null
+  const name = 'path' in request ? request.path : 'key' in request ? request.key : ''
+  return splitSkin(name).id ? null : JSON.stringify(request)
+}
+
+async function answer(message: AssetMessage): Promise<{ result: unknown; transfer: Transferable[] }> {
+  const key = keptAs(message)
+  const store = key && (await prepared)
+  if (!store) return handle(message)
+  const known = await store.get(key)
+  if (known !== undefined) return { result: known, transfer: [] }
+  const failed = failedReads.count
+  const answered = await handle(message)
+  // Something may be missing in it when a read failed meanwhile, as while Steam updates the game.
+  if (answered.result !== null && !answered.transfer.length && failedReads.count === failed) store.put(key, answered.result)
+  return answered
+}
 
 /** Typed arrays that view a bigger buffer (e.g. a preloaded file) are copied, so transferring never detaches shared data. */
 function owned<T extends ArrayBufferView>(array: T): T {
@@ -108,6 +137,7 @@ function mergeMesh(from: NonNullable<typeof library>, key: string) {
 async function handle(message: AssetMessage): Promise<{ result: unknown; transfer: Transferable[] }> {
   const transfer: Transferable[] = []
   if (message.type === 'open') {
+    if (CODE && !message.store) prepared = PreparedStore.open(message.files, CODE)
     const sources = message.files.map((f) => new BlobSource(f.path, f.file))
     library = await openLibrary(sources, storeOf(message.store), (done, total) => reply({ id: message.id, kind: 'progress', done, total }))
     figures = null
@@ -239,7 +269,7 @@ async function handle(message: AssetMessage): Promise<{ result: unknown; transfe
 self.onmessage = async (event: MessageEvent<AssetMessage>) => {
   const message = event.data
   try {
-    const { result, transfer } = await handle(message)
+    const { result, transfer } = await answer(message)
     reply({ id: message.id, kind: 'result', result }, transfer)
   } catch (ex) {
     reply({ id: message.id, kind: 'error', error: ex instanceof Error ? ex.message : String(ex) })

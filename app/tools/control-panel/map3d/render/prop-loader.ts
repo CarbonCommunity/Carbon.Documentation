@@ -24,6 +24,9 @@ const INSTANCE_THRESHOLD = 3
 const BIG_PREFAB = 60
 const BIG_THRESHOLD = 30
 const CONCURRENCY = 6
+/** With room in the memory more load at once, one for this many bytes: what is on its way isn't counted yet. */
+const ROOM_FOR_ONE = 64 * 1024 * 1024
+const CONCURRENCY_MOST = 48
 /** More of what is loaded already has nothing to read, so many go in at a time. */
 const COPIES = 96
 /** With little of the memory budget left, fewer load at once: what is on its way isn't counted yet. */
@@ -1607,6 +1610,11 @@ export class PropLoader implements PathResources {
     return this.queue.length - this.cursor + this.copies.length - this.copyCursor
   }
 
+  private get concurrency() {
+    const room = this.memoryBudget * TIGHT - this.used
+    return room < 0 ? CONCURRENCY_TIGHT : Math.min(CONCURRENCY_MOST, Math.max(CONCURRENCY, Math.floor(room / ROOM_FOR_ONE)))
+  }
+
   private pump() {
     if (this.cancelled || this.waiting === 0) {
       return
@@ -1626,7 +1634,7 @@ export class PropLoader implements PathResources {
         this.start(chunk, true)
       }
     }
-    while (this.inFlight - this.copying < (isTight ? CONCURRENCY_TIGHT : CONCURRENCY) && this.cursor < this.queue.length) {
+    while (this.inFlight - this.copying < this.concurrency && this.cursor < this.queue.length) {
       const chunk = this.queue[this.cursor++]
       // While its template is being read, the rest of a group waits for what comes out of it.
       if (chunk.state === 'pending' && (chunk.template || !chunk.group.busy)) {

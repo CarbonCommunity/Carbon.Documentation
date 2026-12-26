@@ -1,4 +1,5 @@
 import type { FigureRequest } from './figure'
+import { fingerprintOf } from './prepared'
 import type { AssetReply, AssetRequest, AssetResults, BundleFile, ContentFolder } from './protocol'
 import type { Skin } from './skin'
 import type { MergeRequest } from './render/static-merge'
@@ -57,18 +58,36 @@ class AssetChannel {
   }
 }
 
+/** With this many waiting for the geometry worker, others come to help. */
+const HELP_FROM = 12
+
+/** With this many waiting for a merge, a second worker merges too. */
+const MERGES_EACH = 6
+
+/** How many. Each holds lists and pages of the game's files, a few hundred MB. */
+function helpersFor() {
+  const { deviceMemory = 8, hardwareConcurrency = 4 } = navigator as Navigator & { deviceMemory?: number }
+  return deviceMemory < 8 ? 0 : Math.min(deviceMemory < 16 ? 1 : 2, hardwareConcurrency >> 2)
+}
+
 /**
  * Main-thread side of the asset workers: every bundle read and decode happens off the render thread.
- * Up to three workers each open the game's folder (only the lists of what is in it are read to open): one decodes
+ * Several workers each open the game's folder (only the lists of what is in it are read to open): one decodes
  * what makes objects appear (prefabs, meshes, materials), one decodes textures, and for the map one
  * bakes monuments into merged meshes, so neither big merges nor texture queues hold back geometry.
+ * With a lot of geometry to read at once, a few more share it.
  */
 export class AssetClient {
   // Vite needs each Worker constructor's options to be literal.
   private readonly geometry = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-assets' }), () => (this.hasCrashed = true))
   private readonly textures = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-textures' }), () => (this.hasCrashed = true))
-  /** Only the map merges, so this one starts with the first request. */
-  private merger: { channel: AssetChannel; isOpen: Promise<unknown> } | null = null
+  /** Only the map merges, so these start with the first request that needs them. */
+  private readonly mergers: { channel: AssetChannel; isOpen: Promise<unknown> }[] = []
+  private helpers: AssetChannel[] | null = null
+  /** Those of the helpers that opened the folder. */
+  private ready: AssetChannel[] = []
+  /** Helpers that come later need them too. */
+  private readonly skins: Skin[] = []
   private source: { files: BundleFile[]; store?: ContentFolder } = { files: [] }
   private isDisposed = false
   /** What was read since may be missing parts. */
@@ -108,19 +127,51 @@ export class AssetClient {
 
   /** Different for every version of the game. */
   async fingerprint() {
-    const files = this.source.files.map(({ path, file }) => `${path}|${file.size}|${file.lastModified}`).sort()
-    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(files.join('\n')))
-    return [...new Uint8Array(hash, 0, 12)].map((x) => x.toString(16).padStart(2, '0')).join('')
+    return fingerprintOf(this.source.files)
+  }
+
+  /** The worker with the least to do, for what any of them can read. */
+  private leastBusy(own: AssetChannel) {
+    if (!this.helpers && own.pending.size >= HELP_FROM) this.callHelpers()
+    return this.ready.reduce((best, x) => (x.pending.size < best.pending.size ? x : best), own)
+  }
+
+  private get anyGeometry() {
+    return this.leastBusy(this.geometry)
+  }
+
+  private callHelpers() {
+    this.helpers = Array.from({ length: helpersFor() }, () => {
+      const leave = () => {
+        this.hasCrashed = true
+        this.ready = this.ready.filter((x) => x !== channel)
+      }
+      const channel: AssetChannel = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-helper' }), leave)
+      const open = async () => {
+        await this.request(channel, { type: 'open', ...this.source })
+        // More may come while these go in.
+        for (let i = 0; i < this.skins.length; i++) await this.request(channel, { type: 'skin', skin: this.skins[i]! })
+        this.ready.push(channel)
+      }
+      // Without them it only takes longer.
+      open().catch(() => {})
+      return channel
+    })
+  }
+
+  private async tellSkin(skin: Skin) {
+    this.skins.push(skin)
+    await Promise.all(this.ready.map((x) => this.request(x, { type: 'skin', skin }).catch(() => {})))
   }
 
   /** `withSkinned` keeps the skeletons of what has one, to move it. Otherwise it stands still. */
   prefab(path: string, withSkinned = false) {
-    return this.request(this.geometry, { type: 'prefab', path, withSkinned })
+    return this.request(this.anyGeometry, { type: 'prefab', path, withSkinned })
   }
 
   /** From here on what is asked for with this skin has it. */
   async addSkin(skin: Skin) {
-    await Promise.all([this.request(this.geometry, { type: 'skin', skin }), this.request(this.textures, { type: 'skin', skin })])
+    await Promise.all([this.request(this.geometry, { type: 'skin', skin }), this.request(this.textures, { type: 'skin', skin }), this.tellSkin(skin)])
   }
 
   /** The kinds of skins a prefab can have, by the names skins use. */
@@ -132,7 +183,7 @@ export class AssetClient {
   async gameSkin(id: string) {
     const found = await this.request(this.textures, { type: 'gameSkin', skinId: id })
     if (found) {
-      await this.request(this.geometry, { type: 'skin', skin: found.skin })
+      await Promise.all([this.request(this.geometry, { type: 'skin', skin: found.skin }), this.tellSkin(found.skin)])
     }
     return found
   }
@@ -142,15 +193,15 @@ export class AssetClient {
   }
 
   mesh(key: string) {
-    return this.request(this.geometry, { type: 'mesh', key })
+    return this.request(this.anyGeometry, { type: 'mesh', key })
   }
 
   material(key: string) {
-    return this.request(this.geometry, { type: 'material', key })
+    return this.request(this.anyGeometry, { type: 'material', key })
   }
 
   texture(key: string, maxSize: number) {
-    return this.request(this.textures, { type: 'texture', key, maxSize })
+    return this.request(this.leastBusy(this.textures), { type: 'texture', key, maxSize })
   }
 
   /** Everything there is. The worker that made this list finds pictures and sounds the fastest. */
@@ -277,11 +328,13 @@ export class AssetClient {
     if (this.isDisposed) {
       throw new Error('Asset worker stopped')
     }
-    if (!this.merger) {
+    // The next one only comes when all have enough to do, and only where helpers have room as well.
+    const most = helpersFor() > 1 ? 2 : 1
+    if (!this.mergers.length || (this.mergers.length < most && this.mergers.every((x) => x.channel.pending.size >= MERGES_EACH))) {
       const channel = new AssetChannel(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'rust-merge' }), () => {})
-      this.merger = { channel, isOpen: this.request(channel, { type: 'open', ...this.source }) }
+      this.mergers.push({ channel, isOpen: this.request(channel, { type: 'open', ...this.source }) })
     }
-    const { channel, isOpen } = this.merger
+    const { channel, isOpen } = this.mergers.reduce((best, x) => (x.channel.pending.size < best.channel.pending.size ? x : best))
     await isOpen
     return this.request(channel, { type: 'merge', request })
   }
@@ -315,6 +368,8 @@ export class AssetClient {
     this.isDisposed = true
     this.geometry.dispose()
     this.textures.dispose()
-    this.merger?.channel.dispose()
+    this.helpers?.forEach((x) => x.dispose())
+    this.ready = []
+    this.mergers.forEach((x) => x.channel.dispose())
   }
 }
