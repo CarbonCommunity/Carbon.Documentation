@@ -22,6 +22,8 @@ const LAYERS: { id: PaintLayer | 'look'; name: string; about: string }[] = [
   { id: 'water', name: 'Water', about: 'The height of lakes and rivers. It only shows where it is above the ground. Ctrl takes it away.' },
 ]
 const layer = computed(() => LAYERS.find((x) => x.id === paint.layer)!)
+// Painting what can't be seen makes no sense.
+watch(() => paint.layer, (x) => x === 'water' && (editor.view.water = true))
 const look = computed(() => LOOKS.find((x) => x.id === paint.look))
 const choices = computed(() => (paint.layer === 'splat' ? GROUNDS : paint.layer === 'biome' ? BIOMES : []))
 /** It's there or it isn't, with nothing in between. */
@@ -45,9 +47,9 @@ function pickTopology(index: number, event: MouseEvent) {
 
 function fill(isErasing: boolean) {
   const document = editor.document.value!
-  const { layer, splat, biome, topology, waterLevel } = paint
+  const { layer, splat, biome, topology, waterLevel, waterFits } = paint
   if (layer === 'look') return
-  document.edit(isErasing ? 'Clear layer' : 'Fill layer', () => paintAll(document, { layer, value: layer === 'splat' ? splat : layer === 'biome' ? biome : topology, isErasing, level: waterLevel }, { ...limits }))
+  document.edit(isErasing ? 'Clear layer' : 'Fill layer', () => paintAll(document, { layer, value: layer === 'splat' ? splat : layer === 'biome' ? biome : topology, isErasing, level: waterLevel, fits: waterFits }, { ...limits }))
 }
 
 /** Works out ground and topologies of all of the map from its shape. */
@@ -95,6 +97,7 @@ function runRules() {
       <template #first>
         <label v-if="paint.layer === 'look'" class="check" title="Only at heights and slopes where such a place is found. The rest of the map gets darker"><input v-model="paint.looksFit" type="checkbox" /> Only where it fits</label>
         <label v-else class="check" :title="`Alt and click picks up what is under the pointer.${isHard ? '' : ' Shift lets neighbours run into each other.'}`"><input v-model="paint.isErasing" type="checkbox" /> Take away <kbd>Ctrl</kbd></label>
+        <label v-if="paint.layer === 'water'" class="check" title="Only where the topology is Ocean, River or Lake. Paint that first, then go over it with water"><input v-model="paint.waterFits" type="checkbox" /> Only on water topology</label>
       </template>
       <label v-if="editor.spawnRules.value.length" class="show" title="By the game’s own rules. How many there are is up to the server.">Show
         <select v-model="paint.spawns" class="field">

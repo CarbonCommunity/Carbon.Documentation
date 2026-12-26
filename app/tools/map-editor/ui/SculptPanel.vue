@@ -25,6 +25,7 @@ const MODES = [
 /** The brush to go back to from the stamps. */
 const last = ref<(typeof MODES)[number]['id']>('raise')
 watch(() => sculpt.mode, (mode) => mode !== 'stamp' && (last.value = mode), { immediate: true })
+const COAST = 'Ground that goes below the sea gets Ocean topology, where the sea can get to it, and ground that comes out loses it. The game has no water without it'
 const levels = computed(() => sculpt.mode === 'flatten' || sculpt.mode === 'height')
 </script>
 
@@ -34,7 +35,7 @@ const levels = computed(() => sculpt.mode === 'flatten' || sculpt.mode === 'heig
       <button type="button" :aria-pressed="sculpt.mode !== 'stamp'" title="Paint with a brush" @click="sculpt.mode = last">Brush</button>
       <button type="button" :aria-pressed="sculpt.mode === 'stamp'" title="Put down a whole mountain, lake or canyon at once" @click="sculpt.mode = 'stamp'">Stamp</button>
     </div>
-    <StampFields v-if="sculpt.mode === 'stamp'"><label class="check" title="Objects on it go up and down with the ground"><input v-model="sculpt.movesObjects" type="checkbox" /> Move objects too</label></StampFields>
+    <StampFields v-if="sculpt.mode === 'stamp'"><label class="check" title="Objects on it go up and down with the ground"><input v-model="sculpt.movesObjects" type="checkbox" /> Move objects too</label><label class="check" :title="COAST"><input v-model="sculpt.movesCoast" type="checkbox" /> Move the coast too</label></StampFields>
     <template v-else>
       <div class="choices" role="group" aria-label="Brush">
         <button v-for="x in MODES" :key="x.id" type="button" :aria-pressed="sculpt.mode === x.id" :title="x.about" @click="sculpt.mode = x.id"><component :is="x.icon" /> {{ x.name }}</button>
@@ -49,7 +50,7 @@ const levels = computed(() => sculpt.mode === 'flatten' || sculpt.mode === 'heig
         <button type="button" :aria-pressed="sculpt.fill === 'down'" title="Only cuts off what is higher" @click="sculpt.fill = 'down'">Higher</button>
       </div></div>
       <label v-if="sculpt.mode === 'flatten'" class="check" title="Goes on with the slope there is where you press, instead of level"><input v-model="sculpt.followsSlope" type="checkbox" /> Keep the slope</label>
-      <BrushFields :is-hard="sculpt.mode === 'ramp'" :is-plain="sculpt.mode === 'ramp'"><label class="check" title="Objects on it go up and down with the ground"><input v-model="sculpt.movesObjects" type="checkbox" /> Move objects too</label></BrushFields>
+      <BrushFields :is-hard="sculpt.mode === 'ramp'" :is-plain="sculpt.mode === 'ramp'"><label class="check" title="Objects on it go up and down with the ground"><input v-model="sculpt.movesObjects" type="checkbox" /> Move objects too</label><label class="check" :title="COAST"><input v-model="sculpt.movesCoast" type="checkbox" /> Move the coast too</label></BrushFields>
     </template>
   </div>
 </template>

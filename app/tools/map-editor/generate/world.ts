@@ -8,6 +8,7 @@ import { evenly, flatDistance, lengthOf, NODE_GAP, radiusAt, ROUTES, settle, smo
 import { distances } from '../terrain/landscape'
 import { Noise, randomFrom } from '../terrain/noise'
 import { applyRoadbed } from '../terrain/roadbed'
+import { fillSea } from '../terrain/coast'
 import type { MadeMonument } from './custom-monument'
 import { digsAsFarAs, Ground } from './ground'
 import { ANCHORS, anglesOf, carry, fit, looking, settleIn, type Spot, type Stance, stanceOf, standing } from './spot'
@@ -161,6 +162,8 @@ export async function buildWorld(grids: Grids, size: number, seed: number, parts
     // Lets a message through, such as the page asking to stop.
     await new Promise((resolve) => setTimeout(resolve))
   }
+  // The land that comes with monuments goes below the sea around some of them.
+  await fillSea(grids)
   say('Finishing up', true)
   return { objects: objects.finish(), paths, placed }
 

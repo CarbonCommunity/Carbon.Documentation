@@ -194,6 +194,8 @@ export class MapScene {
   onFrame: ((seconds: number) => void) | null = null
   /** Drawn on the ground of the next world. */
   terrainOverlay: TerrainOverlay | null = null
+  /** Without it the ground below shows. On foot there always is water. */
+  showsWater = true
   /** Runs once the picture is on the canvas, to draw over it. */
   onDrawn: (() => void) | null = null
 
@@ -850,7 +852,7 @@ export class MapScene {
     const { origin, direction } = this.raycaster.ray
     const top = field.position[1] + field.size[1]
     if (origin.y <= field.heightAt(origin.x, -origin.z)) return null
-    const isAbove = origin.y > field.oceanLevel
+    const isAbove = origin.y > field.oceanLevel && (this.showsWater || this.walking)
     const ground = (x: number, z: number) => (isAbove ? field.surfaceAt(x, -z) : field.heightAt(x, -z))
     const p = new THREE.Vector3()
     let t = 0
@@ -1402,7 +1404,9 @@ export class MapScene {
     const { x, y, z } = this.cameraUnity
     const type = volumes?.typeAt(x, y, z) ?? 0
     // Rooms under the sea are dry.
-    const isInWater = this.field && type === 0 && y > this.ground.heightAt(x, z)
+    const hasWater = this.showsWater || this.walking
+    if (this.water) this.water.group.visible = hasWater && !this.isSurfaceHidden
+    const isInWater = hasWater && this.field && type === 0 && y > this.ground.heightAt(x, z)
     this.environment.setCamera(hasVolumes ? type : 0, dt, isInWater ? Math.max(0, this.ground.waterAt(x, z) - y) : 0)
     this.environment.update(this.camera, this.controls.target, time, dt)
     this.water?.update(time, this.environment.waterLighting, this.frustum, volumes?.dry ?? [], this.cameraUnity)

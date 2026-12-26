@@ -6,6 +6,7 @@ import { type Grid, type GridName, heightOf, type Rect, shortOf } from '../model
 import { T } from '../model/layers'
 import type { MapObject } from '../model/objects'
 import { cellsUnder } from './brush'
+import { moveCoast } from './coast'
 import { closestKnown, fillGaps } from './roadbed-move'
 
 /** What can come with a monument, each a picture of its own in the game's files. */
@@ -361,14 +362,26 @@ export function* layLand(document: MapDocument, list: Standing[], old: (Laid | n
   yield
   const laid = memories.get(document) ?? []
   memories.set(document, laid)
+  const fresh: Laid[] = []
   for (const x of list) {
     const { object: { position: [px, py, pz], rotation, key }, stamp } = x
     const before = copy(document, rectsOf(document, x))
     yield* ground.stamping(stamp, px, py, pz, rotation[1])
     if (key === undefined) continue
-    laid.push({ key, pose: poseOf(x.object), cells: before.map((cells) => ({ ...cells, after: copyCells(document.grids[cells.grid], cells.rect) })) })
+    const own = { key, pose: poseOf(x.object), cells: before.map((cells) => ({ ...cells, after: copyCells(document.grids[cells.grid], cells.rect) })) }
+    laid.push(own)
+    fresh.push(own)
     if (laid.length > MOST_LAID) laid.shift()
     yield
+  }
+  if (!list.length || list.some((x) => x.stamp.topology)) {
+    // The new coast belongs to what the monuments did, else taking them away would leave their marks there.
+    const marks = fresh.flatMap((x) => x.cells.filter((cells) => cells.grid === 'topology')).map((cells) => ({ cells, now: copyCells(document.grids.topology, cells.rect) }))
+    for (const { x, z, reach } of areas) moveCoast(document, { x0: x - reach, z0: z - reach, x1: x + reach, z1: z + reach }, true)
+    for (const { cells, now } of marks) {
+      const next = copyCells(document.grids.topology, cells.rect)
+      for (let k = 0; k < next.length; k++) if (cells.after[k] === now[k]) cells.after[k] = next[k]
+    }
   }
   standAgain(document, around)
 }

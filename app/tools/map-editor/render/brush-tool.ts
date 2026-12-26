@@ -6,6 +6,7 @@ import type { MapDocument } from '../model/document'
 import { BIOMES, GROUNDS, TOPOLOGIES } from '../model/layers'
 import type { Brush, Limits } from '../terrain/brush'
 import { type Area, carryObjects, heightBefore } from '../terrain/carry'
+import { moveCoast } from '../terrain/coast'
 import { limitsOfLook, LOOKS, lookDab } from '../terrain/looks'
 import { noiseTile } from '../terrain/noise-tile'
 import { type Paint, paintDab, softenDab } from '../terrain/paint'
@@ -272,7 +273,7 @@ export class BrushTool {
   }
 
   private finish(document: MapDocument) {
-    if (this.work?.kind === 'sculpt' && this.editor.sculpt.movesObjects && this.area) carryObjects(document, this.area)
+    if (this.work?.kind === 'sculpt') this.bringAlong(document)
     document.commit()
   }
 
@@ -364,14 +365,14 @@ export class BrushTool {
   }
 
   private paint(document: MapDocument, land: GroundLayer['land'], brush: Brush, limits: Limits, x: number, z: number, seconds: number, strength: number, isMoving: boolean) {
-    const { layer, splat, biome, topology, waterLevel, look, looksGround, looksBiome, looksTopology } = this.editor.paint
+    const { layer, splat, biome, topology, waterLevel, look, looksGround, looksBiome, looksTopology, waterFits } = this.editor.paint
     if (layer === 'look') {
       const picked = LOOKS.find((item) => item.id === look)
       if (picked) lookDab(document, land, picked, { ground: looksGround, biome: looksBiome, topology: looksTopology }, brush, limits, x, z, seconds, strength)
       return
     }
     if (this.isShift && (layer === 'splat' || layer === 'biome')) return softenDab(document, land, layer, brush, limits, x, z, seconds, strength)
-    const paint: Paint = { layer, value: layer === 'splat' ? splat : layer === 'biome' ? biome : topology, isErasing: this.isErasing, level: waterLevel }
+    const paint: Paint = { layer, value: layer === 'splat' ? splat : layer === 'biome' ? biome : topology, isErasing: this.isErasing, level: waterLevel, fits: waterFits }
     // What is there or not doesn't get more by staying.
     const done = layer === 'splat' || layer === 'biome' ? '' : `${paint.isErasing}|${brush.radius}`
     if (done && !isMoving && done === this.lastDone) return
@@ -472,8 +473,16 @@ export class BrushTool {
     this.area = { x0: x0 * cell - size / 2, z0: z0 * cell - size / 2, x1: x1 * cell - size / 2, z1: z1 * cell - size / 2 }
   }
 
+  /** What goes with the land that was shaped. */
+  private bringAlong(document: MapDocument) {
+    const { movesObjects, movesCoast } = this.editor.sculpt
+    if (!this.area) return
+    if (movesObjects) carryObjects(document, this.area)
+    if (movesCoast) moveCoast(document, this.area)
+  }
+
   private commit(document: MapDocument) {
-    if (this.editor.sculpt.movesObjects && this.area) carryObjects(document, this.area)
+    this.bringAlong(document)
     document.commit()
   }
 

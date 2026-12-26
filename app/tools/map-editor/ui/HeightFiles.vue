@@ -4,6 +4,7 @@ import { computed, inject, reactive, ref, shallowRef, useTemplateRef, watch } fr
 import { editorKey } from '../editor'
 import { FLOOR, HEIGHT, wholeOf } from '../model/grids'
 import { fitHeights, readHeights, writeHeights } from '../model/height-tasks'
+import { moveCoast } from '../terrain/coast'
 import { carryObjects } from '../terrain/carry'
 import type { HeightPicture } from '../terrain/height-files'
 import RangeField from './RangeField.vue'
@@ -17,6 +18,7 @@ const problem = ref('')
 const found = shallowRef<{ picture: HeightPicture; name: string } | null>(null)
 const range = reactive({ low: FLOOR, high: FLOOR + HEIGHT, isFlipped: false })
 const movesObjects = ref(true)
+const movesCoast = ref(true)
 watch(editor.document, () => (found.value = null))
 
 async function attempt(text: string, run: () => Promise<void>) {
@@ -104,7 +106,9 @@ const use = () => attempt('Making the land', async () => {
     height.data.set(data)
     document.touched('height', whole)
     const half = document.size / 2
-    if (movesObjects.value) carryObjects(document, { x0: -half, z0: -half, x1: half, z1: half })
+    const all = { x0: -half, z0: -half, x1: half, z1: half }
+    if (movesObjects.value) carryObjects(document, all)
+    if (movesCoast.value) moveCoast(document, all)
   })
   found.value = null
 })
@@ -133,6 +137,7 @@ const use = () => attempt('Making the land', async () => {
       <RangeField v-model="range.high" label="White is at" :min="-500" :max="500" unit="m" />
       <label class="check" title="Some programs begin in the south"><input v-model="range.isFlipped" type="checkbox" /> North is down</label>
       <label class="check" title="What stands on the ground goes up and down with it"><input v-model="movesObjects" type="checkbox" /> Move objects too</label>
+      <label class="check" title="New sea gets Ocean topology and new land loses it. The game has no water without it"><input v-model="movesCoast" type="checkbox" /> Move the coast too</label>
       <div class="row">
         <button type="button" class="button small primary" :disabled="!!busy" @click="use">Replace the land</button>
         <button type="button" class="button small" :disabled="!!busy" @click="found = null">Cancel</button>

@@ -125,9 +125,9 @@ export class Editor {
   readonly snap = reactive({ isOn: false, move: 1, turn: 15, scale: 0.1, pivot: 'pivot' as 'pivot' | 'center', space: 'global' as 'global' | 'local' | 'grid', followsGround: false, leans: false, toObjects: false })
   readonly brush = reactive<Brush & { steadiness: number; pressure: 'strength' | 'size' | 'off'; hasPen: boolean }>({ radius: 50, strength: 0.4, hardness: 0.1, isSquare: false, falloff: 'smooth', roughness: 0, steadiness: 0, pressure: 'strength', hasPen: false })
   readonly limits = reactive<Limits & { isShown: boolean }>({ isOn: false, minHeight: 0, maxHeight: 200, minSlope: 0, maxSlope: 90, fade: 0.2, isShown: true })
-  readonly sculpt = reactive({ mode: 'raise' as SculptMode | 'ramp' | 'stamp', height: 10, movesObjects: true, followsSlope: false, fill: 'both' as Fill, step: 8, beach: 40 })
+  readonly sculpt = reactive({ mode: 'raise' as SculptMode | 'ramp' | 'stamp', height: 10, movesObjects: true, movesCoast: true, followsSlope: false, fill: 'both' as Fill, step: 8, beach: 40 })
   readonly stamp = reactive(new Stamps())
-  readonly paint = reactive({ layer: 'splat' as PaintLayer | 'look', look: 'meadow', looksGround: true, looksBiome: true, looksTopology: true, looksFit: false, splat: 4, biome: 1, topology: 1 << 5, isErasing: false, waterLevel: 5, opacity: 0.55, spawns: '' })
+  readonly paint = reactive({ layer: 'splat' as PaintLayer | 'look', look: 'meadow', looksGround: true, looksBiome: true, looksTopology: true, looksFit: false, splat: 4, biome: 1, topology: 1 << 5, isErasing: false, waterLevel: 5, waterFits: false, opacity: 0.55, spawns: '' })
   /** What comes up by itself on a server, and where. Empty without the game's files. */
   readonly spawnRules = shallowRef<SpawnRule[]>([])
   readonly place = reactive({ path: '', custom: null as CustomPrefab | null, category: 'Decor', isScatter: false, randomTurn: true, leans: false, minScale: 1, maxScale: 1, offset: 0, turn: 0, spacing: 8, density: 0.5, spacesBySize: true, grounds: 0, biomes: 0, erasesAll: false, mix: shallowReactive<MixItem[]>([]) })
@@ -139,7 +139,7 @@ export class Editor {
   readonly logic = reactive({ tab: 'cargo' as LogicTab, key: null as number | null, isDrawing: false, /** Whether the route that was just drawn ended where it began. */ isLoop: false, points: 0, object: null as number | null, from: null as { object: number; output: number } | null, color: 'Yellow' as WireColor })
   /** The shape zones are drawn in, and what they start with. */
   readonly zones = reactive({ shape: 'sphere' as ZoneShape, preset: 'safe' })
-  readonly view = reactive({ grid: false, contours: false, wireless: false, labels: true, growth: true, spawns: false, zones: false, zoneRange: 600, hour: 11, fog: true })
+  readonly view = reactive({ grid: false, contours: false, wireless: false, labels: true, growth: true, spawns: false, zones: false, zoneRange: 600, hour: 11, fog: true, water: true })
   /** Shared with the 3D map, but for the fog. */
   readonly graphics = loadSettings()
   readonly stats = shallowRef<FrameStats | null>(null)

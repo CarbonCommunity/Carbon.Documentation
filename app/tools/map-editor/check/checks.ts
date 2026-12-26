@@ -9,6 +9,7 @@ import type { MapObject } from '../model/objects'
 import { type Prefabs, readableName } from '../model/prefabs'
 import { flatDistance, isLoop, lengthOf, routeKind, routeLabel } from '../model/routes'
 import { doesNothing, isCrossed, outlineOf, zonesIn } from '../model/zones'
+import { findSeaFaults, measured, mendSea } from '../terrain/coast'
 import { applyRoadbed } from '../terrain/roadbed'
 import { findCulprits } from './culprits'
 import { footingOf, layTopology, shapeLand } from './footing'
@@ -119,6 +120,10 @@ async function checkCulprits({ document, prefabs, client, breathe, onFinding }: 
 /** Less of the map than this being open sea is too little for the routes of ships. Maps that run well have at least a quarter. */
 const LITTLE_SEA = 0.05
 
+/** Less water than this missing isn't worth a word (m²). */
+const LEAST_WATER = 600
+const spanned = (area: number) => (area < 100_000 ? `${(Math.round(area / 100) * 100).toLocaleString('en-US')} m²` : `${(area / 1e6).toFixed(2)} km²`)
+
 async function checkLand({ document, breathe, onFinding }: CheckSource) {
   const { grids, size } = document
   if (size < 1000 || size > 6000) onFinding({ id: 'size', level: 'bad', title: `A map of ${size.toLocaleString('en-US')} m`, text: 'Rust is made for maps from 1,000 to 6,000 m. Others may not start, or have holes in their edges.' })
@@ -131,8 +136,6 @@ async function checkLand({ document, breathe, onFinding }: CheckSource) {
   let sea = 0
   let land = 0
   let blocked = 0
-  let dry = 0
-  const drySpots: Vec3[] = []
   const step = (height.res - 1) / topology.res
   const zero = 16383
   for (let i = 0; i < bits.length; i++) {
@@ -144,10 +147,6 @@ async function checkLand({ document, breathe, onFinding }: CheckSource) {
     if (high > zero) {
       land++
       if (own & T.Monument) blocked++
-      // Two metres above the water.
-      if (own & T.Ocean && high > zero + 66) {
-        if (!(dry++ % 4000)) drySpots.push([((x + 0.5) / topology.res - 0.5) * size, 0, ((z + 0.5) / topology.res - 0.5) * size])
-      }
       if (own & T.Beach) beach++
     }
     if (own & (T.Tier0 | T.Tier1 | T.Tier2)) tiers++
@@ -159,7 +158,15 @@ async function checkLand({ document, breathe, onFinding }: CheckSource) {
   }
   if (land && !tiers) onFinding({ id: 'tiers', level: 'warn', title: 'The map has no tiers', text: 'Loot along the roads and some monuments go by how hard a place is. Without tiers all of it is the same.', fix: { name: 'Add tiers', run: () => addTopology(document, 'Add tiers', { topology: false, tiers: true }, T.Tier0 | T.Tier1 | T.Tier2) } })
   if (!sea) onFinding({ id: 'sea', level: 'warn', title: 'The game doesn’t know where the sea is', text: 'Without Ocean topology there are no boats, fish or sharks.', fix: { name: 'Mark the sea', run: () => addTopology(document, 'Mark the sea', { topology: true, tiers: false }, T.Ocean | T.Oceanside | T.Offshore) } })
-  if (dry * cell > 40_000) onFinding({ id: 'dry', level: 'warn', title: 'Some land counts as sea', text: `About ${(dry * cell / 1e6).toFixed(2)} km² of dry land has Ocean topology. Boats and fish may turn up there.`, places: drySpots })
+  if (sea) {
+    const faults = await findSeaFaults(grids, breathe)
+    const dry = measured(document, faults.dry, false)
+    if (dry.area > 40_000) onFinding({ id: 'dry', level: 'warn', title: 'Some land counts as sea', text: `About ${spanned(dry.area)} of dry land has Ocean topology. Boats and fish may turn up there.`, places: dry.places, fix: { name: 'Make it land', run: () => mendSea(document, 'dry') } })
+    const unmarked = measured(document, faults.unmarked)
+    if (unmarked.area > LEAST_WATER) onFinding({ id: 'unmarked-sea', level: 'warn', title: 'Water is missing in the sea', text: `About ${spanned(unmarked.area)} next to the sea are below it, but have no Ocean topology. The game leaves out the water there.`, places: unmarked.places, fix: { name: 'Mark it as sea', run: () => mendSea(document, 'unmarked') } })
+    const hollow = measured(document, faults.hollow)
+    if (hollow.area > LEAST_WATER) onFinding({ id: 'hollow', level: 'info', title: 'Some ground below the sea stays dry', text: `About ${spanned(hollow.area)} are lower than the sea, but it can’t get there and there is no lake. That is fine for a canyon. With Ocean topology it fills up to the height of the sea.`, places: hollow.places, fix: { name: 'Fill it with sea', run: () => mendSea(document, 'hollow') } })
+  }
 
   if (!land) onFinding({ id: 'no-land', level: 'bad', title: 'There is no land', text: 'Players have nowhere to wake up, and the server may never finish working out where its ships go.' })
   const open = await seaAround(document, breathe)

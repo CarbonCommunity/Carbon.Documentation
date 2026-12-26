@@ -306,6 +306,7 @@ export class EditorView {
     watch(() => [editor.view.zones, editor.view.zoneRange], () => this.showZones())
     watch(() => editor.view.growth, (isShown) => this.growth?.show(isShown))
     watch(() => editor.view.spawns, () => this.showSpawns())
+    watch(() => editor.view.water, (isShown) => (this.scene.showsWater = isShown), { immediate: true })
     watch([editor.tool, () => editor.logic.tab, () => editor.logic.key, () => editor.view.zones], () => (this.zones.isDirty = true))
     watch(() => editor.logic.isDrawing, () => this.zones.cancel())
     watchEffect(() => {

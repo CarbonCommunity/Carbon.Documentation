@@ -1,5 +1,6 @@
 import type { MapDocument } from '../model/document'
 import { type Grid, heightOf, shortOf, wholeOf } from '../model/grids'
+import { WATERS } from './coast'
 import { bandsOf, type Brush, type FineLand, type Footprint, layDown, type Limits } from './brush'
 
 export type PaintLayer = 'splat' | 'biome' | 'topology' | 'alpha' | 'water'
@@ -12,6 +13,8 @@ export interface Paint {
   isErasing: boolean
   /** Height of the water's surface. */
   level: number
+  /** Water only goes where the topology has some. */
+  fits?: boolean
 }
 
 const parts = new Float32Array(8)
@@ -87,9 +90,10 @@ function mix(data: Uint8Array, i: number, cells: number, channels: number, chann
 const isHard = (layer: PaintLayer) => layer !== 'splat' && layer !== 'biome'
 
 /** Changes the cells of one grid. `push` is how much of it the brush does in its middle. */
-function paintCells({ rect, width, weights, first, last }: Footprint, { res, data, channels }: Grid, { layer, value, isErasing, level }: Paint, push: number) {
+function paintCells({ rect, width, weights, first, last }: Footprint, { res, data, channels }: Grid, { layer, value, isErasing, level, fits }: Paint, push: number, topology: Grid) {
   const cells = res * res
   const water = shortOf(isErasing ? 0 : level)
+  const scale = topology.res / (res - 1)
   for (let z = rect.z0, row = 0; z <= rect.z1; z++, row++) {
     for (let k = first[row], w = row * width + k, i = z * res + rect.x0 + k; k <= last[row]; k++, w++, i++) {
       const weight = weights[w]
@@ -100,7 +104,7 @@ function paintCells({ rect, width, weights, first, last }: Footprint, { res, dat
         if (weight >= 0.5) data[i] = isErasing ? 255 : 0
       } else if (layer === 'water') {
         // Taken away, it is as high as the sea, which is under the ground wherever there is land.
-        if (weight >= 0.5) data[i] = water
+        if (weight >= 0.5 && (!fits || topology.data[Math.min(topology.res - 1, (z * scale) | 0) * topology.res + Math.min(topology.res - 1, ((rect.x0 + k) * scale) | 0)] & WATERS)) data[i] = water
       } else if (weight > 0) mix(data as Uint8Array, i, cells, channels, value, weight * push, isErasing)
     }
   }
@@ -123,7 +127,7 @@ export function paintDab(document: MapDocument, land: FineLand, paint: Paint, br
   const isAll = isHard(paint.layer)
   const push = isAll ? 1 : paintPush(seconds, strength)
   // What is there or not goes all the way to the ring.
-  paintUnder(document, paint.layer, land, isAll ? { ...brush, hardness: 1 } : brush, limits, x, z, (footprint, grid) => paintCells(footprint, grid, paint, push))
+  paintUnder(document, paint.layer, land, isAll ? { ...brush, hardness: 1 } : brush, limits, x, z, (footprint, grid) => paintCells(footprint, grid, paint, push, document.grids.topology))
 }
 
 let before = new Uint8Array(0)
@@ -184,7 +188,7 @@ export function paintAll(document: MapDocument, paint: Paint, limits: Limits) {
   for (let z = 0; z < count; z++) {
     for (let x = 0; x < count; x++) {
       const footprint = layDown(grid, land, { ...WHOLE, radius: radius * 1.0001 }, limits, (x * 2 + 1) * radius - size / 2, (z * 2 + 1) * radius - size / 2)
-      if (footprint) paintCells(footprint, grid, paint, 1)
+      if (footprint) paintCells(footprint, grid, paint, 1, document.grids.topology)
     }
   }
   document.touched(paint.layer, whole)
