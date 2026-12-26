@@ -30,6 +30,8 @@ const SHADOW_SLACK = 0.06
 const SHADOW_NEWS = 300
 /** But all of them are drawn again after this long, also when the same things cast them: leaves get their holes with their textures. */
 const SHADOW_LATE = 2500
+/** While the land is being changed, all of them are drawn again after this many frames, which is longer on slow computers. At least SHADOW_NEWS and at most SHADOW_LATE apart. */
+const SHADOW_FRAMES = 10
 const SKY_RADIUS = 40000
 const ORIGIN = new THREE.Vector3()
 const UP = new THREE.Vector3(0, 1, 0)
@@ -732,6 +734,11 @@ void main() {
   private readonly shadowLift: number
   private shadowTime = -Infinity
   private shadowDrawn = -Infinity
+  /** The ground has another shape than the shadows there are. */
+  private isLandNew = false
+  /** Between two frames, lately (ms). */
+  private frameTime = 1000 / 60
+  private frameAt = 0
   /** Those of what walks and swings, drawn on top of the ones that stay. */
   readonly movingShadows: MovingShadows
 
@@ -739,6 +746,11 @@ void main() {
   redrawShadows() {
     this.shadowVersion = -1
     this.shadowTime = this.shadowDrawn = -Infinity
+  }
+
+  /** The ground got another shape. Its shadows follow a few times a second, and once more after the last change. */
+  landChanged() {
+    this.isLandNew = true
   }
 
   /**
@@ -757,15 +769,18 @@ void main() {
     const radius = fits(wanted) > view.radius || fits(wanted * 1.25) < view.radius ? fits(wanted) : view.radius
     const direction = unityToThree(this.lighting.sunDirection, this.tmp).normalize()
     const now = performance.now()
+    this.frameTime += (Math.min(200, now - this.frameAt) - this.frameTime) * 0.1
+    this.frameAt = now
+    const isLandDue = this.isLandNew && now - this.shadowDrawn > THREE.MathUtils.clamp(this.frameTime * SHADOW_FRAMES, SHADOW_NEWS, SHADOW_LATE)
     const isOff = this.shadowCenter.distanceTo(focus) > radius * SHADOW_SLACK
     const hasNews = version !== this.shadowVersion && now - this.shadowTime > SHADOW_NEWS
     const isRight = radius === this.shadowRadiusDrawn && !isOff && this.shadowSun.dot(direction) > 0.999998
-    if (isRight && !hasNews) {
+    if (isRight && !hasNews && !isLandDue) {
       return null
     }
     this.shadowVersion = version
     this.shadowTime = now
-    view.isKept = isRight && now - this.shadowDrawn < SHADOW_LATE
+    view.isKept = isRight && !isLandDue && now - this.shadowDrawn < SHADOW_LATE
     if (view.isKept) {
       view.camera.set(camera.x, camera.y, -camera.z)
       return view
@@ -807,6 +822,7 @@ void main() {
   /** For a view that is kept: something else casts them now. */
   drawShadows() {
     this.shadowDrawn = performance.now()
+    this.isLandNew = false
     this.sun.shadow.needsUpdate = true
   }
 

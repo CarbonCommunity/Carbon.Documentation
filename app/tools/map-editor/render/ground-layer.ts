@@ -30,7 +30,7 @@ export function fieldOf({ grids, size }: Pick<MapDocument, 'grids' | 'size'>, re
 
 /** How long catching up with a large change may take in one frame (ms). Undoing half a map then doesn't stop everything. */
 const PATIENCE = 7
-/** Grass grows again and shadows are drawn anew this often while the land is being worked on (ms). */
+/** Grass grows again and shadows of what stands on the land are looked at this often while the land is being worked on (ms). */
 const PAUSE = 180
 
 type Area = { x0: number; z0: number; x1: number; z1: number }
@@ -170,6 +170,7 @@ export class GroundLayer {
     const all = this.changed
     if (name === 'height' || name === 'water') this.scene.water?.changed(area.x0, area.z0, area.x1, area.z1)
     if (name === 'topology') this.scene.water?.seaChanged()
+    if (name === 'height' || name === 'alpha') this.scene.environment.landChanged()
     // Grass and shadows don't go by the water.
     if (name === 'water') return
     this.changed = all ? { x0: Math.min(all.x0, area.x0), z0: Math.min(all.z0, area.z0), x1: Math.max(all.x1, area.x1), z1: Math.max(all.z1, area.z1) } : area
