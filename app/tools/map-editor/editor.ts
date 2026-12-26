@@ -121,7 +121,7 @@ export class Editor {
   readonly shuffle = reactive<Shuffle>({ turn: 180, move: 0, minSize: 1, maxSize: 1 })
 
   readonly gizmo = ref<'move' | 'turn' | 'scale'>('move')
-  readonly snap = reactive({ isOn: false, move: 1, turn: 15, scale: 0.1, isLocal: false, followsGround: false, leans: false, toObjects: false, isEach: false })
+  readonly snap = reactive({ isOn: false, move: 1, turn: 15, scale: 0.1, pivot: 'pivot' as 'pivot' | 'center', space: 'global' as 'global' | 'local' | 'grid', followsGround: false, leans: false, toObjects: false })
   readonly brush = reactive<Brush & { steadiness: number; pressure: 'strength' | 'size' | 'off'; hasPen: boolean }>({ radius: 50, strength: 0.4, hardness: 0.1, isSquare: false, falloff: 'smooth', roughness: 0, steadiness: 0, pressure: 'strength', hasPen: false })
   readonly limits = reactive<Limits & { isShown: boolean }>({ isOn: false, minHeight: 0, maxHeight: 200, minSlope: 0, maxSlope: 90, fade: 0.2, isShown: true })
   readonly sculpt = reactive({ mode: 'raise' as SculptMode | 'ramp' | 'stamp', height: 10, movesObjects: true, followsSlope: false, fill: 'both' as Fill, step: 8, beach: 40 })

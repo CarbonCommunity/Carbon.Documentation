@@ -837,6 +837,9 @@ function onOwnKey(event: KeyboardEvent, map: MapDocument) {
   else if (event.code === 'KeyM' && !event.shiftKey) toggleMap()
   else if (event.code === 'KeyU') toggleSelected()
   else if (event.code === 'KeyN') editor.snap.isOn = !editor.snap.isOn
+  // The same as in Unity.
+  else if (event.code === 'KeyZ') snap.pivot = snap.pivot === 'pivot' ? 'center' : 'pivot'
+  else if (event.code === 'KeyX') snap.space = snap.space === 'global' ? 'local' : snap.space === 'local' ? 'grid' : 'global'
   else if (event.code === 'KeyJ') snap.toObjects = !snap.toObjects
   else if (event.code === 'KeyR' && tool.value === 'place') place.turn = (place.turn + (event.shiftKey ? 345 : 15)) % 360
   else if (event.code === 'KeyR' && tool.value === 'sculpt' && editor.sculpt.mode === 'stamp') editor.stamp.turn = (editor.stamp.turn + (event.shiftKey ? 345 : 15)) % 360

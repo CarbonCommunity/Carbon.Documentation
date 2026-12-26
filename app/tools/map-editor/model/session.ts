@@ -97,6 +97,9 @@ export function restoreSession(editor: Editor, document: MapDocument, session: S
   const { gizmo, ...groups } = session.settings
   // They used to be on for everyone, so that says nothing about what people want.
   if (!session.version && groups.view) groups.view = { ...groups.view, zones: false }
+  // These were switches before they had more to pick from.
+  const { isLocal } = (groups.snap ?? {}) as { isLocal?: boolean }
+  if (isLocal) editor.snap.space = 'local'
   if (gizmo === 'move' || gizmo === 'turn' || gizmo === 'scale') editor.gizmo.value = gizmo
   for (const [name, values] of Object.entries(groups)) {
     const group = editor[name as 'snap'] as unknown as Record<string, unknown> | undefined

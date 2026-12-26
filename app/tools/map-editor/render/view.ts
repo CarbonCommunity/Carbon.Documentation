@@ -144,7 +144,7 @@ export class EditorView {
   private bending: { nodes: Vec3[]; weights: number[]; start: THREE.Matrix4; now: Vec3[] } | null = null
   private bends = 0
   private land = new LandMemory()
-  private moving: { objects: MapObject[]; matrices: THREE.Matrix4[]; start: THREE.Matrix4; heights: number[]; crowd: Crowd | null; now: THREE.Matrix4[]; from: THREE.Vector2; sticksAt: THREE.Vector2 | null; wait: number; isEnding: boolean; isCopy: boolean; isStale: boolean; isRough: boolean; isFinal: boolean; isCancelled: boolean; room: Boxed | null; isFlush: boolean; isTilted: boolean; /** The monuments among them that bring their land along. */ lands?: { i: number; seat: MonumentSeat }[] } | null = null
+  private moving: { objects: MapObject[]; matrices: THREE.Matrix4[]; start: THREE.Matrix4; heights: number[]; crowd: Crowd | null; now: THREE.Matrix4[]; from: THREE.Vector2; sticksAt: THREE.Vector2 | null; wait: number; isEnding: boolean; isCopy: boolean; isStale: boolean; isRough: boolean; isFinal: boolean; isCancelled: boolean; room: Boxed | null; isFlush: boolean; isTilted: boolean; /** What each turns and grows around. Null when that is the handle, for all. */ around: Around[] | null; /** From where they stand to the handle. */ lift: THREE.Vector3; /** The monuments among them that bring their land along. */ lands?: { i: number; seat: MonumentSeat }[] } | null = null
   /** The land as it would be with what is held where it is now. */
   private trial: LandTrial | null = null
   private trialState = ''
@@ -268,7 +268,7 @@ export class EditorView {
     watch(editor.document, (value) => this.open(value), { immediate: true })
     // Before what goes by them.
     watch([() => editor.route.key, () => editor.logic.key, () => editor.logic.tab, editor.tool], () => (editor.nodes.value = NONE), { flush: 'sync' })
-    watch([editor.selection, editor.nodes, editor.tool, editor.gizmo, () => editor.snap.isLocal], () => this.showSelection())
+    watch([editor.selection, editor.nodes, editor.tool, editor.gizmo, () => editor.snap.pivot, () => editor.snap.space], () => this.showSelection())
     watch(editor.nodes, () => (this.isRoutesDirty = true))
     watch(editor.hidden, (keys) => {
       void this.objects?.hide(keys)
@@ -290,8 +290,8 @@ export class EditorView {
     watch([editor.tool, () => editor.logic.tab, () => editor.logic.key, () => editor.view.zones], () => (this.zones.isDirty = true))
     watch(() => editor.logic.isDrawing, () => this.zones.cancel())
     watchEffect(() => {
-      const { isOn, move, turn, scale } = editor.snap
-      this.gizmo.setTranslationSnap(isOn ? move : null)
+      // Moving goes by steps in inSteps().
+      const { isOn, turn, scale } = editor.snap
       this.gizmo.setRotationSnap(isOn ? turn * THREE.MathUtils.DEG2RAD : null)
       this.gizmo.setScaleSnap(isOn ? scale : null)
     })
@@ -1500,21 +1500,66 @@ export class EditorView {
       this.outline(this.boxes, editor.tool.value === 'select' || editor.tool.value === 'place' ? selected : [])
       return
     }
-    const middle = middleOf(selected)
-    this.handle.position.set(middle[0], middle[1], -middle[2])
-    this.handle.quaternion.identity()
-    this.handle.scale.set(1, 1, 1)
-    if (selected.length === 1) {
-      this.handle.position.set(selected[0].position[0], selected[0].position[1], -selected[0].position[2])
-      mirrored(matrixOf({ ...selected[0], scale: [1, 1, 1] })).decompose(new THREE.Vector3(), this.handle.quaternion, new THREE.Vector3())
-    }
+    this.placeHandle(selected)
     this.gizmo.attach(this.handle)
     this.gizmo.setMode(editor.gizmo.value === 'move' ? 'translate' : editor.gizmo.value === 'turn' ? 'rotate' : 'scale')
-    this.gizmo.setSpace(editor.snap.isLocal || editor.gizmo.value === 'scale' ? 'local' : 'world')
+    this.gizmo.setSpace(editor.snap.space === 'local' || editor.gizmo.value === 'scale' ? 'local' : 'world')
     this.outline(this.boxes, selected)
     void this.readBoxes(selected)
     // Before any of them is made larger or smaller.
     void this.learnSizes(selected, true)
+  }
+
+  private placeHandle(selected: MapObject[]) {
+    const { handle } = this
+    const { pivot, space } = this.editor.snap
+    handle.position.copy(pivot === 'center' ? this.centerOf(selected) : this.footOf(selected))
+    handle.quaternion.identity()
+    handle.scale.set(1, 1, 1)
+    // Of several, the last one says which way it is turned.
+    if (selected.length === 1 || space === 'local') mirrored(matrixOf({ ...selected.at(-1)!, scale: [1, 1, 1] })).decompose(new THREE.Vector3(), handle.quaternion, new THREE.Vector3())
+  }
+
+  /** Where what is selected stands, in three.js space: the origin of the last one or the middle of its group, or with Center the middle of all. */
+  private footOf(objects: MapObject[]) {
+    const last = objects.at(-1)!
+    const of = this.editor.snap.pivot === 'center' ? objects : last.group === undefined ? [last] : objects.filter((x) => x.group === last.group)
+    const [x, y, z] = middleOf(of)
+    return new THREE.Vector3(x, y, -z)
+  }
+
+  /** The middle of the box around all of them, in three.js space. */
+  private centerOf(objects: MapObject[]) {
+    if (objects.length > MOST_HELD) return this.footOf(objects)
+    const all = new THREE.Box3()
+    const matrix = new THREE.Matrix4()
+    for (const object of objects) {
+      const box = this.knownBox(object)
+      if (box) all.union(box.clone().applyMatrix4(matrixOf(this.editor.prefabs.shown(object), matrix)))
+      else all.expandByPoint(new THREE.Vector3(...object.position))
+    }
+    const middle = all.getCenter(new THREE.Vector3())
+    return middle.setZ(-middle.z)
+  }
+
+  private knownBox({ prefab }: MapObject) {
+    const path = this.editor.prefabs.pathOf(prefab)
+    const box = path ? this.shapes?.peek(path)?.box ?? this.objects?.zones?.boxOf(path) : null
+    return box && !box.isEmpty() ? box : null
+  }
+
+  /** With Pivot, several each turn and grow around their own origin, and those of a group around the middle of it. */
+  private aroundOf(objects: MapObject[]): Around[] | null {
+    if (this.editor.snap.pivot === 'center' || objects.length === 1) return null
+    const groups = new Map<number, MapObject[]>()
+    for (const object of objects) {
+      if (object.group === undefined) continue
+      const group = groups.get(object.group)
+      if (group) group.push(object)
+      else groups.set(object.group, [object])
+    }
+    const middles = new Map([...groups].map(([id, group]) => [id, middleOf(group)]))
+    return objects.map(({ group, position }) => (group === undefined ? { at: position, isOwn: true } : { at: middles.get(group)!, isOwn: false }))
   }
 
   /** Boxes fit once the shape of each prefab is known. */
@@ -1529,7 +1574,12 @@ export class EditorView {
     }
     if (!paths.size) return
     await Promise.all([...paths].map((x) => shapes.of(x).then((shape) => !shape && this.isShapeless.add(x))))
-    if (!this.isDisposed && !this.moving && this.editor.tool.value === 'select') this.outline(this.boxes, this.editor.selected.value)
+    if (!this.isDisposed && !this.moving && this.editor.tool.value === 'select') {
+      const { value: now } = this.editor.selected
+      this.outline(this.boxes, now)
+      // The middle is only known with them.
+      if (now.length && !this.bending && !this.editor.nodes.value.size) this.placeHandle(now)
+    }
   }
 
   /** Read before, and there was nothing to draw. */
@@ -1571,7 +1621,7 @@ export class EditorView {
     const isRough = objects.length > MOST_HELD
     // With Ctrl as well, Shift tilts it.
     const isCopy = this.wasShift && !this.isSticking
-    const moving: NonNullable<EditorView['moving']> = { objects, matrices, start: this.handle.matrix.clone(), heights, crowd: null, now: matrices, from: this.pointer.clone(), sticksAt: null, wait: Infinity, isEnding: false, isCopy, isStale: false, isRough, isFinal: false, isCancelled: false, room: this.roomOf(objects, matrices), isFlush: false, isTilted: false }
+    const moving: NonNullable<EditorView['moving']> = { objects, matrices, start: this.handle.matrix.clone(), heights, crowd: null, now: matrices, from: this.pointer.clone(), sticksAt: null, wait: Infinity, isEnding: false, isCopy, isStale: false, isRough, isFinal: false, isCancelled: false, room: this.roomOf(objects, matrices), isFlush: false, isTilted: false, around: this.aroundOf(objects), lift: this.handle.position.clone().sub(this.footOf(objects)) }
     this.moving = moving
     this.setHovered(null)
     if (isRough || !this.shapes) return
@@ -1658,7 +1708,7 @@ export class EditorView {
       const ground = isLooking ? null : this.pickGround()
       const spot = isLooking ? (moving.isEnding ? this.probe.surfaceAt(sticksAt) : this.probe.surfaceSoon(sticksAt)) : ground && new THREE.Vector3(ground[0], ground[1], -ground[2])
       if (spot) {
-        this.handle.position.copy(spot)
+        this.handle.position.copy(spot).add(moving.lift)
         moving.isStale = true
       }
     }
@@ -1669,7 +1719,26 @@ export class EditorView {
     return this.isCtrl && this.gizmo.axis === 'XYZ' && this.gizmo.mode === 'translate'
   }
 
+  /** Moves by even steps from where it was, or with Grid from line to line of the map. */
+  private inSteps() {
+    const { handle, gizmo } = this
+    const start = (this.bending ?? this.moving)?.start
+    const { isOn, move, space } = this.editor.snap
+    if (!start || gizmo.mode !== 'translate' || this.isSticking || !(isOn || space === 'grid')) return
+    const axis = gizmo.axis ?? ''
+    const from = new THREE.Vector3()
+    if (space !== 'grid') from.setFromMatrixPosition(start)
+    // Points of roads have their handle a little above them.
+    else if (this.bending) from.y = LIFT
+    const turned = new THREE.Quaternion()
+    if (gizmo.space === 'local') turned.setFromRotationMatrix(start)
+    const by = handle.position.clone().sub(from).applyQuaternion(turned.clone().invert())
+    for (const [i, name] of (['x', 'y', 'z'] as const).entries()) if (axis.includes('XYZ'[i])) by[name] = Math.round(by[name] / move) * move
+    handle.position.copy(by.applyQuaternion(turned).add(from))
+  }
+
   private move() {
+    this.inSteps()
     if (this.bending) {
       this.handle.updateMatrix()
       const axis = this.gizmo.axis ?? ''
@@ -1728,15 +1797,22 @@ export class EditorView {
       return this.boxes.shift(step)
     }
     this.liftLand()
-    const isOne = moving.objects.length === 1
-    const isEach = snap.isEach && !isOne
-    const turned = new THREE.Matrix4().extractRotation(step)
-    const at = new THREE.Vector3()
+    const { around } = moving
+    const turned = new THREE.Quaternion().setFromRotationMatrix(step)
+    // Along the object, each goes around its own sides by as much as the handle did around its.
+    const facing = snap.space === 'local' ? new THREE.Quaternion().setFromRotationMatrix(mirrored(moving.start)) : null
     moving.now = moving.matrices.map((matrix, i) => {
-      if (mode === 'scale') return matrixOf({ ...moving.objects[i], ...this.grown(moving.objects[i], moving.start, isOne || isEach) })
-      if (mode === 'turn' && isEach) {
-        at.setFromMatrixPosition(matrix)
-        return new THREE.Matrix4().multiplyMatrices(turned, matrix).setPosition(at)
+      if (mode === 'scale') return matrixOf({ ...moving.objects[i], ...this.grown(i, moving) })
+      if (mode === 'turn' && around) {
+        const { at, isOwn } = around[i]
+        const turn = turned.clone()
+        if (isOwn && facing) {
+          const own = quaternionOf(moving.objects[i].rotation).multiply(facing.clone().invert())
+          turn.premultiply(own).multiply(own.invert())
+        }
+        const middle = new THREE.Vector3(...at)
+        const place = new THREE.Vector3().setFromMatrixPosition(matrix).sub(middle).applyQuaternion(turn).add(middle)
+        return new THREE.Matrix4().makeRotationFromQuaternion(turn).multiply(matrix).setPosition(place)
       }
       const next = new THREE.Matrix4().multiplyMatrices(step, matrix)
       // Dragged along the ground, things keep standing on it.
@@ -1868,16 +1944,23 @@ export class EditorView {
     this.gizmo.pointerUp(null)
   }
 
-  /** Each object grows along its own sides, so none gets skewed. Several also move apart. */
-  private grown(object: MapObject, start: THREE.Matrix4, isOne: boolean) {
+  /** Each object grows along its own sides, so none gets skewed. Several that grow as one also move apart. */
+  private grown(i: number, { objects, start, around }: NonNullable<EditorView['moving']>) {
     const { scale } = this.handle
-    const origin = new THREE.Vector3().setFromMatrixPosition(start)
+    const object = objects[i]
+    const own = around?.[i]
+    const isOne = own?.isOwn ?? objects.length === 1
     const even = Math.cbrt(Math.abs(scale.x * scale.y * scale.z)) || 1
     const by = isOne ? [scale.x, scale.y, scale.z] : [even, even, even]
-    const from = [origin.x, origin.y, -origin.z]
-    const position = object.position.map((v, i) => from[i] + (v - from[i]) * by[i]) as Vec3
+    const from = own ? new THREE.Vector3(...own.at) : new THREE.Vector3().setFromMatrixPosition(mirrored(start))
+    const away = new THREE.Vector3(...object.position).sub(from)
+    // Its own origin stays exactly where it is.
+    const isStill = away.lengthSq() < 1e-8
+    const turned = isOne ? quaternionOf(object.rotation) : new THREE.Quaternion()
+    away.applyQuaternion(turned.clone().invert()).multiply(new THREE.Vector3(...by)).applyQuaternion(turned).add(from)
+    const position = isStill ? object.position : (away.toArray().map((v) => Number(v.toFixed(4))) as Vec3)
     const size = this.editor.prefabs.shown(object).scale
-    return { position: isOne ? object.position : position, scale: size.map((v, i) => Number((v * by[i]).toFixed(5))) as Vec3, isScaled: true }
+    return { position, scale: size.map((v, i) => Number((v * by[i]).toFixed(5))) as Vec3, isScaled: true }
   }
 
   private endMove() {
@@ -1905,13 +1988,11 @@ export class EditorView {
     const names = { move: 'Move', turn: 'Turn', scale: 'Scale' }
     const { snap, gizmo } = this.editor
     const { value: mode } = gizmo
-    const isOne = moving.objects.length === 1
-    const isEach = snap.isEach && !isOne
     const moved = isCancelled || !isMoved ? [] : moving.objects.map((object, i) => {
-      if (mode === 'scale') return { ...object, ...this.grown(object, moving.start, isOne || isEach) }
+      if (mode === 'scale') return { ...object, ...this.grown(i, moving) }
       const { position, rotation } = placeOfMatrix(moving.now[i])
       // Only what was meant to change, so nothing drifts from being worked out again and again.
-      if (mode === 'turn') return { ...object, position: isEach ? object.position : position, rotation }
+      if (mode === 'turn') return { ...object, position: moving.around?.[i].isOwn ? object.position : position, rotation }
       return { ...object, position, rotation: (snap.leans || moving.isTilted) && !moving.lands?.some((x) => x.i === i) ? rotation : object.rotation }
     })
     // Someone else who edits the map may have deleted some of them meanwhile.
@@ -1944,7 +2025,7 @@ export class EditorView {
     const { editor } = this
     const { snap, selected, tool } = editor
     if (tool.value !== 'select' || !selected.value.length || this.moving) return false
-    const step = snap.isOn ? snap.move : 0.1
+    const step = snap.isOn || snap.space === 'grid' ? snap.move : 0.1
     if (code === 'PageUp' || code === 'PageDown') editor.nudge([0, code === 'PageUp' ? step : -step, 0])
     else {
       const [side, ahead] = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[code] ?? [0, 0]
@@ -2413,6 +2494,12 @@ class GhostPlace {
 
 const SPAWN_COLORS = { trees: '#4fd06a', ore: '#ffb43c', animals: '#ff6d8a' }
 const NONE: ReadonlySet<number> = new Set()
+/** What something turns and grows around, in the map's space: its own origin, or the middle of its group. */
+interface Around {
+  at: Vec3
+  isOwn: boolean
+}
+
 /** What is around something counts for snapping when its middle is this close, besides half its own size (m). */
 const NEAREST = 12
 const blockOf = (half: number) => new THREE.Box3(new THREE.Vector3(-half, 0, -half), new THREE.Vector3(half, half * 2.4, half))
