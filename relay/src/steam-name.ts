@@ -1,6 +1,6 @@
 import type { Env } from './index'
 
-/** carbonmod.gg, the Windows app of the Map Editor, and the site while someone works on it. */
+/** carbonmod.gg, the Windows app, and the site while someone works on it. */
 const ORIGINS = /^(https:\/\/carbonmod\.gg|app:\/\/editor|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/
 
 /**

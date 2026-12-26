@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ChevronDown, Menu, Search, X } from '@lucide/vue'
+import { ChevronDown, Download, Menu, Search, X } from '@lucide/vue'
 import { useRoute } from '../lib/page'
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { isUnder } from '../lib/path'
 import { prefs } from '../lib/prefs'
 import { openPalette } from '../lib/palette'
 import { rustlas, tools, topNav } from '../nav'
+import { DOWNLOAD } from '../tools/map-editor/model/desktop'
 import AudienceSwitch from './AudienceSwitch.vue'
 import Rotor from './Rotor.vue'
 import Sidebar from './Sidebar.vue'
@@ -61,6 +62,11 @@ watch(isMenuOpen, (open) => (document.documentElement.style.overflow = open ? 'h
           <div class="rust">
             <p>Rust data, on Rustlas</p>
             <a v-for="link in rustlas" :key="link.link" :href="link.link" target="_blank" rel="noopener"><component :is="link.icon" :size="16" aria-hidden="true" />{{ link.text }}</a>
+            <section class="suite" aria-labelledby="menu-suite">
+              <h2 id="menu-suite">Carbon Suite</h2>
+              <p>All tools in one app for Windows. <a href="/tools/#carbon-suite">About it</a></p>
+              <a class="button small primary" :href="DOWNLOAD"><Download :size="15" aria-hidden="true" />Download</a>
+            </section>
           </div>
           <section class="files" aria-labelledby="menu-game-files">
             <h2 id="menu-game-files">Rust’s files on this computer</h2>
@@ -232,6 +238,7 @@ details[open] summary::before {
   line-height: 1.5;
 }
 
+.suite h2,
 .files h2 {
   margin-bottom: 4px;
   color: var(--text);
@@ -245,6 +252,52 @@ details[open] summary::before {
   gap: 10px;
   padding-block: 6px;
   color: var(--text);
+}
+
+.rust {
+  display: flex;
+  flex-direction: column;
+}
+
+.suite {
+  margin-top: auto;
+  padding: 14px 12px 8px;
+  border-top: 1px solid var(--line);
+}
+
+.suite p {
+  padding: 0 0 10px;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.suite p a {
+  display: inline;
+  padding: 0;
+  text-decoration: underline;
+}
+
+.suite p a:hover {
+  background: none;
+}
+
+.suite .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  color: #fff;
+}
+
+.suite .button svg,
+.suite .button:hover svg {
+  margin: 0;
+  color: inherit;
+}
+
+.suite .button:hover {
+  background: #dc4029;
 }
 
 .search {

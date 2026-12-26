@@ -20,6 +20,8 @@ They run in your browser. Nothing to install, no account to make.
   </li>
 </ul>
 
+Looking for item names, prefabs or the game’s own commands? Those are on [Rustlas](https://rustlas.com/public/items).
+
 ## Carbon Suite
 
 All of these tools are also in one app for Windows. It works without internet, connects straight to your server, and opens `.map` files from your disk.
@@ -30,10 +32,6 @@ All of these tools are also in one app for Windows. It works without internet, c
 2. Open **Carbon Suite** in that folder. If Windows says it doesn't know the app, pick **More info**, then **Run anyway**.
 
 There is nothing to install. When a new version is out, the app says so at the top right, and you decide whether to take it. To get new versions without a click, press the version there and turn on **Update automatically**. To remove the app, delete the folder.
-
-## More
-
-Looking for item names, prefabs or the game’s own commands? Those are on [Rustlas](https://rustlas.com/public/items).
 
 <style scoped>
 .tools {
