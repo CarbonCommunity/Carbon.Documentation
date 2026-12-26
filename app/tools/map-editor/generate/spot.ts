@@ -43,6 +43,17 @@ export function looking(front: Three, top: Three): Stance {
   return { right, up, front: cross(right, up) }
 }
 
+/** The other way around of `anglesOf`. */
+export function stanceOf([x, y, z]: Vec3): Stance {
+  const [sx, sy, sz] = [x, y, z].map((v) => Math.sin(v * RAD))
+  const [cx, cy, cz] = [x, y, z].map((v) => Math.cos(v * RAD))
+  return {
+    right: [cy * cz + sy * sx * sz, cx * sz, cy * sx * sz - sy * cz],
+    up: [sy * sx * cz - cy * sz, cx * cz, sy * sz + cy * sx * cz],
+    front: [sy * cx, -sx, cy * cx],
+  }
+}
+
 /** Unity's angles, in degrees. */
 export function anglesOf({ right, up, front }: Stance): Vec3 {
   const angle = (v: number) => Math.round((((v / RAD) % 360) + 360) * 100) / 100 % 360

@@ -1,78 +1,58 @@
 <script setup lang="ts">
-import { ArrowDownToLine, ChevronDown, ChevronUp, Download, LoaderCircle, RotateCw, TriangleAlert, X } from '@lucide/vue'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { type AppUpdate, DOWNLOAD } from '@/tools/map-editor/model/desktop'
+import { ArrowDownToLine, Check, Download, LoaderCircle, RotateCw, TriangleAlert, X } from '@lucide/vue'
+import { computed } from 'vue'
+import { DOWNLOAD } from '@/tools/map-editor/model/desktop'
 import { desktop } from './tool'
+import { isCounting, isUpdateOpen, update, watchUpdates } from './updates'
 
-/** Tells about a newer version, in every window. The app itself counts the time and restarts, see src/updates.ts. There is no "Later": only time to finish something. */
-const update = ref<AppUpdate | null>(null)
-const isOpen = ref(true)
-const isGone = ref(false)
+/** Everything about new versions, opened from the bar. Nobody has to update: only what somebody asked for or turned on happens, see src/updates.ts. */
+watchUpdates()
 
-const isReady = computed(() => update.value?.state === 'ready')
-const isMoved = computed(() => update.value?.state === 'moved')
-const isStuck = computed(() => isMoved.value || update.value?.state === 'blocked' || (isReady.value && !!update.value?.hasFailed))
-const isLeaving = computed(() => !!update.value?.isLeaving)
+const state = computed(() => update.value?.state)
+const isStuck = computed(() => state.value === 'blocked' || (state.value === 'ready' && !!update.value?.hasFailed))
 const waits = computed(() => update.value?.work.waits ?? '')
-/** In the middle of the window, as there is nothing else to do. */
-const isInFront = computed(() => isReady.value && !isStuck.value && !update.value!.work.isInUse && !waits.value)
-const clock = computed(() => {
-  const left = update.value?.left ?? 0
-  return left >= 60 ? `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}` : `${Math.ceil(left)} s`
-})
+/** In the middle of the window, as the app is about to close. */
+const isInFront = computed(() => isCounting(update.value))
 const megabytes = (bytes: number) => Math.round(bytes / 1e6)
 const changes = computed(() => update.value?.news.flatMap((x) => x.changes).length ?? 0)
-
-function take(next: AppUpdate | null) {
-  // Something new to say.
-  if ((next?.state === 'ready' && !isReady.value) || (next?.problem && next.problem !== update.value?.problem)) {
-    isGone.value = false
-    isOpen.value = true
-  }
-  update.value = next
-}
-
-const onOnline = () => desktop.checkForUpdate()
-onMounted(() => {
-  desktop.onUpdate(take)
-  addEventListener('online', onOnline)
+const title = computed(() => {
+  const version = update.value?.version
+  if (state.value === 'loading') return `Downloading version ${version}`
+  if (isStuck.value) return `Version ${version} needs your help`
+  if (state.value === 'ready') return `Version ${version} is ready`
+  return state.value === 'available' ? `Version ${version} is out` : 'You have the newest version'
 })
-onBeforeUnmount(() => removeEventListener('online', onOnline))
+
+function later() {
+  if (state.value === 'ready') desktop.postpone()
+  isUpdateOpen.value = false
+}
 </script>
 
 <template>
-  <div v-if="update && !isGone" class="place" :class="{ front: isInFront }">
+  <div v-if="update && (isUpdateOpen || isInFront)" class="place" :class="{ front: isInFront }">
     <section class="update" :class="{ stuck: isStuck }" :role="isInFront ? 'alertdialog' : 'region'" aria-labelledby="update-title">
       <header>
-        <LoaderCircle v-if="update.state === 'loading'" class="sign turning" :size="20" />
+        <LoaderCircle v-if="state === 'loading'" class="sign turning" :size="20" />
         <TriangleAlert v-else-if="isStuck" class="sign" :size="20" />
+        <Check v-else-if="state === 'none'" class="sign" :size="20" />
         <ArrowDownToLine v-else class="sign" :size="20" />
         <div>
-          <h2 id="update-title" role="status">{{ update.state === 'loading' ? `Downloading version ${update.version}` : isMoved ? 'This app gets no more updates' : isStuck ? `Version ${update.version} needs your help` : `Version ${update.version} is ready` }}</h2>
+          <h2 id="update-title" role="status">{{ title }}</h2>
           <p>You have {{ update.current }}</p>
         </div>
-        <button v-if="!isInFront && changes && !isStuck" type="button" class="icon" :title="isOpen ? 'Show less' : 'What’s new'" :aria-label="isOpen ? 'Show less' : 'What’s new'" :aria-expanded="isOpen" @click="isOpen = !isOpen"><component :is="isOpen ? ChevronDown : ChevronUp" :size="16" /></button>
-        <button v-else-if="isStuck" type="button" class="icon" title="Hide until the next start" aria-label="Hide until the next start" @click="isGone = true"><X :size="16" /></button>
+        <button type="button" class="icon" :title="isInFront ? 'Later' : 'Close'" :aria-label="isInFront ? 'Later' : 'Close'" @click="later"><X :size="16" /></button>
       </header>
 
-      <div v-if="update.state === 'loading'" class="loading">
+      <div v-if="state === 'loading'" class="loading">
         <div class="bar"><i :style="{ transform: `scaleX(${update.part})` }" /></div>
         <p>{{ update.part >= 1 ? 'Unpacking' : update.size ? `${megabytes(update.part * update.size)} of ${megabytes(update.size)} MB` : `${Math.round(update.part * 100)}%` }}. You can go on working.</p>
       </div>
 
-      <template v-if="isMoved">
-        <p class="text">The app doesn’t need to be installed any more. It comes as a zip now, which keeps itself up to date.</p>
-        <ol class="text">
-          <li>Download it, and unzip it into a folder of your own.</li>
-          <li>Save your map, close this app, and open the new one from that folder.</li>
-          <li>Uninstall this one in Windows’ settings.</li>
-        </ol>
-        <p class="text">Your settings and the safety copies of your maps come along.</p>
-      </template>
-      <p v-else-if="update.state === 'blocked'" class="text">The app may not change the folder it is in. Download the new version and unzip it into a folder of your own, like one in your documents. Your maps are still there.</p>
+      <p v-if="state === 'blocked'" class="text">The app may not change the folder it is in. Download the new version and unzip it into a folder of your own, like one in your documents. Your maps, layouts and servers are still there.</p>
       <p v-else-if="isStuck" class="text">It couldn’t be put in place the last time. Close other programs that use the app’s folder and try again, or download it and unzip it over the old one.</p>
 
-      <div v-if="changes && (isOpen || isInFront) && !isStuck" class="news" tabindex="0" aria-label="What’s new">
+      <div v-if="changes && !isStuck" class="news" tabindex="0" aria-label="What’s new">
         <template v-for="x in update.news" :key="x.version">
           <h3>{{ update.news.length > 1 ? `New in ${x.version}` : 'What’s new' }}</h3>
           <ul><li v-for="line in x.changes" :key="line">{{ line }}</li></ul>
@@ -83,17 +63,31 @@ onBeforeUnmount(() => removeEventListener('online', onOnline))
 
       <footer v-if="isStuck">
         <a class="button small primary" :href="DOWNLOAD" target="_blank"><Download :size="15" /> Download</a>
-        <button v-if="isReady" type="button" class="button small" :disabled="isLeaving" @click="desktop.restart()"><RotateCw :size="15" /> Try again</button>
+        <button v-if="state === 'ready'" type="button" class="button small" :disabled="update.isLeaving" @click="desktop.restart()"><RotateCw :size="15" /> Try again</button>
       </footer>
-      <footer v-else-if="isReady">
-        <button type="button" class="button small primary" :disabled="isLeaving || waits === 'busy' || waits === 'files'" @click="desktop.restart()"><RotateCw :size="15" /> {{ isLeaving ? 'Restarting' : 'Update now' }}</button>
-        <p v-if="!isLeaving">
-          <template v-if="waits === 'shared'">Waits until you stop sharing your map. Updating now ends it.</template>
-          <template v-else-if="waits === 'files'">Waits until you save the files you changed in the Control Panel.</template>
-          <template v-else-if="waits">Waits until the Map Editor is done.</template>
-          <template v-else>Restarts by itself in <b>{{ clock }}</b><span v-if="update.work.isInUse">Your windows open again, and your work is kept.</span></template>
+      <footer v-else-if="state === 'ready'">
+        <button type="button" class="button small primary" :disabled="update.isLeaving || waits === 'busy' || waits === 'files'" @click="desktop.restart()"><RotateCw :size="15" /> {{ update.isLeaving ? 'Restarting' : 'Restart now' }}</button>
+        <button v-if="!update.isLeaving" type="button" class="button small" @click="later">Later</button>
+        <p v-if="!update.isLeaving">
+          <template v-if="waits === 'shared'">Restarting ends sharing your map.</template>
+          <template v-else-if="waits === 'files'">Save the files you changed in the Control Panel first.</template>
+          <template v-else-if="waits">The Map Editor is in the middle of something.</template>
+          <template v-else-if="isInFront">Restarts by itself in <b>{{ Math.ceil(update.left) }} s</b></template>
+          <template v-else>Or it’s put in place when you close the app.</template>
         </p>
       </footer>
+      <footer v-else-if="state === 'available'">
+        <button type="button" class="button small primary" @click="desktop.update()"><Download :size="15" /> Update<template v-if="update.size"> ({{ megabytes(update.size) }} MB)</template></button>
+        <button type="button" class="button small" @click="later">Not now</button>
+      </footer>
+      <footer v-else-if="state === 'none'">
+        <button type="button" class="button small" :disabled="update.isChecking" @click="desktop.checkForUpdate(true)"><RotateCw :size="15" /> {{ update.isChecking ? 'Looking' : 'Look for a new version' }}</button>
+      </footer>
+
+      <label v-if="!isInFront" class="automatic">
+        <input type="checkbox" :checked="update.isAutomatic" @change="desktop.setAutomatic(($event.target as HTMLInputElement).checked)" />
+        <span><b>Update automatically</b>New versions are downloaded by themselves, and put in place while you don’t use the app or when you close it.</span>
+      </label>
     </section>
   </div>
 </template>
@@ -247,14 +241,6 @@ ul {
   list-style: square;
 }
 
-ol {
-  display: grid;
-  gap: 5px;
-  margin: 0 0 0 18px;
-  color: var(--text);
-  list-style: decimal;
-}
-
 ul + h3 {
   margin-top: 13px;
 }
@@ -293,11 +279,31 @@ footer p {
   font-variant-numeric: tabular-nums;
 }
 
-footer p span {
-  display: block;
+footer b {
+  color: var(--text);
+  font-weight: 620;
 }
 
-footer b {
+.automatic {
+  display: flex;
+  gap: 10px;
+  padding: 11px 15px 13px;
+  border-top: 1px solid rgb(255 255 255 / 0.08);
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.automatic input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: #5c7a2e;
+}
+
+.automatic b {
+  display: block;
   color: var(--text);
   font-weight: 620;
 }

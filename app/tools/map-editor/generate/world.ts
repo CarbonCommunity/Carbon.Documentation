@@ -8,8 +8,9 @@ import { evenly, flatDistance, lengthOf, NODE_GAP, radiusAt, ROUTES, settle, smo
 import { distances } from '../terrain/landscape'
 import { Noise, randomFrom } from '../terrain/noise'
 import { applyRoadbed } from '../terrain/roadbed'
+import type { MadeMonument } from './custom-monument'
 import { digsAsFarAs, Ground } from './ground'
-import { ANCHORS, anglesOf, carry, fit, looking, settleIn, type Spot, type Stance, standing } from './spot'
+import { ANCHORS, anglesOf, carry, fit, looking, settleIn, type Spot, type Stance, stanceOf, standing } from './spot'
 import { Travel } from './travel'
 
 /** What a new world gets on its land. */
@@ -34,6 +35,15 @@ export interface WorldProgress {
 export interface World {
   objects: FileObjects
   paths: FilePath[]
+  placed: PlacedMonument[]
+}
+
+/** Where somebody's own monument went, and which of the map's objects it is made of. */
+export interface PlacedMonument {
+  id: string
+  /** Of its first object among all of the map's. */
+  at: number
+  count: number
 }
 
 /** Something put on the map that others have to keep away from. */
@@ -73,7 +83,7 @@ export const wantedOf = (rules: WorldRule[], parts: WorldParts) => rules.filter(
 export const prefabsIn = (folders: string, rule: WorldRule, prefabs: WorldRules['prefabs']) => folders.split(',').flatMap((x) => rule.folders[x.trim()] ?? []).map((x) => prefabs[x]).filter((x): x is PlacedPrefab => !!x)
 
 /** Puts a world on some land by the rules of the game's own generator. The placing itself is this editor's. */
-export async function buildWorld(grids: Grids, size: number, seed: number, parts: WorldParts, { rules, prefabs }: WorldRules, stampOf: (path: string) => Promise<PrefabStamp | null>, onProgress: (progress: WorldProgress) => void): Promise<World> {
+export async function buildWorld(grids: Grids, size: number, seed: number, parts: WorldParts, { rules, prefabs }: WorldRules, customs: MadeMonument[], readStamp: (path: string) => Promise<PrefabStamp | null>, onProgress: (progress: WorldProgress) => void): Promise<World> {
   const ground = new Ground(grids, size)
   const objects = new ObjectList()
   const paths: FilePath[] = []
@@ -89,7 +99,19 @@ export async function buildWorld(grids: Grids, size: number, seed: number, parts
     pins: places.filter((x) => x.reach > 25).map(({ spot, reach }) => ({ x: spot.position[0], z: spot.position[2], isBig: reach > 90 })),
     lines: paths.filter((x) => !x.name.startsWith('Powerline')).map((x) => Float32Array.from(x.nodes.flat())),
   })
-  const put = (prefab: PlacedPrefab, { position, stance, scale }: Spot, category: string) => objects.add(prefab.path, category, position, anglesOf(stance), scale)
+  const own = new Map(customs.map((x) => [x.placed.path, x]))
+  const placed: PlacedMonument[] = []
+  const stampOf = (path: string) => (own.has(path) ? Promise.resolve(own.get(path)!.stamp) : readStamp(path))
+  function put(prefab: PlacedPrefab, { position, stance, scale }: Spot, category: string) {
+    const custom = own.get(prefab.path)
+    if (!custom) return objects.add(prefab.path, category, position, anglesOf(stance), scale)
+    placed.push({ id: custom.id, at: objects.count, count: custom.objects.length })
+    for (const x of custom.objects) {
+      const inner = stanceOf(x.rotation)
+      const turned: Stance = { right: carry(stance, inner.right), up: carry(stance, inner.up), front: carry(stance, inner.front) }
+      objects.addId(x.prefab, x.category, carry(stance, x.position).map((v, i) => v + position[i]) as Vec3, anglesOf(turned), x.scale)
+    }
+  }
 
   const wanted = wantedOf(rules, parts)
   const random = (rule: WorldRule) => randomFrom(seed ^ prefabId(`${rule.script}${rule.name}`))
@@ -110,7 +132,8 @@ export async function buildWorld(grids: Grids, size: number, seed: number, parts
     }
     if (parts.roads && !hasRoads && rule.name !== 'Road Ring' && /^(GenerateRoadRing|PlaceMonumentsRoadside|PlaceRoadObjects)$/.test(rule.script)) {
       say('Building roads', true)
-      makeRoads(size >= (rules.find((x) => x.script === 'GenerateRoadRing')?.data.MinWorldSize ?? 4000), wanted.find((x) => x.script === 'PlaceMonumentsRoadside'))
+      const ring = rules.find((x) => x.script === 'GenerateRoadRing')
+      makeRoads(!!ring && size >= (ring.data.MinWorldSize ?? 4000), wanted.find((x) => x.script === 'PlaceMonumentsRoadside'))
       await finishRoads()
       hasRoads = true
     }
@@ -139,7 +162,7 @@ export async function buildWorld(grids: Grids, size: number, seed: number, parts
     await new Promise((resolve) => setTimeout(resolve))
   }
   say('Finishing up', true)
-  return { objects: objects.finish(), paths }
+  return { objects: objects.finish(), paths, placed }
 
   // ---------- Monuments ----------
 
@@ -851,10 +874,18 @@ class ObjectList {
   private readonly category: number[] = []
   private readonly categories: string[] = []
 
+  get count() {
+    return this.ids.length
+  }
+
   add(path: string, category: string, position: Vec3, rotation: Vec3, scale: Vec3) {
+    this.addId(prefabId(path), category, position, rotation, scale)
+  }
+
+  addId(id: number, category: string, position: Vec3, rotation: Vec3, scale: Vec3) {
     let at = this.categories.indexOf(category)
     if (at < 0) at = this.categories.push(category) - 1
-    this.ids.push(prefabId(path))
+    this.ids.push(id)
     this.places.push(...position, ...rotation, ...scale)
     this.category.push(at)
   }

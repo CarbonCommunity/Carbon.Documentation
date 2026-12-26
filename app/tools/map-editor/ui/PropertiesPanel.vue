@@ -14,6 +14,7 @@ import ArrangeFields from './ArrangeFields.vue'
 import LandFields from './LandFields.vue'
 import PictureFields from './PictureFields.vue'
 import SkinNote from './SkinNote.vue'
+import RangeField from './RangeField.vue'
 import SkinsWindow from './SkinsWindow.vue'
 import VectorField from './VectorField.vue'
 
@@ -147,8 +148,13 @@ watch(() => selected.value.length, (count) => {
 
 const isNaming = ref(false)
 const name = ref('')
+/** Metres of land around the middle that come along. */
+const takesLand = ref(false)
+const landReach = ref(0)
+watch(takesLand, (isOn) => isOn && (landReach.value = Math.min(400, Math.ceil(editor.reachOfSelected.value + 10))))
 function saveAs() {
-  editor.saveAsPrefab(name.value.trim() || 'My prefab')
+  editor.saveAsPrefab(name.value.trim() || 'My prefab', takesLand.value ? Math.min(400, Math.max(5, landReach.value || 0)) : 0)
+  takesLand.value = false
   isNaming.value = false
   name.value = ''
 }
@@ -215,6 +221,10 @@ function saveAs() {
           <input v-model="name" class="field" placeholder="Name" aria-label="Name of the prefab" maxlength="60" autofocus />
           <button type="submit" class="button small primary">Save</button>
         </form>
+        <template v-if="isNaming">
+          <label class="check" title="For your own monuments: the generator puts this land under them on new maps"><input v-model="takesLand" type="checkbox" /> With the land around it</label>
+          <RangeField v-if="takesLand" v-model="landReach" label="How far" :min="5" :max="400" unit="m" />
+        </template>
       </section>
 
       <PictureFields v-if="HAS_NEXT_CARBON" />

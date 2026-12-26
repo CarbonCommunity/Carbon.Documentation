@@ -29,6 +29,33 @@ On a Carbon server, a map can also bring its own route for the cargo ship, place
 
 Your maps stay on your computer. Nothing is uploaded.
 
+## Make a new map by your own rules
+
+Pick a size, a seed and a kind of land at the start, then **Create map**. For more say in it, open **Rules and monuments** first. It needs Rust's folder open.
+
+- Switch rules on or off, or change them: how many monuments there are, how far apart they stand, on which biomes and ground, and how close together cliffs, rocks and wrecks are.
+- Under **What it places**, leave out single prefabs, or change how many there are.
+- Every change has an arrow beside it that brings back what the game has, for one value, one prefab or a whole rule. **Reset all** does it for everything.
+- Save your rules under a name, or as a file for somebody else.
+
+These rules are about what is in the map file. Ore, trees, animals and loot that a server spawns while it runs aren't part of it.
+
+### Add your own monuments
+
+1. Build the monument on any map, select everything in it, and save it as a prefab. Tick **With the land around it** to keep the shape and paint of the ground too.
+2. In **Rules and monuments**, pick it under **Add one of your prefabs**.
+3. Pick which monuments it is placed like, and how many you want. With **In place of**, it stands where one of the game's monuments would have been. Roads, rails and power lines can come in from each side.
+
+### Use Rust's own generator
+
+The [app for Windows](#use-it-without-internet) can also let Rust make the map. Pick a branch of Rust under **Made by**. Without changes to the rules, you get the map a server on that branch makes from the same size and seed. You see the island grow while Rust works on it, which takes about a minute.
+
+This uses the same server as **Test in game**. The first time, the app downloads it: about 3 GB, and 9 GB on the disk for each branch.
+
+### Compare two maps
+
+**Compare two maps** at the start shows what is different between two map files: the land, the monuments that moved, are missing or are new, and how many there are of each object. In the app for Windows you can also pick two branches of Rust. It makes the same size and seed on both, so you see what an update changes.
+
 ## Edit a map with others
 
 1. Open your map and pick **Share** at the top.
@@ -53,12 +80,9 @@ In the browser, the editor only shows skins Steam already has on your computer. 
 
 ## Use it without internet
 
-The editor is also an app for Windows. It works without internet, remembers Rust's folder even in Program Files, and keeps itself up to date.
+The editor is also in [Carbon Suite](/tools/#carbon-suite), the app for Windows with all tools of this site. There it works without internet, remembers Rust's folder even in Program Files, and can test a map in the game.
 
-1. [Download the app](https://github.com/CarbonCommunity/Carbon.Documentation/releases/latest/download/Carbon-Map-Editor.zip) and unzip it into a folder of its own, like one in your documents. In Program Files it can't update itself.
-2. Open **Carbon Map Editor** in that folder. If Windows says it doesn't know the app, pick **More info**, then **Run anyway**.
-
-There is nothing to install. To remove the app, delete the folder.
+If you have the older Carbon Map Editor app, it gets no more updates. Close it and open Carbon Suite: it takes your maps and settings along the first time.
 
 <noscript>
 

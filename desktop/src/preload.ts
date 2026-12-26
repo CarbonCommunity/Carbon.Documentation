@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { AppUpdate, DesktopApp, MapTest, ScreenSource } from '../../app/tools/map-editor/model/desktop'
+import type { AppUpdate, DesktopApp, MapMaking, MapTest, ScreenSource } from '../../app/tools/map-editor/model/desktop'
 
 const desktop: DesktopApp = {
   openTool: (id, hash) => ipcRenderer.send('open-tool', id, hash),
@@ -19,7 +19,10 @@ const desktop: DesktopApp = {
     // It may have been found before the page was there.
     ipcRenderer.send('watch-update')
   },
-  checkForUpdate: () => ipcRenderer.send('check-for-update'),
+  checkForUpdate: (isAsked) => ipcRenderer.send('check-for-update', isAsked),
+  update: () => ipcRenderer.send('update-app'),
+  setAutomatic: (isAutomatic) => ipcRenderer.send('update-automatic', isAutomatic),
+  postpone: () => ipcRenderer.send('postpone'),
   restart: () => ipcRenderer.send('restart'),
   onOpen: (listener) => {
     ipcRenderer.on('open-map', (_event, id: string, name: string) => listener(id, name))
@@ -45,6 +48,14 @@ const desktop: DesktopApp = {
     bring: (at) => ipcRenderer.send('test-bring', at),
     stop: () => ipcRenderer.send('test-stop'),
     showLog: () => ipcRenderer.send('test-log'),
+  },
+  maker: {
+    onProgress: (listener) => {
+      ipcRenderer.removeAllListeners('make')
+      ipcRenderer.on('make', (_event, making: MapMaking) => listener(making))
+    },
+    stop: () => ipcRenderer.send('make-stop'),
+    showLog: () => ipcRenderer.send('make-log'),
   },
 }
 

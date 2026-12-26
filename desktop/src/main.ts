@@ -1,10 +1,13 @@
-import { app, ipcMain, Menu, protocol, session } from 'electron'
+import { join } from 'node:path'
+import { app, dialog, ipcMain, Menu, protocol, session } from 'electron'
 import { ORIGIN, serveFiles } from './files'
+import { startMapMaker, stopMaking } from './map-maker'
 import { startMapTest, stop as stopMapTest } from './map-test'
 import { openFrom, openMap, startMaps, stopSending } from './maps'
 import { startScreens } from './screens'
+import { takeOldData } from './old-data'
 import { startSteam } from './steam'
-import { forgetWork, installIfAsked, startUpdates, stay, toolsBefore } from './updates'
+import { forgetWork, installIfAsked, isRelease, startUpdates, stay, toolsBefore } from './updates'
 import { isTool, openTool, senderOf, startWindows, windowOf } from './windows'
 
 /** What the tools use. Everything else is refused. */
@@ -17,14 +20,20 @@ app.commandLine.appendSwitch('force_high_performance_gpu')
 // Only the app's own pages run in here, and they still see nothing the user didn't pick. Look at this again with a new Electron.
 app.commandLine.appendSwitch('disable-features', 'FileSystemAccessDirectoryIterationBlocklistCheck')
 
-/** The test server ends together with the Map Editor, which can take a while. */
-let ending: Promise<void> = Promise.resolve()
+/** The servers that test and make maps end together with the Map Editor, which can take a while. */
+let ending: Promise<unknown> = Promise.resolve()
 
+// Before anything looks into the app's folder.
+const isMoved = !isRelease || takeOldData(join(app.getPath('appData'), 'Carbon Map Editor'), app.getPath('userData'))
+if (!isMoved) {
+  dialog.showErrorBox('Close Carbon Map Editor first', 'Carbon Suite takes its place, and brings your maps and settings along the first time you open it. Close Carbon Map Editor, then open Carbon Suite again.')
+  app.exit()
+}
 // Two of them would write over each other's map.
-if (!app.requestSingleInstanceLock()) app.quit()
+else if (!app.requestSingleInstanceLock()) app.quit()
 else {
   // So Windows shows its windows and its list of maps as one program in the taskbar.
-  app.setAppUserModelId('gg.carbonmod.map-editor')
+  app.setAppUserModelId('gg.carbonmod.suite')
   app.on('second-instance', (_event, args, folder) => openFrom(args, folder) || openTool('home'))
   app.on('window-all-closed', () => void ending.then(() => installIfAsked() || app.quit()))
   void app.whenReady().then(start)
@@ -52,7 +61,7 @@ function start() {
       forgetWork(id)
       if (id !== 'map-editor') return
       stopSending()
-      ending = stopMapTest().catch(() => {})
+      ending = Promise.allSettled([stopMapTest(), stopMaking()])
     },
     onStay: stay,
   })
@@ -68,6 +77,7 @@ function start() {
   startMaps(editor, () => openTool('map-editor'))
   startSteam()
   startMapTest(editor)
+  startMapMaker(editor)
   // A map opened by a double click goes straight to the editor.
   if (!openFrom(process.argv, process.cwd())) for (const id of toolsBefore()) openTool(id)
   startUpdates()

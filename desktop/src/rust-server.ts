@@ -22,8 +22,6 @@ const CARBON_FILE = 'Carbon.Windows.Minimal'
 const CARBON_VERSION = 'map-editor-version.txt'
 /** How long the players get to be told (ms). */
 const GOODBYE = 4000
-/** The server's own folder for the test. All of it is made anew each time. */
-const IDENTITY = 'map-editor-test'
 const MOD = 'MapTest.dll'
 /** Steam says nothing for a while when it puts big files in place (ms). */
 const PATIENCE = 10 * 60_000
@@ -32,9 +30,24 @@ const PROGRESS = /Update state \(0x\w+\) (\w+).*progress: ([\d.]+)/
 
 /** What the mod says, see `server-mod/Talk.cs`. */
 export interface News {
-  state: 'started' | 'joined' | 'left' | 'changing' | 'changed' | 'refused' | 'broken' | 'ended'
+  state: 'started' | 'joined' | 'left' | 'changing' | 'changed' | 'refused' | 'broken' | 'ended' | 'making' | 'made'
+  url?: string
   memory?: number
   problem?: string
+  /** What the generator does, and how much of it is done, from 0 to 1. */
+  text?: string
+  part?: number
+  /** There is a new `live.bin` in the plan's folder. */
+  hasPicture?: boolean
+}
+
+export const isBranch = (x: unknown): x is TestBranch => typeof x === 'string' && x in BRANCHES
+
+/** The mod that changes and makes maps. */
+export async function readMod() {
+  const mod = await readFile(join(import.meta.dirname, MOD)).catch(() => null)
+  if (!mod) throw new Error('This build of the app has no mod for the server. See “Testing a map in the game” in desktop/README.md.')
+  return mod
 }
 
 const folderOf = (home: string, branch: TestBranch) => join(home, branch)
@@ -108,27 +121,30 @@ export class RustServer {
   private child: ChildProcess | null = null
   private onGoodbye: (() => void) | null = null
 
-  constructor(private readonly home: string, private readonly branch: TestBranch, private readonly onNews: (news: News) => void, private readonly onEnd: (isPortTaken: boolean) => void) {}
+  /** @param identity The server's own folder. All of it is made anew each time. */
+  constructor(private readonly home: string, private readonly branch: TestBranch, private readonly identity: string, private readonly onNews: (news: News) => void, private readonly onEnd: (isPortTaken: boolean) => void) {}
 
-  /** @param mod The bytes of the mod that changes maps. */
-  async start(map: string, port: number, mod: Uint8Array, log: string) {
+  /** @param settings On top of what every server here has. */
+  async start(settings: Record<string, string | number>, port: number, mod: Uint8Array, log: string, env: Record<string, string> = {}) {
     const folder = folderOf(this.home, this.branch)
     await this.clear()
     await mkdir(join(folder, 'HarmonyMods'), { recursive: true })
-    await writeFile(join(folder, 'HarmonyMods', MOD), mod)
+    // Another server may run with it already.
+    const path = join(folder, 'HarmonyMods', MOD)
+    if (!(await readFile(path).catch(() => null))?.equals(mod)) await writeFile(path, mod)
     // No phones either. Among the arguments the minus gets lost.
-    const config = join(folder, 'server', IDENTITY, 'cfg')
+    const config = join(folder, 'server', this.identity, 'cfg')
     await mkdir(config, { recursive: true })
     await writeFile(join(config, 'server.cfg'), 'app.port "-1"\n')
     const values = {
-      'server.ip': '127.0.0.1', 'server.port': port, 'server.queryport': port + 1, 'server.identity': IDENTITY, 'server.hostname': 'Map test', 'server.maxplayers': 5,
-      'server.level': 'Procedural Map', 'server.levelurl': map,
+      'server.ip': '127.0.0.1', 'server.port': port, 'server.queryport': port + 1, 'server.identity': this.identity, 'server.hostname': 'Map test', 'server.maxplayers': 5,
+      'server.level': 'Procedural Map',
       // The map is only for this computer.
-      'server.autouploadmap': 0, 'server.autouploadmapimages': 0,
+      'server.autouploadmap': 0, 'server.autouploadmapimages': 0, ...settings,
     }
     // Working out what players can see of each other takes longer than all the rest of the start.
     const args = ['-batchmode', '-nographics', '-noconsole', '-disable-server-occlusion', '-parent-pid', String(process.pid), ...Object.entries(values).flatMap(([name, value]) => [`+${name}`, String(value)])]
-    const child = spawn(join(folder, 'RustDedicated.exe'), args, { cwd: folder, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+    const child = spawn(join(folder, 'RustDedicated.exe'), args, { cwd: folder, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
     this.child = child
     const file = createWriteStream(log)
     let isPortTaken = false
@@ -178,5 +194,5 @@ export class RustServer {
     await this.clear()
   }
 
-  private clear = () => rm(join(folderOf(this.home, this.branch), 'server', IDENTITY), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
+  private clear = () => rm(join(folderOf(this.home, this.branch), 'server', this.identity), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
 }

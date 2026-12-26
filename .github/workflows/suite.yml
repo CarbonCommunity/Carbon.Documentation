@@ -1,21 +1,30 @@
-name: Desktop app
+name: Carbon Suite
 
-# A version makes a release: typed into "Run workflow", or pushed as a tag like map-editor-v1.2.0.
-# Installed apps update themselves to the newest one.
+# Every push to a tool or to the app releases a new version of it. The site's own pages don't, they are only on the site.
+# "Run workflow" does the same by hand, with a bigger version if one is typed in, or only builds the app to try it.
 on:
   push:
-    tags: ['map-editor-v*']
+    branches: [main]
+    paths:
+      - 'app/tools/**'
+      - 'desktop/**'
+      - 'site/public/layout-designer/**'
+      - '!**.md'
   workflow_dispatch:
     inputs:
       version:
-        description: Version to release, like 1.2.0. Empty only builds, to try the app.
+        description: Version to release, like 1.2.0. Empty takes the next one.
         type: string
+      isTry:
+        description: Only build the app, without a release
+        type: boolean
 
 permissions:
   contents: write
 
 concurrency:
-  group: desktop-${{ github.ref }}
+  # One after the other, or two of them would take the same version. Of those that wait only the newest is made, with everything in it.
+  group: suite
   cancel-in-progress: false
 
 jobs:
@@ -34,21 +43,26 @@ jobs:
       - name: Which version
         id: version
         run: |
+          if [[ $ONLY_TRY == true ]]; then exit 0; fi
+          if [[ $GITHUB_REF != refs/heads/main ]]; then echo "::error::Releases are made from main."; exit 1; fi
           version=$(echo "$TYPED" | xargs)
-          if [[ $GITHUB_REF == refs/tags/map-editor-v* ]]; then
-            version=${GITHUB_REF_NAME#map-editor-v}
-          elif [[ -n $version ]]; then
-            if [[ $GITHUB_REF != refs/heads/main ]]; then echo "::error::Releases are made from main."; exit 1; fi
-            if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::The version has to look like 1.2.3."; exit 1; fi
-            tags=$(git ls-remote --tags --refs origin 'map-editor-v*')
-            newest=$(sed 's/.*map-editor-v//' <<< "$tags" | sort -V | tail -n 1)
-            if [[ $version == "$newest" || $(printf '%s\n' "$version" "$newest" | sort -V | tail -n 1) != "$version" ]]; then
-              echo "::error::The version has to be newer than $newest."; exit 1
-            fi
+          newest=$(git tag --list 'suite-v*' --sort=-v:refname | head -n 1)
+          # Running an old build again would put old code into a new version.
+          if [[ -n $newest ]] && git merge-base --is-ancestor HEAD "$newest"; then echo "::error::$newest has this already."; exit 1; fi
+          newest=${newest#suite-v}
+          if [[ -z $version && -z $newest ]]; then
+            version=1.0.0
+          elif [[ -z $version ]]; then
+            version=${newest%.*}.$((${newest##*.} + 1))
+          elif [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The version has to look like 1.2.3."; exit 1
+          elif [[ $version == "$newest" || $(printf '%s\n' "$version" "$newest" | sort -V | tail -n 1) != "$version" ]]; then
+            echo "::error::The version has to be newer than $newest."; exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
         env:
           TYPED: ${{ inputs.version }}
+          ONLY_TRY: ${{ inputs.isTry }}
 
       - uses: actions/setup-node@v6
         with:
@@ -88,7 +102,7 @@ jobs:
       - run: npm run build
         working-directory: desktop
 
-      - name: Make the zip and the installer
+      - name: Make the zip
         working-directory: desktop
         run: |
           npx electron-builder --win --publish never -c.extraMetadata.version="$version"
@@ -100,15 +114,13 @@ jobs:
         if: steps.version.outputs.version == ''
         with:
           name: app
-          path: |
-            desktop/release/*.zip
-            desktop/release/*.exe
+          path: desktop/release/Carbon-Suite.zip
 
       - name: Release
         if: steps.version.outputs.version != ''
         working-directory: desktop/release
-        # Makes the tag if there is none yet.
-        run: gh release create "map-editor-v$version" --target "$GITHUB_SHA" --latest --title "Map Editor $version" --generate-notes Carbon-Map-Editor.zip latest-portable.json Carbon-Map-Editor-Setup.exe Carbon-Map-Editor-Setup.exe.blockmap latest.yml
+        # Makes the tag, too. The apps look at the release GitHub calls the latest.
+        run: gh release create "suite-v$version" --target "$GITHUB_SHA" --latest --title "Carbon Suite $version" --notes-file notes.md Carbon-Suite.zip latest.json
         env:
           GH_TOKEN: ${{ github.token }}
           version: ${{ steps.version.outputs.version }}

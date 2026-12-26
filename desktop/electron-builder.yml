@@ -1,5 +1,5 @@
-appId: gg.carbonmod.map-editor
-productName: Carbon Map Editor
+appId: gg.carbonmod.suite
+productName: Carbon Suite
 directories:
   buildResources: assets
   output: release
@@ -7,23 +7,7 @@ files:
   - dist/**
   - package.json
 win:
-  # The zip is what people download. The installer is for those who have it installed: their app updates with it.
-  target: [nsis, zip]
-  artifactName: Carbon-Map-Editor.${ext}
+  # Nothing to install. The app keeps itself up to date in its own folder, see src/portable.ts.
+  target: zip
+  artifactName: Carbon-Suite.${ext}
   icon: assets/icon.png
-# Only the installer can tell Windows about it. With the zip, people pick the app once under “Open with”.
-fileAssociations:
-  - ext: map
-    name: Rust map
-    description: Rust map
-    role: Editor
-nsis:
-  # Installs for this user only, so neither installing nor updating asks for an administrator.
-  oneClick: true
-  perMachine: false
-  artifactName: Carbon-Map-Editor-Setup.${ext}
-# Where installed apps look for a newer version.
-publish:
-  provider: github
-  owner: CarbonCommunity
-  repo: Carbon.Documentation

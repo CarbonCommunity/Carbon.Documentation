@@ -1,7 +1,7 @@
 import { isWindows } from '../../rust-files/plain-picker'
 
-/** The newest version of the app, zipped. The Desktop app workflow puts it in every release under this name. */
-export const DOWNLOAD = 'https://github.com/CarbonCommunity/Carbon.Documentation/releases/latest/download/Carbon-Map-Editor.zip'
+/** The newest version of Carbon Suite, zipped. The Carbon Suite workflow puts it in every release under this name. */
+export const DOWNLOAD = 'https://github.com/CarbonCommunity/Carbon.Website/releases/latest/download/Carbon-Suite.zip'
 
 /** What has a window of its own in the app. */
 export type ToolId = 'home' | 'map-editor' | 'control-panel' | 'layout-designer' | 'asset-explorer' | 'profiler' | 'server-browser' | 'changelog'
@@ -34,25 +34,31 @@ export interface Work {
   waits: Waits
 }
 
-/** A newer version of the app. */
+/** Which version of the app runs, and whether there is a newer one. Nobody has to take it. */
 export interface AppUpdate {
+  /** The newest one known. */
   version: string
   /** The one that runs now. */
   current: string
-  /** Blocked: the app may not write into its own folder, as in Program Files. Moved: it was installed, and only the zip gets new versions. */
-  state: 'loading' | 'ready' | 'blocked' | 'moved'
+  /** None: this is the newest. Blocked: the app may not write into its own folder, as in Program Files. */
+  state: 'none' | 'available' | 'loading' | 'ready' | 'blocked'
+  isChecking: boolean
+  /** New versions are downloaded and put in place without asking. Off until somebody turns it on. */
+  isAutomatic: boolean
   /** How much is downloaded, from 0 to 1. */
   part: number
   /** Of the download, in bytes. 0 when it isn't known. */
   size: number
   /** What is new since the one that runs now, the newest version first. */
   news: { version: string; changes: string[] }[]
-  /** Until the app restarts by itself (s). */
+  /** Until the app restarts by itself (s). It only does while nobody uses it. */
   left: number
+  /** Somebody wants to restart later. The new version is put in place when the app closes. */
+  isPostponed: boolean
   /** It was put in place before, and that didn't work. */
   hasFailed: boolean
   isLeaving: boolean
-  /** Why it couldn't restart. */
+  /** Why it couldn't look, download or restart. */
   problem: string
   /** Of all windows together. */
   work: Work
@@ -102,6 +108,22 @@ export interface MapTests {
   showLog(): void
 }
 
+/** What Rust does while it makes a map. */
+export interface MapMaking {
+  text: string
+  /** From 0 to 1, null when it isn't known. */
+  part: number | null
+  /** `/make/live` has a new picture of the world, see `rust-live.ts`. */
+  hasPicture?: boolean
+}
+
+/** The plan goes to `/make/map`, which answers with the map. See `rust-maker.ts`. */
+export interface MapMaker {
+  onProgress(listener: (making: MapMaking) => void): void
+  stop(): void
+  showLog(): void
+}
+
 /** All the tools can ask of the Windows app. Its preload script puts it on the window. */
 export interface DesktopApp {
   /** Opens a tool or brings its window up, at a place in it when there is a hash. */
@@ -115,10 +137,16 @@ export interface DesktopApp {
   onPickScreen(ask: (sources: ScreenSource[], pick: (id: string | null) => void) => void): void
   /** Called before the app restarts. Keeps what isn't saved, and gives whether nothing is lost by closing. */
   onKeep(keep: () => Promise<boolean>): void
-  /** Called when there is a newer version, and with every step of its download. Null when the download failed. */
+  /** Called at once, and whenever something about it changes. Null in an app that isn't a release. */
   onUpdate(listener: (update: AppUpdate | null) => void): void
-  checkForUpdate(): void
+  /** Asked: somebody pressed the button, so they get to know when it didn't work. */
+  checkForUpdate(isAsked: boolean): void
+  /** Downloads the newer version. */
+  update(): void
+  setAutomatic(isAutomatic: boolean): void
+  /** Puts the downloaded version in place. */
   restart(): void
+  postpone(): void
   /** Called for maps opened from outside, by a double click or from the list of the taskbar. Also for one that came before this was called. */
   onOpen(listener: (id: string, name: string) => void): void
   /** Puts a file on the list of the taskbar. */
@@ -133,6 +161,8 @@ export interface DesktopApp {
   /** How far something is, from 0 to 1, for the button in the taskbar. Null when nothing is going on. */
   setProgress(part: number | null): void
   readonly test: MapTests
+  /** Not in versions of the app before it could. */
+  readonly maker?: MapMaker
 }
 
 /** Null on the site. */

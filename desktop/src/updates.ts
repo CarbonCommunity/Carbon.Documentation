@@ -2,12 +2,11 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, ipcMain } from 'electron'
 import type { AppUpdate, ToolId, Waits, Work } from '../../app/tools/map-editor/model/desktop'
-import { CantWrite, isNewer, isPortable, newest, prepare, putInPlace, type Release } from './portable'
+import { CantWrite, clean, isNewer, newest, prepare, putInPlace, type Release } from './portable'
 import { isTool, openTools, senderOf, tellAll, windowOf } from './windows'
 
 const EVERY = 4 * 60 * 60 * 1000
-/** Time until the app restarts by itself, while somebody uses a tool and while nobody does (s). */
-const IN_USE = 10 * 60
+/** Time to say no before the app restarts by itself (s). It never does while somebody uses a tool. */
 const UNUSED = 15
 /** After something couldn't be kept (s). */
 const AGAIN = 60
@@ -15,13 +14,15 @@ const AGAIN = 60
 const PATIENCE = 60_000
 
 /** Only releases get a version. Without one, somebody built the app to try their own code, and a release would take its place. */
-const isRelease = app.isPackaged && app.getVersion() !== '0.0.0'
+export const isRelease = app.isPackaged && app.getVersion() !== '0.0.0'
 
 /** The version that is downloaded and only has to be put in place. */
 let ready = ''
 /** Set once the app closes for the new version, until it is closed or somebody decides to stay. */
 let isRestarting = false
 let update: AppUpdate | null = null
+/** The newer version, once there is one. */
+let found: Release | null = null
 
 // ---------- Between two runs ----------
 
@@ -62,15 +63,15 @@ function noteWork(change: () => void) {
   change()
   const work = all()
   if (!update || (work.isInUse === before.isInUse && work.waits === before.waits)) return
-  tell({ ...update, work, left: work.isInUse === before.isInUse ? update.left : timeFor(work) })
+  tell({ work, left: UNUSED })
 }
 
 /** The window is gone or starts over. */
 export const forgetWork = (id: ToolId) => noteWork(() => works.delete(id))
-const timeFor = (work: Work) => (work.isInUse ? IN_USE : UNUSED)
 
-function tell(next: AppUpdate | null) {
-  update = next
+function tell(change: Partial<AppUpdate>) {
+  if (!update) return
+  update = { ...update, ...change }
   tellAll('update', update)
 }
 
@@ -80,7 +81,7 @@ export function stay() {
   if (!isRestarting) return
   isRestarting = false
   rmSync(note(), { force: true })
-  if (update) tell({ ...update, isLeaving: false, left: timeFor(update.work) })
+  if (update) tell({ isLeaving: false, left: UNUSED })
 }
 
 /** Installs the new version if that is why the app closes. Gives whether it is. */
@@ -121,12 +122,12 @@ const PROBLEMS: Partial<Record<ToolId, string>> = {
 
 async function restart() {
   if (!ready || !update || update.isLeaving) return
-  tell({ ...update, isLeaving: true, problem: '' })
+  tell({ isLeaving: true, problem: '' })
   // All of them first: once a window is closed, there is no way back.
   const tools = openTools()
   const kept = await Promise.all(tools.map(keep))
   const failed = tools.find((_x, i) => !kept[i])
-  if (failed) return tell({ ...update, isLeaving: false, left: AGAIN, problem: PROBLEMS[failed] ?? 'Something isn’t saved yet.' })
+  if (failed) return tell({ isLeaving: false, left: AGAIN, problem: PROBLEMS[failed] ?? 'Something isn’t saved yet.' })
   try {
     writeFileSync(note(), JSON.stringify({ version: ready, tools } satisfies Restart))
   } catch {
@@ -150,63 +151,103 @@ function tick() {
   // After the computer slept, there is still time.
   const passed = Math.min(2, (now - last) / 1000)
   last = now
-  if (update?.state !== 'ready' || update.hasFailed || update.isLeaving || update.work.waits) return
-  tell({ ...update, left: Math.max(0, update.left - passed) })
-  if (!update.left) void restart()
+  if (update?.state !== 'ready' || update.hasFailed || update.isPostponed || update.isLeaving || update.work.isInUse || update.work.waits) return
+  const left = Math.max(0, update.left - passed)
+  tell({ left })
+  if (!left) void restart()
+}
+
+// ---------- What people picked ----------
+
+const settings = () => join(app.getPath('userData'), 'updates.json')
+
+function wantsAutomatic(): boolean {
+  try {
+    return JSON.parse(readFileSync(settings(), 'utf8')).isAutomatic === true
+  } catch {
+    return false
+  }
+}
+
+function setAutomatic(isAutomatic: boolean) {
+  try {
+    writeFileSync(settings(), JSON.stringify({ isAutomatic }))
+  } catch {
+    // Then it only counts until the app closes.
+  }
+  tell({ isAutomatic })
+  if (isAutomatic) void download()
 }
 
 // ---------- Looking for new versions ----------
 
 /** What is new since the version that runs. */
 const newsOf = ({ news }: Release) => (Array.isArray(news) ? news.filter((x) => isNewer(x.version, app.getVersion()) && x.changes.length) : [])
+const reason = (ex: unknown) => console.warn('Update:', ex instanceof Error ? ex.message : ex)
 
-/** Looks for new releases on GitHub, downloads them beside the work, and tells the pages. Without internet it tries again later. */
-export function startUpdates() {
-  const failed = lastRestart()?.version
-  const begin = (state: AppUpdate['state'], version: string, size = 0, news: AppUpdate['news'] = []): AppUpdate => {
-    const work = all()
-    return { version, current: app.getVersion(), state, part: 0, size, news, left: timeFor(work), hasFailed: version === failed, isLeaving: false, problem: '', work }
-  }
-
-  // There are no installers after this version, so an installed app can only tell people to get the zip.
-  if (isRelease && !isPortable) update = begin('moved', app.getVersion())
-  // Whoever closes the app before it restarts gets it now.
-  app.on('will-quit', () => ready && putInPlace(isRestarting))
-
-  let isChecking = false
-  const check = async () => {
-    if (!isRelease || !isPortable || isChecking || ready) return
-    isChecking = true
-    try {
-      const release = await newest()
-      if (release) {
-        tell(begin('loading', release.version, release.size || 0, newsOf(release)))
-        let told = 0
-        const onPart = (part: number) => {
-          if (Date.now() - told < 200) return
-          told = Date.now()
-          tell({ ...update!, part })
-        }
-        await prepare(release, onPart)
-        ready = release.version
-        tell({ ...update!, state: 'ready', part: 1, left: timeFor(all()) })
-      }
-    } catch (ex) {
-      // No internet, most likely.
-      console.warn('Update:', ex instanceof Error ? ex.message : ex)
-      if (update) tell(ex instanceof CantWrite ? { ...update, state: 'blocked' } : null)
+/** Only looks. Without internet it does again later. */
+async function check(isAsked: boolean) {
+  if (!update || update.isChecking || update.state === 'loading' || update.state === 'ready') return
+  tell({ isChecking: true, problem: '' })
+  try {
+    const release = await newest()
+    // Trying again by itself wouldn't change anything about the folder.
+    const isBlocked = update.state === 'blocked' && release?.version === update.version
+    if (!release) tell({ isChecking: false, state: 'none', version: update.current, news: [] })
+    else if (isBlocked) tell({ isChecking: false })
+    else {
+      found = release
+      const hasFailed = release.version === lastRestart()?.version
+      tell({ isChecking: false, state: 'available', version: release.version, size: release.size || 0, news: newsOf(release), hasFailed })
+      if (update.isAutomatic && !hasFailed) await download()
     }
-    isChecking = false
+  } catch (ex) {
+    reason(ex)
+    tell({ isChecking: false, problem: isAsked ? 'The app couldn’t look for a new version. Try again when you’re online.' : '' })
   }
+}
 
+/** Downloads the new version beside the app, while people go on working. */
+async function download() {
+  if (!update || !found || (update.state !== 'available' && update.state !== 'blocked')) return
+  tell({ state: 'loading', part: 0, problem: '' })
+  let told = 0
+  const onPart = (part: number) => {
+    if (Date.now() - told < 200) return
+    told = Date.now()
+    tell({ part })
+  }
+  try {
+    await prepare(found, onPart)
+    ready = found.version
+    tell({ state: 'ready', part: 1, left: UNUSED, isPostponed: false })
+  } catch (ex) {
+    reason(ex)
+    tell(ex instanceof CantWrite ? { state: 'blocked' } : { state: 'available', problem: 'The download didn’t work. Try again.' })
+  }
+}
+
+/** Looks for new releases on GitHub and tells the pages. Unless somebody turned on automatic updates, nothing else happens by itself. */
+export function startUpdates() {
   ipcMain.on('work', (event, work: Work) => {
     const id = openTools().find((x) => windowOf(x) === senderOf(event))
     if (id && isWaiting(work?.waits)) noteWork(() => works.set(id, { isInUse: !!work.isInUse, waits: work.waits }))
   })
-  ipcMain.on('check-for-update', check)
-  ipcMain.on('watch-update', (event) => update && event.sender.send('update', update))
+  ipcMain.on('watch-update', (event) => event.sender.send('update', update))
+  if (!isRelease) return
+
+  const current = app.getVersion()
+  update = { version: current, current, state: 'none', isChecking: false, isAutomatic: wantsAutomatic(), part: 0, size: 0, news: [], left: UNUSED, isPostponed: false, hasFailed: false, isLeaving: false, problem: '', work: all() }
+  // Whoever closes the app before it restarts gets the downloaded version then.
+  app.on('will-quit', () => ready && putInPlace(isRestarting))
+
+  ipcMain.on('check-for-update', (_event, isAsked: unknown) => void check(isAsked === true))
+  ipcMain.on('update-app', () => void download())
+  ipcMain.on('update-automatic', (_event, isAutomatic: unknown) => setAutomatic(isAutomatic === true))
   ipcMain.on('restart', () => void restart())
+  ipcMain.on('postpone', () => tell({ isPostponed: true }))
   setInterval(tick, 500)
-  void check()
-  setInterval(check, EVERY)
+  void clean()
+  void check(false)
+  setInterval(() => void check(false), EVERY)
 }

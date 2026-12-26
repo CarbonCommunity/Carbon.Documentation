@@ -1,18 +1,18 @@
 {
-  "name": "carbon-map-editor",
-  "productName": "Carbon Map Editor",
-  "description": "Make and change Rust maps, also without internet",
+  "name": "carbon-suite",
+  "productName": "Carbon Suite",
+  "description": "All tools of carbonmod.gg in one app, also without internet",
   "author": "Carbon Community",
   "version": "0.0.0",
   "private": true,
   "type": "module",
   "main": "dist/main.js",
-  "releases": "https://github.com/CarbonCommunity/Carbon.Documentation/releases",
+  "releases": "https://github.com/CarbonCommunity/Carbon.Website/releases",
   "scripts": {
     "build": "node build.mjs",
     "check": "vue-tsc --noEmit -p tsconfig.json",
     "start": "npm run build && electron .",
-    "pack": "npm run build && electron-builder --win zip --publish never"
+    "pack": "npm run build && electron-builder --win --publish never"
   },
   "devDependencies": {
     "electron": "^45.8.2",

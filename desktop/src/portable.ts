@@ -11,10 +11,7 @@ import * as files from 'original-fs'
 const folder = dirname(process.execPath)
 const work = join(folder, '.update')
 const at = { zip: join(work, 'app.zip'), app: join(work, 'app'), next: join(work, 'next'), old: join(work, 'old'), ready: join(work, 'ready.json'), swapping: join(work, 'swapping') }
-const EXE = 'Carbon Map Editor.exe'
-
-/** The installer puts its uninstaller beside the app. Out of the zip there is none. */
-export const isPortable = !existsSync(join(folder, `Uninstall ${EXE}`))
+const EXE = 'Carbon Suite.exe'
 
 /** A new version is there, but the app may not write into its own folder. */
 export class CantWrite extends Error {
@@ -51,22 +48,22 @@ function readyVersion(): string | null {
   }
 }
 
-let isClean = false
-/** Clears what the last update left. One that is still being put in place gets the time to finish. */
-async function clean() {
-  if (isClean) return
+let cleaning: Promise<void> | null = null
+/** Clears what the last update left, once. One that is still being put in place gets the time to finish. */
+export const clean = () => (cleaning ??= clear().catch(() => {}))
+
+async function clear() {
   for (let i = 0; i < 40 && existsSync(at.swapping); i++) await new Promise((resolve) => setTimeout(resolve, 500))
   const ready = readyVersion()
   if (ready && isNewer(ready, app.getVersion())) for (const path of [at.next, at.old, at.zip, at.swapping]) await remove(path)
   else await remove(work)
-  isClean = true
 }
 
 const releases = () => (JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')) as { releases: string }).releases
 
 /** The newest release. Null when this is it. */
 export async function newest(): Promise<Release | null> {
-  const answer = await load(`${releases()}/latest/download/latest-portable.json`)
+  const answer = await load(`${releases()}/latest/download/latest.json`)
   if (!answer.ok) throw new Error(`Looking for a new version: ${answer.status}`)
   const release = (await answer.json()) as Release
   return /^\d+\.\d+\.\d+$/.test(release.version) && isNewer(release.version, app.getVersion()) ? release : null
@@ -74,7 +71,7 @@ export async function newest(): Promise<Release | null> {
 
 /** Downloads a release and unpacks it beside the app. After that it only has to be put in place. */
 export async function prepare({ version, sha512, size }: Release, onPart: (part: number) => void) {
-  await clean().catch(() => {})
+  await clean()
   // Left from last time, when it couldn't be put in place.
   if (readyVersion() === version) return
 
@@ -84,7 +81,7 @@ export async function prepare({ version, sha512, size }: Release, onPart: (part:
   } catch {
     throw new CantWrite(version)
   }
-  const response = await load(`${releases()}/download/map-editor-v${version}/Carbon-Map-Editor.zip`)
+  const response = await load(`${releases()}/download/suite-v${version}/Carbon-Suite.zip`)
   if (!response.ok || !response.body) throw new Error(`Downloading ${version}: ${response.status}`)
   const all = size || Number(response.headers.get('content-length'))
   let loaded = 0

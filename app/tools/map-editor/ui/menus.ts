@@ -130,7 +130,7 @@ export function useMenus(editor: Editor, workspace: Workspace, guide: Guide, act
         ...(lessonFor(tool.value) ? [{ name: `Show me: ${TOOLS.find((x) => x.id === tool.value)!.name.toLowerCase()}`, icon: Play, run: () => guide.start(lessonFor(tool.value)!.id) }] : []),
         { name: 'Tips while you work', isOn: guide.tips.kept.isOn, run: () => guide.tips.toggle() },
         { name: 'Keys and shortcuts', key: '?', icon: Keyboard, words: 'keyboard hotkeys', run: () => workspace.open('keys') },
-        ...(canDownload() ? [{ name: 'Get the app for Windows', icon: Download, starts: true, href: DOWNLOAD }] : []),
+        ...(canDownload() ? [{ name: 'Get Carbon Suite for Windows', icon: Download, starts: true, href: DOWNLOAD }] : []),
         { name: 'Guides on carbonmod.gg', icon: BookOpen, starts: !canDownload(), words: 'documentation docs site', href: '/owners/' },
       ] },
     ]

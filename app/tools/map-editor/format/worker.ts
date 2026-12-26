@@ -2,7 +2,8 @@
 import type { TerrainPictures } from '../../control-panel/map3d/render/terrain-field'
 import type { SplatType } from '../../control-panel/map3d/world/map-data'
 import type { PrefabStamp, WorldRules } from '../../rust-files/world-rules'
-import { buildWorld, type WorldParts } from '../generate/world'
+import type { MadeMonument } from '../generate/custom-monument'
+import { buildWorld, type PlacedMonument, type WorldParts } from '../generate/world'
 import type { Grid, GridName } from '../model/grids'
 import { gridsOf, mapsOf } from '../model/grids'
 import { LOGIC_MAP } from '../model/logic'
@@ -21,10 +22,17 @@ import { FILE_VERSION, readWorld, type WorldFile } from './world-file'
 
 declare const self: DedicatedWorkerGlobalScope
 
+/** What new land gets on it. The rules are the ones to go by, with everything somebody changed. */
+export interface FillWorld {
+  parts: WorldParts
+  rules: WorldRules
+  customs: MadeMonument[]
+}
+
 export type FileRequest =
   // These give a map, and the worker keeps a copy of it.
   | { type: 'read'; file: Blob }
-  | { type: 'create'; options: LandOptions; world?: { parts: WorldParts; rules: WorldRules } }
+  | { type: 'create'; options: LandOptions; world?: FillWorld }
   | { type: 'reopen'; version: number }
   | { type: 'take'; world: WorldFile }
   | { type: 'stamp'; stamp: PrefabStamp | null }
@@ -52,7 +60,7 @@ export interface MakingProgress {
 export type FileReply =
   | ({ type: 'progress' } & MakingProgress)
   | { type: 'stamp'; path: string }
-  | { type: 'world'; world: WorldFile }
+  | { type: 'world'; world: WorldFile; placed?: PlacedMonument[] }
   | { type: 'taken' }
   | { type: 'pictures'; pictures: TerrainPictures }
   | { type: 'macro'; macro: Uint8Array }
@@ -66,7 +74,7 @@ const SEEN = 512
 
 const reply = (message: FileReply, transfer: Transferable[] = []) => self.postMessage(message, transfer)
 const buffersOf = (views: ArrayBufferView[]) => [...new Set(views.map((x) => x.buffer as ArrayBuffer))]
-const sendWorld = (world: WorldFile) => reply({ type: 'world', world }, buffersOf(world.maps.map((x) => x.data)))
+const sendWorld = (world: WorldFile, placed?: PlacedMonument[]) => reply({ type: 'world', world, placed }, buffersOf(world.maps.map((x) => x.data)))
 
 /** The page has the game's files, so it is asked for what a monument does to the land. */
 let giveStamp: (stamp: PrefabStamp | null) => void = () => {}
@@ -158,25 +166,25 @@ async function answer(data: FileRequest) {
       return reply({ type: 'picture', picture }, buffersOf([picture.heights, picture.colors, picture.biomes]))
     }
     case 'create': {
-      const world = await create(data.options, data.world)
+      const { world, placed } = await create(data.options, data.world)
       copy = new MapCopy(world, listsOf(world), false)
-      return sendWorld(copy.forPage(null))
+      return sendWorld(copy.forPage(null), placed)
     }
   }
 }
 
-async function create(options: LandOptions, world?: { parts: WorldParts; rules: WorldRules }): Promise<WorldFile> {
+async function create(options: LandOptions, world?: FillWorld): Promise<{ world: WorldFile; placed?: PlacedMonument[] }> {
   const { size, seed } = options
   const share = world ? 0.12 : 1
   const grids = await createLandOnCores(options, (part) => reply({ type: 'progress', part: part * share }))
   const head = { version: FILE_VERSION, time: Date.now(), size }
   if (world) {
-    const { objects, paths } = await buildWorld(grids, size, seed, world.parts, world.rules, askStamp, ({ part, isNewLand, ...rest }) => {
+    const { objects, paths, placed } = await buildWorld(grids, size, seed, world.parts, world.rules, world.customs, askStamp, ({ part, isNewLand, ...rest }) => {
       reply({ type: 'progress', part: share + part * (1 - share), picture: isNewLand ? pictureOf(grids, size, SEEN) : undefined, ...rest })
     })
-    return { ...head, maps: mapsOf(grids, []), objects, paths }
+    return { world: { ...head, maps: mapsOf(grids, []), objects, paths }, placed }
   }
-  return { ...head, maps: mapsOf(grids, []), objects: { count: 0, ids: new Uint32Array(), places: new Float32Array(), category: new Uint16Array(), categories: [] }, paths: [] }
+  return { world: { ...head, maps: mapsOf(grids, []), objects: { count: 0, ids: new Uint32Array(), places: new Float32Array(), category: new Uint16Array(), categories: [] }, paths: [] } }
 }
 
 /** One after the other: what is saved has everything that was sent before, and nothing that comes after. */

@@ -32,7 +32,7 @@ It runs on [Nuxt](https://nuxt.com). `npm run host` is `dev` for other devices i
 | `examples/` | Compiles every C# example on the site against a real server |
 | `app/three` | The Carbon 3.0 page. Its text and code start in `site/carbon-3.md`. |
 | `relay/` | Cloudflare Worker that connects the Control Panel to servers without an open port, introduces people who edit a map together, and looks up Steam names. Has its own README. |
-| `desktop/` | The Map Editor as a Windows app that works without internet. Has its own README. |
+| `desktop/` | Carbon Suite: all tools as one app for Windows. Every push to a tool releases it. Has its own README. |
 | `sync/` | Reads modules, commands, config, events and the API out of Carbon's source |
 
 ## Updating the data

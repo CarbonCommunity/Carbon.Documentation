@@ -22,6 +22,7 @@ import { areaOf, outlineOf, type ZoneShape } from './model/zones'
 import { noteUsed } from './model/favourites'
 import { leaning, matrixOf, placeOfMatrix } from './model/transform'
 import { sample } from './terrain/brush'
+import { captureLand } from './terrain/capture-land'
 import type { Brush, Limits } from './terrain/brush'
 import type { PaintLayer } from './terrain/paint'
 import type { Fill, SculptMode } from './terrain/sculpt'
@@ -615,13 +616,24 @@ export class Editor {
     return box ? Math.max(box.max.x - box.min.x, box.max.z - box.min.z) : 0
   }
 
-  saveAsPrefab(name: string) {
+  /** How far from their middle the selected objects are, for the land to save with them. */
+  readonly reachOfSelected = computed(() => {
+    const { value: selected } = this.selected
+    if (!selected.length) return 0
+    const [x, , z] = middleOf(selected)
+    return selected.reduce((most, { position }) => Math.max(most, Math.hypot(position[0] - x, position[2] - z)), 0)
+  })
+
+  /** `radius` is how far around their middle the land comes along. Without it none does. */
+  saveAsPrefab(name: string, radius = 0) {
     const { value: selected } = this.selected
     if (!selected.length) return
     const [x, , z] = middleOf(selected)
     const y = Math.min(...selected.map((o) => o.position[1]))
     const logic = takeLogic(this.document.value!.logic.values(), selected.map((o) => o.key)).map((item) => (item.kind === 'wire' ? { ...item, points: item.points.map((p): Vec3 => [p[0] - x, p[1] - y, p[2] - z]) } : item))
-    addCustomPrefab({ name, logic, objects: selected.map((o) => ({ prefab: o.prefab, category: o.category, position: [o.position[0] - x, o.position[1] - y, o.position[2] - z], rotation: o.rotation, scale: this.prefabs.shown(o).scale, isScaled: o.isScaled })) })
+    const { grids, size } = this.document.value!
+    const land = radius ? captureLand(grids, size, [x, y, z], radius) : undefined
+    addCustomPrefab({ name, logic, land, objects: selected.map((o) => ({ prefab: o.prefab, category: o.category, position: [o.position[0] - x, o.position[1] - y, o.position[2] - z], rotation: o.rotation, scale: this.prefabs.shown(o).scale, isScaled: o.isScaled })) })
   }
 
   // ---------- What prefabs are ----------
