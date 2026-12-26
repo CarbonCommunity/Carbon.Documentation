@@ -15,7 +15,7 @@ const SERVER = '258550'
 const BRANCHES: Record<TestBranch, string> = { public: 'new-engine', release: 'new-engine-release', staging: 'new-engine-staging' }
 /** Carbon's builds for those servers. It reads what the editor puts on a map for it, like wires, loot and zones. */
 const CARBON = 'https://github.com/CarbonCommunity/Carbon/releases/download'
-const CARBON_TAGS: Record<TestBranch, string> = { public: 'edge_ferrite_build', release: 'release_ferrite_build', staging: 'rustbeta_staging_ferrite_build' }
+const CARBON_TAGS: Record<TestBranch, string> = { public: 'edge_ferrite_build', release: 'release_ferrite_build', staging: 'staging_ferrite_build' }
 /** All of these builds come in this kind. */
 const CARBON_FILE = 'Carbon.Windows.Minimal'
 /** Which one is in place, beside it. */
