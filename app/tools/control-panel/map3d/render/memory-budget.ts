@@ -1,3 +1,5 @@
+import { desktopApp } from '../../../map-editor/model/desktop'
+
 /**
  * How many bytes of models and textures the map may hold. Browsers don't say how much memory is left,
  * so this starts from the device's size, and halves whenever the map ran out the time before: the tab
@@ -11,6 +13,12 @@ const DEVICE_PART = 1 / 8
 const MIN_BYTES = 128 * MB
 const MAX_BYTES = 4096 * MB
 const MAX_PHONE_BYTES = 384 * MB
+/** The app knows how much the computer and its graphics card have. Rust, or a server to test the map, may run beside it. */
+const MEMORY_PART = 1 / 4
+const GRAPHICS_PART = 1 / 2
+const MAX_APP_BYTES = 8192 * MB
+/** Graphics in the processor have less than this of their own, and use the computer's. */
+const OWN_GRAPHICS = 3072 * MB
 /** For browsers that don't tell (Firefox, Safari). */
 const ASSUMED_GB = 8
 
@@ -40,6 +48,8 @@ function write(saved: Saved) {
 }
 
 function deviceBytes() {
+  const known = desktopApp()?.memory
+  if (known && known.graphics >= OWN_GRAPHICS) return Math.min(MAX_APP_BYTES, known.all * MEMORY_PART, known.graphics * GRAPHICS_PART)
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? ASSUMED_GB
   const most = matchMedia('(pointer: coarse)').matches ? MAX_PHONE_BYTES : MAX_BYTES
   return Math.min(most, memory * 1024 * MB * DEVICE_PART)

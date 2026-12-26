@@ -121,6 +121,10 @@ The app starts the server with `-noconsole` and talks with it through its input 
 
 ## What makes it fast
 
+- What takes long to put together from Rust's files (prefabs, materials, the lists of what there is) is kept in the browser storage `carbon-prepared`, about 60 MB, by the version of the game's files and of the code that reads them. Emptying it only makes the next opening slower. Not while developing, and not for a server's content. See `prepared.ts`.
+- Several workers read Rust's files, more of them when a lot is waiting (`client.ts`). Rust's files aren't compressed and little time goes into decoding, so native code wouldn't gain much.
+- `memory.ts` tells the pages how much memory the computer and its graphics card have, as a browser only says so roughly. With a graphics card of its own the 3D map then keeps more (`memory-budget.ts`), and doesn't read textures again in a smaller size.
+- `build.mjs` sets `NODE_ENV` to `production`. Without it the app gets Vue's slow development build and keeps nothing in `carbon-prepared`.
 - The scripts keep their compiled form between starts (`codeCache`), and the graphics card's shaders are kept in `GPUCache`, both in the app's folder in AppData.
 - While a map is opened, made or saved, the window isn't slowed down when it is behind others.
 - After a crash of the page it starts over by itself. The start screen then offers the map as it was kept a moment before.

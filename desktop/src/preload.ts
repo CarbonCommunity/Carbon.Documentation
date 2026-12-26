@@ -1,7 +1,11 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { AppUpdate, DesktopApp, MapMaking, MapTest, ScreenSource } from '../../app/tools/map-editor/model/desktop'
 
+/** Put there by memory.ts. */
+const [all = 0, graphics = 0] = (process.argv.find((x) => x.startsWith('--memory='))?.slice('--memory='.length) ?? '').split(',').map(Number)
+
 const desktop: DesktopApp = {
+  memory: { all, graphics },
   openTool: (id, hash) => ipcRenderer.send('open-tool', id, hash),
   openMap: (map) => (typeof map === 'string' ? ipcRenderer.send('open-recent-map', map) : ipcRenderer.send('open-map-file', webUtils.getPathForFile(map))),
   recentMaps: () => ipcRenderer.invoke('recent-maps'),

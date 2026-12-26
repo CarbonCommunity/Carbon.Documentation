@@ -5,6 +5,9 @@ import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import { build, runnerImport } from 'vite'
 
+// Loading the data below makes Vite think of all this as development, with Vue's slow checks in it.
+process.env.NODE_ENV = 'production'
+
 const at = (path) => fileURLToPath(new URL(path, import.meta.url))
 
 // Some of the site's data is put into the code while it is built. It looks for that from the root of the repository.

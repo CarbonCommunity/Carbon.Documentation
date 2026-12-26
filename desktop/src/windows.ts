@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { app, BrowserWindow, dialog, type IpcMainEvent, type IpcMainInvokeEvent, shell } from 'electron'
 import type { ToolId } from '../../app/tools/map-editor/model/desktop'
 import { ORIGIN } from './files'
+import { memoryArgument } from './memory'
 import { lastPlace, rememberPlace } from './place'
 import { addTextMenu } from './text-menu'
 
@@ -95,7 +96,7 @@ function create(id: ToolId, address: string) {
     show: false,
     backgroundColor: '#141312',
     title: tool.title,
-    webPreferences: { preload: join(import.meta.dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: join(import.meta.dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, additionalArguments: [memoryArgument()] },
   })
   windows.set(id, window)
   const { webContents } = window
