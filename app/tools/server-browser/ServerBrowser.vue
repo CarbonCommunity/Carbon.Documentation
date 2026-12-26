@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch 
 import CopyButton from '../../content/CopyButton.vue'
 import SortHead from '../../lib/SortHead.vue'
 import type { Sort } from '../../lib/sort'
-import { replaceAddress } from '../../lib/page'
+import { replaceAddress } from '../../lib/address'
 import VirtualList from '../lib/VirtualList.vue'
 import type { ListMessage } from './list.worker'
 import ServerDetails from './ServerDetails.vue'

@@ -1,6 +1,6 @@
 import { nextTick, onBeforeUnmount, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { replaceAddress } from '../../lib/page'
+import { replaceAddress } from '../../lib/address'
 
 /**
  * Keeps filters in the address, so a filtered list can be linked to.

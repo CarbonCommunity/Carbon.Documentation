@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { createReadStream, createWriteStream, readFileSync, writeFileSync } from 'node:fs'
 import { rename, rm, stat } from 'node:fs/promises'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream } from 'node:stream/web'
 import { app, type BrowserWindow, ipcMain } from 'electron'
+import type { AppMap } from '../../app/tools/map-editor/model/desktop'
 
 /** Maps opened from outside: by a double click, dropped on the app's icon, or from the list in the taskbar. The page only gets to know them by a number, and can't ask for any other file. */
 interface Known {
@@ -22,6 +23,7 @@ let known: Known[] = []
 let waiting: Known | null = null
 let canOpen = false
 let window: () => BrowserWindow | null = () => null
+let openEditor: () => void = () => {}
 
 function load() {
   try {
@@ -59,11 +61,18 @@ function showInTaskbar() {
   }])
 }
 
-/** Opens the map among what the app was started with, if there is one. */
+/** Opens the map among what the app was started with. Gives whether there is one. */
 export function openFrom(args: string[], folder: string) {
   const path = args.slice(1).find((x) => !x.startsWith('-') && MAP.test(x))
-  if (!path) return
-  waiting = note(resolve(folder, path))
+  if (path) openMap(resolve(folder, path))
+  return !!path
+}
+
+/** Opens a map in the editor, which may have to start first. */
+export function openMap(path: string) {
+  if (!MAP.test(path)) return
+  waiting = note(path)
+  openEditor()
   send()
 }
 
@@ -73,8 +82,9 @@ function send() {
   waiting = null
 }
 
-export function startMaps(current: () => BrowserWindow | null) {
+export function startMaps(current: () => BrowserWindow | null, open: () => void) {
   window = current
+  openEditor = open
   load()
   // What somebody took off the list must not come back.
   const removed = new Set(app.getJumpListSettings().removedItems.map((x) => x.description?.toLowerCase()))
@@ -84,8 +94,21 @@ export function startMaps(current: () => BrowserWindow | null) {
     canOpen = true
     send()
   })
+  ipcMain.handle('recent-maps', recent)
+  ipcMain.on('open-recent-map', (_event, id: unknown) => {
+    const map = known.find((x) => x.id === id)
+    if (map) openMap(map.path)
+  })
   ipcMain.on('note-map', (_event, path: unknown) => typeof path === 'string' && MAP.test(path) && note(path))
-  openFrom(process.argv, process.cwd())
+}
+
+/** For the start page. One that is gone stays known, as its disk may only be unplugged. */
+async function recent(): Promise<AppMap[]> {
+  const all = await Promise.all(known.map(async ({ id, path }) => {
+    const file = await stat(path).catch(() => null)
+    return file && { id, name: basename(path).replace(MAP, ''), folder: basename(dirname(path)) || dirname(path), time: file.mtimeMs }
+  }))
+  return all.filter((x) => x !== null)
 }
 
 /** The page is gone or starts over, and asks again once it is ready. */

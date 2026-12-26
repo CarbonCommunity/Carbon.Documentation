@@ -189,10 +189,26 @@ function openPage(request?: SteamRequest) {
 }
 
 /** Opens the page to sign in, or to see who is and sign out. Has to run in a click. False when the browser blocked it. */
-export const openAccount = (purpose: 'account' | 'map-editor' = 'account') => openPage(steamId.value ? undefined : requestFor(purpose)) !== null
+export function openAccount(purpose: 'account' | 'map-editor' = 'account') {
+  const app = desktopApp()
+  if (!app) return openPage(steamId.value ? undefined : requestFor(purpose)) !== null
+  void app.signIn().then(({ id }) => id && setSteamId(id))
+  return true
+}
 
 /** Opens the page and waits for the answer a game server needs. Has to run in a click, or the browser blocks the window. Null when it did. */
 export function openSteam(request: SteamRequest, onAnswer: (answer: string) => void) {
+  const app = desktopApp()
+  if (app) {
+    let isWanted = true
+    void app.confirmSteam(request.state).then((answer) => {
+      const id = answer && steamIdIn(answer)
+      if (!id || !isWanted) return
+      setSteamId(id)
+      onAnswer(answer)
+    })
+    return () => void (isWanted = false)
+  }
   if (!openPage(request)) return null
 
   const { state } = request

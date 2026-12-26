@@ -1,17 +1,21 @@
-/** Builds the editor as a page of its own, and the app around it. Vite, Vue and Tailwind come from the site's node_modules. */
+/** Builds the tools as pages of their own, and the app around it. Vite, Vue and Tailwind come from the site's node_modules. */
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
-import { build } from 'vite'
+import { build, runnerImport } from 'vite'
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url))
+
+// Some of the site's data is put into the code while it is built. It looks for that from the root of the repository.
+process.chdir(at('..'))
+const { dataLoaders } = (await runnerImport(at('../build/data.ts'), { configFile: false, logLevel: 'error' })).module
 
 await build({
   configFile: false,
   root: at('page'),
   resolve: { alias: { '@': at('../app') } },
-  plugins: [vue(), tailwindcss()],
+  plugins: [dataLoaders(), vue(), tailwindcss()],
   // Nuxt sets these for the site.
   define: { 'import.meta.client': 'true', 'import.meta.server': 'false', 'import.meta.dev': 'false' },
   worker: { format: 'es' },

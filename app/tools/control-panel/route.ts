@@ -1,5 +1,5 @@
 import { onMounted, onUnmounted, reactive } from 'vue'
-import { replaceAddress } from '../../lib/page'
+import { replaceAddress } from '../../lib/address'
 import type { ServerEntry } from '../server/servers'
 
 /** Where the panel is, kept in the address after the #: `#/1.2.3.4:28507/players/7656…` */

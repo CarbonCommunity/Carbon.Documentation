@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import MapEditor from '@/tools/map-editor/MapEditor.vue'
+import AppBar from './AppBar.vue'
+import { PAGES } from './tool'
 import UpdateNotice from './UpdateNotice.vue'
 
-const editor = ref<InstanceType<typeof MapEditor> | null>(null)
+const current = PAGES.find((x) => x.path === location.pathname) ?? PAGES[0]!
+document.title = current.name
 </script>
 
 <template>
-  <MapEditor ref="editor" />
-  <UpdateNotice v-if="editor" :has-map="editor.hasMap" :is-free="editor.isFree" :is-shared="editor.isShared" :keep="editor.keep" />
+  <AppBar :current="current.id" />
+  <component :is="current.page" />
+  <UpdateNotice />
 </template>

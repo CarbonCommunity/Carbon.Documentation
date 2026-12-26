@@ -1,6 +1,20 @@
-# Map Editor for Windows
+# Carbon Tools for Windows
 
-The [Map Editor](https://carbonmod.gg/tools/map-editor/) as an app that also works without internet. It has the same code as the site: `page/` puts `app/tools/map-editor` on a page of its own, and `src/` is the Electron app around it.
+The tools of the site as one app: a start page, the [Map Editor](https://carbonmod.gg/tools/map-editor/), the [Control Panel](https://carbonmod.gg/tools/control-panel/) and the [Profiler](https://carbonmod.gg/tools/profiler-panel/). They have the same code as on the site: `page/` puts what is in `app/tools` on pages of their own, and `src/` is the Electron app around them.
+
+It was the Map Editor app before. Its exe, zip, release tags and folder in AppData still have that name, as older versions look for the first three to update, and people's maps and settings are in the last.
+
+## Windows and tools
+
+Each tool has one window (`src/windows.ts`), at the same address as on the site. A link to a tool brings up its window, and every other link opens the site in the user's browser. To add a tool, put it in `ToolId` (`app/tools/map-editor/model/desktop.ts`), `src/windows.ts` and `page/tool.ts`, and have its page tell what can't be interrupted (`tellWork`, `onKeep`).
+
+A tool must not import anything that reaches `app/lib/page.ts`, as that needs Nuxt.
+
+## Connecting to servers
+
+Unlike a browser, the app may open unencrypted connections (`ws://`), so the Control Panel gets to servers directly without the relay or a certificate.
+
+Game servers only take answers from Steam that were made for the site's address. So the app asks Steam in a window of its own, and takes the answer when Steam sends that window to the site (`confirm` in `src/steam.ts`). That window has a session of its own, which is gone when the app closes.
 
 ```bash
 npm install                 # in the root of the repository, for the editor
@@ -27,12 +41,12 @@ The Desktop app workflow builds that version and publishes it on the releases pa
 
 Installed apps look at the newest release when they start, every four hours, and when the internet comes back. They download it in the background, show how far that is, and list what is new. Then they have to restart (`page/UpdateNotice.vue`):
 
-- On the start screen the app restarts by itself after a few seconds.
-- With a map open there are ten minutes to finish something. The time stands still while a map is made, opened or saved, and while it is shared with others. The app only restarts once the newest changes are kept on the computer.
+- While nothing is open the app restarts by itself after a few seconds.
+- With a map open or a server connected there are ten minutes to finish something. The time stands still while a map is made, opened or saved, while it is shared with others, and while files in the Control Panel aren't saved. The app only restarts once every window has kept its newest changes (`src/updates.ts`), and opens the same windows again.
 - Whoever closes the app before that has the new version the next time.
 - If a version couldn't be put in place, the app doesn't restart for it by itself again, and offers the download.
 
-What is new comes from the commits since the last version that start with `Map Editor:`, `Map Editor app:` or `Rust files:`. People read these, so write them for them.
+What is new comes from the commits since the last version that start with `Carbon Tools:`, `Map Editor:`, `Map Editor app:`, `Control Panel:`, `Profiler:` or `Rust files:`. People read these, so write them for them.
 
 There are two kinds of apps, and each release has the files for both:
 

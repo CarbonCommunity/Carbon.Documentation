@@ -2,6 +2,7 @@
 import { ChevronLeft } from '@lucide/vue'
 import { computed, nextTick, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import CopyButton from '../../content/CopyButton.vue'
+import { desktopApp } from '../map-editor/model/desktop'
 import { openConnection, useServers } from '../server/servers'
 import { openAccount, steamId } from '../server/steam'
 import type { ServerLink } from '../server/types'
@@ -13,6 +14,7 @@ import { cleanAddress, usesRelay } from './address'
 import { go, hashOf, slugOf } from './route'
 
 const PORT = 28507
+const isApp = !!desktopApp()
 
 const { list, add } = useServers()
 const target = ref({ Address: '', Password: '', Secure: false, Bridge: true, Relay: true, AutoConnect: false })
@@ -86,7 +88,7 @@ onUnmounted(cancel)
         <button type="button" :aria-pressed="!target.Relay" @click="target.Relay = false">Direct</button>
       </div>
       <p v-if="target.Relay">The server connects out to Carbon’s relay and so does this page. You don’t need an open port or a certificate. What they send each other is encrypted, and the relay can’t read it.</p>
-      <p v-else>This page connects to a port on your server. The port has to be open, and a page on https can only do it when the server has a certificate.</p>
+      <p v-else>{{ isApp ? 'The app connects to a port on your server. The port has to be open.' : 'This page connects to a port on your server. The port has to be open, and a page on https can only do it when the server has a certificate.' }}</p>
       <p>Run these two in the server console.<template v-if="!target.Relay"> Any free port works.</template></p>
       <div v-for="command in commands" :key="command" class="command">
         <code>{{ command }}</code><CopyButton :text="command" />
@@ -103,7 +105,7 @@ onUnmounted(cancel)
     <form @submit.prevent="connect">
       <h2>Connect to it</h2>
       <ServerForm v-model="target" is-reach-picked />
-      <p class="small-text">This is saved in this browser only. <template v-if="!usesRelay(target)">Your browser talks to the server directly, nothing goes through carbonmod.gg.</template></p>
+      <p class="small-text">This is saved in this {{ isApp ? 'app' : 'browser' }} only. <template v-if="!usesRelay(target)">{{ isApp ? 'It' : 'Your browser' }} talks to the server directly, nothing goes through carbonmod.gg.</template></p>
       <div class="actions">
         <button v-if="connection" type="button" class="button" @click="cancel">Cancel</button>
         <button v-else type="submit" class="button primary">Connect</button>

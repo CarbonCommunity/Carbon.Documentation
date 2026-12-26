@@ -7,7 +7,6 @@ import type { MapReport } from '../../server/calls'
 import { nameOf, type ServerEntry, useServers } from '../../server/servers'
 import { openSteam } from '../../server/steam'
 import { editorKey } from '../editor'
-import { desktopApp } from '../model/desktop'
 import { readableName } from '../model/prefabs'
 import type { MapReports } from './reports'
 
@@ -16,12 +15,10 @@ const props = defineProps<{ reports: MapReports }>()
 const emit = defineEmits<{ go: [report: MapReport] }>()
 const { entry, list, problem, state, open, done } = props.reports
 const editor = inject(editorKey)!
-/** Servers let nobody in without Steam, and its answer only gets back to a browser. */
-const isApp = !!desktopApp()
 const PANEL = '/tools/control-panel/'
 
 /** WebRCON only has the console. */
-const servers = computed(() => (isApp ? [] : useServers().list.filter((x) => !x.isDemo && x.saved.Bridge)))
+const servers = computed(() => useServers().list.filter((x) => !x.isDemo && x.saved.Bridge))
 const isOnline = computed(() => state.value.status === 'online')
 const signIn = computed(() => (state.value.status === 'signin' ? state.value : null))
 const showsDone = ref(false)
@@ -58,8 +55,7 @@ function go(x: MapReport) {
   <div class="panel-body">
     <template v-if="!entry">
       <p class="note">Players write <b>/mapreport</b> and what is wrong in the chat of your server. It shows up here, with the place.</p>
-      <p v-if="isApp" class="note">Connecting to a server only works in a browser for now. <a href="/tools/map-editor/" target="_blank">Open the Map Editor there</a></p>
-      <section v-else>
+      <section>
         <h3>Your servers</h3>
         <div v-for="x in servers" :key="x.key" class="server"><span>{{ nameOf(x) }}</span><button type="button" class="button" :class="{ primary: servers.length === 1 }" @click="reports.connect(x)">Connect</button></div>
         <a :href="`${PANEL}#/add`" target="_blank">Add a server in the Control Panel</a>

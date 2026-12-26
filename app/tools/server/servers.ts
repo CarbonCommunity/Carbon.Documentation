@@ -321,6 +321,15 @@ function load() {
   })
 }
 
+/** Only what is saved, for a list to pick from. Nothing connects, and changes to it aren't kept. */
+export function savedServers(): ServerEntry[] {
+  try {
+    return parse(localStorage.getItem(KEY)).map((saved, key) => ({ key, isDemo: false, saved: complete(saved), connection: null }))
+  } catch {
+    return []
+  }
+}
+
 /** The saved servers and their connections, shared by every tool on the page. Only for the browser. */
 export function useServers(): Servers {
   if (!isLoaded && typeof window !== 'undefined') load()

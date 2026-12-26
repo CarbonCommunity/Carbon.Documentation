@@ -1,19 +1,21 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, type BrowserWindow, type Rectangle, screen } from 'electron'
+import type { ToolId } from '../../app/tools/map-editor/model/desktop'
 
-/** Where the window was last, and whether it filled the screen. */
+/** Where a window was last, and whether it filled the screen. */
 interface Place {
   bounds: Rectangle
   isMaximized: boolean
 }
 
-const path = () => join(app.getPath('userData'), 'window.json')
+/** The Map Editor was the only one once. */
+const path = (id: ToolId) => join(app.getPath('userData'), id === 'map-editor' ? 'window.json' : `window-${id}.json`)
 
 /** Null the first time, and when it was on a screen that isn't there anymore. */
-export function lastPlace(): Place | null {
+export function lastPlace(id: ToolId): Place | null {
   try {
-    const { bounds, isMaximized } = JSON.parse(readFileSync(path(), 'utf8')) as Place
+    const { bounds, isMaximized } = JSON.parse(readFileSync(path(id), 'utf8')) as Place
     const { x, y, width, height } = bounds
     const { workArea } = screen.getDisplayMatching(bounds)
     // Enough of its top has to be there to drag it by.
@@ -24,9 +26,9 @@ export function lastPlace(): Place | null {
   }
 }
 
-export function rememberPlace(window: BrowserWindow) {
+export function rememberPlace(id: ToolId, window: BrowserWindow) {
   try {
-    writeFileSync(path(), JSON.stringify({ bounds: window.getNormalBounds(), isMaximized: window.isMaximized() } satisfies Place))
+    writeFileSync(path(id), JSON.stringify({ bounds: window.getNormalBounds(), isMaximized: window.isMaximized() } satisfies Place))
   } catch {
     // Then it opens the way it does the first time.
   }

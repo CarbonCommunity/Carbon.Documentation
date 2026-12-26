@@ -392,8 +392,11 @@ export function storeOf(entry: ServerEntry, session: Session) {
   return store
 }
 
+/** Whether a file of any server is changed and not saved. */
+export const hasUnsavedFiles = () => [...stores.values()].some((store) => store.files.some((x) => x.isDirty))
+
 if (typeof window !== 'undefined') {
   addEventListener('beforeunload', (event) => {
-    if ([...stores.values()].some((store) => store.files.some((x) => x.isDirty))) event.preventDefault()
+    if (hasUnsavedFiles()) event.preventDefault()
   })
 }

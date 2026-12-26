@@ -1,5 +1,5 @@
 import { onMounted, onUnmounted, reactive } from 'vue'
-import { replaceAddress } from '../../lib/page'
+import { replaceAddress } from '../../lib/address'
 import { type Section, SECTIONS } from './kinds'
 
 /** What is open, kept in the address after the #: `#/cui/assets/icons/add.png`. A folder ends with a slash. */

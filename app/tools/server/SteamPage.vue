@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import CopyButton from '../../content/CopyButton.vue'
-import { replaceAddress } from '../../lib/page'
+import { replaceAddress } from '../../lib/address'
 import { useQuery } from '../../reference/lists/query'
 import { hasKeys } from './keys'
 import { askedFor, deliverAnswer, forgetAsked, isPanelReturn, noteAsked, type Purpose, requestFor, requestIn, setSteamId, signOutOfSteam, steamAddress, steamId, steamIdIn, steamName, type SteamRequest } from './steam'

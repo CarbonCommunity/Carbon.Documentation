@@ -3,14 +3,15 @@ import { Eye, Gamepad2, Video, Footprints, Maximize, Map as MapIcon, Menu, Messa
 import { inject } from 'vue'
 import Rotor from '../../../shell/Rotor.vue'
 import { editorKey } from '../editor'
+import { desktopApp } from '../model/desktop'
 import type { Workspace } from './workspace'
 
 /** Two groups in the corners at the top: the map and its file, and how to look at it. */
 defineProps<{ workspace: Workspace; isMenuOpen: boolean; isViewOpen: boolean; isCameraOpen: boolean; isWalking: boolean; isFull: boolean; isSaving: boolean; /** How much of it is written, from 0 to 1. */ savedPart: number; /** Why no copy is kept in the browser. */ keepProblem: string; /** Shown for a moment after saving. */ savedNote: string; /** How many edit this map together, or 0. */ people: number; /** How many chat messages nobody here has seen. */ unread: number; /** Null where maps can’t be tested in the game. */ testing: 'off' | 'busy' | 'on' | null }>()
 const emit = defineEmits<{ menu: []; view: []; camera: []; save: [isNew: boolean]; search: []; map: []; walk: []; full: [] }>()
 const { document } = inject(editorKey)!
-/** The app has no site to go back to. */
-const isOnSite = !('desktop' in window)
+/** The app goes to its own start page. */
+const back = desktopApp() ? 'All tools' : 'Back to carbonmod.gg'
 
 /** Pressed buttons would take the arrow keys and space from the map. Those who got here with Tab stay. */
 function letGo(event: MouseEvent) {
@@ -21,7 +22,7 @@ function letGo(event: MouseEvent) {
 <template>
   <header v-if="document" class="top" @click="letGo">
     <div class="group">
-      <a v-if="isOnSite" class="logo" href="/" title="Back to carbonmod.gg" aria-label="Back to carbonmod.gg"><Rotor /></a>
+      <a class="logo" href="/" :title="back" :aria-label="back"><Rotor /></a>
       <button type="button" class="menu" data-guide="menu" title="All there is to do, in one list" aria-haspopup="menu" aria-controls="main-menu" :aria-expanded="isMenuOpen" @click="emit('menu')"><Menu :size="16" /><span>Menu</span></button>
       <button type="button" class="name" title="Name, size and heights of this map (Shift M)" :aria-pressed="workspace.isSeen('map')" @click="workspace.toggle('map')"><b>{{ document.name.value }}</b><em v-if="keepProblem && !savedNote" class="unkept" role="status" title="A copy on this computer brings your map back after a crash or a closed window. Save the file so nothing is lost.">{{ keepProblem === 'room' ? 'No room for a safety copy' : 'No safety copy' }}</em><em v-else :class="{ saved: !document.isChanged.value }" role="status">{{ savedNote || (document.isChanged.value ? 'Not saved' : 'Saved') }}</em></button>
       <button type="button" class="save" data-guide="save" :class="{ waiting: document.isChanged.value }" :disabled="isSaving" title="Save the map file (Ctrl S)" @click="emit('save', $event.shiftKey)"><Save :size="15" /><span>{{ isSaving ? `Saving ${Math.round(savedPart * 100)}%` : 'Save' }}</span></button>

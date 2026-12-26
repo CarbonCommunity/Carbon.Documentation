@@ -4,6 +4,7 @@ import { computed, onUnmounted, ref, shallowRef } from 'vue'
 import SortHead from '../../../lib/SortHead.vue'
 import { useSort } from '../../../lib/sort'
 import { deleteRecording, loadRecording, profilerState, recordings as fetchRecordings, toggleProfiler, type ProfileFlags, type ProfilerState, type Recording } from '../../server/calls'
+import { desktopApp } from '../../map-editor/model/desktop'
 import { nameOf } from '../../server/servers'
 import { ask } from '../ask'
 import { bytes, date, duration } from '../format'
@@ -98,7 +99,8 @@ async function openRecording(recording: Recording) {
     const { name, bytes: file } = await loadRecording(session.link, recording.path)
     await handOver(`${name} on ${nameOf(entry)}`, file)
     // The browser can refuse a new tab when loading took longer than its patience for a click.
-    if (!window.open(PROFILER_PAGE, '_blank')) toast('good', `${recording.name} is ready`, { label: 'Open it', run: () => void window.open(PROFILER_PAGE, '_blank') })
+    // In the app it is a window of its own, which always opens.
+    if (!window.open(PROFILER_PAGE, '_blank') && !desktopApp()) toast('good', `${recording.name} is ready`, { label: 'Open it', run: () => void window.open(PROFILER_PAGE, '_blank') })
   } catch (error) {
     toast('bad', `Couldn’t open ${recording.name}. ${messageOf(error)}`)
   } finally {

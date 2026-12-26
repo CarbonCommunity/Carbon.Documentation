@@ -1,4 +1,4 @@
-/* There is no top bar to leave room for. */
+/* The bar of the app is lower than the site's. */
 :root {
-  --bar: 0px;
+  --bar: 40px;
 }

@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { type BrowserWindow, ipcMain, net, shell } from 'electron'
+import { BrowserWindow, ipcMain, net, session, shell } from 'electron'
 import type { SignedIn } from '../../app/tools/map-editor/model/desktop'
+import { bringUp, senderOf } from './windows'
 
 /**
  * Signs in with Steam in the user's own browser, where they often are already and can see that it is Steam. Steam sends the
@@ -17,16 +18,13 @@ const PATIENCE = 15 * 60_000
 
 let stop: (() => void) | null = null
 
-export function startSteam(getWindow: () => BrowserWindow | null) {
-  ipcMain.handle('steam-sign-in', async () => {
+export function startSteam() {
+  ipcMain.handle('steam-sign-in', async (event) => {
     const answer = await signIn()
-    const window = getWindow()
-    if (answer.id && window) {
-      if (window.isMinimized()) window.restore()
-      window.focus()
-    }
+    if (answer.id) bringUp(senderOf(event))
     return answer
   })
+  ipcMain.handle('steam-confirm', (event, state: unknown) => (typeof state === 'string' && /^[\w-]{20,100}$/.test(state) ? confirm(state, senderOf(event)) : null))
   ipcMain.on('steam-cancel', () => stop?.())
   ipcMain.handle('steam-name', (_event, id: unknown) => (typeof id === 'string' && /^7656119\d{10}$/.test(id) ? nameOf(id) : null))
 }
@@ -46,11 +44,11 @@ export function signIn(open: (url: string) => Promise<void> = (url) => shell.ope
         response.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', Connection: 'close' })
         response.end(pageOf(title, text))
       }
-      if (request.method !== 'GET' || `http://${request.headers.host}` !== origin || url.pathname !== '/' || url.searchParams.get('state') !== state || isAsking) return reply(404, 'Nothing here', 'The Map Editor didn’t ask for this.')
+      if (request.method !== 'GET' || `http://${request.headers.host}` !== origin || url.pathname !== '/' || url.searchParams.get('state') !== state || isAsking) return reply(404, 'Nothing here', 'Carbon Tools didn’t ask for this.')
       isAsking = true
       const answer = await check(url, `${origin}/?state=${state}`)
-      if (answer.id) reply(200, 'Signed in', 'Go back to the Map Editor. You can close this tab.')
-      else reply(200, 'Not signed in', `${answer.problem ?? 'Steam didn’t say who you are.'} You can try again in the Map Editor.`)
+      if (answer.id) reply(200, 'Signed in', 'Go back to Carbon Tools. You can close this tab.')
+      else reply(200, 'Not signed in', `${answer.problem ?? 'Steam didn’t say who you are.'} You can try again in Carbon Tools.`)
       finish(answer)
     })
 
@@ -77,6 +75,66 @@ export function signIn(open: (url: string) => Promise<void> = (url) => shell.ope
       })
       open(`${LOGIN}?${asked}`).catch(() => finish({ id: null, problem: 'Your browser didn’t open.' }))
     })
+  })
+}
+
+// ---------- For a game server ----------
+
+/** Game servers only take answers that Steam made for this page of the site. The app takes them before the page would load. */
+const REALM = 'https://carbonmod.gg'
+const RETURN = `${REALM}/tools/control-panel/steam`
+const isSteam = ({ protocol, hostname }: URL) => protocol === 'https:' && /^([a-z]+\.)?(steamcommunity|steampowered)\.com$/.test(hostname)
+
+let asking: BrowserWindow | null = null
+
+/**
+ * Asks Steam in a window of the app, as only the site could get the answer out of the user's own browser. It has its own session, which
+ * knows nothing of the tools, stays signed in at Steam while the app runs and is gone after that. Gives what Steam added to the address,
+ * or null when somebody closed the window.
+ */
+function confirm(state: string, parent: BrowserWindow | null): Promise<string | null> {
+  asking?.destroy()
+  return new Promise((resolve) => {
+    const own = session.fromPartition('steam')
+    own.setPermissionRequestHandler((_contents, _permission, answer) => answer(false))
+    own.setPermissionCheckHandler(() => false)
+    const window = new BrowserWindow({ width: 960, height: 800, parent: parent ?? undefined, backgroundColor: '#171d25', title: 'Steam', webPreferences: { session: own, sandbox: true, contextIsolation: true, nodeIntegration: false } })
+    asking = window
+    let answer: string | null = null
+    const { webContents } = window
+
+    const look = (event: { url: string; isMainFrame: boolean; preventDefault(): void }) => {
+      const url = new URL(event.url)
+      if (event.isMainFrame && url.origin + url.pathname === RETURN) {
+        event.preventDefault()
+        if (url.searchParams.get('state') === state) answer = url.search.slice(1)
+        // Not while Chromium is still in the middle of it.
+        setImmediate(() => window.isDestroyed() || window.close())
+      } else if (event.isMainFrame && !isSteam(url)) event.preventDefault()
+    }
+    webContents.on('will-navigate', look)
+    webContents.on('will-redirect', look)
+    webContents.setWindowOpenHandler(({ url }) => {
+      if (url.startsWith('https://')) void shell.openExternal(url)
+      return { action: 'deny' }
+    })
+    // There is no address bar, so the title says whose page it is.
+    window.on('page-title-updated', (event) => event.preventDefault())
+    webContents.on('did-navigate', (_event, url) => window.setTitle(new URL(url).host))
+    window.on('closed', () => {
+      if (asking === window) asking = null
+      resolve(answer)
+    })
+
+    const asked = new URLSearchParams({
+      'openid.ns': NAMESPACE,
+      'openid.mode': 'checkid_setup',
+      'openid.return_to': `${RETURN}?state=${state}`,
+      'openid.realm': REALM,
+      'openid.identity': ANYONE,
+      'openid.claimed_id': ANYONE,
+    })
+    window.loadURL(`${LOGIN}?${asked}`).catch(() => {})
   })
 }
 

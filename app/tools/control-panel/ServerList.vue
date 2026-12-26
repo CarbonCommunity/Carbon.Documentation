@@ -2,6 +2,7 @@
 import { ArrowUpDown, Cable, Check, ChevronDown, ChevronUp, Download, Plus, Terminal, Upload } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { isOnline, isSlow, nameOf, stateOf, useServers, type ServerEntry } from '../server/servers'
+import { desktopApp } from '../map-editor/model/desktop'
 import RunEverywhere from './RunEverywhere.vue'
 import TransferServers from './TransferServers.vue'
 import { number, plural } from './format'
@@ -48,7 +49,7 @@ const statusOf = (entry: ServerEntry) => STATUS[isSlow(entry) ? 'slow' : isBooti
     </header>
 
     <div v-if="list.length === 0" class="first">
-      <p>Run your Rust server from here: read its console, manage players, plugins and permissions, and watch the map. Your browser connects straight to the server, so there’s nothing to install. You sign in with Steam.</p>
+      <p>Run your Rust server from here: read its console, manage players, plugins and permissions, and watch the map. {{ desktopApp() ? 'The app connects straight to the server.' : 'Your browser connects straight to the server, so there’s nothing to install.' }} You sign in with Steam.</p>
       <p>No server at hand? The demo has one made up in your browser, and every button works on it.</p>
       <div class="actions">
         <a class="button" :href="hashOf('demo', 'overview')" target="_self">Look around with a demo server</a>

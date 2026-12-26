@@ -2,6 +2,14 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { AppUpdate, DesktopApp, MapTest } from '../../app/tools/map-editor/model/desktop'
 
 const desktop: DesktopApp = {
+  openTool: (id, hash) => ipcRenderer.send('open-tool', id, hash),
+  openMap: (map) => (typeof map === 'string' ? ipcRenderer.send('open-recent-map', map) : ipcRenderer.send('open-map-file', webUtils.getPathForFile(map))),
+  recentMaps: () => ipcRenderer.invoke('recent-maps'),
+  tellWork: (work) => ipcRenderer.send('work', { isInUse: work.isInUse, waits: work.waits }),
+  onKeep: (keep) => {
+    ipcRenderer.removeAllListeners('keep')
+    ipcRenderer.on('keep', (_event, round: number) => void keep().catch(() => false).then((isKept) => ipcRenderer.send('kept', round, isKept)))
+  },
   onUpdate: (listener) => {
     ipcRenderer.on('update', (_event, update: AppUpdate | null) => listener(update))
     // It may have been found before the page was there.
@@ -16,6 +24,7 @@ const desktop: DesktopApp = {
   noteFile: (file) => ipcRenderer.send('note-map', webUtils.getPathForFile(file)),
   signIn: () => ipcRenderer.invoke('steam-sign-in'),
   cancelSignIn: () => ipcRenderer.send('steam-cancel'),
+  confirmSteam: (state) => ipcRenderer.invoke('steam-confirm', state),
   steamName: (id) => ipcRenderer.invoke('steam-name', id),
   setProgress: (part) => ipcRenderer.send('progress', part),
   test: {

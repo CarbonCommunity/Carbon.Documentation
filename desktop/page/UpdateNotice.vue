@@ -1,98 +1,43 @@
 <script setup lang="ts">
 import { ArrowDownToLine, ChevronDown, ChevronUp, Download, LoaderCircle, RotateCw, TriangleAlert, X } from '@lucide/vue'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { type AppUpdate, desktopApp, DOWNLOAD } from '@/tools/map-editor/model/desktop'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { type AppUpdate, DOWNLOAD } from '@/tools/map-editor/model/desktop'
+import { desktop } from './tool'
 
-/** Tells about a newer version and puts it in place. There is no "Later": only time to finish something. */
-const props = defineProps<{
-  hasMap: boolean
-  /** Nothing is being made, opened or saved, and nobody else is in the map. */
-  isFree: boolean
-  isShared: boolean
-  /** Keeps the newest changes. Gives whether the app can close without losing any. */
-  keep: () => Promise<boolean>
-}>()
-
-const desktop = desktopApp()!
-/** Time until the app restarts by itself, with a map open and without one (s). */
-const WITH_MAP = 10 * 60
-const WITHOUT = 15
-/** After the changes couldn't be kept (s). */
-const AGAIN = 60
-/** The version the app closed for. If it still wants to be put in place after that, it didn't work, and trying by itself would never end. */
-const TRIED = 'carbon-map-editor-update-tried'
-
+/** Tells about a newer version, in every window. The app itself counts the time and restarts, see src/updates.ts. There is no "Later": only time to finish something. */
 const update = ref<AppUpdate | null>(null)
-const left = ref(WITHOUT)
 const isOpen = ref(true)
 const isGone = ref(false)
-const isLeaving = ref(false)
-const hasFailed = ref(false)
-const problem = ref('')
 
 const isReady = computed(() => update.value?.state === 'ready')
 const isMoved = computed(() => update.value?.state === 'moved')
-const isStuck = computed(() => isMoved.value || update.value?.state === 'blocked' || (isReady.value && hasFailed.value))
+const isStuck = computed(() => isMoved.value || update.value?.state === 'blocked' || (isReady.value && !!update.value?.hasFailed))
+const isLeaving = computed(() => !!update.value?.isLeaving)
+const waits = computed(() => update.value?.work.waits ?? '')
 /** In the middle of the window, as there is nothing else to do. */
-const isInFront = computed(() => isReady.value && !isStuck.value && !props.hasMap && props.isFree)
-const clock = computed(() => (left.value >= 60 ? `${Math.floor(left.value / 60)}:${String(Math.floor(left.value % 60)).padStart(2, '0')}` : `${Math.ceil(left.value)} s`))
+const isInFront = computed(() => isReady.value && !isStuck.value && !update.value!.work.isInUse && !waits.value)
+const clock = computed(() => {
+  const left = update.value?.left ?? 0
+  return left >= 60 ? `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}` : `${Math.ceil(left)} s`
+})
 const megabytes = (bytes: number) => Math.round(bytes / 1e6)
 const changes = computed(() => update.value?.news.flatMap((x) => x.changes).length ?? 0)
 
-const restartClock = () => (left.value = props.hasMap ? WITH_MAP : WITHOUT)
-watch(() => props.hasMap, restartClock)
-
 function take(next: AppUpdate | null) {
-  if (next?.state === 'ready' && update.value?.state !== 'ready') {
-    hasFailed.value = localStorage.getItem(TRIED) === next.version
+  // Something new to say.
+  if ((next?.state === 'ready' && !isReady.value) || (next?.problem && next.problem !== update.value?.problem)) {
     isGone.value = false
     isOpen.value = true
-    restartClock()
   }
   update.value = next
 }
-
-async function restart() {
-  if (isLeaving.value || !update.value) return
-  isLeaving.value = true
-  problem.value = ''
-  if (!(await props.keep().catch(() => false))) {
-    problem.value = 'Your newest changes couldn’t be kept on this computer. Save the map with Ctrl S, then update.'
-    isOpen.value = true
-    left.value = AGAIN
-    isLeaving.value = false
-    return
-  }
-  localStorage.setItem(TRIED, update.value.version)
-  desktop.restart()
-  // Still here: something was changed in the last moment, and they chose to stay.
-  setTimeout(() => {
-    localStorage.removeItem(TRIED)
-    isLeaving.value = false
-    restartClock()
-  }, 8000)
-}
-
-let last = Date.now()
-const timer = setInterval(() => {
-  const now = Date.now()
-  // After the computer slept, there is still time.
-  const passed = Math.min(2, (now - last) / 1000)
-  last = now
-  if (!isReady.value || isStuck.value || isLeaving.value || !props.isFree) return
-  left.value = Math.max(0, left.value - passed)
-  if (!left.value) void restart()
-}, 500)
 
 const onOnline = () => desktop.checkForUpdate()
 onMounted(() => {
   desktop.onUpdate(take)
   addEventListener('online', onOnline)
 })
-onBeforeUnmount(() => {
-  clearInterval(timer)
-  removeEventListener('online', onOnline)
-})
+onBeforeUnmount(() => removeEventListener('online', onOnline))
 </script>
 
 <template>
@@ -116,7 +61,7 @@ onBeforeUnmount(() => {
       </div>
 
       <template v-if="isMoved">
-        <p class="text">The Map Editor doesn’t need to be installed any more. It comes as a zip now, which keeps itself up to date.</p>
+        <p class="text">The app doesn’t need to be installed any more. It comes as a zip now, which keeps itself up to date.</p>
         <ol class="text">
           <li>Download it, and unzip it into a folder of your own.</li>
           <li>Save your map, close this app, and open the new one from that folder.</li>
@@ -134,18 +79,19 @@ onBeforeUnmount(() => {
         </template>
       </div>
 
-      <p v-if="problem" class="text problem" role="alert">{{ problem }}</p>
+      <p v-if="update.problem" class="text problem" role="alert">{{ update.problem }}</p>
 
       <footer v-if="isStuck">
         <a class="button small primary" :href="DOWNLOAD" target="_blank"><Download :size="15" /> Download</a>
-        <button v-if="isReady" type="button" class="button small" :disabled="isLeaving" @click="restart"><RotateCw :size="15" /> Try again</button>
+        <button v-if="isReady" type="button" class="button small" :disabled="isLeaving" @click="desktop.restart()"><RotateCw :size="15" /> Try again</button>
       </footer>
       <footer v-else-if="isReady">
-        <button type="button" class="button small primary" :disabled="isLeaving || (!isFree && !isShared)" @click="restart"><RotateCw :size="15" /> {{ isLeaving ? 'Restarting' : 'Update now' }}</button>
+        <button type="button" class="button small primary" :disabled="isLeaving || waits === 'busy' || waits === 'files'" @click="desktop.restart()"><RotateCw :size="15" /> {{ isLeaving ? 'Restarting' : 'Update now' }}</button>
         <p v-if="!isLeaving">
-          <template v-if="isShared">Waits until you stop sharing. Updating now ends it.</template>
-          <template v-else-if="!isFree">Waits until this is done.</template>
-          <template v-else>Restarts by itself in <b>{{ clock }}</b><span v-if="hasMap">Your map is kept.</span></template>
+          <template v-if="waits === 'shared'">Waits until you stop sharing your map. Updating now ends it.</template>
+          <template v-else-if="waits === 'files'">Waits until you save the files you changed in the Control Panel.</template>
+          <template v-else-if="waits">Waits until the Map Editor is done.</template>
+          <template v-else>Restarts by itself in <b>{{ clock }}</b><span v-if="update.work.isInUse">Your windows open again, and your map is kept.</span></template>
         </p>
       </footer>
     </section>
