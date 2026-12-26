@@ -52,6 +52,10 @@ The [app for Windows](#use-it-without-internet) can also let Rust make the map. 
 
 This uses the same server as **Test in game**. The first time, the app downloads it: about 3 GB, and 9 GB on the disk for each branch.
 
+### Compare two maps
+
+**Compare two maps** at the start shows what is different between two map files: the land, the monuments that moved, are missing or are new, and how many there are of each object. In the app for Windows you can also pick two branches of Rust. It makes the same size and seed on both, so you see what an update changes.
+
 ## Edit a map with others
 
 1. Open your map and pick **Share** at the top.

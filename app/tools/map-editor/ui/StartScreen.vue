@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowRight, CircleCheck, Dices, Download, FileUp, FolderOpen, ListChecks, LoaderCircle, Mountain, Pause, Play, SlidersHorizontal, Sparkles, Trash2, X } from '@lucide/vue'
+import { ArrowRight, CircleCheck, Dices, Download, FileUp, FolderOpen, GitCompare, ListChecks, LoaderCircle, Mountain, Pause, Play, SlidersHorizontal, Sparkles, Trash2, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import FolderPicker from '../../rust-files/FolderPicker.vue'
 import type { RustFiles } from '../../rust-files/use-rust-files'
@@ -23,7 +23,7 @@ import ShapeTile from './ShapeTile.vue'
 
 /** What there is before a map is open. */
 const props = defineProps<{ files: RustFiles; busy: { text: string; part: number } | null; making: MakingProgress | null; canBuild: boolean; problem: string; isRefused: boolean; isPlain: boolean; current: Omit<DraftInfo, 'time'> | null }>()
-const emit = defineEmits<{ create: [options: LandOptions, parts: WorldParts | null, rust: { branch: TestBranch; makesLand: boolean } | null]; rules: [maker: 'editor' | 'rust']; stop: []; open: [file: File | null, isFromInput?: boolean, handle?: MapHandle | null]; draft: []; back: []; join: [token: string] }>()
+const emit = defineEmits<{ create: [options: LandOptions, parts: WorldParts | null, rust: { branch: TestBranch; makesLand: boolean } | null]; rules: [maker: 'editor' | 'rust']; compare: []; stop: []; open: [file: File | null, isFromInput?: boolean, handle?: MapHandle | null]; draft: []; back: []; join: [token: string] }>()
 
 const options = reactive<LandOptions>({ size: 3000, seed: Math.floor(Math.random() * 100000), shape: 'island', mountains: 0.5, land: 0.6, biome: 'bands' })
 const SHAPES: { id: LandShape; name: string; about: string }[] = [
@@ -537,6 +537,7 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
             For a map outside of Program Files, <button type="button" class="link" @click="emit('open', null)">pick it so it saves into the same file</button>.
           </p>
           <button type="button" class="button small" @click="canPick && !isPlain ? emit('open', null) : input?.click()"><FileUp :size="15" /> Choose a file</button>
+          <button type="button" class="link compare" @click="emit('compare')"><GitCompare :size="14" /> Compare two maps</button>
           <input ref="input" type="file" accept=".map" hidden @change="take" />
         </section>
 
@@ -871,6 +872,12 @@ h2 {
   margin-left: auto;
   color: var(--listed);
   font-style: normal;
+}
+
+.compare {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .create {

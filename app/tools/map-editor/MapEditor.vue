@@ -71,6 +71,7 @@ import { useMenus } from './ui/menus'
 import ObjectsPanel from './ui/ObjectsPanel.vue'
 import PrefabsPanel from './ui/PrefabsPanel.vue'
 import QuickPrefab from './ui/QuickPrefab.vue'
+import CompareWindow from './ui/CompareWindow.vue'
 import RulesWindow from './ui/RulesWindow.vue'
 import { showsSelected } from './ui/selected-row'
 import SharePanel from './ui/SharePanel.vue'
@@ -289,6 +290,7 @@ const savedPart = ref(0)
 const showsVersions = ref(false)
 /** The rules are open, for one of the two generators. */
 const rulesFor = ref<'editor' | 'rust' | null>(null)
+const isComparing = ref(false)
 const savedNote = ref('')
 
 const shared = new SharedMap()
@@ -425,6 +427,13 @@ const create = (options: LandOptions, parts: WorldParts | null, rust: RustChoice
 function onMaking(progress: MakingProgress) {
   if (busy.value) busy.value = { text: progress.text ?? busy.value.text, part: progress.part }
   making.value = progress
+}
+
+/** One of the maps that were compared. */
+function openCompared(map: Blob, name: string) {
+  if (!mayLeave()) return
+  isComparing.value = false
+  void attempt('Reading the map', async () => void (await show(await readFile(map, onMaking), name)))
 }
 
 async function showNew(file: WorldFile | OpenedMap) {
@@ -1051,11 +1060,12 @@ function toggleMenu() {
     <ContextMenu v-if="document" @break="breakApart" />
 
     <Transition name="start" @before-leave="isLeaving = true" @after-leave="isLeaving = false" @leave-cancelled="isLeaving = false">
-      <StartScreen v-if="isStarting" ref="start" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :is-refused="isRefused" :is-plain="isPlain" :current="document && { name: document.name.value, size: document.size, objects: document.objects.size }" @create="create" @rules="rulesFor = $event" @stop="stop?.abort()" @open="open" @draft="resume()" @join="join" @back="isStarting = false" />
+      <StartScreen v-if="isStarting" ref="start" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :is-refused="isRefused" :is-plain="isPlain" :current="document && { name: document.name.value, size: document.size, objects: document.objects.size }" @create="create" @rules="rulesFor = $event" @compare="isComparing = true" @stop="stop?.abort()" @open="open" @draft="resume()" @join="join" @back="isStarting = false" />
     </Transition>
     <CommandPalette v-if="isSearching && document" :commands="searchable" :thumbnails="thumbnails" @close="isSearching = false" />
     <ToolTips v-if="root" :area="root" />
     <RulesWindow v-if="rulesFor" :client="editor.client.value ?? client" :is-rust="rulesFor === 'rust'" @close="rulesFor = null" />
+    <CompareWindow v-if="isComparing" :path-of="(id) => editor.prefabs.pathOf(id)" @open="openCompared" @close="isComparing = false" />
     <VersionsWindow v-if="showsVersions" :map="document?.id" :keep="keeping.keep" @open="openVersion" @close="showsVersions = false" />
   </div>
 </template>
