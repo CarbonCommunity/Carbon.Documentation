@@ -6,7 +6,7 @@ import type { Component } from 'vue'
 const emit = defineEmits<{ close: [] }>()
 
 const FEATURES: { name: string; icon: Component; can: string[] }[] = [
-  { name: 'Make a whole world', icon: Globe, can: ['Eight kinds of land, from 1,000 to 6,000 m', 'Monuments, roads, rivers and rails on it', 'The same map again from the same seed'] },
+  { name: 'Make a whole world', icon: Globe, can: ['Eight kinds of land, from 1,000 to 6,000 m', 'By your rules, with your own monuments', 'With Rust’s own generator in the Windows app'] },
   { name: 'Shape the land', icon: Shovel, can: ['Brushes for beaches, terraces and rain', 'Stamps of mountains, canyons and lakes', 'Height maps in and out, as PNG or RAW'] },
   { name: 'Paint it', icon: Brush, can: ['Ground, biomes, topology and water', 'Holes for caves and tunnels', 'See where trees, ore and animals spawn'] },
   { name: 'Place anything', icon: Package, can: ['Every prefab of the game, with its picture', 'Scatter many, or snap and line them up', 'Break monuments apart, use Steam skins'] },

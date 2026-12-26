@@ -101,6 +101,16 @@ The app starts the server with `-noconsole` and talks with it through its input 
 
 `OldWorld.cs` has what Rust would still use or keep of the old map. If a new version of Rust crashes in a second change, look there first: something new probably reads a map that is gone.
 
+## Making maps with Rust
+
+"Made by: Rust" on the start screen and the branches in "Compare two maps" use the generator of the same server (`src/map-maker.ts`, page side: `model/rust-maker.ts`). It runs with an identity and a port of its own, makes one map, and ends. It can't run while a map is tested.
+
+- `POST /make/map?branch&size&seed` has the plan as files: `plan.json` (`generate/plan.ts`, `MapPlan.cs`), and the land of the editor and of own monuments. The answer is the map. `GET /make/report` has the rules Rust used and how long each took, `GET /make/live` the world as far as it is.
+- The app puts the plan in `map-make` in its folder in AppData and starts the server with `MAP_EDITOR_PLAN` set to it. Without that the mod does none of this.
+- `Making.cs` changes the rules before they run and says how far it is. `RuleFields.cs` reads and sets their fields by name, so new ones of the game show up by themselves. `Customs.cs` makes prefabs out of own monuments, which Rust then places like its own. `LivePicture.cs` writes the small picture of the world.
+- With an empty plan the map has to be the same as the one a server makes without the mod, except for the time in it. Compare the two after changes to the mod.
+- Rules are known by `<script>/<object name>`, with `#2` for a second one of the same name. The editor's own generator takes the same plan.
+
 ## What makes it fast
 
 - The scripts keep their compiled form between starts (`codeCache`), and the graphics card's shaders are kept in `GPUCache`, both in the app's folder in AppData.

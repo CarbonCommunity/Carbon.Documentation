@@ -29,6 +29,29 @@ On a Carbon server, a map can also bring its own route for the cargo ship, place
 
 Your maps stay on your computer. Nothing is uploaded.
 
+## Make a new map by your own rules
+
+Pick a size, a seed and a kind of land at the start, then **Create map**. For more say in it, open **Rules and monuments** first. It needs Rust's folder open.
+
+- Switch rules on or off, or change them: how many monuments there are, how far apart they stand, on which biomes and ground, and how close together cliffs, rocks and wrecks are.
+- Under **What it places**, leave out single prefabs, or change how many there are.
+- Every change has an arrow beside it that brings back what the game has, for one value, one prefab or a whole rule. **Reset all** does it for everything.
+- Save your rules under a name, or as a file for somebody else.
+
+These rules are about what is in the map file. Ore, trees, animals and loot that a server spawns while it runs aren't part of it.
+
+### Add your own monuments
+
+1. Build the monument on any map, select everything in it, and save it as a prefab. Tick **With the land around it** to keep the shape and paint of the ground too.
+2. In **Rules and monuments**, pick it under **Add one of your prefabs**.
+3. Pick which monuments it is placed like, and how many you want. With **In place of**, it stands where one of the game's monuments would have been. Roads, rails and power lines can come in from each side.
+
+### Use Rust's own generator
+
+The [app for Windows](#use-it-without-internet) can also let Rust make the map. Pick a branch of Rust under **Made by**. Without changes to the rules, you get the map a server on that branch makes from the same size and seed. You see the island grow while Rust works on it, which takes about a minute.
+
+This uses the same server as **Test in game**. The first time, the app downloads it: about 3 GB, and 9 GB on the disk for each branch.
+
 ## Edit a map with others
 
 1. Open your map and pick **Share** at the top.

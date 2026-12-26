@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { ArrowRight, CircleCheck, Dices, Download, FileUp, FolderOpen, ListChecks, LoaderCircle, Mountain, Pause, Play, Sparkles, Trash2, X } from '@lucide/vue'
+import { ArrowRight, CircleCheck, Dices, Download, FileUp, FolderOpen, ListChecks, LoaderCircle, Mountain, Pause, Play, SlidersHorizontal, Sparkles, Trash2, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import FolderPicker from '../../rust-files/FolderPicker.vue'
 import type { RustFiles } from '../../rust-files/use-rust-files'
 import { LandPainter } from '../format/files'
 import type { MakingProgress } from '../format/worker'
+import { countChanges } from '../generate/plan'
 import type { WorldParts } from '../generate/world'
-import { canDownload, DOWNLOAD } from '../model/desktop'
+import { canDownload, DOWNLOAD, type TestBranch } from '../model/desktop'
 import { type DraftInfo, draftInfo, dropDraft } from '../model/draft'
 import { BIOMES } from '../model/layers'
+import { plan, readPlans } from '../model/plans'
+import { canUseRust } from '../model/rust-maker'
 import { forgetMap, type KeptLand, landOf, lastLand, lastPicture, loadLastLand, loadLastPicture, type MapHandle, type RecentMap, recentMaps } from '../model/recent'
 import type { LandModel } from '../render/land-model'
 import type { LandPicture } from '../terrain/land-picture'
@@ -20,7 +23,7 @@ import ShapeTile from './ShapeTile.vue'
 
 /** What there is before a map is open. */
 const props = defineProps<{ files: RustFiles; busy: { text: string; part: number } | null; making: MakingProgress | null; canBuild: boolean; problem: string; isRefused: boolean; isPlain: boolean; current: Omit<DraftInfo, 'time'> | null }>()
-const emit = defineEmits<{ create: [options: LandOptions, parts: WorldParts | null]; stop: []; open: [file: File | null, isFromInput?: boolean, handle?: MapHandle | null]; draft: []; back: []; join: [token: string] }>()
+const emit = defineEmits<{ create: [options: LandOptions, parts: WorldParts | null, rust: { branch: TestBranch; makesLand: boolean } | null]; rules: [maker: 'editor' | 'rust']; stop: []; open: [file: File | null, isFromInput?: boolean, handle?: MapHandle | null]; draft: []; back: []; join: [token: string] }>()
 
 const options = reactive<LandOptions>({ size: 3000, seed: Math.floor(Math.random() * 100000), shape: 'island', mountains: 0.5, land: 0.6, biome: 'bands' })
 const SHAPES: { id: LandShape; name: string; about: string }[] = [
@@ -39,6 +42,16 @@ const PARTS: { id: keyof WorldParts; name: string }[] = [
 ]
 const parts = reactive<WorldParts>({ monuments: true, rivers: true, roads: true, rails: true, power: true, rocks: true })
 const fills = computed(() => props.canBuild && options.shape !== 'ocean' && Object.values(parts).some(Boolean))
+// ---------- Who makes it ----------
+
+const hasRust = canUseRust()
+/** Which Rust makes the map, or none of them. */
+const maker = ref<TestBranch | ''>('')
+const makesLand = ref(true)
+const isRustLand = computed(() => !!maker.value && makesLand.value)
+void readPlans()
+const changes = computed(() => countChanges(plan.value))
+
 const input = useTemplateRef('input')
 const canPick = typeof window !== 'undefined' && 'showOpenFilePicker' in window
 const hasApp = canDownload()
@@ -455,30 +468,38 @@ const things = (count: number) => (count === 1 ? '1 object' : count ? `${count.t
           <h2>New map</h2>
           <button type="button" class="surprise" title="Another island with other settings" @click="surprise"><Sparkles :size="14" /> Surprise me</button>
         </div>
-        <div class="shapes" role="group" aria-label="Shape of the land">
+        <label v-if="hasRust" class="named maker">Made by
+          <select v-model="maker" class="field"><option value="">This editor, in seconds</option><option value="public">Rust, public branch</option><option value="release">Rust, release branch</option><option value="staging">Rust, staging branch</option></select>
+        </label>
+        <template v-if="maker">
+          <label class="check"><input v-model="makesLand" type="checkbox" /> Rust makes the land too</label>
+          <p class="hint">{{ makesLand ? 'Without changes it’s the map any server makes from this size and seed.' : 'Rust fills the land you pick here.' }} It takes about a minute. The first time, Rust’s server downloads: about 3 GB, 9 GB on the disk.</p>
+        </template>
+        <div v-if="!isRustLand" class="shapes" role="group" aria-label="Shape of the land">
           <ShapeTile v-for="x in SHAPES" :key="x.id" :name="x.name" :about="x.about" :picture="small[x.id] ?? null" :size="options.size" :is-picked="options.shape === x.id" :is-calm="isCalm" @pick="options.shape = x.id" />
         </div>
         <div class="fields">
           <RangeField v-model="options.size" label="Size" :min="1000" :max="6000" :step="250" unit="m" />
-          <template v-if="options.shape !== 'ocean'">
+          <template v-if="options.shape !== 'ocean' && !isRustLand">
             <RangeField v-model="options.land" label="How much land" :min="0" :max="1" :step="0.05" :scale="100" unit="%" />
             <RangeField v-if="options.shape !== 'flat'" v-model="options.mountains" label="Mountains" :min="0" :max="1" :step="0.05" :scale="100" unit="%" />
           </template>
         </div>
         <div class="pair">
-          <label class="named">Biomes
+          <label v-if="!maker" class="named">Biomes
             <select v-model="options.biome" class="field"><option value="bands">All, from south to north</option><option v-for="x in BIOMES" :key="x.index" :value="x.index">{{ x.name }} everywhere</option></select>
           </label>
           <div class="named"><label for="land-seed">Seed</label>
             <span class="seed"><input id="land-seed" v-model.number="options.seed" class="field" type="number" min="0" step="1" /><button type="button" class="button" title="Another island with the same settings" aria-label="Another island" @click="roll"><Dices :size="17" /></button></span>
           </div>
         </div>
-        <div v-if="options.shape !== 'ocean'">
+        <div v-if="options.shape !== 'ocean' || isRustLand">
           <p class="label">Put on the land</p>
-          <div v-if="canBuild" class="parts"><label v-for="x in PARTS" :key="x.id" class="check"><input v-model="parts[x.id]" type="checkbox" /> {{ x.name }}</label></div>
+          <div v-if="canBuild || maker" class="parts"><label v-for="x in PARTS" :key="x.id" class="check"><input v-model="parts[x.id]" type="checkbox" /> {{ x.name }}</label></div>
           <p v-else class="hint">{{ files.step.value || files.library.value ? 'Rust’s folder is opening. After that the editor can fill the land with monuments, roads and everything else.' : 'Open Rust’s folder, and the editor can fill the land with monuments, roads and everything else.' }}</p>
+          <button v-if="canBuild" type="button" class="button small rules" @click="emit('rules', maker ? 'rust' : 'editor')"><SlidersHorizontal :size="14" /> Rules and monuments<em v-if="changes">{{ changes }} {{ changes === 1 ? 'change' : 'changes' }}</em></button>
         </div>
-        <button type="button" class="button primary create" @click="emit('create', { ...options }, fills ? { ...parts } : null)"><Mountain :size="17" /> Create map</button>
+        <button type="button" class="button primary create" @click="maker ? emit('create', { ...options }, { ...parts }, { branch: maker, makesLand }) : emit('create', { ...options }, fills ? { ...parts } : null, null)"><Mountain :size="17" /> Create map</button>
       </section>
 
       <div class="shelf" :inert="!!busy">
@@ -838,6 +859,18 @@ h2 {
 
 .start .button.primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--ember-deep) 82%, #fff);
+}
+
+.rules {
+  gap: 7px;
+  width: 100%;
+  margin-top: 9px;
+}
+
+.rules em {
+  margin-left: auto;
+  color: var(--listed);
+  font-style: normal;
 }
 
 .create {

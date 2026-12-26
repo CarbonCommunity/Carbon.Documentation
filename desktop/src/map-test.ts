@@ -1,5 +1,5 @@
 import { createReadStream, createWriteStream, readFileSync, writeFileSync } from 'node:fs'
-import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, readdir, rm, stat } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { basename, join } from 'node:path'
@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises'
 import type { ReadableStream } from 'node:stream/web'
 import { app, type BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { MapTest, TestBranch } from '../../app/tools/map-editor/model/desktop'
-import { freePort, hasCarbon, installCarbon, installServer, isInstalled, type News, removeServer, RustServer } from './rust-server'
+import { freePort, hasCarbon, installCarbon, installServer, isBranch, isInstalled, type News, readMod, removeServer, RustServer } from './rust-server'
 import { findGame } from './skins'
 
 /**
@@ -19,6 +19,7 @@ import { findGame } from './skins'
 /** Rust and Rust Staging at Steam. */
 const GAMES = ['252490', '700580']
 const PORT = 28915
+const IDENTITY = 'map-editor-test'
 /** Of the maps the server and Rust download. Rust keeps each of them, so this also finds them to delete them again. */
 const NAME = 'map-editor-test'
 const OWN_MAP = new RegExp(`^${NAME}_\\d+\\.map$`)
@@ -47,8 +48,6 @@ let download: AbortController | null = null
 let version = 0
 /** Where the player goes on the first map. */
 let start: number[] | undefined
-
-const isBranch = (x: unknown): x is TestBranch => x === 'public' || x === 'release' || x === 'staging'
 
 export function startMapTest(current: () => BrowserWindow | null) {
   window = current
@@ -110,29 +109,57 @@ async function pickHome() {
 /** Gives whether it can be started. */
 async function install() {
   if (test.step !== 'off') return false
-  const { branch, home } = kept
+  const { branch } = kept
   download = new AbortController()
   const { signal } = download
   show({ step: 'loading', part: null, problem: '' })
   try {
-    await installServer(home, branch, (part, isChecking) => show({ part: isChecking ? null : part }), signal)
-    if (!signal.aborted) {
-      show({ step: 'carbon', part: null })
-      await installCarbon(home, branch, signal)
-      kept.checked[branch] = Date.now()
-    }
+    await bringUp(branch, signal, (step, part) => show({ step, part }))
   } catch (ex) {
-    // Without internet the one that is there still works.
-    if (!signal.aborted && !(await isComplete())) show({ problem: problemOf(ex) })
+    if (!signal.aborted) show({ problem: problemOf(ex) })
   }
   download = null
   show({ step: 'off', part: null })
   keep()
-  return !signal.aborted && isComplete()
+  return !signal.aborted && isComplete(branch)
 }
 
 /** Whether the server can start. Without Carbon a part of the map would be missing. */
-const isComplete = async () => (await isInstalled(kept.home, kept.branch)) && hasCarbon(kept.home, kept.branch)
+const isComplete = async (branch: TestBranch) => (await isInstalled(kept.home, branch)) && hasCarbon(kept.home, branch)
+const isFresh = (branch: TestBranch) => Date.now() - (kept.checked[branch] ?? 0) <= FRESH
+/** Only one thing at a time changes the files of the servers. */
+let changing: Promise<unknown> = Promise.resolve()
+
+/** Downloads a server, or what is new of it. Without internet the one that is there still works. */
+function bringUp(branch: TestBranch, signal: AbortSignal, onStep: (step: 'loading' | 'carbon', part: number | null) => void) {
+  const { home } = kept
+  const work = changing.then(async () => {
+    try {
+      signal.throwIfAborted()
+      await installServer(home, branch, (part, isChecking) => onStep('loading', isChecking ? null : part), signal)
+      signal.throwIfAborted()
+      onStep('carbon', null)
+      await installCarbon(home, branch, signal)
+      kept.checked[branch] = Date.now()
+    } catch (ex) {
+      if (signal.aborted || !(await isComplete(branch))) throw ex
+    }
+  })
+  changing = work.catch(() => {})
+  return work
+}
+
+export const whereServersAre = () => kept.home
+
+/** Makes sure that the server of a branch can start, for something else than the test. */
+export async function readyServer(branch: TestBranch, signal: AbortSignal, onStep: (step: 'loading' | 'carbon', part: number | null) => void) {
+  // The files of a server that runs can't change.
+  const isRunning = server !== null && kept.branch === branch
+  if (await isComplete(branch) && (isRunning || isFresh(branch))) return
+  onStep('loading', null)
+  await bringUp(branch, signal, onStep)
+  keep()
+}
 
 async function remove() {
   if (test.step !== 'off') return
@@ -168,15 +195,14 @@ export async function takeMap(request: Request, asked: URLSearchParams) {
 
 async function begin(number: number) {
   const { branch, home } = kept
-  if ((Date.now() - (kept.checked[branch] ?? 0) > FRESH || !(await isComplete())) && !(await install())) return
+  if ((!isFresh(branch) || !(await isComplete(branch))) && !(await install())) return
   show({ step: 'starting', problem: '', memory: 0, isPlaying: false })
   try {
-    const mod = await readFile(join(import.meta.dirname, 'MapTest.dll')).catch(() => null)
-    if (!mod) throw new Error('This build of the app has no mod for the server. See “Testing a map in the game” in desktop/README.md.')
+    const mod = await readMod()
     const port = await freePort(PORT)
-    server = new RustServer(home, branch, hear, (isPortTaken) => fail(isPortTaken ? 'Another server on this computer uses the same port. Test the map again to get another one.' : 'The server stopped by itself.'))
+    server = new RustServer(home, branch, IDENTITY, hear, (isPortTaken) => fail(isPortTaken ? 'Another server on this computer uses the same port. Test the map again to get another one.' : 'The server stopped by itself.'))
     show({ address: `127.0.0.1:${port}` })
-    await server.start(await addressOf(number), port, mod, logFile())
+    await server.start({ 'server.levelurl': await addressOf(number) }, port, mod, logFile())
   } catch (ex) {
     fail(problemOf(ex))
   }

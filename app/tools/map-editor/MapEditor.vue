@@ -22,17 +22,23 @@ import { type FileHandle, mayWrite, readHandle, timeOf } from './format/file-han
 import type { Version } from './format/kept-maps'
 import type { MakingProgress } from './format/worker'
 import type { Vec3, WorldFile } from './format/world-file'
+import { makeMonuments } from './generate/custom-monument'
+import { applyPlan } from './generate/plan'
 import { stampsAhead } from './generate/stamps'
 import type { WorldParts } from './generate/world'
 import { Guide } from './guide/guide'
 import GuideLayer from './guide/GuideLayer.vue'
 import { lessonFor } from './guide/lessons'
-import { desktopApp } from './model/desktop'
+import { desktopApp, type TestBranch } from './model/desktop'
 import { MapDocument, type MapPathItem, type SharedLists } from './model/document'
 import { dropOldDraft, lastKept, openOldDraft } from './model/draft'
 import { onZoneKey } from './model/zone-actions'
 import { HAS_NEXT_CARBON } from './model/awaited'
+import { customPrefabs, readCustomPrefabs } from './model/custom-prefabs'
+import { gridsOf } from './model/grids'
 import { KINDS } from './model/kinds'
+import { plan, readPlans } from './model/plans'
+import { makeWithRust } from './model/rust-maker'
 import { useKeptViews } from './model/kept-views'
 import { itemNames } from './model/prefabs'
 import { keepLastLand, keepLastPicture, type MapHandle, rememberMap } from './model/recent'
@@ -65,6 +71,7 @@ import { useMenus } from './ui/menus'
 import ObjectsPanel from './ui/ObjectsPanel.vue'
 import PrefabsPanel from './ui/PrefabsPanel.vue'
 import QuickPrefab from './ui/QuickPrefab.vue'
+import RulesWindow from './ui/RulesWindow.vue'
 import { showsSelected } from './ui/selected-row'
 import SharePanel from './ui/SharePanel.vue'
 import StartScreen from './ui/StartScreen.vue'
@@ -280,6 +287,8 @@ const isSaving = ref(false)
 const savedPart = ref(0)
 /** The earlier versions of the open map, and the other maps in this browser. */
 const showsVersions = ref(false)
+/** The rules are open, for one of the two generators. */
+const rulesFor = ref<'editor' | 'rust' | null>(null)
 const savedNote = ref('')
 
 const shared = new SharedMap()
@@ -302,6 +311,13 @@ async function show(file: WorldFile | OpenedMap, name: string, place: { handle: 
   // Whoever joins is only connected to the map that comes in now.
   if (!lists) shared.leave()
   const next = new MapDocument(file, name, lists)
+  if ('placed' in file && file.placed) {
+    next.gather(file.placed.flatMap(({ id, at }) => {
+      const custom = plan.value.customs.find((x) => x.id === id)
+      const prefab = customPrefabs.value.find((x) => x.id === custom?.prefab)
+      return prefab ? [{ at, prefab }] : []
+    }))
+  }
   if (version) {
     next.id = version.map
     // Going back gives other lists than the ones the numbers of the session count in.
@@ -343,16 +359,61 @@ async function attempt(text: string, run: () => Promise<void>) {
 const making = shallowRef<MakingProgress | null>(null)
 let stop: AbortController | null = null
 
-const create = (options: LandOptions, parts: WorldParts | null) => mayLeave() && attempt('Making the land', async () => {
+/** Which Rust makes the new map, and whether it also makes the land. */
+export interface RustChoice {
+  branch: TestBranch
+  makesLand: boolean
+}
+
+/** The rules of the game with what somebody wants different. Their own monuments need the game's files. */
+async function plannedWorld() {
+  await Promise.all([readPlans(), readCustomPrefabs()])
+  // The editor itself gets them a moment after they are open.
+  const from = editor.client.value ?? (library.value ? client.value : null)
+  if (!from) {
+    if (plan.value.customs.length) throw new Error('Your own monuments need Rust’s files. Open its folder first, or take them out of the rules.')
+    return { rules: null, customs: [] }
+  }
+  if (busy.value) busy.value = { text: 'Reading the game’s rules for its worlds', part: 0 }
+  const rules = await from.worldRules()
+  stop!.signal.throwIfAborted()
+  return { rules, customs: makeMonuments(plan.value, customPrefabs.value, rules.rules) }
+}
+
+/** Rust's own generator, on its server on this computer. */
+async function createWithRust(options: LandOptions, parts: WorldParts | null, { branch, makesLand }: RustChoice, signal: AbortSignal) {
+  const { customs } = await plannedWorld()
+  let land: Int16Array | undefined
+  if (!makesLand) {
+    const bare = await createFile(options, onMaking, undefined, signal)
+    land = gridsOf(bare.maps, bare.size).grids.height.data as Int16Array
+    bare.keeper.dispose()
+  }
+  let objects = 0
+  const { map, report } = await makeWithRust({ branch, size: options.size, seed: options.seed, plan: JSON.parse(JSON.stringify(plan.value)), customs, parts: parts ?? undefined, land }, ({ text, part }) => (busy.value = { text: objects ? `${text}, ${objects.toLocaleString('en-US')} objects so far` : text, part: part ?? 0 }), signal, (world) => {
+    objects = world.objects
+    making.value = { part: 0, picture: world.picture, pins: world.pins, lines: world.lines }
+  })
+  busy.value = { text: 'Reading the map', part: 0 }
+  const file = await readFile(map, ({ part }) => (busy.value = { text: 'Reading the map', part }))
+  await showNew({ ...file, placed: report.placed })
+  if (report.unknown.length) problem.value = `This version of Rust doesn’t have ${report.unknown.length === 1 ? 'one of the things' : 'some of the things'} you changed: ${report.unknown.slice(0, 5).join(', ')}.`
+}
+
+const create = (options: LandOptions, parts: WorldParts | null, rust: RustChoice | null) => mayLeave() && attempt('Making the land', async () => {
   stop = new AbortController()
+  // Something to stop, from the first moment on.
+  making.value = { part: 0 }
   try {
+    if (rust) return await createWithRust(options, parts, rust, stop.signal)
     const from = editor.client.value
     let world: WorldSource | undefined
     if (parts && from) {
-      busy.value = { text: 'Reading the game’s rules for its worlds', part: 0 }
-      const rules = await from.worldRules()
-      stop.signal.throwIfAborted()
-      world = { parts, rules, stampOf: stampsAhead(parts, rules, options.size, (path) => from.stamp(path), stop.signal) }
+      const planned = await plannedWorld()
+      const { customs } = planned
+      const rules = applyPlan(planned.rules!, plan.value, customs)
+      const own = new Map(customs.map((x) => [x.placed.path, x.stamp]))
+      world = { parts, rules, customs, stampOf: stampsAhead(parts, rules, options.size, async (path) => (own.has(path) ? own.get(path)! : from.stamp(path)), stop.signal) }
       busy.value = { text: 'Making the land', part: 0 }
     }
     await showNew(await createFile(options, onMaking, world, stop.signal))
@@ -990,10 +1051,11 @@ function toggleMenu() {
     <ContextMenu v-if="document" @break="breakApart" />
 
     <Transition name="start" @before-leave="isLeaving = true" @after-leave="isLeaving = false" @leave-cancelled="isLeaving = false">
-      <StartScreen v-if="isStarting" ref="start" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :is-refused="isRefused" :is-plain="isPlain" :current="document && { name: document.name.value, size: document.size, objects: document.objects.size }" @create="create" @stop="stop?.abort()" @open="open" @draft="resume()" @join="join" @back="isStarting = false" />
+      <StartScreen v-if="isStarting" ref="start" :files="files" :busy="busy" :making="making" :can-build="!!editor.client.value" :problem="problem" :is-refused="isRefused" :is-plain="isPlain" :current="document && { name: document.name.value, size: document.size, objects: document.objects.size }" @create="create" @rules="rulesFor = $event" @stop="stop?.abort()" @open="open" @draft="resume()" @join="join" @back="isStarting = false" />
     </Transition>
     <CommandPalette v-if="isSearching && document" :commands="searchable" :thumbnails="thumbnails" @close="isSearching = false" />
     <ToolTips v-if="root" :area="root" />
+    <RulesWindow v-if="rulesFor" :client="editor.client.value ?? client" :is-rust="rulesFor === 'rust'" @close="rulesFor = null" />
     <VersionsWindow v-if="showsVersions" :map="document?.id" :keep="keeping.keep" @open="openVersion" @close="showsVersions = false" />
   </div>
 </template>

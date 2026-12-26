@@ -62,6 +62,22 @@ export interface MapTests {
   showLog(): void
 }
 
+/** What Rust does while it makes a map. */
+export interface MapMaking {
+  text: string
+  /** From 0 to 1, null when it isn't known. */
+  part: number | null
+  /** `/make/live` has a new picture of the world, see `rust-live.ts`. */
+  hasPicture?: boolean
+}
+
+/** The plan goes to `/make/map`, which answers with the map. See `rust-maker.ts`. */
+export interface MapMaker {
+  onProgress(listener: (making: MapMaking) => void): void
+  stop(): void
+  showLog(): void
+}
+
 /** All the editor can ask of the Windows app. Its preload script puts it on the window. */
 export interface DesktopApp {
   /** Called when there is a newer version, and with every step of its download. Null when the download failed. */
@@ -80,6 +96,8 @@ export interface DesktopApp {
   /** How far something is, from 0 to 1, for the button in the taskbar. Null when nothing is going on. */
   setProgress(part: number | null): void
   readonly test: MapTests
+  /** Not in versions of the app before it could. */
+  readonly maker?: MapMaker
 }
 
 /** Null on the site. */

@@ -13,9 +13,9 @@ namespace MapTest;
 public record Order(string Url, string File, float[] At, bool End = false);
 
 /// <summary>What the app is told. Every line starts with @map, as the server writes a lot more there.</summary>
-/// <param name="State">started: the server takes players. joined, left: somebody did. changing, changed: the map. refused: this map can't be used, the old one stays. broken: the server has to be started again. ended: nobody is on it any more.</param>
+/// <param name="State">started: the server takes players. joined, left: somebody did. changing, changed: the map. refused: this map can't be used, the old one stays. broken: the server has to be started again. ended: nobody is on it any more. making: a map, with Text and Part. made: it is at Url.</param>
 /// <param name="Memory">What the server takes, in MB.</param>
-public record News(string State, string Url = null, double? Seconds = null, long? Memory = null, string Problem = null);
+public record News(string State, string Url = null, double? Seconds = null, long? Memory = null, string Problem = null, string Text = null, double? Part = null, bool? HasPicture = null);
 
 /// <summary>The app talks with the server through its input and output, so there is no port or password.</summary>
 public static class Talk

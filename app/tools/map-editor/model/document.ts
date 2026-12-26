@@ -1,7 +1,9 @@
 import { computed, ref, shallowRef } from 'vue'
 import type { TerrainPictures } from '../../control-panel/map3d/render/terrain-field'
 import type { FilePath, Vec3, WorldFile } from '../format/world-file'
+import { giveLogic } from './carried-logic'
 import { noteBlocks } from './cells'
+import type { CustomPrefab } from './custom-prefabs'
 import { FLOOR, GRID_NAMES, type GridName, type Grids, gridsOf, HEIGHT, type Rect } from './grids'
 import type { MapKeeper } from './keeper'
 import { LOGIC_MAP, type LogicFile, type LogicItem, logicItems } from './logic'
@@ -162,6 +164,21 @@ export class MapDocument {
   }
 
   readonly nextKey = () => ++this.lastKey
+
+  /** Gives somebody's own monuments back what the generator doesn't know: that each is one thing, with its wires and settings. Only for a map that was just made. */
+  gather(placed: { at: number; prefab: Pick<CustomPrefab, 'objects' | 'logic'> }[]) {
+    const all = [...this.objects.values()]
+    for (const { at, prefab: { objects, logic } } of placed) {
+      const made = all.slice(at, at + objects.length)
+      if (made.length !== objects.length || made.some((x, i) => x.prefab !== objects[i].prefab)) continue
+      const group = made.length > 1 ? this.nextKey() : undefined
+      made.forEach((x, i) => {
+        x.group = group
+        x.isScaled = objects[i].isScaled
+      })
+      for (const item of logic ? giveLogic(logic, objects, made, this.nextKey) : []) this.logic.set(item.key, item)
+    }
+  }
 
   private readExtra(data: Uint8Array, objects: MapObject[]) {
     let file: LogicFile

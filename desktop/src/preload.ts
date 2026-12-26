@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { AppUpdate, DesktopApp, MapTest } from '../../app/tools/map-editor/model/desktop'
+import type { AppUpdate, DesktopApp, MapMaking, MapTest } from '../../app/tools/map-editor/model/desktop'
 
 const desktop: DesktopApp = {
   onUpdate: (listener) => {
@@ -32,6 +32,14 @@ const desktop: DesktopApp = {
     bring: (at) => ipcRenderer.send('test-bring', at),
     stop: () => ipcRenderer.send('test-stop'),
     showLog: () => ipcRenderer.send('test-log'),
+  },
+  maker: {
+    onProgress: (listener) => {
+      ipcRenderer.removeAllListeners('make')
+      ipcRenderer.on('make', (_event, making: MapMaking) => listener(making))
+    },
+    stop: () => ipcRenderer.send('make-stop'),
+    showLog: () => ipcRenderer.send('make-log'),
   },
 }
 
