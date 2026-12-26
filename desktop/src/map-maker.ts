@@ -2,7 +2,7 @@ import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, type BrowserWindow, ipcMain, shell } from 'electron'
 import type { MapMaking } from '../../app/tools/map-editor/model/desktop'
-import { readyServer, whereServersAre } from './map-test'
+import { readyServer, whereIs } from './map-test'
 import { freePort, isBranch, type News, readMod, RustServer } from './rust-server'
 
 /**
@@ -59,7 +59,7 @@ export async function serveMaker(what: string, request: Request, asked: URLSearc
       if (typeof file === 'string' || !/^[\w-]+\.(json|bin)$/.test(name)) continue
       await writeFile(own(name), Buffer.from(await file.arrayBuffer()))
     }
-    await readyServer(branch, signal, (step, part) => say(step === 'loading' ? { text: 'Getting Rust’s server', part } : { text: 'Getting Carbon', part: null }))
+    await readyServer(branch, signal, (step, part) => say(step === 'moving' ? { text: 'Moving Rust’s server to the app’s folder', part } : step === 'loading' ? { text: 'Getting Rust’s server', part } : { text: 'Getting Carbon', part: null }))
     signal.throwIfAborted()
     say({ text: 'Starting Rust', part: null })
     const mod = await readMod()
@@ -73,7 +73,7 @@ export async function serveMaker(what: string, request: Request, asked: URLSearc
         // It never gets that far with a plan.
         else if (state === 'started') reject(new Error('Rust didn’t take the plan for this map.'))
       }
-      server = new RustServer(whereServersAre(), branch, IDENTITY, hear, () => reject(new Error('Rust’s server stopped before the map was done.')))
+      server = new RustServer(whereIs(branch), branch, IDENTITY, hear, () => reject(new Error('Rust’s server stopped before the map was done.')))
       server.start({ 'server.worldsize': size, 'server.seed': seed }, port, mod, own('server.log'), { MAP_EDITOR_PLAN: own() }).catch(reject)
     })
     await copyFile(path, own('made.map'))

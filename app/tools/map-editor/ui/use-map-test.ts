@@ -67,6 +67,7 @@ export function useMapTest(document: Ref<MapDocument | null>, keeper: () => MapK
   const work = computed<TestWork | null>(() => {
     if (sending.value !== null) return { text: 'Writing the map', part: sending.value }
     const { step, isInstalled, part } = test.value ?? {}
+    if (step === 'moving') return { text: 'Moving Rust’s server to the app’s folder', part: part ?? null }
     if (step === 'loading') return { text: isInstalled ? 'Bringing the server up to date' : 'Downloading the server', part: part ?? null }
     if (step === 'carbon') return { text: 'Getting Carbon', part: null }
     if (step === 'starting') return { text: 'Starting the server', part: null }

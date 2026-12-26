@@ -80,7 +80,7 @@ A `POST` to `app://editor/workshop/skins/<skin ID>` downloads a skin. `src/steam
 
 In the editor that is "Test in game" (`page` side: `ui/TestPanel.vue` and `ui/use-map-test.ts`). `src/map-test.ts` runs the test, `src/rust-server.ts` the server:
 
-- The server comes from Steam with SteamCMD, about 9 GB for each branch, into `rust-server` in the app's folder in AppData or a folder somebody picks. `build.mjs` puts the mod into the app if it was built. The release workflow builds it with the DLLs of the `new-engine` server, which it gets from Steam, and stops if that fails.
+- The server comes from Steam with SteamCMD, about 9 GB for each branch, into `rust-server` beside the app or a folder somebody picks (`src/server-home.ts`). Updates leave it alone. If the app can't write there, and in builds that aren't released, it is in the app's folder in AppData. That is where all of them used to be, and they move over when the app starts. `build.mjs` puts the mod into the app if it was built. The release workflow builds it with the DLLs of the `new-engine` server, which it gets from Steam, and stops if that fails.
 - Carbon is always on it, from its Ferrite build for that branch (`edge_ferrite_build`, `release_ferrite_build`, `staging_ferrite_build`). It does what the editor puts on a map for it: wires, loot, NPCs, zones. The app looks for newer versions of both when the last look is six hours ago.
 - The server only listens on this computer, and everybody on it is an admin. The app shows the `connect` command to paste into Rust. It never starts Rust itself.
 - When the test is stopped or the app closes, players are kicked with a word about it before the server ends.

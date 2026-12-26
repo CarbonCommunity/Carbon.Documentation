@@ -75,8 +75,8 @@ export type TestBranch = 'public' | 'release' | 'staging'
 
 /** How far testing the map in the game is. */
 export interface MapTest {
-  /** Loading: the server is downloaded or brought up to date. Carbon: that one is. On: Rust can join, and the map can be changed. */
-  step: 'off' | 'loading' | 'carbon' | 'starting' | 'on' | 'changing' | 'stopping'
+  /** Moving: the servers go to the app's folder. Loading: the server is downloaded or brought up to date. Carbon: that one is. On: Rust can join, and the map can be changed. */
+  step: 'off' | 'moving' | 'loading' | 'carbon' | 'starting' | 'on' | 'changing' | 'stopping'
   /** Of the download, from 0 to 1. Null when it isn't known. */
   part: number | null
   branch: TestBranch

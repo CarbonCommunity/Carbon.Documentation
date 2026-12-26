@@ -9,6 +9,7 @@ import type { ReadableStream } from 'node:stream/web'
 import { app, type BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { MapTest, TestBranch } from '../../app/tools/map-editor/model/desktop'
 import { freePort, hasCarbon, installCarbon, installServer, isBranch, isInstalled, type News, readMod, removeServer, RustServer } from './rust-server'
+import { homeOf, isOldHome, moveServers } from './server-home'
 import { findGame } from './skins'
 
 /**
@@ -32,8 +33,8 @@ const logFile = () => own('map-test', 'server.log')
 
 interface Kept {
   branch: TestBranch
-  /** Where the servers are. */
-  home: string
+  /** The folder somebody picked for the servers. Without it they are beside the app. */
+  home?: string
   /** When Steam was asked for a newer server last. */
   checked: Partial<Record<TestBranch, number>>
 }
@@ -51,13 +52,14 @@ let start: number[] | undefined
 
 export function startMapTest(current: () => BrowserWindow | null) {
   window = current
-  kept = { branch: 'public', home: own('rust-server'), checked: {} }
+  kept = { branch: 'public', checked: {} }
   try {
     Object.assign(kept, JSON.parse(readFileSync(own('map-test.json'), 'utf8')))
   } catch {
     // The first time there is none.
   }
-  test = { step: 'off', part: null, branch: kept.branch, home: kept.home, isInstalled: false, isPlaying: false, address: '', memory: 0, problem: '' }
+  if (kept.home && isOldHome(kept.home)) delete kept.home
+  test = { step: 'off', part: null, branch: kept.branch, home: whereIs(kept.branch), isInstalled: false, isPlaying: false, address: '', memory: 0, problem: '' }
 
   ipcMain.on('test-watch', () => void look())
   ipcMain.on('test-branch', (_event, branch: unknown) => {
@@ -71,6 +73,25 @@ export function startMapTest(current: () => BrowserWindow | null) {
   ipcMain.on('test-bring', (_event, at: unknown) => test.step === 'on' && isPlace(at) && server?.tell({ at }))
   ipcMain.on('test-stop', () => void stop())
   ipcMain.on('test-log', () => shell.showItemInFolder(logFile()))
+  if (!kept.home) void bringOver()
+}
+
+/** The folder that has the server of a branch, in one of its own. */
+export const whereIs = (branch: TestBranch) => kept.home ?? homeOf(branch)
+
+/** From where they used to be. Everything else with the servers waits for it. */
+function bringOver() {
+  const work = moveServers((part) => {
+    moving = part
+    onMoving?.(part)
+    if (test.step === 'off' || test.step === 'moving') show({ step: 'moving', part })
+  }).catch(() => {}).finally(() => {
+    moving = null
+    if (test.step === 'moving') show({ step: 'off', part: null })
+    void look()
+  })
+  changing = work
+  return work
 }
 
 const isPlace = (at: unknown): at is number[] => Array.isArray(at) && at.length === 3 && at.every((x) => Number.isFinite(x))
@@ -91,15 +112,17 @@ function keep() {
 
 /** Finds out again what may have changed outside of the app. */
 async function look() {
-  const { branch, home } = kept
-  show({ branch, home, isInstalled: await isInstalled(home, branch) })
+  const { branch } = kept
+  const home = whereIs(branch)
+  const isThere = await isInstalled(home, branch)
+  if (kept.branch === branch) show({ branch, home, isInstalled: isThere })
 }
 
 // ---------- The server's files ----------
 
 async function pickHome() {
   if (test.step !== 'off') return
-  const { filePaths: [path] } = await dialog.showOpenDialog(window()!, { title: 'Where should the server go? It takes about 9 GB', defaultPath: kept.home, properties: ['openDirectory', 'createDirectory'] })
+  const { filePaths: [path] } = await dialog.showOpenDialog(window()!, { title: 'Where should the server go? It takes about 9 GB', defaultPath: whereIs(kept.branch), properties: ['openDirectory', 'createDirectory'] })
   if (!path) return
   // One folder of its own, as deleting the server deletes everything in there.
   kept.home = basename(path) === 'Map Editor server' ? path : join(path, 'Map Editor server')
@@ -125,17 +148,20 @@ async function install() {
 }
 
 /** Whether the server can start. Without Carbon a part of the map would be missing. */
-const isComplete = async (branch: TestBranch) => (await isInstalled(kept.home, branch)) && hasCarbon(kept.home, branch)
+const isComplete = async (branch: TestBranch) => (await isInstalled(whereIs(branch), branch)) && hasCarbon(whereIs(branch), branch)
 const isFresh = (branch: TestBranch) => Date.now() - (kept.checked[branch] ?? 0) <= FRESH
 /** Only one thing at a time changes the files of the servers. */
 let changing: Promise<unknown> = Promise.resolve()
+/** How much of a server moved to its new folder, while one does. */
+let moving: number | null = null
+let onMoving: ((part: number) => void) | null = null
 
 /** Downloads a server, or what is new of it. Without internet the one that is there still works. */
 function bringUp(branch: TestBranch, signal: AbortSignal, onStep: (step: 'loading' | 'carbon', part: number | null) => void) {
-  const { home } = kept
   const work = changing.then(async () => {
     try {
       signal.throwIfAborted()
+      const home = whereIs(branch)
       await installServer(home, branch, (part, isChecking) => onStep('loading', isChecking ? null : part), signal)
       signal.throwIfAborted()
       onStep('carbon', null)
@@ -149,10 +175,14 @@ function bringUp(branch: TestBranch, signal: AbortSignal, onStep: (step: 'loadin
   return work
 }
 
-export const whereServersAre = () => kept.home
-
 /** Makes sure that the server of a branch can start, for something else than the test. */
-export async function readyServer(branch: TestBranch, signal: AbortSignal, onStep: (step: 'loading' | 'carbon', part: number | null) => void) {
+export async function readyServer(branch: TestBranch, signal: AbortSignal, onStep: (step: 'loading' | 'carbon' | 'moving', part: number | null) => void) {
+  if (moving !== null) {
+    onMoving = (part) => onStep('moving', part)
+    await Promise.race([changing, new Promise((resolve) => signal.addEventListener('abort', resolve))])
+    onMoving = null
+    signal.throwIfAborted()
+  }
   // The files of a server that runs can't change.
   const isRunning = server !== null && kept.branch === branch
   if (await isComplete(branch) && (isRunning || isFresh(branch))) return
@@ -163,7 +193,7 @@ export async function readyServer(branch: TestBranch, signal: AbortSignal, onSte
 
 async function remove() {
   if (test.step !== 'off') return
-  await removeServer(kept.home, kept.branch).catch((ex) => show({ problem: problemOf(ex) }))
+  await removeServer(whereIs(kept.branch), kept.branch).catch((ex) => show({ problem: problemOf(ex) }))
   delete kept.checked[kept.branch]
   keep()
 }
@@ -194,13 +224,13 @@ export async function takeMap(request: Request, asked: URLSearchParams) {
 }
 
 async function begin(number: number) {
-  const { branch, home } = kept
+  const { branch } = kept
   if ((!isFresh(branch) || !(await isComplete(branch))) && !(await install())) return
   show({ step: 'starting', problem: '', memory: 0, isPlaying: false })
   try {
     const mod = await readMod()
     const port = await freePort(PORT)
-    server = new RustServer(home, branch, IDENTITY, hear, (isPortTaken) => fail(isPortTaken ? 'Another server on this computer uses the same port. Test the map again to get another one.' : 'The server stopped by itself.'))
+    server = new RustServer(whereIs(branch), branch, IDENTITY, hear, (isPortTaken) => fail(isPortTaken ? 'Another server on this computer uses the same port. Test the map again to get another one.' : 'The server stopped by itself.'))
     show({ address: `127.0.0.1:${port}` })
     await server.start({ 'server.levelurl': await addressOf(number) }, port, mod, logFile())
   } catch (ex) {

@@ -62,7 +62,7 @@ function remove() {
       </template>
       <p v-if="test.memory > A_LOT" class="note problem">The server takes {{ Math.round(test.memory / 1000) }} GB of memory by now. Stop it and test again to free it.</p>
       <p v-if="problem" class="note problem" role="alert">{{ problem }} <button v-if="step === 'off'" type="button" class="link" @click="app.showLog">Show the server’s log</button></p>
-      <button v-if="step !== 'off' && step !== 'stopping'" type="button" class="button danger" @click="app.stop"><Square />{{ step === 'loading' ? 'Pause the download' : 'Stop the test' }}</button>
+      <button v-if="step !== 'off' && step !== 'stopping' && step !== 'moving'" type="button" class="button danger" @click="app.stop"><Square />{{ step === 'loading' ? 'Pause the download' : 'Stop the test' }}</button>
     </section>
 
     <section>
