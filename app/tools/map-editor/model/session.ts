@@ -1,8 +1,9 @@
+import { onScopeDispose, watch } from 'vue'
 import type { Editor, ToolId } from '../editor'
 import type { Pose } from '../../control-panel/map3d/render/navigation'
 import type { MapDocument } from './document'
 
-/** How the editor was left: the camera, what is selected and how the tools are set. The map itself is in the draft. */
+/** How a map was left: the camera, the tool and what is selected. The map itself is in the draft, and how the tools are set goes for every map. */
 export interface Session {
   /** The map it belongs to, and the state of its lists that the numbers below count in. */
   id: string
@@ -11,7 +12,8 @@ export interface Session {
   revision: number
   camera: Pose | null
   tool: ToolId
-  settings: Record<string, unknown>
+  /** Only in those from before the tools were kept by themselves. */
+  settings?: ToolSettings
   objects: number[]
   path: number
   route: { kind: string; index: number } | null
@@ -21,7 +23,10 @@ export interface Session {
   locked?: number[]
 }
 
+type ToolSettings = Record<string, unknown>
+
 const KEY = 'map-editor-session'
+const TOOLS = 'map-editor-tools'
 
 export function loadSession(): Session | null {
   try {
@@ -81,7 +86,6 @@ export function sessionOf(editor: Editor, document: MapDocument, camera: Pose | 
     revision: document.revision.value,
     camera,
     tool: editor.tool.value,
-    settings: settingsOf(editor),
     objects: rangesOf(document, editor.selection.value),
     path: placeIn(document.paths.keys(), editor.route.key),
     route: item ? { kind: item.kind, index: routesOf(document, item.kind).indexOf(item) } : null,
@@ -92,11 +96,20 @@ export function sessionOf(editor: Editor, document: MapDocument, camera: Pose | 
   }
 }
 
-/** Puts everything back but the camera. */
-export function restoreSession(editor: Editor, document: MapDocument, session: Session) {
-  const { gizmo, ...groups } = session.settings
+function loadTools(): ToolSettings {
+  try {
+    const kept = JSON.parse(localStorage.getItem(TOOLS) ?? 'null')
+    if (kept) return kept
+  } catch {
+    return {}
+  }
+  const session = loadSession()
+  const settings = session?.settings ?? {}
   // They used to be on for everyone, so that says nothing about what people want.
-  if (!session.version && groups.view) groups.view = { ...groups.view, zones: false }
+  return session?.version || !settings.view ? settings : { ...settings, view: { ...settings.view, zones: false } }
+}
+
+function setTools(editor: Editor, { gizmo, ...groups }: ToolSettings) {
   // These were switches before they had more to pick from.
   const { isLocal } = (groups.snap ?? {}) as { isLocal?: boolean }
   if (isLocal) editor.snap.space = 'local'
@@ -106,6 +119,35 @@ export function restoreSession(editor: Editor, document: MapDocument, session: S
     // Settings can have other names and kinds in a later version.
     for (const [key, value] of Object.entries(values ?? {})) if (group && typeof group[key] === typeof value) group[key] = value
   }
+}
+
+/** Sets the tools and the view the way they were the last time, whichever map that was with, and keeps them from then on. */
+export function keepTools(editor: Editor) {
+  setTools(editor, loadTools())
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function save() {
+    clearTimeout(timer)
+    timer = undefined
+    try {
+      localStorage.setItem(TOOLS, JSON.stringify(settingsOf(editor)))
+    } catch {
+      // Then they last until the page closes.
+    }
+  }
+  const saveNow = () => timer && save()
+  watch(() => settingsOf(editor), () => {
+    clearTimeout(timer)
+    timer = setTimeout(save, 300)
+  }, { deep: true })
+  addEventListener('pagehide', saveNow)
+  onScopeDispose(() => {
+    saveNow()
+    removeEventListener('pagehide', saveNow)
+  })
+}
+
+/** Puts everything back but the camera. */
+export function restoreSession(editor: Editor, document: MapDocument, session: Session) {
   editor.tool.value = session.tool
   // The numbers only mean the same things in the same lists.
   if (session.revision !== document.revision.value) return

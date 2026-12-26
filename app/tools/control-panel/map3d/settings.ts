@@ -4,7 +4,9 @@ import type { ViewerSettings, WalkSettings } from './render/map-scene'
 
 const KEY = 'carbon-map-viewer-settings'
 
-export interface MapSettings extends ViewerSettings, WalkSettings, FlySettings {
+export interface MapSettings extends Omit<ViewerSettings, 'fog'>, WalkSettings, FlySettings {
+  /** All of it, as in the game, or none. */
+  fog: boolean
   /** Monument names on the map. */
   labels: boolean
   /** The squares of the map, and height lines. */
@@ -46,7 +48,7 @@ export const walkingDefaults = (): WalkSettings => ({ headMotion: asksForCalm() 
 /** The saved settings, or defaults that fit the device. Phones start on Low. */
 export function loadSettings(): MapSettings {
   const quality = QUALITY[matchMedia('(pointer: coarse)').matches ? 0 : 2].values
-  const settings: MapSettings = { ...quality, frameGoal: 120, environmentVolumes: true, fog: 0.5, labels: true, grid: false, contours: false, zones: false, zoneRange: 600, followServerTime: true, hour: 12, ...walkingDefaults(), ...FLYING }
+  const settings: MapSettings = { ...quality, frameGoal: 120, environmentVolumes: true, fog: true, labels: true, grid: false, contours: false, zones: false, zoneRange: 600, followServerTime: true, hour: 12, ...walkingDefaults(), ...FLYING }
   let saved: Record<string, unknown> = {}
   try {
     saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}
@@ -85,6 +87,6 @@ export const viewerSettings = ({ shadows, grass, detail, textureSize, viewDistan
   temporalSmoothing,
   clouds,
   environmentVolumes,
-  fog,
+  fog: fog ? 1 : 0,
   frameGoal,
 })

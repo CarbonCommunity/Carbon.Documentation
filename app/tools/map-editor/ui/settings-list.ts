@@ -102,7 +102,7 @@ export const walking = (graphics: MapSettings): SettingGroup => ({
 })
 
 /** All there is to set, in the order it is shown. `other` is the map that goes by the same settings. The fog is each one's own. */
-export const settingGroups = ({ graphics, view }: { graphics: MapSettings; view: { fog: number } }, workspace: Workspace, other: string): SettingGroup[] => [
+export const settingGroups = ({ graphics, view }: { graphics: MapSettings; view: { fog: boolean } }, workspace: Workspace, other: string): SettingGroup[] => [
   { title: 'Graphics', sections: [
     { note: () => `Lower it if the map stutters. ${other} uses the same settings for graphics, sound and the camera, except for the fog.`, settings: [
       { kind: 'choice', label: 'Quality', words: `lag stutter fps performance ${QUALITY.map((x) => x.name).join(' ')}`, options: QUALITY.map(({ name, values }) => ({ name, isOn: () => isQuality(graphics, values), run: () => void Object.assign(graphics, values) })) },
@@ -113,11 +113,11 @@ export const settingGroups = ({ graphics, view }: { graphics: MapSettings; view:
       toggle(graphics, 'postProcessing', 'Glow and color grading', { words: 'bloom post processing' }),
       toggle(graphics, 'temporalSmoothing', 'Extra smooth edges', { words: 'taa anti aliasing antialiasing' }),
       toggle(graphics, 'clouds', 'Volumetric clouds', { words: 'sky' }),
+      toggle(view, 'fog', 'Fog', { words: 'haze weather' }),
       toggle(graphics, 'volumetricFog', 'Light through fog', { words: 'volumetric god rays' }),
       toggle(graphics, 'environmentVolumes', 'Dark tunnels and rooms', { words: 'caves light' }),
     ] },
     { title: 'Detail', settings: [
-      range(view, 'fog', 'Fog', { words: 'haze', min: 0, max: 2, ...PERCENT }),
       range(graphics, 'detail', 'Object detail', { words: 'lod', min: 0.4, max: 2.5, step: 0.1, scale: 100, unit: '%' }),
       range(graphics, 'viewDistance', 'Objects up to', { words: 'draw view distance far', min: 500, max: 8000, step: 250, scale: 0.001, unit: 'km' }),
       { kind: 'list', label: 'Texture size', words: 'sharp resolution', options: [256, 512, 1024, 2048].map((value) => ({ name: `${value} px`, value })), get: () => graphics.textureSize, set: (value) => (graphics.textureSize = value) },

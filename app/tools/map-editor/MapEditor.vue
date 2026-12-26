@@ -44,7 +44,7 @@ import { itemNames } from './model/prefabs'
 import { keepLastLand, keepLastPicture, type MapHandle, rememberMap } from './model/recent'
 import type { MapReport } from '../server/calls'
 import { nextMapName } from './model/next-name'
-import { loadSession, restoreSession } from './model/session'
+import { keepTools, loadSession, restoreSession } from './model/session'
 import type { EditorView } from './render/view'
 import { findReported, MapReports, poseOf } from './reports/reports'
 import ReportsPanel from './reports/ReportsPanel.vue'
@@ -94,6 +94,7 @@ import { Workspace } from './ui/workspace'
 
 const editor = new Editor()
 provide(editorKey, editor)
+keepTools(editor)
 const { document, tool, place, snap } = editor
 const files = useRustFiles(30_000)
 const { client, library, step } = files

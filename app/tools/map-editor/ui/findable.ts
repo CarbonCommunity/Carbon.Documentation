@@ -115,7 +115,7 @@ function spotOf(editor: Editor, query: string): Found[] {
 
 /** A setting with its number: "size 80", "time 14". */
 function numberOf(editor: Editor, query: string): Found[] {
-  const found = query.match(/^(?:brush |the )?(size|brush|strength|time|hour|fog)(?: of day)? (\d+(?:[.:]\d+)?)/i)
+  const found = query.match(/^(?:brush |the )?(size|brush|strength|time|hour)(?: of day)? (\d+(?:[.:]\d+)?)/i)
   if (!found) return []
   const what = found[1].toLowerCase()
   const [whole, minutes] = found[2].split(':').map(Number)
@@ -129,7 +129,6 @@ function numberOf(editor: Editor, query: string): Found[] {
     const strength = Math.min(100, Math.max(1, value))
     return set(`Brush strength ${strength}%`, () => (editor.brush.strength = strength / 100), Paintbrush)
   }
-  if (what === 'fog') return set(`Fog ${Math.min(200, value)}%`, () => (editor.view.fog = Math.min(2, value / 100)), Sun)
   const hour = Math.min(24, Math.max(0, value))
   return set(`Time of day ${formatHour(hour)}`, () => (editor.view.hour = hour), Sun)
 }
