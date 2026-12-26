@@ -3,6 +3,7 @@ import { app, BrowserWindow, dialog, type IpcMainEvent, type IpcMainInvokeEvent,
 import type { ToolId } from '../../app/tools/map-editor/model/desktop'
 import { ORIGIN } from './files'
 import { lastPlace, rememberPlace } from './place'
+import { addTextMenu } from './text-menu'
 
 /**
  * Every tool has a window of its own, and there is one of each: two Map Editors would write over each other's map. Tools have the same
@@ -116,6 +117,8 @@ function create(id: ToolId, address: string) {
     event.preventDefault()
     follow(event.url)
   })
+
+  addTextMenu(window)
 
   // A browser asks by itself when a page holds unsaved work. Electron would just not close.
   webContents.on('will-prevent-unload', (event) => {
