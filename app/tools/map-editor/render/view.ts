@@ -1602,8 +1602,8 @@ export class EditorView {
     if (!paths.size) return
     await Promise.all([...paths].map((x) => shapes.of(x).then(async (shape) => {
       if (shape) return
-      this.isShapeless.add(x)
       await this.objects?.effects?.read(x)
+      this.isShapeless.add(x)
     })))
     if (!this.isDisposed && !this.moving && this.editor.tool.value === 'select') {
       const { value: now } = this.editor.selected
@@ -1613,10 +1613,21 @@ export class EditorView {
     }
   }
 
+  /** Whether all there is of it are particles. With `orUnread` also while that isn't known yet. */
+  private isEffect({ prefab }: MapObject, orUnread: boolean) {
+    const path = this.editor.prefabs.pathOf(prefab)
+    if (!path || !this.shapes) return false
+    return !!this.objects?.effects?.has(path) || (orUnread && !this.shapes.peek(path) && !this.isShapeless.has(path))
+  }
+
   /** Read before, and there was nothing to draw. */
   private readonly isShapeless = new Set<string>()
 
-  private outline(mark: Mark, objects: MapObject[], matrices: THREE.Matrix4[] | null = null) {
+  private outline(mark: Mark, all: MapObject[], allMatrices: THREE.Matrix4[] | null = null) {
+    // Effects show by themselves where they are.
+    const isBoxed = all.map((x) => !this.isEffect(x, mark === this.picks && all.length <= MOST_READ))
+    const objects = all.filter((_, i) => isBoxed[i])
+    const matrices = allMatrices && allMatrices.filter((_, i) => isBoxed[i])
     if (!objects.length) return mark.clear()
     const { prefabs, skins } = this.editor
     const { shapes } = this
@@ -1635,7 +1646,7 @@ export class EditorView {
       if (matrices) matrix.copy(matrices[i])
       else matrixOf(prefabs.shown(object), matrix)
       const path = prefabs.pathOf(object.prefab)
-      return (path && (this.shapes?.peek(path)?.box ?? zones?.boxOf(path) ?? (this.objects?.effects?.has(path) ? SMALL_BLOCK : null))) || (object.category === 'Monument' ? LARGE_BLOCK : BLOCK)
+      return (path && (this.shapes?.peek(path)?.box ?? zones?.boxOf(path))) || (object.category === 'Monument' ? LARGE_BLOCK : BLOCK)
     }, looks, (look, count, first) => shapes!.hold(look, count, this.biomeAt(objects[first].position)))
   }
 
@@ -2586,7 +2597,6 @@ const blockOf = (half: number) => new THREE.Box3(new THREE.Vector3(-half, 0, -ha
 /** Around what has no shape of its own. */
 const BLOCK = blockOf(1.1)
 const LARGE_BLOCK = blockOf(4)
-const SMALL_BLOCK = blockOf(0.25)
 /** How far lines and points hang over the ground (m). */
 const LIFT = 0.6
 const lifted = ([x, y, z]: Vec3): Vec3 => [x, y + LIFT, z]
