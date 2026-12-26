@@ -47,6 +47,20 @@ await save(
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 )
 
+// Builds that are on GitHub but not in Carbon's API. Their version is in the .info file next to the archives.
+const listed = new Set(releases.map((x) => x.name))
+const unlisted = await Promise.all(
+  assets
+    .filter((r) => r.tag_name.endsWith('_build') && !listed.has(r.tag_name))
+    .map(async (r) => {
+      const file = r.assets.find((a) => a.name.endsWith('.info'))
+      if (!file) return null
+      const info = await get(file.browser_download_url)
+      return { name: r.tag_name, version: info.Version, date: Date.parse(r.published_at) / 1000, protocol: info.Protocol ?? null }
+    })
+)
+releases.push(...unlisted.filter(Boolean))
+
 await save(
   'releases',
   releases.map((x) => {

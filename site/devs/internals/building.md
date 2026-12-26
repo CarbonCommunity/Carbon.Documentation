@@ -136,9 +136,9 @@ Without an argument it takes the Steam branch that belongs to your Git branch:
 | --- | --- | --- |
 | `main` | `release` | `edge_build` |
 | `production` | `release` | `production_build` |
-| `rust_beta/release` | `release` | `rustbeta_release_build` |
-| `rust_beta/staging` | `staging` | `rustbeta_staging_build` |
-| `rust_beta/aux01` to `aux04` | `aux01` to `aux04` | `rustbeta_aux01_build` and so on |
+| `release` | `release` | `release_build` |
+| `staging` | `staging` | `staging_build` |
+| `aux01` to `aux04` | `aux01` to `aux04` | `aux01_build` and so on |
 
 `update.bat staging` takes another one. `-unity` leaves out the Ferrite files.
 

@@ -21,7 +21,7 @@ Take the Carbon release that matches the branch:
 | --- | --- |
 | `new-engine`, `new-engine-release` | [production_ferrite_build](https://github.com/CarbonCommunity/Carbon/releases/tag/production_ferrite_build) |
 | `new-engine-release`, newest Carbon | [edge_ferrite_build](https://github.com/CarbonCommunity/Carbon/releases/tag/edge_ferrite_build) |
-| `new-engine-staging` | [rustbeta_staging_ferrite_build](https://github.com/CarbonCommunity/Carbon/releases/tag/rustbeta_staging_ferrite_build) |
+| `new-engine-staging` | [staging_ferrite_build](https://github.com/CarbonCommunity/Carbon/releases/tag/staging_ferrite_build) |
 
 The archive has two things in it: the `carbon` folder and `preload/Carbon.Ferrite.dll`. Carbon writes nowhere else. To remove it, delete both. There's no need to verify the game files.
 

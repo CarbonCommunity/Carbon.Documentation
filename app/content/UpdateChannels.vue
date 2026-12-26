@@ -7,8 +7,8 @@ import CopyButton from './CopyButton.vue'
 const CHANNELS = [
   { tag: 'production_build', name: 'Production', who: 'Every normal server', branch: 'public' },
   { tag: 'edge_build', name: 'Edge', who: 'You want a fix that is not released yet', branch: 'public' },
-  { tag: 'rustbeta_staging_build', name: 'Staging', who: 'Your Rust server is on the staging branch', branch: 'staging' },
-  { tag: 'rustbeta_release_build', name: 'Release', who: 'Your Rust server is on the release branch', branch: 'release' },
+  { tag: 'staging_build', name: 'Staging', who: 'Your Rust server is on the staging branch', branch: 'staging' },
+  { tag: 'release_build', name: 'Release', who: 'Your Rust server is on the release branch', branch: 'release' },
   { tag: 'rustbeta_aux01_build', name: 'Aux 01', who: 'Your Rust server is on the aux01 branch', branch: 'aux01' },
   { tag: 'rustbeta_aux02_build', name: 'Aux 02', who: 'Your Rust server is on the aux02 branch', branch: 'aux02' },
   { tag: 'rustbeta_aux03_build', name: 'Aux 03', who: 'Your Rust server is on the aux03 branch', branch: 'aux03' },

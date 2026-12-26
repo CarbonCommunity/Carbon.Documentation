@@ -28,7 +28,7 @@ export function useReleases() {
         const now = current.find((release) => release.name === known.tag)
         return now ? { ...known, version: now.version, date: now.date, protocol: now.protocol } : known
       })
-      await refreshFiles()
+      await refreshFiles(new Set(current.map((release) => release.name)))
     } catch {
       // Offline or blocked. The list from the build is recent enough to link to.
     }
@@ -36,14 +36,20 @@ export function useReleases() {
   return releases
 }
 
-/** Which archives exist only changes when a channel starts a new major version, so a failure here is fine. */
-async function refreshFiles() {
+/**
+ * Which archives exist only changes when a channel starts a new major version, so a failure here is fine.
+ * Channels that Carbon's API doesn't list get their version from GitHub too.
+ */
+async function refreshFiles(listed: Set<string>) {
   const response = await fetch('https://api.github.com/repos/CarbonCommunity/Carbon/releases?per_page=30')
   if (!response.ok) return
-  const current: { tag_name: string; assets: { name: string }[] }[] = await response.json()
+  const current: { tag_name: string; name: string | null; published_at: string; assets: { name: string }[] }[] = await response.json()
   releases.value = releases.value.map((known) => {
-    const files = current.find((release) => release.tag_name === known.tag)?.assets.map((asset) => asset.name)
-    return files?.length ? { ...known, files } : known
+    const now = current.find((release) => release.tag_name === known.tag)
+    if (!now?.assets.length) return known
+    const files = now.assets.map((asset) => asset.name)
+    const version = listed.has(known.tag) ? null : now.name?.match(/v(\d+(?:\.\d+)+)$/)?.[1]
+    return version ? { ...known, files, version, date: Date.parse(now.published_at) / 1000 } : { ...known, files }
   })
 }
 

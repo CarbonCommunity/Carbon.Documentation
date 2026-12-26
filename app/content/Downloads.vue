@@ -7,8 +7,8 @@ import { downloadUrl, fileFor, findRelease, major, useReleases } from '../lib/re
 const CHANNELS = [
   { tag: 'production_build', name: 'Stable', for: 'For the normal Rust server branch. Take this one.' },
   { tag: 'edge_build', name: 'Edge', for: 'For the normal branch, with changes from the last few days.' },
-  { tag: 'rustbeta_staging_build', name: 'Rust Staging', for: 'For servers on the staging branch.' },
-  { tag: 'rustbeta_release_build', name: 'Rust Release', for: 'For servers on the release branch.' },
+  { tag: 'staging_build', name: 'Rust Staging', for: 'For servers on the staging branch.' },
+  { tag: 'release_build', name: 'Rust Release', for: 'For servers on the release branch.' },
   { tag: 'rustbeta_aux01_build', name: 'Aux 01', for: 'For servers on the aux01 branch.' },
   { tag: 'rustbeta_aux02_build', name: 'Aux 02', for: 'For servers on the aux02 branch.' },
   { tag: 'rustbeta_aux03_build', name: 'Aux 03', for: 'For servers on the aux03 branch.' },

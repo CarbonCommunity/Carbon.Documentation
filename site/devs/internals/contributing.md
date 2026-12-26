@@ -14,7 +14,7 @@ Fork the [repository](https://github.com/CarbonCommunity/Carbon), make your chan
 - Oxide plugins still compile. Anything public in `Carbon.Oxide` is used by plugins nobody on the team has seen.
 - One change per pull request. Say what was wrong and how you checked that it's right now.
 
-Only fixes for a Rust beta go to its branch, such as `rust_beta/staging`. Everything else goes to `main`.
+Only fixes for a Rust beta go to its branch, such as `staging`. Everything else goes to `main`.
 
 ## Write a test
 
