@@ -1,7 +1,7 @@
 import { isWindows } from '../../rust-files/plain-picker'
 
-/** The newest version of the app, zipped. The Desktop app workflow puts it in every release under this name. */
-export const DOWNLOAD = 'https://github.com/CarbonCommunity/Carbon.Documentation/releases/latest/download/Carbon-Map-Editor.zip'
+/** Carbon Suite, which took the place of this app. */
+export const DOWNLOAD = 'https://github.com/CarbonCommunity/Carbon.Website/releases/latest/download/Carbon-Suite.zip'
 
 /** A newer version of the app. */
 export interface AppUpdate {

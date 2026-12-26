@@ -1,6 +1,6 @@
 import { app, type BrowserWindow, ipcMain } from 'electron'
 import type { AppUpdate } from '../../app/tools/map-editor/model/desktop'
-import { CantWrite, isNewer, isPortable, newest, prepare, putInPlace, type Release } from './portable'
+import { CantWrite, isNewer, newest, prepare, putInPlace, type Release } from './portable'
 
 const EVERY = 4 * 60 * 60 * 1000
 
@@ -29,13 +29,13 @@ export function startUpdates(window: () => BrowserWindow | null) {
   let update: AppUpdate | null = null
   const tell = (next: AppUpdate | null) => window()?.webContents.send('update', (update = next))
 
-  // There are no installers after this version, so an installed app can only tell people to get the zip.
-  if (isRelease && !isPortable) update = { version: app.getVersion(), current: app.getVersion(), state: 'moved', part: 0, size: 0, news: [] }
+  // This is the last version: Carbon Suite took its place. All that is left is to say so.
+  if (isRelease) update = { version: app.getVersion(), current: app.getVersion(), state: 'moved', part: 0, size: 0, news: [] }
   // Whoever closes the app before it restarts gets it now.
   app.on('will-quit', () => ready && putInPlace(isRestarting))
 
   const check = async () => {
-    if (!isRelease || !isPortable || isChecking || ready) return
+    if (isRelease || isChecking || ready) return
     isChecking = true
     try {
       const release = await newest()

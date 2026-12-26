@@ -103,7 +103,7 @@ onBeforeUnmount(() => {
         <TriangleAlert v-else-if="isStuck" class="sign" :size="20" />
         <ArrowDownToLine v-else class="sign" :size="20" />
         <div>
-          <h2 id="update-title" role="status">{{ update.state === 'loading' ? `Downloading version ${update.version}` : isMoved ? 'This app gets no more updates' : isStuck ? `Version ${update.version} needs your help` : `Version ${update.version} is ready` }}</h2>
+          <h2 id="update-title" role="status">{{ update.state === 'loading' ? `Downloading version ${update.version}` : isMoved ? 'The Map Editor is in Carbon Suite now' : isStuck ? `Version ${update.version} needs your help` : `Version ${update.version} is ready` }}</h2>
           <p>You have {{ update.current }}</p>
         </div>
         <button v-if="!isInFront && changes && !isStuck" type="button" class="icon" :title="isOpen ? 'Show less' : 'What’s new'" :aria-label="isOpen ? 'Show less' : 'What’s new'" :aria-expanded="isOpen" @click="isOpen = !isOpen"><component :is="isOpen ? ChevronDown : ChevronUp" :size="16" /></button>
@@ -116,13 +116,12 @@ onBeforeUnmount(() => {
       </div>
 
       <template v-if="isMoved">
-        <p class="text">The Map Editor doesn’t need to be installed any more. It comes as a zip now, which keeps itself up to date.</p>
+        <p class="text">Carbon Suite takes its place: the Map Editor and all other tools of carbonmod.gg in one app. This one keeps working, but gets no more updates.</p>
         <ol class="text">
-          <li>Download it, and unzip it into a folder of your own.</li>
-          <li>Save your map, close this app, and open the new one from that folder.</li>
-          <li>Uninstall this one in Windows’ settings.</li>
+          <li>Download it, and unzip it into a folder of its own.</li>
+          <li>Save your map and close this app.</li>
+          <li>Open Carbon Suite. It takes your maps and settings along.</li>
         </ol>
-        <p class="text">Your settings and the safety copies of your maps come along.</p>
       </template>
       <p v-else-if="update.state === 'blocked'" class="text">The app may not change the folder it is in. Download the new version and unzip it into a folder of your own, like one in your documents. Your maps are still there.</p>
       <p v-else-if="isStuck" class="text">It couldn’t be put in place the last time. Close other programs that use the app’s folder and try again, or download it and unzip it over the old one.</p>
@@ -137,7 +136,7 @@ onBeforeUnmount(() => {
       <p v-if="problem" class="text problem" role="alert">{{ problem }}</p>
 
       <footer v-if="isStuck">
-        <a class="button small primary" :href="DOWNLOAD" target="_blank"><Download :size="15" /> Download</a>
+        <a class="button small primary" :href="DOWNLOAD" target="_blank"><Download :size="15" /> {{ isMoved ? 'Download Carbon Suite' : 'Download' }}</a>
         <button v-if="isReady" type="button" class="button small" :disabled="isLeaving" @click="restart"><RotateCw :size="15" /> Try again</button>
       </footer>
       <footer v-else-if="isReady">

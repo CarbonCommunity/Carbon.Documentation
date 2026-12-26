@@ -88,7 +88,7 @@ jobs:
       - run: npm run build
         working-directory: desktop
 
-      - name: Make the zip and the installer
+      - name: Make the zip
         working-directory: desktop
         run: |
           npx electron-builder --win --publish never -c.extraMetadata.version="$version"
@@ -96,19 +96,10 @@ jobs:
         env:
           version: ${{ steps.version.outputs.version || '0.0.0' }}
 
+      # Published by hand: GitHub lets no workflow release a commit whose workflows aren't the ones on main.
       - uses: actions/upload-artifact@v4
-        if: steps.version.outputs.version == ''
         with:
           name: app
           path: |
-            desktop/release/*.zip
-            desktop/release/*.exe
-
-      - name: Release
-        if: steps.version.outputs.version != ''
-        working-directory: desktop/release
-        # Makes the tag if there is none yet.
-        run: gh release create "map-editor-v$version" --target "$GITHUB_SHA" --latest --title "Map Editor $version" --generate-notes Carbon-Map-Editor.zip latest-portable.json Carbon-Map-Editor-Setup.exe Carbon-Map-Editor-Setup.exe.blockmap latest.yml
-        env:
-          GH_TOKEN: ${{ github.token }}
-          version: ${{ steps.version.outputs.version }}
+            desktop/release/Carbon-Map-Editor.zip
+            desktop/release/latest-portable.json
