@@ -235,6 +235,15 @@ function migrate(raw: unknown): PersistedStore | null {
   return { layouts: list, currentLayoutId: current && open.includes(current) ? current : (open[0] ?? null), openTabs: open, recentIds: known(o.recentIds) }
 }
 
+/** What is saved, the newest first, for a list to pick from. */
+export function savedLayouts(): Pick<Layout, 'id' | 'name' | 'updatedAt'>[] {
+  try {
+    return (migrate(readJson(STORAGE_KEY))?.layouts ?? []).map(({ id, name, updatedAt }) => ({ id, name, updatedAt })).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+  } catch {
+    return []
+  }
+}
+
 export function persist() {
   const cur = currentLayout.value
   if (cur) {

@@ -4,7 +4,15 @@ import { isWindows } from '../../rust-files/plain-picker'
 export const DOWNLOAD = 'https://github.com/CarbonCommunity/Carbon.Documentation/releases/latest/download/Carbon-Map-Editor.zip'
 
 /** What has a window of its own in the app. */
-export type ToolId = 'home' | 'map-editor' | 'control-panel' | 'profiler'
+export type ToolId = 'home' | 'map-editor' | 'control-panel' | 'layout-designer' | 'asset-explorer' | 'profiler' | 'server-browser' | 'changelog'
+
+/** A window or screen that can be shown in a tool. */
+export interface ScreenSource {
+  id: string
+  name: string
+  /** A small picture of it, as an address. */
+  picture: string
+}
 
 /** A map file the app knows. */
 export interface AppMap {
@@ -103,6 +111,8 @@ export interface DesktopApp {
   /** Maps opened or saved in the app that are still where they were, the last one first. */
   recentMaps(): Promise<AppMap[]>
   tellWork(work: Work): void
+  /** Called when a tool wants to show a window or screen. Null when nobody picks one. */
+  onPickScreen(ask: (sources: ScreenSource[], pick: (id: string | null) => void) => void): void
   /** Called before the app restarts. Keeps what isn't saved, and gives whether nothing is lost by closing. */
   onKeep(keep: () => Promise<boolean>): void
   /** Called when there is a newer version, and with every step of its download. Null when the download failed. */

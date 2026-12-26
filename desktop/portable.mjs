@@ -12,7 +12,7 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).split('
 
 /** The commits about the tools in the app, written for the people who use it. */
 const changesOf = (range) => git('log', '--no-merges', '--format=%s', range).flatMap((x) => {
-  const [, text] = x.match(/^(?:Carbon Tools|Map Editor(?: app)?|Control Panel|Profiler|Rust files): (.+)$/) ?? []
+  const [, text] = x.match(/^(?:Carbon (?:Suite|Tools)|Map Editor(?: app)?|Control Panel|Layout Designer|Asset Explorer|Profiler|Server Browser|Changelog Generator|Rust files): (.+)$/) ?? []
   return text ? [text[0].toUpperCase() + text.slice(1)] : []
 })
 

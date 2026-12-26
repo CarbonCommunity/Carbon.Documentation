@@ -2,12 +2,13 @@ import { app, ipcMain, Menu, protocol, session } from 'electron'
 import { ORIGIN, serveFiles } from './files'
 import { startMapTest, stop as stopMapTest } from './map-test'
 import { openFrom, openMap, startMaps, stopSending } from './maps'
+import { startScreens } from './screens'
 import { startSteam } from './steam'
 import { forgetWork, installIfAsked, startUpdates, stay, toolsBefore } from './updates'
 import { isTool, openTool, senderOf, startWindows, windowOf } from './windows'
 
 /** What the tools use. Everything else is refused. */
-const ALLOWED = new Set(['fileSystem', 'fullscreen', 'pointerLock', 'keyboardLock', 'clipboard-sanitized-write', 'persistent-storage'])
+const ALLOWED = new Set(['fileSystem', 'fullscreen', 'pointerLock', 'keyboardLock', 'clipboard-sanitized-write', 'persistent-storage', 'display-capture'])
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }])
 // Laptops with two graphics cards give apps the slow one unless asked.
@@ -38,6 +39,8 @@ function start() {
   own.setPermissionCheckHandler((_contents, permission, origin) => ALLOWED.has(permission) && isOurs(origin))
   // Chromium keeps pages out of Program Files, which is where Steam puts Rust. Only what the user picked gets here.
   own.on('file-system-access-restricted', (_event, { origin }, answer) => answer(isOurs(origin) ? 'allow' : 'deny'))
+
+  startScreens(own)
 
   const editor = () => windowOf('map-editor')
   startWindows({

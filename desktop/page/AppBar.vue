@@ -10,7 +10,7 @@ const [home, ...tools] = PAGES
 
 <template>
   <header class="bar">
-    <a class="home" :href="home!.path" :aria-current="current === 'home' ? 'page' : undefined"><Rotor /> Carbon Tools</a>
+    <a class="home" :href="home!.path" :aria-current="current === 'home' ? 'page' : undefined"><Rotor /> Carbon Suite</a>
     <nav aria-label="Tools">
       <a v-for="x in tools" :key="x.id" :href="x.path" :aria-current="x.id === current ? 'page' : undefined">{{ x.name }}</a>
     </nav>
@@ -53,7 +53,8 @@ nav {
 nav a {
   display: flex;
   align-items: center;
-  padding: 0 11px;
+  padding: 0 10px;
+  white-space: nowrap;
   color: var(--muted);
   font-weight: 540;
 }

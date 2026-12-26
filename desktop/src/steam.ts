@@ -44,11 +44,11 @@ export function signIn(open: (url: string) => Promise<void> = (url) => shell.ope
         response.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', Connection: 'close' })
         response.end(pageOf(title, text))
       }
-      if (request.method !== 'GET' || `http://${request.headers.host}` !== origin || url.pathname !== '/' || url.searchParams.get('state') !== state || isAsking) return reply(404, 'Nothing here', 'Carbon Tools didn’t ask for this.')
+      if (request.method !== 'GET' || `http://${request.headers.host}` !== origin || url.pathname !== '/' || url.searchParams.get('state') !== state || isAsking) return reply(404, 'Nothing here', 'Carbon Suite didn’t ask for this.')
       isAsking = true
       const answer = await check(url, `${origin}/?state=${state}`)
-      if (answer.id) reply(200, 'Signed in', 'Go back to Carbon Tools. You can close this tab.')
-      else reply(200, 'Not signed in', `${answer.problem ?? 'Steam didn’t say who you are.'} You can try again in Carbon Tools.`)
+      if (answer.id) reply(200, 'Signed in', 'Go back to Carbon Suite. You can close this tab.')
+      else reply(200, 'Not signed in', `${answer.problem ?? 'Steam didn’t say who you are.'} You can try again in Carbon Suite.`)
       finish(answer)
     })
 

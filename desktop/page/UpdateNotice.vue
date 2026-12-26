@@ -91,7 +91,7 @@ onBeforeUnmount(() => removeEventListener('online', onOnline))
           <template v-if="waits === 'shared'">Waits until you stop sharing your map. Updating now ends it.</template>
           <template v-else-if="waits === 'files'">Waits until you save the files you changed in the Control Panel.</template>
           <template v-else-if="waits">Waits until the Map Editor is done.</template>
-          <template v-else>Restarts by itself in <b>{{ clock }}</b><span v-if="update.work.isInUse">Your windows open again, and your map is kept.</span></template>
+          <template v-else>Restarts by itself in <b>{{ clock }}</b><span v-if="update.work.isInUse">Your windows open again, and your work is kept.</span></template>
         </p>
       </footer>
     </section>

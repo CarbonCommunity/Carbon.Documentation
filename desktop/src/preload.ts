@@ -1,11 +1,15 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { AppUpdate, DesktopApp, MapTest } from '../../app/tools/map-editor/model/desktop'
+import type { AppUpdate, DesktopApp, MapTest, ScreenSource } from '../../app/tools/map-editor/model/desktop'
 
 const desktop: DesktopApp = {
   openTool: (id, hash) => ipcRenderer.send('open-tool', id, hash),
   openMap: (map) => (typeof map === 'string' ? ipcRenderer.send('open-recent-map', map) : ipcRenderer.send('open-map-file', webUtils.getPathForFile(map))),
   recentMaps: () => ipcRenderer.invoke('recent-maps'),
   tellWork: (work) => ipcRenderer.send('work', { isInUse: work.isInUse, waits: work.waits }),
+  onPickScreen: (ask) => {
+    ipcRenderer.removeAllListeners('pick-screen')
+    ipcRenderer.on('pick-screen', (_event, round: number, sources: ScreenSource[]) => ask(sources, (id) => ipcRenderer.send('screen-picked', round, id)))
+  },
   onKeep: (keep) => {
     ipcRenderer.removeAllListeners('keep')
     ipcRenderer.on('keep', (_event, round: number) => void keep().catch(() => false).then((isKept) => ipcRenderer.send('kept', round, isKept)))

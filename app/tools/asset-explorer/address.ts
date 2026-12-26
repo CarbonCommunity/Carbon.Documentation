@@ -41,7 +41,8 @@ export function openAsset(path: string) {
   Object.assign(place, { asset: path })
 }
 
-export const linkTo = (section: Section, path: string) => location.origin + location.pathname + hashOf(section, path)
+/** To send to someone, so out of the app it leads to the site. */
+export const linkTo = (section: Section, path: string) => (location.protocol.startsWith('http') ? location.origin : 'https://carbonmod.gg') + location.pathname + hashOf(section, path)
 
 export function followAddress() {
   onMounted(() => {

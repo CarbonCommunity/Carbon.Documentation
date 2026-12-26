@@ -1,6 +1,6 @@
-# Carbon Tools for Windows
+# Carbon Suite for Windows
 
-The tools of the site as one app: a start page, the [Map Editor](https://carbonmod.gg/tools/map-editor/), the [Control Panel](https://carbonmod.gg/tools/control-panel/) and the [Profiler](https://carbonmod.gg/tools/profiler-panel/). They have the same code as on the site: `page/` puts what is in `app/tools` on pages of their own, and `src/` is the Electron app around them.
+All [tools of the site](https://carbonmod.gg/tools/) as one app, with a start page. They have the same code as on the site: `page/` puts what is in `app/tools` on pages of their own, and `src/` is the Electron app around them.
 
 It was the Map Editor app before. Its exe, zip, release tags and folder in AppData still have that name, as older versions look for the first three to update, and people's maps and settings are in the last.
 
@@ -46,7 +46,7 @@ Installed apps look at the newest release when they start, every four hours, and
 - Whoever closes the app before that has the new version the next time.
 - If a version couldn't be put in place, the app doesn't restart for it by itself again, and offers the download.
 
-What is new comes from the commits since the last version that start with `Carbon Tools:`, `Map Editor:`, `Map Editor app:`, `Control Panel:`, `Profiler:` or `Rust files:`. People read these, so write them for them.
+What is new comes from the commits since the last version that start with `Carbon Suite:`, `Rust files:` or the name of a tool, like `Map Editor:`. People read these, so write them for them.
 
 There are two kinds of apps, and each release has the files for both:
 

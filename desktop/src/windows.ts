@@ -22,10 +22,14 @@ interface Tool {
 }
 
 const TOOLS: Record<ToolId, Tool> = {
-  home: { path: '/', title: 'Carbon Tools', size: { width: 1120, height: 780 }, isLarge: false, unsaved: '', crashed: '' },
+  home: { path: '/', title: 'Carbon Suite', size: { width: 1180, height: 820 }, isLarge: false, unsaved: '', crashed: '' },
   'map-editor': { path: '/tools/map-editor/', title: 'Map Editor', size: { width: 1600, height: 1000 }, isLarge: true, unsaved: 'The newest changes to your map aren’t saved yet.', crashed: 'Your map is kept as it was a moment ago.' },
   'control-panel': { path: '/tools/control-panel/', title: 'Control Panel', size: { width: 1440, height: 900 }, isLarge: false, unsaved: 'Some files you changed aren’t saved on the server yet.', crashed: 'Your servers are still in the list.' },
+  'layout-designer': { path: '/tools/layout-designer/', title: 'Layout Designer', size: { width: 1600, height: 960 }, isLarge: true, unsaved: '', crashed: 'Your layouts are saved.' },
+  'asset-explorer': { path: '/tools/asset-explorer/', title: 'Asset Explorer', size: { width: 1440, height: 900 }, isLarge: false, unsaved: '', crashed: '' },
   profiler: { path: '/tools/profiler-panel/', title: 'Profiler', size: { width: 1280, height: 860 }, isLarge: false, unsaved: '', crashed: '' },
+  'server-browser': { path: '/tools/server-browser/', title: 'Server Browser', size: { width: 1280, height: 860 }, isLarge: false, unsaved: '', crashed: '' },
+  changelog: { path: '/tools/changelog-generator/', title: 'Changelog Generator', size: { width: 1280, height: 860 }, isLarge: false, unsaved: '', crashed: 'Your draft is saved.' },
 }
 const IDS = Object.keys(TOOLS) as ToolId[]
 export const isTool = (x: unknown): x is ToolId => typeof x === 'string' && Object.hasOwn(TOOLS, x)
@@ -84,7 +88,8 @@ function create(id: ToolId, address: string) {
   const place = lastPlace(id)
   const window = new BrowserWindow({
     ...(place?.bounds ?? tool.size),
-    minWidth: 900,
+    // The Layout Designer needs 900 inside of the window.
+    minWidth: 940,
     minHeight: 600,
     show: false,
     backgroundColor: '#141312',

@@ -115,6 +115,7 @@ function keep(id: ToolId) {
 
 const PROBLEMS: Partial<Record<ToolId, string>> = {
   'map-editor': 'The newest changes to your map couldn’t be kept on this computer. Save it with Ctrl S, then update.',
+  'layout-designer': 'Your layouts couldn’t be saved. Save them as a file in the Layout Designer, then update.',
   'control-panel': 'Some files you changed aren’t saved on the server yet. Save or close them in the Control Panel, then update.',
 }
 

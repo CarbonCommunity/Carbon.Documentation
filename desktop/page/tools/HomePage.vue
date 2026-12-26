@@ -1,28 +1,32 @@
 <script setup lang="ts">
-import { ArrowUpRight, FileUp, Gauge, Mountain, Plus, SlidersHorizontal } from '@lucide/vue'
+import { FileUp, LayoutTemplate, Mountain, Plus, SlidersHorizontal } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { sceneStyle } from '@/lib/scenes'
 import { tools } from '@/nav'
 import { hashOf, slugOf } from '@/tools/control-panel/route'
 import { factsOf } from '@/tools/control-panel/server-text'
+import { savedLayouts } from '@/tools/layout-designer/state/layouts'
 import type { AppMap } from '@/tools/map-editor/model/desktop'
 import { type DraftInfo, draftInfo } from '@/tools/map-editor/model/draft'
 import { lastPicture, loadLastPicture, recentMaps } from '@/tools/map-editor/model/recent'
 import FolderManager from '@/tools/rust-files/FolderManager.vue'
 import { nameOf, savedServers, type ServerEntry } from '@/tools/server/servers'
-import { desktop, PAGES, tellNothing } from '../tool'
+import { desktop, PAGES, tellInUse } from '../tool'
 
 /** The start page: every tool, with what somebody did last in it. */
-tellNothing()
+tellInUse(false)
 
 const PANEL = '/tools/control-panel/'
-/** The rest is only on the site for now. */
-const onSite = tools.filter((x) => !PAGES.some((y) => y.path === x.link))
+const DESIGNER = '/tools/layout-designer/'
+/** Tools that keep nothing to go on with. */
+const others = PAGES.filter((x) => ['asset-explorer', 'profiler', 'server-browser', 'changelog'].includes(x.id)).flatMap((x) => tools.find((y) => y.link === x.path) ?? [])
 const MOST = 6
 
 const maps = shallowRef<(AppMap & { picture?: string })[]>([])
 const draft = shallowRef<DraftInfo | null>(null)
 const draftPicture = ref('')
 const servers = shallowRef<ServerEntry[]>([])
+const layouts = shallowRef<ReturnType<typeof savedLayouts>>([])
 const isReady = ref(false)
 const problem = ref('')
 /** Saved and closed, it is in the list of files too. */
@@ -32,6 +36,7 @@ let pictures: string[] = []
 /** The Map Editor keeps the pictures by the name of the file. With two of the same name, either could be meant. */
 async function look() {
   servers.value = savedServers()
+  layouts.value = savedLayouts().slice(0, MOST)
   // The Map Editor may have made a newer one since.
   lastPicture.value = null
   const [files, kept, last] = await Promise.all([desktop.recentMaps(), recentMaps(), draftInfo(), loadLastPicture()])
@@ -86,10 +91,10 @@ onBeforeUnmount(() => {
 
 <template>
   <main @dragover.prevent @drop.prevent="open($event.dataTransfer?.files[0])">
-    <h1 class="sr-only">Carbon Tools</h1>
+    <h1 class="sr-only">Carbon Suite</h1>
 
     <div class="tools">
-      <section aria-labelledby="maps">
+      <section class="scenic" :style="sceneStyle('/tools/map-editor/')" aria-labelledby="maps">
         <header>
           <Mountain :size="22" aria-hidden="true" />
           <div>
@@ -117,7 +122,7 @@ onBeforeUnmount(() => {
         </footer>
       </section>
 
-      <section aria-labelledby="servers">
+      <section class="scenic" :style="sceneStyle(PANEL)" aria-labelledby="servers">
         <header>
           <SlidersHorizontal :size="22" aria-hidden="true" />
           <div>
@@ -137,30 +142,33 @@ onBeforeUnmount(() => {
           <a class="button small quiet" :href="PANEL + hashOf('demo', 'overview')">Demo server</a>
         </footer>
       </section>
-    </div>
 
-    <div class="rest">
-      <section aria-labelledby="profiler">
+      <section class="scenic" :style="sceneStyle(DESIGNER)" aria-labelledby="layouts">
         <header>
-          <Gauge :size="22" aria-hidden="true" />
+          <LayoutTemplate :size="22" aria-hidden="true" />
           <div>
-            <h2 id="profiler">Profiler</h2>
-            <p>See which plugin costs you frames.</p>
+            <h2 id="layouts">Layout Designer</h2>
+            <p>Draw an in-game interface and copy the C# for it.</p>
           </div>
-          <a class="button small" href="/tools/profiler-panel/">Open</a>
+          <a class="button small primary" :href="DESIGNER">Open</a>
         </header>
-      </section>
-
-      <section aria-labelledby="files" class="files">
-        <h2 id="files">Rust’s files on this computer</h2>
-        <FolderManager />
-      </section>
-
-      <section aria-labelledby="site">
-        <h2 id="site">On carbonmod.gg</h2>
-        <a v-for="x in onSite" :key="x.link" class="link" :href="x.link" :title="x.summary"><component :is="x.icon" :size="16" aria-hidden="true" />{{ x.text }}<ArrowUpRight :size="14" aria-hidden="true" /></a>
+        <ul v-if="layouts.length">
+          <li v-for="x in layouts" :key="x.id">
+            <a :href="`${DESIGNER}#/${encodeURIComponent(x.id)}`"><span class="what"><b>{{ x.name }}</b><small v-if="x.updatedAt">Changed {{ since(x.updatedAt) }}</small></span></a>
+          </li>
+        </ul>
+        <p v-else-if="isReady" class="none">Layouts you draw show up here.</p>
       </section>
     </div>
+
+    <nav class="others" aria-label="More tools">
+      <a v-for="x in others" :key="x.link" class="scene-link" :href="x.link" :style="sceneStyle(x.link)"><component :is="x.icon" :size="20" aria-hidden="true" /><span><b>{{ x.text }}</b>{{ x.summary }}</span></a>
+    </nav>
+
+    <section class="files" aria-labelledby="files">
+      <h2 id="files">Rust’s files on this computer</h2>
+      <FolderManager />
+    </section>
   </main>
 </template>
 
@@ -180,21 +188,41 @@ main {
 
 .tools {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 
-.rest {
+.others {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
+}
+
+.others a {
+  display: flex;
+  gap: 11px;
+  padding: 11px 14px;
+  color: var(--muted);
+}
+
+.others svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--ember);
+}
+
+.others b {
+  display: block;
+  color: var(--text);
+  font-size: 14px;
 }
 
 section {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background: var(--surface);
+  background: var(--panel);
+  box-shadow: var(--lift);
 }
 
 .tools section {
@@ -222,10 +250,6 @@ header > div {
 h2 {
   font-size: 16px;
   font-stretch: inherit;
-}
-
-.rest h2 {
-  font-size: 14px;
 }
 
 header p,
@@ -313,33 +337,14 @@ footer {
   padding: 8px;
 }
 
-.files,
-section[aria-labelledby='site'] {
+.files {
   gap: 6px;
   padding: 12px 14px;
-}
-
-.files {
   color: var(--muted);
 }
 
 .files h2 {
   color: var(--text);
-}
-
-.link {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 3px 0;
-  color: var(--muted);
-}
-
-.link:hover {
-  color: var(--text);
-}
-
-.link svg:last-child {
-  color: var(--faint);
+  font-size: 14px;
 }
 </style>
