@@ -109,6 +109,7 @@ export class Navigation {
     this.canvas.setPointerCapture(event.pointerId)
     this.scene.halt()
     this.mode = mode
+    this.scene.isLooking = mode === 'look'
     this.button = event.button
     this.pointer = event.pointerId
     this.isDrag = false
@@ -228,6 +229,7 @@ export class Navigation {
       this.glide.release()
     }
     this.mode = null
+    this.scene.isLooking = false
     this.canvas.style.cursor = ''
     if (this.isLocked && !this.scene.walking) this.leave()
   }
@@ -420,7 +422,7 @@ export class Navigation {
       if (flat) way.addScaledVector(this.ahead.setY(0).normalize(), flat)
       this.scene.halt()
     }
-    this.fly.update(dt, way, !!held('ShiftLeft', 'ShiftRight'))
+    this.fly.update(dt, way, !!held('ShiftLeft', 'ShiftRight'), this.isFlying && !!held('ControlLeft', 'ControlRight'))
     if (this.fly.isMoving) {
       camera.position.add(way)
       controls.target.add(way)

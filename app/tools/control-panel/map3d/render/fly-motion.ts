@@ -27,8 +27,10 @@ export const FLY_SPEEDS = { min: 1, max: 500 }
 
 /** Three times this and there is only a twentieth left of a change in speed. */
 const EASED = 3
-/** How quickly it gets faster with Shift, as a part of what is left each second. */
+/** How quickly it gets faster with Shift, or slower with Ctrl, as a part of what is left each second. */
 const BOOST = 6
+/** Ctrl makes it this part as fast, to get somewhere exactly. */
+const SLOW = 0.1
 /** One notch of the wheel. */
 const NOTCH = 0.18
 
@@ -40,7 +42,7 @@ export class FlyMotion {
   private vx = 0
   private vy = 0
   private vz = 0
-  /** By Shift. */
+  /** By Shift or Ctrl. */
   private boost = 1
   /** By flying on. */
   private grown = 1
@@ -59,15 +61,15 @@ export class FlyMotion {
   }
 
   /** `way` is where the keys point, of any length, and becomes how far to go now. */
-  update(dt: number, way: Vector3, isFast: boolean) {
+  update(dt: number, way: Vector3, isFast: boolean, isSlow = false) {
     const isAsked = way.lengthSq() > 0
     const { flySpeed, flyBoost, flyGrowth, flyGrowthMost, flyEase } = this.settings
     this.grown = isAsked ? Math.min(Math.max(1, flyGrowthMost), this.grown * (1 + flyGrowth) ** dt) : 1
+    const boost = isSlow ? SLOW : isFast ? flyBoost : 1
     if (!this.isMoving) {
-      this.boost = isFast ? flyBoost : 1
+      this.boost = boost
       if (!isAsked) return
     }
-    const boost = isFast ? flyBoost : 1
     this.boost = boost + (this.boost - boost) * left(BOOST, dt)
     if (isAsked) way.setLength(flySpeed * this.boost * this.grown)
     const { x, y, z } = way

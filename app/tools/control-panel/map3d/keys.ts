@@ -3,7 +3,7 @@ import type { KeyGroup } from '../../map-editor/ui/keys'
 /** The list in the Keys panel. */
 export const MOUSE_KEYS: KeyGroup[] = [
   { name: 'Looking around', keys: [
-    ['Drag', 'Move the map'], ['Right button', 'Look around'], ['Alt + drag', 'Go around the middle'], ['Middle button', 'Move the view'], ['Wheel', 'Zoom to the pointer'], ['W A S D', 'Fly. Shift is faster'], ['E, Q', 'Up and down'], ['Right button + wheel', 'Set how fast that is'], ['Home', 'See the whole map'], ['Ctrl Shift 1 to 9', 'Keep this view under a number'], ['Shift 1 to 9', 'Go back to that view'],
+    ['Drag', 'Move the map'], ['Right button', 'Look around'], ['Alt + drag', 'Go around the middle'], ['Middle button', 'Move the view'], ['Wheel', 'Zoom to the pointer'], ['W A S D', 'Fly. Shift is faster, Ctrl with the right button much slower'], ['E, Q', 'Up and down'], ['Right button + wheel', 'Set how fast that is'], ['Home', 'See the whole map'], ['Ctrl Shift 1 to 9', 'Keep this view under a number'], ['Shift 1 to 9', 'Go back to that view'],
   ] },
   { name: 'Showing things', keys: [
     ['M', 'The whole map, as in the game. Click a place to go there'], ['Shift H', 'Height lines'], ['Shift N', 'Monument names'], ['Shift V', 'Volumes and triggers'], ['H , C ?', 'Monuments, settings, clothes, keys'], ['Tab', 'Hide the panels and bring them back, after a click on the map'], ['F, F11', 'Fill the screen'],

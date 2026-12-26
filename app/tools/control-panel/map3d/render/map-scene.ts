@@ -404,11 +404,16 @@ export class MapScene {
       this.keys.add(e.code)
       e.preventDefault()
     }
+    // Flies slower. By itself it does nothing in browsers.
+    if (e.key === 'Control') this.keys.add(e.code)
   }
 
   toggleFlashlight() {
     FLASHLIGHT.x = FLASHLIGHT.x > 0 ? 0 : FLASHLIGHT_POWER
   }
+
+  /** The right button looks around, and letters fly. */
+  isLooking = false
 
   private onKeyUp = (e: KeyboardEvent) => {
     this.keys.delete(e.code)
@@ -416,9 +421,9 @@ export class MapScene {
 
   private onBlur = () => this.keys.clear()
 
-  /** Walking on while crouched is Ctrl+W, which no page can take from the browser unless it fills the screen: it asks first. The same while the mouse is hidden. */
+  /** Walking on while crouched, or flying ahead slowly, is Ctrl+W, which no page can take from the browser unless it fills the screen: it asks first. The same while the mouse is hidden. */
   private onLeave = (e: BeforeUnloadEvent) => {
-    if ((this.walking && this.keys.has('ControlLeft')) || document.pointerLockElement === this.renderer.domElement) {
+    if (((this.walking || this.isLooking) && (this.keys.has('ControlLeft') || this.keys.has('ControlRight'))) || document.pointerLockElement === this.renderer.domElement) {
       e.preventDefault()
     }
   }
