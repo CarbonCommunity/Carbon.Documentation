@@ -113,6 +113,8 @@ const MATERIAL_GRACE = 5000
 
 /** What was replaced goes after this long (ms), even when the new content isn't there yet. */
 const REPLACE_TIME = 4000
+/** Times a prefab that couldn't be read gets its turn again before it counts as having nothing to draw. */
+const READ_TURNS = 6
 /** Nobody waits longer than this for a prefab to get its materials (ms). */
 const TEXTURED_TIME = 20_000
 
@@ -201,6 +203,8 @@ interface Chunk {
   /** Until the camera has travelled this far it can't come into range (see `travelled`). */
   sleepsUntil: number
   home: number
+  /** What it is a part of, once the prefab was read. */
+  from: Chunk | null
   /** Something else took its place: it goes as soon as it can. */
   isDropped: boolean
 }
@@ -588,12 +592,20 @@ export class PropLoader implements PathResources {
     return pending
   }
 
+  /** Prefabs that couldn't be read, and how often that was tried. */
+  private readonly failed = new Map<string, number>()
+
   private prefab(path: string) {
     let pending = this.templates.get(path)
     if (!pending) {
       pending = this.read(() => this.client.prefab(path))
         .then((x) => x && { ...x, items: [...x.items, ...x.shadows] })
-        .catch(() => null)
+        .catch(() => {
+          // Not for good: whatever was in the way may be gone the next time.
+          this.templates.delete(path)
+          this.failed.set(path, (this.failed.get(path) ?? 0) + 1)
+          return null
+        })
       this.templates.set(path, pending)
     }
     return pending
@@ -978,6 +990,14 @@ export class PropLoader implements PathResources {
     }
     const drop = () => {
       const gone = new Set(old)
+      // What was still being read may have turned into its parts since.
+      for (const home of cells.keys()) {
+        for (const one of [group, ...(this.twins.get(path) ?? [])]) {
+          const list = one.homes.get(home)
+          for (const chunk of list ?? []) if (chunk.from && gone.has(chunk.from)) gone.add(chunk)
+          if (list) one.homes.set(home, list.filter((x) => !gone.has(x)))
+        }
+      }
       this.retire(gone)
       this.solids = this.solids.filter((x) => !gone.has(x.seed))
       this.lights.removeOf(gone)
@@ -1049,6 +1069,7 @@ export class PropLoader implements PathResources {
       rangeSettings: -1,
       sleepsUntil: 0,
       home,
+      from: null,
       isDropped: false,
     }
     const list = group.homes.get(home)
@@ -1089,6 +1110,7 @@ export class PropLoader implements PathResources {
     }
     const sub = (items: RenderItem[]): TemplateData => ({ name: template.name, items, shadows: [], refs: [], colliders: [], volumes: [], lights: [] })
     let home = 0
+    let from: Chunk | null = null
     const add = (tier: number, items: TemplateData, placements: Placement[], maxScale: number, lod: LodState) => {
       const chunk = this.createChunk(group, home)
       chunk.tier = tier
@@ -1096,7 +1118,13 @@ export class PropLoader implements PathResources {
       chunk.placements = placements
       chunk.maxScale = maxScale
       chunk.lod = lod
-      this.list(chunk)
+      chunk.from = from
+      if (from?.isDropped) {
+        chunk.isDropped = true
+        chunk.state = 'gone'
+      } else {
+        this.list(chunk)
+      }
       return chunk
     }
     const tiers = Array.from({ length: TIERS }, (_, tier) => sub(template.items.filter((item) => lodBand(item)?.tier === tier)))
@@ -1107,6 +1135,7 @@ export class PropLoader implements PathResources {
     for (const seed of group.seeds) {
       seed.state = 'gone'
       home = seed.home
+      from = seed
       if (seed.isDropped) {
         continue
       }
@@ -1635,7 +1664,13 @@ export class PropLoader implements PathResources {
     if (!chunk.template) {
       group.busy = true
       try {
+        const tries = this.failed.get(group.path!) ?? 0
         const template = await this.prefab(group.path!)
+        const failed = this.failed.get(group.path!) ?? 0
+        if (!template && failed > tries && failed < READ_TURNS) {
+          chunk.state = 'pending'
+          return
+        }
         if (!template || template.items.length + template.colliders.length + template.volumes.length + template.lights.length === 0) {
           group.missing = true
           if (!template) {

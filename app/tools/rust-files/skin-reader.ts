@@ -28,7 +28,12 @@ export class SkinReader {
   }
 
   private skinnables() {
-    this.table ??= this.library.skinnables().then((list) => new Map(list.map((x) => [x.itemType, x])))
+    if (!this.table) {
+      const table = this.library.skinnables().then((list) => new Map(list.map((x) => [x.itemType, x])))
+      this.table = table
+      // Everything with a skin needs it, so a read that failed isn't the last one.
+      table.catch(() => this.table === table && (this.table = null))
+    }
     return this.table
   }
 

@@ -131,6 +131,8 @@ export class ObjectLayer {
 
   /** The placed prefabs the way the scene wants them to begin with. */
   start(): PrefabSet {
+    // Changes may have come in already, and all of it is looked at again here.
+    for (const x of [this.cells, this.homes, this.dirty, this.sizes]) x.clear()
     const objects: MapObject[] = []
     this.unknown.clear()
     for (const object of this.document.objects.values()) {
