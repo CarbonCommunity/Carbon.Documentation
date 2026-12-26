@@ -506,6 +506,15 @@ const resume = () => mayLeave() && attempt('Reading the map', async () => {
   } else throw new Error('The map kept in this browser can’t be read anymore.')
 })
 
+/** The start page of the app leads to the last map with `#last`. It's taken out of the address, so the next time counts again. */
+async function takeLast() {
+  if (location.hash !== '#last') return
+  history.replaceState(history.state, '', location.pathname + location.search)
+  while (busy.value) await new Promise((resolve) => setTimeout(resolve, 100))
+  if (document.value) isStarting.value = false
+  else void resume()
+}
+
 // ---------- Together with others ----------
 
 const share = () => document.value && void shared.start(document.value)
@@ -949,7 +958,9 @@ onMounted(() => {
   addEventListener('beforeunload', onLeave)
   addEventListener('pagehide', onHide)
   addEventListener('hashchange', takeInvite)
+  addEventListener('hashchange', takeLast)
   takeInvite()
+  void takeLast()
 })
 onBeforeUnmount(() => {
   isGone = true
@@ -961,6 +972,7 @@ onBeforeUnmount(() => {
   removeEventListener('beforeunload', onLeave)
   removeEventListener('pagehide', onHide)
   removeEventListener('hashchange', takeInvite)
+  removeEventListener('hashchange', takeLast)
   observer?.disconnect()
   removeEventListener('keydown', onKey, true)
   window.document.removeEventListener('fullscreenchange', onFullscreen)

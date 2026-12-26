@@ -36,6 +36,7 @@ What is new comes from the commits since the last version that start with `Carbo
 
 - The app reads the release GitHub calls "Latest". A release of anything else in this repository must not be marked as that, or the apps find no update.
 - `Carbon-Suite.zip` and `latest.json`, which `portable.mjs` writes, have to stay in each release.
+- `latest-portable.json` is for the Map Editor app that was there before. It finds its last version with it, `map-editor-v1.14.0`, which only tells people to get Carbon Suite. It comes from `last-map-editor.json`, and that release has to stay.
 - The tags look like `suite-v1.2.3`, with three numbers. The version is only in the tag.
 - The app isn't signed, so Windows warns about it when it is opened for the first time after the download.
 

@@ -105,7 +105,7 @@ onBeforeUnmount(() => {
         </header>
         <ul v-if="maps.length || isDraftShown" class="maps">
           <li v-if="isDraftShown">
-            <a href="/tools/map-editor/"><span class="picture"><img v-if="draftPicture" :src="draftPicture" alt="" /><Mountain v-else :size="20" /></span><span class="what"><b>{{ draft!.name || 'Unnamed map' }}</b><small>Go on where you stopped, {{ since(draft!.time) }}</small></span></a>
+            <a href="/tools/map-editor/#last"><span class="picture"><img v-if="draftPicture" :src="draftPicture" alt="" /><Mountain v-else :size="20" /></span><span class="what"><b>{{ draft!.name || 'Unnamed map' }}</b><small>Go on where you stopped, {{ since(draft!.time) }}</small></span></a>
           </li>
           <li v-for="x in maps" :key="x.id">
             <button type="button" @click="desktop.openMap(x.id)">

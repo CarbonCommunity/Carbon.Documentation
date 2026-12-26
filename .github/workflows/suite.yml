@@ -107,6 +107,7 @@ jobs:
         run: |
           npx electron-builder --win --publish never -c.extraMetadata.version="$version"
           node portable.mjs "$version"
+          cp last-map-editor.json release/latest-portable.json
         env:
           version: ${{ steps.version.outputs.version || '0.0.0' }}
 
@@ -120,7 +121,7 @@ jobs:
         if: steps.version.outputs.version != ''
         working-directory: desktop/release
         # Makes the tag, too. The apps look at the release GitHub calls the latest.
-        run: gh release create "suite-v$version" --target "$GITHUB_SHA" --latest --title "Carbon Suite $version" --notes-file notes.md Carbon-Suite.zip latest.json
+        run: gh release create "suite-v$version" --target "$GITHUB_SHA" --latest --title "Carbon Suite $version" --notes-file notes.md Carbon-Suite.zip latest.json latest-portable.json
         env:
           GH_TOKEN: ${{ github.token }}
           version: ${{ steps.version.outputs.version }}
